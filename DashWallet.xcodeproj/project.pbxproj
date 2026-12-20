@@ -587,7 +587,9 @@
 		51AA583EAAC4535077FB2C0A /* LastSyncLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51AA9F29BCD7FB5E6967D9E8 /* LastSyncLabel.swift */; };
 		51AAD4CABECCCFC892529F2F /* LastSyncLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51AA9F29BCD7FB5E6967D9E8 /* LastSyncLabel.swift */; };
 		A1D5E1100000000000000011 /* IdentityShieldedAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D5E1100000000000000010 /* IdentityShieldedAccount.swift */; };
+		1165B96CA45D5DEF74E30F44 /* ShieldedBalanceHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D131CE4534A5DF89AB3EF11 /* ShieldedBalanceHold.swift */; };
 		A1D5E1100000000000000012 /* IdentityShieldedAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D5E1100000000000000010 /* IdentityShieldedAccount.swift */; };
+		238147D5C7CBE113AAF84F72 /* ShieldedBalanceHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D131CE4534A5DF89AB3EF11 /* ShieldedBalanceHold.swift */; };
 		51AA000E2F97000E005A000E /* ShieldedSyncMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51AA000D2F97000D005A000D /* ShieldedSyncMonitor.swift */; };
 		51AA000F2F97000F005A000F /* ShieldedSyncMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51AA000D2F97000D005A000D /* ShieldedSyncMonitor.swift */; };
 		51AA00212F970021005A0021 /* MasternodesScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51AA00202F970020005A0020 /* MasternodesScreen.swift */; };
@@ -991,6 +993,11 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		A1D5E1100000000000000001 /* IdentityShieldedAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D5E1100000000000000002 /* IdentityShieldedAccountTests.swift */; };
 		7C0DE5A1B2C34D5E6F708196 /* CoreShieldedDrainRecipientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C0DE5A1B2C34D5E6F708195 /* CoreShieldedDrainRecipientTests.swift */; };
 		5762A1B2C3D4E5F600000002 /* ShieldedResumeRecipientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */; };
+		82D5D3F09E690B2E64E8E653 /* ShieldedBalanceHoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00D27D921880E6559C5B7B8B /* ShieldedBalanceHoldTests.swift */; };
+		A2C6E984016AD665FFEDAE8F /* ShieldedBalanceHoldWiringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B9C112E55A91DF4A0B06B76 /* ShieldedBalanceHoldWiringTests.swift */; };
+		09CD10D02ACAD531FFC80318 /* ShieldedHeldRoutesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3EC26EFFC10F6C3C30D21C8 /* ShieldedHeldRoutesTests.swift */; };
+		D8F1DDF6548D8DA54EC9B839 /* ShieldedHeldEligibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B6B1015E46ADC48DCF2428 /* ShieldedHeldEligibilityTests.swift */; };
+		010772844F55B61A4818A16E /* ShieldedHeldSendAndHomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8E1C0AF1629179D054D70A1 /* ShieldedHeldSendAndHomeTests.swift */; };
 		7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */; };
 		7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */; };
 		7A11E5E70000000000000022 /* LocalCurrencyViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11E5E70000000000000021 /* LocalCurrencyViewModelTests.swift */; };
@@ -2893,6 +2900,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		51AA000A2F97000A005A000A /* ShieldedSyncInfoScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedSyncInfoScreen.swift; sourceTree = "<group>"; };
 		51AA9F29BCD7FB5E6967D9E8 /* LastSyncLabel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LastSyncLabel.swift; sourceTree = "<group>"; };
 		A1D5E1100000000000000010 /* IdentityShieldedAccount.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IdentityShieldedAccount.swift; sourceTree = "<group>"; };
+		6D131CE4534A5DF89AB3EF11 /* ShieldedBalanceHold.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedBalanceHold.swift; sourceTree = "<group>"; };
 		51AA000D2F97000D005A000D /* ShieldedSyncMonitor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedSyncMonitor.swift; sourceTree = "<group>"; };
 		51AA00202F970020005A0020 /* MasternodesScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MasternodesScreen.swift; sourceTree = "<group>"; };
 		5AEDE0012F9B000000000001 /* EvonodeWithdrawalViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EvonodeWithdrawalViewModel.swift; sourceTree = "<group>"; };
@@ -3154,6 +3162,11 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		A1D5E1100000000000000002 /* IdentityShieldedAccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityShieldedAccountTests.swift; sourceTree = "<group>"; };
 		7C0DE5A1B2C34D5E6F708195 /* CoreShieldedDrainRecipientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreShieldedDrainRecipientTests.swift; sourceTree = "<group>"; };
 		5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedResumeRecipientTests.swift; sourceTree = "<group>"; };
+		00D27D921880E6559C5B7B8B /* ShieldedBalanceHoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedBalanceHoldTests.swift; sourceTree = "<group>"; };
+		0B9C112E55A91DF4A0B06B76 /* ShieldedBalanceHoldWiringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedBalanceHoldWiringTests.swift; sourceTree = "<group>"; };
+		C3EC26EFFC10F6C3C30D21C8 /* ShieldedHeldRoutesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedHeldRoutesTests.swift; sourceTree = "<group>"; };
+		E4B6B1015E46ADC48DCF2428 /* ShieldedHeldEligibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedHeldEligibilityTests.swift; sourceTree = "<group>"; };
+		A8E1C0AF1629179D054D70A1 /* ShieldedHeldSendAndHomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedHeldSendAndHomeTests.swift; sourceTree = "<group>"; };
 		7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedRecoveryTapActionTests.swift; sourceTree = "<group>"; };
 		7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedSecurityTests.swift; sourceTree = "<group>"; };
 		7A11E5E70000000000000021 /* LocalCurrencyViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalCurrencyViewModelTests.swift; sourceTree = "<group>"; };
@@ -7296,6 +7309,11 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				A1D5E1F0000000000000000B /* MainMenuIdentityBalanceCardsTests.swift */,
 				7C0DE5A1B2C34D5E6F708195 /* CoreShieldedDrainRecipientTests.swift */,
 				5762A1B2C3D4E5F600000001 /* ShieldedResumeRecipientTests.swift */,
+				00D27D921880E6559C5B7B8B /* ShieldedBalanceHoldTests.swift */,
+				0B9C112E55A91DF4A0B06B76 /* ShieldedBalanceHoldWiringTests.swift */,
+				C3EC26EFFC10F6C3C30D21C8 /* ShieldedHeldRoutesTests.swift */,
+				E4B6B1015E46ADC48DCF2428 /* ShieldedHeldEligibilityTests.swift */,
+				A8E1C0AF1629179D054D70A1 /* ShieldedHeldSendAndHomeTests.swift */,
 				7A30001330A1000000000013 /* ShieldedRecoveryTapActionTests.swift */,
 				7A11E5E70000000000000031 /* AdvancedSecurityTests.swift */,
 				7A11E5E70000000000000021 /* LocalCurrencyViewModelTests.swift */,
@@ -7388,6 +7406,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				D43E7D434DF71B73F2B47A5E /* PlatformBalanceController.swift */,
 				F2ADF29244E649D8BE05FD93 /* ShieldedRecoveryController.swift */,
 				A1D5E1100000000000000010 /* IdentityShieldedAccount.swift */,
+				6D131CE4534A5DF89AB3EF11 /* ShieldedBalanceHold.swift */,
 				51AA000D2F97000D005A000D /* ShieldedSyncMonitor.swift */,
 				43C830DD6D63115525925F75 /* PlatformCreditsFormatter.swift */,
 				44DCDC3A2B92601BB1E61FD9 /* PlatformSendExecutor.swift */,
@@ -10245,6 +10264,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				23E8269233178A3EE4E9635F /* PlatformBalanceController.swift in Sources */,
 				E012FFCC6C3142B4B5869B72 /* ShieldedRecoveryController.swift in Sources */,
 				A1D5E1100000000000000011 /* IdentityShieldedAccount.swift in Sources */,
+				1165B96CA45D5DEF74E30F44 /* ShieldedBalanceHold.swift in Sources */,
 				51AA000E2F97000E005A000E /* ShieldedSyncMonitor.swift in Sources */,
 				E16E2BA180551E3B6661B9F4 /* PlatformCreditsFormatter.swift in Sources */,
 				F1F870569B75C5B1452C5D65 /* ChainNetworkToggle.swift in Sources */,
@@ -10477,6 +10497,11 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				A1D5E1F0000000000000000A /* MainMenuIdentityBalanceCardsTests.swift in Sources */,
 				7C0DE5A1B2C34D5E6F708196 /* CoreShieldedDrainRecipientTests.swift in Sources */,
 				5762A1B2C3D4E5F600000002 /* ShieldedResumeRecipientTests.swift in Sources */,
+				82D5D3F09E690B2E64E8E653 /* ShieldedBalanceHoldTests.swift in Sources */,
+				A2C6E984016AD665FFEDAE8F /* ShieldedBalanceHoldWiringTests.swift in Sources */,
+				09CD10D02ACAD531FFC80318 /* ShieldedHeldRoutesTests.swift in Sources */,
+				D8F1DDF6548D8DA54EC9B839 /* ShieldedHeldEligibilityTests.swift in Sources */,
+				010772844F55B61A4818A16E /* ShieldedHeldSendAndHomeTests.swift in Sources */,
 				7A30001430A1000000000014 /* ShieldedRecoveryTapActionTests.swift in Sources */,
 				7A11E5E70000000000000032 /* AdvancedSecurityTests.swift in Sources */,
 				7A11E5E70000000000000022 /* LocalCurrencyViewModelTests.swift in Sources */,
@@ -11398,6 +11423,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				4A299EBB511451DCA1234899 /* PlatformBalanceController.swift in Sources */,
 				B16D9D3F361A448E8A9FEBAF /* ShieldedRecoveryController.swift in Sources */,
 				A1D5E1100000000000000012 /* IdentityShieldedAccount.swift in Sources */,
+				238147D5C7CBE113AAF84F72 /* ShieldedBalanceHold.swift in Sources */,
 				51AA000F2F97000F005A000F /* ShieldedSyncMonitor.swift in Sources */,
 				3705C73F15BCD91AF70940B9 /* PlatformCreditsFormatter.swift in Sources */,
 				56F5C9FD51AE5508BB5E579B /* ChainNetworkToggle.swift in Sources */,

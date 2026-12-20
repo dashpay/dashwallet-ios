@@ -103,6 +103,9 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
         /// would reject the transition. Only reported when the count
         /// is actually known.
         case poolTooSmall(current: UInt64)
+        /// A transfer holds the Shielded balance (the sync owner's published hold): its notes are not read until a
+        /// sync has found the transfer's own outputs (AC-17). `pending` while that transfer has no settled outcome.
+        case balanceUpdating(pending: Bool)
         case ready
     }
 
@@ -133,6 +136,8 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
     private var managerCancellables = Set<AnyCancellable>()
     private var notificationCancellable: AnyCancellable?
     private var foregroundCancellable: AnyCancellable?
+    /// A hold of Shielded starting or ending changes readiness (`balanceUpdating`).
+    private var holdCancellable: AnyCancellable?
     /// Re-evaluation alarm for the next maturing → ready flip.
     private var maturityFlipTask: Task<Void, Never>?
 
@@ -158,6 +163,12 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
                       SwiftDashSDKHost.shared.modelContainer != nil else { return }
                 self?.refresh()
             }
+        // After the hold is published (the next run-loop turn), so `evaluate` reads the new value.
+        holdCancellable = PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .map { $0.reason(of: 0) }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
         wireManagerIfNeeded(rewire: false)
         refresh()
     }
@@ -182,7 +193,8 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
         let notes = ((try? modelContainer.mainContext.fetch(descriptor)) ?? [])
             .map { Note(value: $0.value, createdAt: $0.createdAt) }
         return Self.snapshot(
-            notes: notes, requiredCredits: requiredCredits, poolNoteCount: latchedPoolNoteCount, now: now)
+            notes: notes, requiredCredits: requiredCredits, poolNoteCount: latchedPoolNoteCount, now: now,
+            shieldedHold: PlatformAddressSyncCoordinator.shared.shieldedHolds.reason(of: 0))
     }
 
     /// An unspent shielded note, as readiness reads it.
@@ -197,7 +209,8 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
         notes: [Note],
         requiredCredits: UInt64,
         poolNoteCount: UInt64?,
-        now: Date
+        now: Date,
+        shieldedHold: ShieldedHoldReason? = nil
     ) -> Snapshot {
         let unspent = notes.reduce(UInt64(0)) { $0 + $1.value }
         let maturityCutoff = now.addingTimeInterval(-Self.maturityWindow)
@@ -206,7 +219,13 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
             .reduce(UInt64(0)) { $0 + $1.value }
 
         let state: State
-        if unspent < requiredCredits {
+        if let shieldedHold {
+            // A transfer's notes are not scanned yet: neither a shortfall nor readiness can be named.
+            switch shieldedHold {
+            case .pending: state = .balanceUpdating(pending: true)
+            case .awaitingScan: state = .balanceUpdating(pending: false)
+            }
+        } else if unspent < requiredCredits {
             state = .needsFunding(shortfallCredits: requiredCredits - unspent)
         } else if mature < requiredCredits {
             // Oldest-first accumulation: the covering subset's youngest
@@ -235,6 +254,11 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
             poolNoteCount: poolNoteCount,
             nextMaturityAt: notes.first { $0.createdAt > maturityCutoff }?
                 .createdAt.addingTimeInterval(Self.maturityWindow))
+    }
+
+    /// The SCR-04 text for a funding choice blocked by a held Shielded balance.
+    nonisolated static func heldText(pending: Bool) -> String {
+        (pending ? ShieldedHoldReason.pending : .awaitingScan).heldBannerText
     }
 
     /// The pool count to latch from a sync report: a new positive total

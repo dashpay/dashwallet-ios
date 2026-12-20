@@ -190,12 +190,16 @@ struct TransferEndpointCards: View {
         onTap: (() -> Void)? = nil
     ) -> DashUIKit.ConverterCardItem {
         let display = TransferEndpointDisplay.network(network, in: viewModel)
+        // A held Shielded balance reads «Syncing» with no amount (SCR-04 balance held).
+        let held = network == .shielded && viewModel.isShieldedHeld
         return DashUIKit.ConverterCardItem(
             id: network,
             icon: display.icon,
             title: display.title,
+            subtitle: held ? String(localized: "Syncing", comment: "A shielded balance held after a transfer") : nil,
             dashBalance: display.dashBalance ?? 0,
-            trailingView: display.dashBalance == nil ? AnyView(Text(verbatim: "—")) : nil,
+            trailingView: display.dashBalance == nil && !held ? AnyView(Text(verbatim: "—")) : nil,
+            showsBalance: !held,
             onTap: onTap)
     }
 

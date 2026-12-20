@@ -183,9 +183,7 @@ enum ShieldedSweepPlanner {
 
 enum ShieldedSweepAvailability: Equatable {
     case ready(ShieldedSweepPlan)
-    /// A previous outgoing activity is still pending, so persisted notes can
-    /// temporarily include inputs that Rust has reserved in memory.
-    case waitingForConfirmation(UInt64)
+    /// No plan: Shielded is held, not read, or its notes cannot fund a sweep.
     case unavailable
 }
 
@@ -370,7 +368,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case shieldedPoolFeeUnavailable
         case addressFundingFeeUnavailable
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
-        case shieldedSweepWaiting(UInt64)
         case shieldedSweepChanged
         case shieldedAmountExceedsBundle(UInt64)
         case coinJoinDrainRequiresSync
@@ -433,9 +430,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 let maximum = (maxShieldableCredits / 1000)
                     .formattedDashAmountWithoutCurrencySymbol
                 return String(localized: "Your available Platform balance changed. The new maximum is \(maximum) DASH. Review and confirm the transfer again.", comment: "Platform Shield capacity changed before authorization")
-            case .shieldedSweepWaiting(let credits):
-                let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-                return String(localized: "\(formatted) DASH is still confirming. Try again once it settles.", comment: "Shielded sweep pending change")
             case .shieldedSweepChanged:
                 return String(
                     localized: "Your Shielded balance changed. Close this confirmation and tap Max again.",
@@ -491,29 +485,33 @@ final class ShieldedTransferCoordinator: ObservableObject {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
         else { return .unavailable }
-
         let walletId = wallet.walletId
-        let context = modelContainer.mainContext
-
-        let pendingDescriptor = FetchDescriptor<PersistentShieldedActivity>(
-            predicate: #Predicate {
-                $0.walletId == walletId && $0.accountIndex == 0 && $0.status == 0
-            })
-        let hasPendingSpend = ((try? context.fetch(pendingDescriptor)) ?? [])
-            .contains { !$0.spentNullifiers.isEmpty }
-
         let balanceCoordinator = PlatformAddressSyncCoordinator.shared
-        guard balanceCoordinator.shieldedBalanceState.isAvailable else { return .unavailable }
-        if hasPendingSpend || balanceCoordinator.isShieldedBalanceReconciling {
-            return .waitingForConfirmation(balanceCoordinator.shieldedBalance)
-        }
+        return sweepAvailability(
+            holds: balanceCoordinator.shieldedHolds, balance: balanceCoordinator.shieldedBalanceState,
+            noteValues: {
+                let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
+                    predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
+                return ((try? modelContainer.mainContext.fetch(noteDescriptor)) ?? [])
+                    .filter { $0.accountIndex == 0 }
+                    .map(\.value)
+                    .sorted(by: >)
+            },
+            feeForActions: { actionCount in
+                try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: feeKind, numActions: actionCount)
+            })
+    }
 
-        let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
-            predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
-        let noteValues = ((try? context.fetch(noteDescriptor)) ?? [])
-            .filter { $0.accountIndex == 0 }
-            .map(\.value)
-            .sorted(by: >)
+    /// The Max plan of Shielded (account 0) from its unspent `noteValues`: `.unavailable` while the sync owner's
+    /// one published hold holds Shielded (a pending transfer, notes not scanned yet, develop's transient zero), and
+    /// then no note is read.
+    static func sweepAvailability(
+        holds: ShieldedHoldState, balance: ShieldedBalanceState, noteValues readNoteValues: () -> [UInt64],
+        feeForActions: (Int) -> UInt64?
+    ) -> ShieldedSweepAvailability {
+        guard balance.isAvailable, !holds.isHeld(0) else { return .unavailable }
+
+        let noteValues = readNoteValues()
 
         guard !noteValues.isEmpty else { return .unavailable }
 
@@ -523,11 +521,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         guard allCredits != UInt64.max else { return .unavailable }
 
-        let feeForActions: (Int) -> UInt64? = { actionCount in
-            try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
-                kind: feeKind,
-                numActions: actionCount)
-        }
         guard let best = ShieldedSweepPlanner.bestCandidate(
             noteValues: noteValues,
             feeForActions: feeForActions),
@@ -536,14 +529,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 amountCredits: best.amountCredits,
                 feeForActions: feeForActions)
         else { return .unavailable }
-
-        // Persisted notes and the published balance must describe the same
-        // snapshot. A mismatch is the post-spend indexing window; do not build
-        // a Max plan from stale inputs Rust may already have reserved/spent.
-        let publishedBalance = balanceCoordinator.shieldedBalance
-        guard publishedBalance == allCredits else {
-            return .waitingForConfirmation(publishedBalance)
-        }
 
         // What a follow-up sweep of the untouched notes could pay out. The
         // planner drops a note whose value is below the fee of the action that
@@ -1468,9 +1453,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
             case .ready(let plan)
                 where plan.amountCredits == WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits):
                 submittedAmount = plan.amountCredits
-            case .waitingForConfirmation(let credits):
-                handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
-                return
             case .ready, .unavailable:
                 handleFailure(CoordinatorError.shieldedSweepChanged)
                 return
@@ -1575,9 +1557,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
             switch Self.sweepAvailability(feeKind: .unshield) {
             case .ready(let plan) where plan.amountCredits == amountCredits:
                 submittedAmount = plan.amountCredits
-            case .waitingForConfirmation(let credits):
-                handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
-                return
             case .ready, .unavailable:
                 handleFailure(CoordinatorError.shieldedSweepChanged)
                 return
@@ -1927,9 +1906,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
             switch Self.sweepAvailability(feeKind: .transfer) {
             case .ready(let plan) where plan.amountCredits == amountCredits:
                 submittedAmount = plan.amountCredits
-            case .waitingForConfirmation(let credits):
-                handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
-                return
             case .ready, .unavailable:
                 handleFailure(CoordinatorError.shieldedSweepChanged)
                 return
@@ -2384,10 +2360,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if case PlatformWalletError.shieldedSpendUnconfirmed = error {
             Self.logger.info("🛡️ SHIELD-TX :: broadcast unconfirmed — awaiting sync, retry suppressed")
             phase = .submittedUnconfirmed
-            scheduleShieldedResync(manager: manager)
         } else {
-            handlePlatformSpendError(error)
+            handlePlatformSpendError(error, resyncingShielded: false)
         }
+        // Every outcome of a submitted spend, a rejection included.
+        scheduleShieldedResync(manager: manager)
     }
 
     /// The SDK refused the lock because its build would pay a higher miner
@@ -2408,13 +2385,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// An ambiguous broadcast cannot prove the dispatch did not execute.
     /// Keep the submitted state so this sheet never offers a fresh payment.
-    private func handlePlatformSpendError(_ error: Error) {
+    private func handlePlatformSpendError(_ error: Error, resyncingShielded: Bool = true) {
         switch error {
         case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
              PlatformWalletError.shieldedSpendUnconfirmed:
             phase = .submittedUnconfirmed
             schedulePlatformResync()
-            if let manager = SwiftDashSDKHost.shared.manager {
+            if resyncingShielded, let manager = SwiftDashSDKHost.shared.manager {
                 scheduleShieldedResync(manager: manager)
             }
         default:
@@ -2422,14 +2399,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// Fire-and-forget shielded readback refresh after a successful transfer.
-    /// Detached from the transfer flow so a slow/blocked sync can't hold the
-    /// sheet on a non-dismissible phase after the transfer already landed.
-    /// Captures only `manager` (a long-lived singleton) — no retain on the
-    /// coordinator past the sheet's lifetime.
+    /// Tells the sync owner a spend has an outcome (confirmed, rejected or unknown): it evaluates the hold, reads
+    /// the balances again and asks for passes, detached from the transfer flow so a slow sync can't hold the sheet.
     private func scheduleShieldedResync(manager: PlatformWalletManager) {
-        PlatformAddressSyncCoordinator.shared
-            .refreshShieldedBalanceAfterSpend(using: manager)
+        PlatformAddressSyncCoordinator.shared.shieldedSpendOutcome()
     }
 
     /// Kick the Platform-address (BLAST) sync after a transfer that changes the

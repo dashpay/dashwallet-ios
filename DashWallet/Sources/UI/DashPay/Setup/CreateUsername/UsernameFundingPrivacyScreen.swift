@@ -247,11 +247,13 @@ struct UsernameFundingPrivacyScreen: View {
             return String(localized: "Funds are resting", comment: "Usernames")
         case .poolTooSmall:
             return String(localized: "Privacy pool too small", comment: "Usernames")
+        case .balanceUpdating:
+            return String(localized: "Syncing", comment: "A shielded balance held after a transfer")
         case .needsFunding where shieldedCredits > 0:
             // Something IS shielded, just not enough: a generic privacy tip
             // reads as "nothing happened" to someone who just shielded funds.
             return String(localized: "Not enough shielded funds", comment: "Usernames")
-        default:
+        case .needsFunding, .ready, nil:
             return String(localized: "Privacy tip", comment: "Usernames")
         }
     }
@@ -276,12 +278,12 @@ struct UsernameFundingPrivacyScreen: View {
 
     private var tipIcon: DashIconSource {
         switch readinessState {
-        case .maturing:
+        case .maturing, .balanceUpdating:
             // The message is about when, not about what to do.
             return DashIcon.SystemMessage.timerSmall.source
         case .poolTooSmall:
             return DashIcon.SystemMessage.warningTriangle.source
-        default:
+        case .needsFunding, .ready, nil:
             return DashIcon.SystemMessage.infoRectSmall.source
         }
     }
@@ -317,13 +319,16 @@ struct UsernameFundingPrivacyScreen: View {
             // the copy says what the wait is actually on.
             return CreateUsernameViewModel.shieldedPoolTooSmallMessage(current: current)
 
+        case .balanceUpdating(let pending):
+            return ShieldedIdentityFundingReadiness.heldText(pending: pending)
+
         case .needsFunding(let shortfallCredits) where shieldedCredits > 0:
             // The case this screen used to answer with silence: funds were
             // shielded, the screen looked identical, and nothing said how
             // much was still missing.
             return String(localized: "Your shielded balance holds \(Self.dashText(shieldedCredits)) of the \(Self.dashText(requiredCredits)) Dash a private registration needs. Add \(CreateUsernameViewModel.shieldedShortfallDuffs(shortfallCredits).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash more, then let it rest a few hours.", comment: "Usernames")
 
-        default:
+        case .needsFunding, .ready, nil:
             // Nothing shielded yet (or no snapshot at all): name the amount
             // rather than only the wait.
             return String(localized: "Paying privately takes at least \(Self.dashText(requiredCredits)) Dash in your shielded balance. Funds move there in seconds, then rest a few hours before they can pay for a username.", comment: "Usernames")
@@ -339,9 +344,9 @@ struct UsernameFundingPrivacyScreen: View {
         if CreateUsernameViewModel.shieldedUnpayableTopUp(identityTopUpDuffs: viewModel.identityTopUpDuffsOrStandard) != nil { return false }
 
         switch readinessState {
-        case .maturing, .poolTooSmall:
+        case .maturing, .poolTooSmall, .balanceUpdating:
             return false
-        default:
+        case .needsFunding, .ready, nil:
             return true
         }
     }

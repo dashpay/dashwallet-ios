@@ -187,6 +187,19 @@ final class ShieldedAddressOwnership {
         case .noManager: return "no manager"
         }
     }
+
+    /// Whose a paid address is among `accounts`, for the hold predicate: own when an account says so; not own
+    /// when every account answered no or is not bound (it cannot hold the output); unknown only while an SDK
+    /// error is held, which a completed pass's `recheck` or an event's `askAgain` lets the next read ask again.
+    func owner(
+        of address: Data, accounts: [UInt32], scope: ShieldedOwnershipScope?
+    ) -> ShieldedAddressOwner {
+        let questions = accounts.map { ShieldedOwnTransferPairing.OwnershipQuestion(account: $0, address: address) }
+        let answers = answer(questions, scope: scope)
+        if let own = questions.first(where: { answers[$0] == true }) { return .own(own.account) }
+        let errored = questions.contains { answers[$0] == nil && unbound[$0.account] == nil }
+        return errored ? .unknown : .notOwn
+    }
 }
 
 /// Production call over the SDK. The manager is resolved at call time, so a manager
