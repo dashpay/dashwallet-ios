@@ -12,7 +12,7 @@ import XCTest
 
 @MainActor
 final class ShieldedHeldEligibilityTests: XCTestCase {
-    private let updatingText = "Balances are updating after your last transfer. This can take a few minutes."
+    private let updatingText = "Your Shielded balance is updating. This can take a few minutes."
     private let confirmingText = "A transfer is still confirming. Don't resend it."
     private let enough = MasternodeUnbanViewModel.topUpCredits
 

@@ -1233,7 +1233,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// holds it is pending, «updating» otherwise.
     var pendingBannerText: String? {
         guard isShieldedSourceHeld else { return nil }
-        return (shieldedHolds.held[0]?.reason == .pending ? ShieldedHoldReason.pending : .awaitingScan).heldBannerText
+        return shieldedHolds.reason(of: 0)?.heldBannerText
     }
 
     /// Applies the sync owner's published hold read; internal so the form tests drive it. The hold's end reads the

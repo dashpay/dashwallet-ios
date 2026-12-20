@@ -828,7 +828,7 @@ final class IdentityTopUpViewModel: ObservableObject {
         stepLabel = String(localized: "Step 1 of 2 — moving Dash out of your Shielded balance…", comment: "Identity top-up sheet — shielded route progress")
         // The sync owner refuses a held source before the call (nothing sent) and hears the outcome on every path,
         // an error included (AC-10, AC-17).
-        try await runShieldedSpend {
+        try await runShieldedSpend(walletId: wallet.walletId) {
             spendCalled = true
             return try await manager.shieldedUnshield(
                 walletId: wallet.walletId,

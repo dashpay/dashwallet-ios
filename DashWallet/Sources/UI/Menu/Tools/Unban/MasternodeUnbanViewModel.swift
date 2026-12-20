@@ -136,6 +136,9 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
                 self?.isShieldedBalanceAvailable = state.isAvailable
             }
+        // The hold as it stands now, so the sheet never offers a held top-up for a turn.
+        isShieldedHeld = PlatformAddressSyncCoordinator.shared.shieldedHolds.isHeld(0)
+        shieldedHoldReason = PlatformAddressSyncCoordinator.shared.shieldedHolds.reason(of: 0)
         // On the next turn, once the sync owner stores the hold read the ceiling checks: a hold's end reads it again.
         shieldedHoldObserver = PlatformAddressSyncCoordinator.shared.$shieldedHolds
             .receive(on: RunLoop.main)

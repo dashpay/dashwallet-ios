@@ -266,8 +266,9 @@ struct HomeBalanceView: View {
 
 }
 
-/// Home's total: the known total, «—» with «Syncing» while Shielded is held, or «—» with «Balance unavailable»
-/// before the transparent balance is read. Fed by `HomeBalancePresentation`, so it previews from fixed inputs.
+/// Home's total: the known total, with «Syncing» under it while Shielded is held (its expected balance counted), «—»
+/// with «Syncing» while held with no expected balance, or «—» with «Balance unavailable» before the transparent
+/// balance is read. Fed by `HomeBalancePresentation`, so it previews from fixed inputs.
 struct HomeBalanceTotal: View {
     let balance: HomeBalancePresentation
     let fiat: (UInt64) -> String
@@ -279,6 +280,11 @@ struct HomeBalanceTotal: View {
             Text(fiat(totalDuffs))
                 .font(.subhead)
                 .foregroundColor(Color.dash.whiteText)
+            if balance.isTotalSyncing {
+                Text(String(localized: "Syncing", comment: "Shielded balance"))
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.7))
+            }
             if balance.isPartial {
                 Text(String(localized: "Known balance", comment: "Total excludes unavailable balances"))
                     .font(.caption)

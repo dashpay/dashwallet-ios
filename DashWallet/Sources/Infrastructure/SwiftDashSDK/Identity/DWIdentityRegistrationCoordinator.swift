@@ -3590,7 +3590,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         do {
             // The sync owner refuses a held source before the call (nothing sent) and hears the outcome on every
             // path, an error included (AC-10, AC-17).
-            let identityId = try await runShieldedSpend {
+            let identityId = try await runShieldedSpend(walletId: walletId) {
                 self.clearShieldedChargedFailureRecord()
                 return try await manager.shieldedIdentityCreateFromPool(
                     walletId: walletId,

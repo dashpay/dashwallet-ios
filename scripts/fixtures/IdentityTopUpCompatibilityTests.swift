@@ -411,4 +411,16 @@ import XCTest
         XCTAssertEqual(host.manager!.unshieldCalls, 1)
         XCTAssertEqual(host.wallet!.topUpCalls, 0)
     }
+
+    func testASpendTheSyncOwnerRefusesSendsNothingAndProvesIt() async {
+        harnessShieldedSpendRefusal = .held(.pending)
+        defer { harnessShieldedSpendRefusal = nil }
+        let model = IdentityTopUpViewModel()
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNil(result)
+        XCTAssertEqual(host.manager!.unshieldCalls, 0)
+        XCTAssertFalse(model.spendCalled)
+        XCTAssertTrue(model.failureSentNothing)
+        XCTAssertFalse(model.failedAfterPossibleSend)
+    }
 }
