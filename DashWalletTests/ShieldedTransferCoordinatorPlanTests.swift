@@ -96,6 +96,9 @@ private final class FakeIdentityCalls: IdentityShieldedSDKCalling {
 
 @MainActor
 final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
+    /// Rust's class for a failure that moved nothing (`PlatformPaymentClass.delivery`).
+    private static let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+
     private final class ManagerToken {}
 
     private let manager = ManagerToken()
@@ -132,6 +135,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         let store: IdentityShieldedAccountStore
         let coordinator: ShieldedTransferCoordinator
         let auth: AuthBox
+        let gate: RecordingSpendGate
     }
 
     @MainActor
@@ -170,6 +174,8 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         let suite = "ShieldedTransferCoordinatorPlanTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let gate = RecordingSpendGate()
+        gate.onEnd = { _ in spendOutcome?() }
         let coordinator = ShieldedTransferCoordinator(
             failureStore: AssetLockFailureStore(defaults: defaults),
             authorize: { try await auth.run() },
@@ -177,12 +183,8 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
             liveSpendScope: liveScope,
             identityShieldedStore: store,
             spendOutcome: spendOutcome,
-            spendGate: {
-                let gate = RecordingSpendGate()
-                gate.onEnd = { _ in spendOutcome?() }
-                return gate
-            }())
-        return Fixture(sdk: sdk, store: store, coordinator: coordinator, auth: auth)
+            spendGate: gate)
+        return Fixture(sdk: sdk, store: store, coordinator: coordinator, auth: auth, gate: gate)
     }
 
     private func spinUntil(_ condition: () -> Bool) async {
@@ -326,7 +328,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
 
     func testCertainRejectionIsRejectedWithoutRawTextAndNeedsANewReview() async throws {
         let f = try makeFixture()
-        f.sdk.transferError = PlatformWalletError.transactionBroadcastRejected(rawPlatformText)
+        f.sdk.transferError = PlatformWalletError.transactionBroadcastRejected(rawPlatformText, payment: Self.notSent)
         let review = makeReview()
 
         let outcome = await f.coordinator.sendReviewedPlan(review)
@@ -383,12 +385,12 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
     func testEveryErrorTheSDKDocumentsAsNothingSentIsRejected() async throws {
         // The SDK documents each of these as refused before anything was broadcast, notes released (AC-16).
         let nothingSent: [Error] = [
-            PlatformWalletError.shieldedBroadcastFailed(rawPlatformText),
-            PlatformWalletError.shieldedNoRecordedAnchor(rawPlatformText),
-            PlatformWalletError.shieldedMerkleWitnessUnavailable(rawPlatformText),
-            PlatformWalletError.shieldedSpendTooManyNotes(rawPlatformText),
-            PlatformWalletError.networkProtocolVersionUnsupported(rawPlatformText),
-            PlatformWalletError.transactionBroadcastRejected(rawPlatformText),
+            PlatformWalletError.shieldedBroadcastFailed(rawPlatformText, payment: Self.notSent),
+            PlatformWalletError.shieldedNoRecordedAnchor(rawPlatformText, payment: Self.notSent),
+            PlatformWalletError.shieldedMerkleWitnessUnavailable(rawPlatformText, payment: Self.notSent),
+            PlatformWalletError.shieldedSpendTooManyNotes(rawPlatformText, payment: Self.notSent),
+            PlatformWalletError.networkProtocolVersionUnsupported(rawPlatformText, payment: Self.notSent),
+            PlatformWalletError.transactionBroadcastRejected(rawPlatformText, payment: Self.notSent),
         ]
         for error in nothingSent {
             let f = try makeFixture()
@@ -486,7 +488,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
 
     func testTheSettledLineNamesTheErrorCaseWithoutPlatformText() async throws {
         for (error, outcome, name) in [
-            (PlatformWalletError.shieldedNoRecordedAnchor(rawPlatformText), "rejected", "shieldedNoRecordedAnchor"),
+            (PlatformWalletError.shieldedNoRecordedAnchor(rawPlatformText, payment: Self.notSent), "rejected", "shieldedNoRecordedAnchor"),
             (PlatformWalletError.shieldedSpendUnconfirmed(rawPlatformText), "unknown", "shieldedSpendUnconfirmed"),
         ] {
             let f = try makeFixture()
@@ -530,6 +532,45 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         XCTAssertEqual(refused.count, 1, "\(lines)")
         XCTAssertTrue(refused.allSatisfy { $0.contains("invalidHandle") }, "\(refused)")
         XCTAssertFalse(lines.contains { $0.contains(rawPlatformText) }, "\(lines)")
+    }
+
+    func testTheReviewedSendReadsRustsClassNotAListOfCases() async throws {
+        let f = try makeFixture()
+        f.sdk.transferError = PlatformWalletError.shieldedBalanceBusy(rawPlatformText, payment: Self.notSent)
+        let busy = await f.coordinator.sendReviewedPlan(makeReview())
+        XCTAssertEqual(busy, .rejected, "Rust classed it NotSent: nothing moved, as the gate reads it")
+
+        let g = try makeFixture()
+        g.sdk.transferError = PlatformWalletError.shieldedBroadcastFailed(rawPlatformText, payment: .maybeSent)
+        let maybe = await g.coordinator.sendReviewedPlan(makeReview())
+        XCTAssertEqual(maybe, .unknown, "Rust could not prove it: possibly sent")
+    }
+
+    func testAReviewLeavesTheOutcomeOfAnEarlierRouteOnTheCoordinator() async throws {
+        let f = try makeFixture()
+        // A route refused for its source account: a failed route outcome, nothing sent.
+        await f.coordinator.performWithdraw(
+            amountCredits: 1_000, sourceAccount: identityAccount, toCoreAddress: "yTestCoreAddress")
+        guard case .failed = f.coordinator.phase else { return XCTFail("\(f.coordinator.phase)") }
+        let before = f.coordinator.phase
+
+        _ = await f.coordinator.sendReviewedPlan(makeReview())
+
+        XCTAssertEqual(f.coordinator.phase, before, "the review does not rewrite the route's outcome")
+    }
+
+    func testAReviewFromAHeldSourceIsRefusedBeforeThePINAndCanBeConfirmedLater() async throws {
+        let f = try makeFixture()
+        f.gate.refusal = .held(.pending)
+        let review = makeReview()
+        let refused = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(refused, .busy)
+        XCTAssertEqual(f.auth.calls, 0, "no PIN for a refused spend")
+        XCTAssertEqual(f.sdk.events, [], "nothing read or sent")
+
+        f.gate.refusal = nil
+        let sent = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(sent, .confirmed, "the review was not consumed by the refusal")
     }
 
     // MARK: - An error of another type never proves nothing was sent

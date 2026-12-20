@@ -278,6 +278,7 @@ enum DWIdentityAuthorizer {
     var notice: Notice?
     var request: InternalTransferRequest?
     var isAwaitingAuthorization = false
+    var isSendingReview = false
     var isCoreDrainRecovery = false
     let coordinator: ShieldedTransferCoordinator
     let authorizer = RunnerAuthorizer()
