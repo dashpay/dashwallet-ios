@@ -788,6 +788,17 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     // MARK: - Identity Shielded scope
 
+    private static var launchSpendLogDone = false
+
+    /// Logs, once per process, the pending shielded spends of the first selected, bound wallet whose shielded
+    /// sync is started or already running (also when the start fails) while the model container is open.
+    private func logUnsettledSpendsOncePerProcess(walletId: Data) {
+        guard !Self.launchSpendLogDone, let container = SwiftDashSDKHost.shared.modelContainer else { return }
+        Self.launchSpendLogDone = true
+        ShieldedTransferCoordinator.logUnsettledSpendsAtLaunch(
+            in: container.mainContext, walletId: walletId, now: Date())
+    }
+
     /// Pushes the scope for the bound wallet and its active identity into the store. The scope is nil without a
     /// bound wallet and manager, without the host's own manager, without a running network on which the wallet is
     /// selected, without readable identities, or without an active (registered and main) identity. When the
@@ -2002,6 +2013,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 shieldedBalances.recordSyncStartFailure(error.localizedDescription)
                 Self.logger.error("Shielded sync start failed: \(error)")
             }
+            logUnsettledSpendsOncePerProcess(walletId: resolvedWallet.walletId)
         }
 
 #if DASHPAY

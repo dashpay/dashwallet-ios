@@ -197,7 +197,7 @@ final class InternalTransferRunner: ObservableObject {
         current == dismissed
     }
 
-    private let coordinator = ShieldedTransferCoordinator()
+    private let coordinator: ShieldedTransferCoordinator
     private let withdrawExecutor = IdentityWithdrawViewModel()
     private let authorizer = DWIdentityAuthorizer()
     private var cancellables = Set<AnyCancellable>()
@@ -207,7 +207,21 @@ final class InternalTransferRunner: ObservableObject {
     private var isAwaitingAuthorization = false
     private var isCoreDrainRecovery = false
 
-    private init() {
+    /// Private: one transfer at a time holds only while every Internal Transfer route and the Identity Shielded
+    /// review go through `shared` (ADR-0109), whose coordinator also sends the review (`sendReviewedPlan(_:)`).
+    private convenience init() {
+        self.init(coordinator: ShieldedTransferCoordinator())
+    }
+
+    #if DEBUG
+    /// A runner over a test's coordinator. Not compiled into a release build.
+    static func makeForTesting(coordinator: ShieldedTransferCoordinator) -> InternalTransferRunner {
+        InternalTransferRunner(coordinator: coordinator)
+    }
+    #endif
+
+    private init(coordinator: ShieldedTransferCoordinator) {
+        self.coordinator = coordinator
         coordinator.$phase
             .sink { [weak self] routePhase in
                 self?.apply(routePhase)
@@ -462,10 +476,12 @@ final class InternalTransferRunner: ObservableObject {
         case .shieldedToCore:
             await coordinator.performWithdraw(
                 amountCredits: request.creditsAmount,
+                sourceAccount: 0,
                 sweepAll: request.isFullShieldedSweep)
         case .shieldedToPlatform:
             await coordinator.performUnshield(
                 amountCredits: request.creditsAmount,
+                sourceAccount: 0,
                 sweepAll: request.isFullShieldedSweep)
         case .coreToPlatform:
             // Fee-on-top: the recipient is credited the typed amount and the
@@ -631,5 +647,22 @@ final class InternalTransferRunner: ObservableObject {
         platformShieldCapacityChange = PlatformShieldCapacityChange(
             maxShieldableCredits: maxShieldableCredits,
             submittedAmountWasMax: request.platformShieldAmountWasMax)
+    }
+}
+
+// MARK: - Identity Shielded review
+
+extension InternalTransferRunner {
+    /// Sends a reviewed Identity Shielded plan through the runner's coordinator, so one transfer at a time
+    /// holds across every Internal Transfer route (ADR-0109). Refused while a route transfer runs or waits
+    /// for its PIN; holds that same door while the review is checked and sent, so no route starts meanwhile.
+    func sendReviewedPlan(_ review: IdentityShieldedReview) async -> IdentityShieldedSendOutcome {
+        guard phase != .inFlight, !isAwaitingAuthorization else {
+            DWLogger.log("Identity shielded send \(IdentityShieldedLog.source(review.sourceAccount)): refused, busy")
+            return .busy
+        }
+        isAwaitingAuthorization = true
+        defer { isAwaitingAuthorization = false }
+        return await coordinator.sendReviewedPlan(review)
     }
 }
