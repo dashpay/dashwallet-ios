@@ -359118,6 +359118,9 @@
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
     },
+    "Nothing was sent: your Identity Shielded balance is updating. Try again in a few minutes." : {
+      "comment" : "Identity Shielded review: the source account waits for a sync"
+    },
     "Nothing was sent: your Shielded balance is updating. Try again in a few minutes." : {
       "comment" : "A shielded spend refused before sending: the balance waits for a sync"
     },
@@ -712813,6 +712816,12 @@
           }
         }
       }
+    },
+    "Your Identity Shielded balance is still loading. Nothing was sent. Try again in a moment." : {
+      "comment" : "Identity Shielded review: the source account's hold is not read yet"
+    },
+    "Your Identity Shielded balance is updating. This can take a few minutes." : {
+      "comment" : "Internal Transfer: the identity's shielded balance waits for a sync, Shielded is not held"
     },
     "Your identity's balance is too low for this connection. Top up, then ask the app for a new code." : {
       "comment" : "DashConnect approve sheet: Platform refused the approval for the identity's balance",

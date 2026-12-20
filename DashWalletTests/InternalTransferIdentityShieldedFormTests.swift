@@ -1,6 +1,7 @@
 @testable import dashpay
 import Foundation
 import SwiftDashSDK
+import Combine
 import XCTest
 
 /// The Internal Transfer form between Shielded and Identity Shielded is driven by the planner
@@ -486,6 +487,7 @@ final class IdentityShieldedFormTests: XCTestCase {
     // MARK: The pair held on either side (T76, AC-06, AC-10, AC-17)
 
     private let updatingText = "Your Shielded balance is updating. This can take a few minutes."
+    private let identityUpdatingText = "Your Identity Shielded balance is updating. This can take a few minutes."
     private let confirmingText = "A transfer is still confirming. Don't resend it."
     private var identityAccount: UInt32 { IdentityShieldedAccountStore.accountBase + scope.identityIndex }
 
@@ -540,7 +542,7 @@ final class IdentityShieldedFormTests: XCTestCase {
         store.setHeld(true)
 
         XCTAssertEqual(model.identityShieldedHelpText, "Syncing")
-        await assertHeld(model, calls, banner: updatingText)
+        await assertHeld(model, calls, banner: identityUpdatingText)
     }
 
     func testAHeldIdentityShieldedSourceKeepsTheAmountAndPlansNothing() async {
@@ -559,7 +561,7 @@ final class IdentityShieldedFormTests: XCTestCase {
         model.applyShieldedHolds(hold(identityAccount))
         store.setHeld(true)
 
-        await assertHeld(model, calls, banner: updatingText)
+        await assertHeld(model, calls, banner: identityUpdatingText)
     }
 
     func testAPendingTransferHoldsThePairAndSaysItIsStillConfirming() async {
@@ -785,6 +787,35 @@ final class IdentityShieldedFormTests: XCTestCase {
     }
 
     // Continue is enabled exactly when the review can be built.
+    func testAnAmountTypedWhileShieldedIsUnreadIsPlannedWhenTheSameBalanceComesBack() async {
+        let calls = Calls()
+        let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
+        model.applyShieldedBalanceState(.unavailable)
+        model.amountText = "0.01"
+        XCTAssertFalse(model.canContinue)
+
+        model.applyShieldedBalanceState(.refreshed(balance))
+
+        await waitUntil { model.canContinue }
+        XCTAssertEqual(calls.amounts.last, .exact(credits(ofDash: "0.01")))
+    }
+
+    func testChoosingThePairEndsARouteHandOffSoItsAmountIsNotGivenBackHere() async {
+        let settlement = PassthroughSubject<InternalTransferRunner.Settlement?, Never>()
+        let model = InternalTransferViewModel.makeForPreview(
+            shieldedCredits: balance, identityShieldedStore: await store(balance: balance),
+            identityShieldedPlanner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)))
+        model.amountText = "0.3"
+        model.transferWasHandedOff(settlement: settlement.eraseToAnyPublisher())
+        model.keepFormAfterHandOff()
+        XCTAssertEqual(model.amountText, "0")
+
+        model.selectStandaloneDestination(.identityShielded)
+        settlement.send(.sentNothing)
+
+        XCTAssertEqual(model.amountText, "0", "the route's amount was typed for another entry")
+    }
+
     func testAShieldedBalanceGoingUnavailableAfterAFitDisablesContinueAndBuildsNoReview() async {
         let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)))
         model.amountText = "0.01"
@@ -1044,6 +1075,13 @@ final class IdentityShieldedFormTests: XCTestCase {
             let asked = calls.amounts.count
             XCTAssertEqual(ended.model.identityShieldedReviewEnded(ended.review, closes: ended.closes), .leaves(notice))
             XCTAssertEqual(calls.amounts.count, asked)
+            switch notice {
+            case .done, .stillConfirming:
+                XCTAssertEqual(ended.model.amountText, "0", "a kept form never offers an amount that may have moved")
+                XCTAssertFalse(ended.model.canContinue)
+            case .failed, .busy:
+                XCTAssertEqual(ended.model.amountText, "0.01", "nothing was sent: the amount stays for a retry")
+            }
         }
     }
 

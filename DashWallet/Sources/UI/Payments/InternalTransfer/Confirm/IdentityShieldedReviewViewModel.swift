@@ -174,7 +174,7 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
             return close(with: .busy)
         case .refused(let refusal):
             // Nothing was sent and the review is still valid: it stays, saying why, to be confirmed again.
-            refusalText = refusal.errorDescription
+            refusalText = Self.refusalText(refusal, sourceIsIdentity: direction == .identityToShielded)
             return false
         case .staleScope:
             // The wallet, network or main identity changed: a plan of the old scope is never shown again.
@@ -184,6 +184,24 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
             return true
         case .planChanged:
             return await showFreshReview()
+        }
+    }
+
+    /// The refusal names the balance it is about: an Identity Shielded source is never called Shielded. A pending
+    /// transfer's text names no balance.
+    static func refusalText(_ refusal: ShieldedSpendRefusal, sourceIsIdentity: Bool) -> String? {
+        guard sourceIsIdentity else { return refusal.errorDescription }
+        switch refusal {
+        case .held(.pending):
+            return refusal.errorDescription
+        case .held(.awaitingScan):
+            return String(
+                localized: "Nothing was sent: your Identity Shielded balance is updating. Try again in a few minutes.",
+                comment: "Identity Shielded review: the source account waits for a sync")
+        case .balanceNotRead:
+            return String(
+                localized: "Your Identity Shielded balance is still loading. Nothing was sent. Try again in a moment.",
+                comment: "Identity Shielded review: the source account's hold is not read yet")
         }
     }
 
