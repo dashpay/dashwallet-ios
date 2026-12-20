@@ -769,8 +769,23 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// The last Shielded balance read, kept across an unavailable spell.
     private var lastKnownShieldedCredits: UInt64?
-    /// The last Identity Shielded balance the form planned against, while it is the source.
-    private var lastIdentityShieldedCredits: UInt64?
+    /// The identity and balance the form last planned against while Identity Shielded is the source.
+    private struct IdentityShieldedPlanBasis: Equatable {
+        let scope: IdentityShieldedScope?
+        let credits: UInt64
+    }
+    private var lastIdentityShieldedBasis: IdentityShieldedPlanBasis?
+
+    /// The planner holds a plan, a refusal or a running request: a cleared or failed planner plans again.
+    private var isIdentityShieldedPlanCurrent: Bool {
+        switch identityShieldedPlanner.state {
+        case .planning, .result(.fits), .result(.refusedMissing), .result(.refusedEmptySource),
+             .result(.refusedAboveOneTransfer), .result(.refusedUnmovableRemainder):
+            return true
+        case .idle, .result(.failed):
+            return false
+        }
+    }
 
     /// Applies the sync owner's published hold read; internal so the form tests drive it.
     func applyShieldedHolds(_ holds: ShieldedHoldState) {
@@ -834,14 +849,15 @@ final class InternalTransferViewModel: ObservableObject {
                 if self.isIdentityShieldedHeld { return }
                 switch (side, state) {
                 case (.source, .syncing), (.source, .unknown), (.source, .unresolved), (.source, .noIdentity):
-                    self.lastIdentityShieldedCredits = nil
+                    self.lastIdentityShieldedBasis = nil
                     // Once the store holds the new value, so the amount's plan reads it.
                     Task { @MainActor [weak self] in self?.amountText = "0" }
                 case (.source, .available(let credits)):
-                    // The identity's free notes changed: planned again once the store holds the new value. A pass
-                    // end that read the same balance changes nothing.
-                    guard credits != self.lastIdentityShieldedCredits else { break }
-                    self.lastIdentityShieldedCredits = credits
+                    // Planned again once the store holds the new value, unless the plan on screen (or its refusal,
+                    // or the request running) is already one of this identity's same balance.
+                    let basis = IdentityShieldedPlanBasis(scope: self.identityShieldedStore.scope, credits: credits)
+                    if basis == self.lastIdentityShieldedBasis, self.isIdentityShieldedPlanCurrent { break }
+                    self.lastIdentityShieldedBasis = basis
                     Task { @MainActor [weak self] in self?.sourceFreeNotesChanged() }
                 case (.destination, .syncing), (.destination, .unknown), (.destination, .unresolved),
                      (.destination, .noIdentity), (.destination, .available):
@@ -3109,9 +3125,9 @@ final class InternalTransferViewModel: ObservableObject {
         identityShieldedRequestedAmount = nil
         // The balance the pair is planned against from now: a pass end that reads it again changes nothing.
         if identityShieldedSide == .source, case .available(let credits) = identityShieldedStore.state {
-            lastIdentityShieldedCredits = credits
+            lastIdentityShieldedBasis = IdentityShieldedPlanBasis(scope: identityShieldedStore.scope, credits: credits)
         } else {
-            lastIdentityShieldedCredits = nil
+            lastIdentityShieldedBasis = nil
         }
         identityShieldedMaxToken += 1
         if identityShieldedSide == nil {
