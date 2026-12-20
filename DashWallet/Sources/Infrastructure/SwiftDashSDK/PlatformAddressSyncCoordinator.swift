@@ -364,7 +364,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             managers: (bound: walletManager, host: SwiftDashSDKHost.shared.manager), walletId: walletId,
             network: runningNetwork,
             isSelected: { [weak self] in self?.isSelectedWalletScope(walletId: $0, network: $1) ?? false },
-            candidates: { DWCurrentUserIdentityInfo.shared.identityShieldedCandidates() })
+            candidates: { [modelContainer] walletId, network in
+                modelContainer.flatMap {
+                    DWCurrentUserIdentityInfo.shared.identityShieldedCandidates(
+                        walletId: walletId, network: network, container: $0)
+                }
+            })
     }
 
     /// The scope's inputs, or `nil` without a bound manager, wallet or running network, for a wallet that is not
@@ -372,11 +377,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     static func identityShieldedScopeInputs(
         managers: (bound: AnyObject?, host: AnyObject?), walletId: Data?, network: Network?,
         isSelected: (Data, Network) -> Bool,
-        candidates: () -> [IdentityShieldedIdentityCandidate]?
+        candidates: (_ walletId: Data, _ network: Network) -> [IdentityShieldedIdentityCandidate]?
     ) -> IdentityShieldedScopeInputs? {
         guard let manager = managers.bound, let walletId, let network, isSelected(walletId, network),
               managers.host === manager,
-              let candidates = candidates() else { return nil }
+              let candidates = candidates(walletId, network) else { return nil }
         return IdentityShieldedScopeInputs(
             walletId: walletId, network: IdentityShieldedScope.networkKey(network),
             managerInstance: ObjectIdentifier(manager), candidates: candidates)

@@ -8,6 +8,8 @@ final class IdentityShieldedAccountTests: XCTestCase {
     private final class ManagerToken {}
 
     private struct FakeFailure: Error {}
+    /// A read error a fresh read would not hit (a crossed bind, a busy store lock).
+    private struct TransientFailure: Error {}
 
     @MainActor
     private final class FakeSDK: IdentityShieldedSDKCalling {
@@ -49,6 +51,8 @@ final class IdentityShieldedAccountTests: XCTestCase {
             scanned = bound
         }
 
+        func isTransientReadError(_ error: Error) -> Bool { error is TransientFailure }
+
         func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading {
             readCalls.append(scope)
             if let scanAmount {
@@ -83,6 +87,161 @@ final class IdentityShieldedAccountTests: XCTestCase {
 
     private func makeStore(_ sdk: FakeSDK) -> IdentityShieldedAccountStore {
         IdentityShieldedAccountStore(sdk: sdk)
+    }
+
+    /// Lets queued main-actor work run.
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    private func waitForHeldRead(_ sdk: FakeSDK) async {
+        for _ in 0..<200 where !sdk.readIsHeld { await Task.yield() }
+        XCTAssertTrue(sdk.readIsHeld)
+    }
+
+    // MARK: Pass-end reads: transient errors, order, one in flight (Fable, 2026-12-20)
+
+    func testATransientReadErrorIsReadAgainAndNeverShowsUnknown() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(1)), .failure(TransientFailure()),
+                           .failure(TransientFailure()), .success(.scannedThisSession(5))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        var states: [IdentityShieldedState] = []
+        let sink = store.$state.dropFirst().sink { states.append($0) }
+        await store.syncPassFinished()
+        sink.cancel()
+        XCTAssertEqual(store.state, .available(5))
+        XCTAssertFalse(states.contains(.unknown), "a transient error is never published")
+        XCTAssertEqual(sdk.readCalls.count, 4)
+    }
+
+    func testATransientErrorOnEveryReadShowsUnknownAfterThreeReads() async {
+        let sdk = FakeSDK()
+        sdk.readResults = Array(repeating: .failure(TransientFailure()), count: 4)
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .unknown)
+        XCTAssertEqual(sdk.readCalls.count, 3)
+    }
+
+    func testACancelledReadKeepsTheState() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(1)), .failure(CancellationError())]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .available(1))
+        XCTAssertEqual(sdk.readCalls.count, 2)
+    }
+
+    func testAFinalReadErrorShowsUnknownWithoutReadingAgain() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.failure(FakeFailure()), .success(.scannedThisSession(5))]
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.syncPassFinished()
+        XCTAssertEqual(store.state, .unknown)
+        XCTAssertEqual(sdk.readCalls.count, 1)
+    }
+
+    func testOverlappingPassEndsPrepareOnce() async {
+        let sdk = FakeSDK()
+        sdk.prepareError = FakeFailure()
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        await store.preparation()
+        sdk.prepareError = nil
+        sdk.holdPreparationOf = scopeA
+        let first = Task { await store.syncPassFinished() }
+        for _ in 0..<200 where !sdk.preparationIsHeld { await Task.yield() }
+        let second = Task { await store.syncPassFinished() }
+        await settle()
+        XCTAssertEqual(sdk.prepareCalls.count, 2, "the early preparation and one pass-end preparation")
+        sdk.releaseHeldPreparation()
+        await first.value
+        await second.value
+        XCTAssertEqual(sdk.prepareCalls.count, 2)
+    }
+
+    func testPassEndsDuringAReadAreReadOnceMoreInOrder() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.noHistory), .success(.scannedThisSession(9))]
+        sdk.holdReads = true
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        let first = Task { await store.syncPassFinished() }
+        await waitForHeldRead(sdk)
+        let later = (0..<3).map { _ in Task { await store.syncPassFinished() } }
+        await settle()
+        sdk.releaseHeldRead()
+        await waitForHeldRead(sdk)
+        sdk.releaseHeldRead()
+        await first.value
+        for task in later { await task.value }
+        XCTAssertEqual(store.state, .available(9), "the later read is published last")
+        XCTAssertEqual(sdk.readCalls.count, 2, "three pass ends during one read make one more read")
+    }
+
+    func testAScopeThatLeavesAndComesBackDropsTheOldRead() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(5))]
+        sdk.holdReads = true
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        let pass = Task { await store.syncPassFinished() }
+        await waitForHeldRead(sdk)
+        store.setScope(nil)
+        store.setScope(scopeA)
+        sdk.holdReads = false
+        sdk.releaseHeldRead()
+        await pass.value
+        XCTAssertEqual(store.state, .syncing, "the old session's read is not this session's")
+    }
+
+    func testAScopeThatLeavesAndComesBackAsksForOnePass() async {
+        let sdk = FakeSDK()
+        let store = makeStore(sdk)
+        var requests = 0
+        store.passRequest = { requests += 1 }
+        store.setScope(scopeA)
+        store.setScope(nil)
+        store.setScope(scopeA)
+        await store.preparation()
+        await settle()
+        XCTAssertEqual(requests, 1)
+    }
+
+    func testAReadOnceMoreAfterAScopeChangeReadsTheNewScope() async {
+        let sdk = FakeSDK()
+        sdk.readResults = [.success(.scannedThisSession(5)), .success(.scannedThisSession(7))]
+        sdk.holdReads = true
+        let store = makeStore(sdk)
+        store.setScope(scopeA)
+        let first = Task { await store.syncPassFinished() }
+        await waitForHeldRead(sdk)
+        store.setScope(scopeB)
+        await store.preparation()
+        let second = Task { await store.syncPassFinished() }
+        await settle()
+        sdk.holdReads = false
+        sdk.releaseHeldRead()
+        await first.value
+        await second.value
+        XCTAssertEqual(sdk.readCalls.last, scopeB)
+        XCTAssertEqual(store.state, .available(7))
+    }
+
+    func testOnlyACrossedBindOrABusyStoreIsATransientReadError() {
+        let calls = SwiftDashSDKIdentityShieldedCalls(manager: { nil }, resolver: MnemonicResolver())
+        XCTAssertTrue(calls.isTransientReadError(ShieldedLocalBalanceReadError.bindingChanged))
+        XCTAssertTrue(calls.isTransientReadError(PlatformWalletError.walletOperation("busy")))
+        XCTAssertFalse(calls.isTransientReadError(CancellationError()))
+        XCTAssertFalse(calls.isTransientReadError(SwiftDashSDKIdentityShieldedCalls.CallError.managerChanged))
+        XCTAssertFalse(calls.isTransientReadError(FakeFailure()))
     }
 
     func testInitialStateIsNoIdentity() {
@@ -777,7 +936,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         ) -> PlatformAddressSyncCoordinator.IdentityShieldedScopeInputs? {
             PlatformAddressSyncCoordinator.identityShieldedScopeInputs(
                 managers: (bound: manager, host: host), walletId: walletId, network: network,
-                isSelected: { _, _ in selected }, candidates: { candidates })
+                isSelected: { _, _ in selected }, candidates: { _, _ in candidates })
         }
         let all = read()
         XCTAssertEqual(all?.walletId, walletId)
@@ -790,6 +949,12 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertNil(read(network: nil), "no running network")
         XCTAssertNil(read(selected: false), "not the selected wallet on that network")
         XCTAssertNil(read(candidates: nil), "the wallet's identities cannot be read")
+        var asked: (Data, Network)?
+        _ = PlatformAddressSyncCoordinator.identityShieldedScopeInputs(
+            managers: (bound: bound, host: bound), walletId: walletId, network: .testnet,
+            isSelected: { _, _ in true }, candidates: { asked = ($0, $1); return candidates })
+        XCTAssertEqual(asked?.0, walletId, "the candidates are the scope's own wallet's")
+        XCTAssertEqual(asked?.1, .testnet)
     }
 
     // MARK: - Sync passes reach the identity's read

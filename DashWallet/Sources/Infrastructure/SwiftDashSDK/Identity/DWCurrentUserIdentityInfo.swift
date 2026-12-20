@@ -118,12 +118,11 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// The open wallet's identities as the Identity Shielded scope sees them:
     /// `isMain` comes from the same resolution as the snapshot, and
     /// `isRegistered` is false only for the identity a running registration is
-    /// creating. Nil when the host has no wallet or container, or when the
-    /// wallet's persisted row cannot be read.
-    func identityShieldedCandidates() -> [IdentityShieldedIdentityCandidate]? {
-        guard let wallet = SwiftDashSDKHost.shared.wallet,
-              let container = SwiftDashSDKHost.shared.modelContainer else { return nil }
-        let walletId = wallet.walletId
+    /// creating on that wallet and network. Read only for the given wallet and network, the scope's own; nil
+    /// when the wallet's persisted row cannot be read.
+    func identityShieldedCandidates(
+        walletId: Data, network: Network, container: ModelContainer
+    ) -> [IdentityShieldedIdentityCandidate]? {
         var walletDescriptor = FetchDescriptor<PersistentWallet>(
             predicate: #Predicate { $0.walletId == walletId }
         )
@@ -133,9 +132,7 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         let mainId = Self.resolveMainIdentityId(
             identities: identities.map { ($0.identityId, $0.identityIndex) },
             mainPick: Self.mainIdentityId(walletId: walletId), pinnedIndex: Self.pinnedIdentityIndex)
-        let creating = SwiftDashSDKHost.shared.runningNetwork.flatMap {
-            DWIdentityRegistrationCoordinator.shared.creatingIdentityIndex(walletId: walletId, network: $0)
-        }
+        let creating = DWIdentityRegistrationCoordinator.shared.creatingIdentityIndex(walletId: walletId, network: network)
         return Self.identityShieldedCandidates(
             identities: identities.map { ($0.identityId, $0.identityIndex) }, mainId: mainId,
             creatingIdentityIndex: creating)

@@ -68,6 +68,8 @@ enum IdentityShieldedBalanceReading: Equatable {
 protocol IdentityShieldedSDKCalling: AnyObject {
     func prepare(scope: IdentityShieldedScope) async throws
     func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading
+    /// Whether a read error is one a fresh read would not hit: the read is retried, not published as failed.
+    func isTransientReadError(_ error: Error) -> Bool
 }
 
 @MainActor
@@ -86,6 +88,12 @@ final class IdentityShieldedAccountStore: ObservableObject {
     private var preparedScope: IdentityShieldedScope?
     /// The preparation started when the scope was set; a pass end waits for it before preparing again.
     private var preparationTask: Task<Void, Never>?
+    /// Bumped by every scope change: a result started under another epoch is dropped, also when the scope went
+    /// away and came back equal.
+    private var scopeEpoch: UInt64 = 0
+    /// The one pass-end read in flight, and whether a pass ended while it ran (it then reads once more).
+    private var readTask: Task<Void, Never>?
+    private var readRequested = false
 
     /// Asks the sync owner for a shielded sync pass; called once per scope, after its account is prepared, so a
     /// pass that starts after the identity became known scans it.
@@ -100,11 +108,13 @@ final class IdentityShieldedAccountStore: ObservableObject {
     func setScope(_ newScope: IdentityShieldedScope?) {
         guard newScope != scope else { return }
         scope = newScope
+        scopeEpoch &+= 1
         preparedScope = nil
         state = newScope == nil ? .noIdentity : .syncing
         preparationTask?.cancel()
         preparationTask = nil
         guard let newScope else { return }
+        let epoch = scopeEpoch
         preparationTask = Task { [weak self, sdk] in
             do {
                 try await sdk.prepare(scope: newScope)
@@ -112,7 +122,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
                 Self.logFailure("prepare", reason: AppLogMessage.errorSummary(error))
                 return
             }
-            guard let self, self.scope == newScope else { return }
+            guard let self, self.scopeEpoch == epoch else { return }
             self.preparedScope = newScope
             self.passRequest?()
         }
@@ -123,45 +133,76 @@ final class IdentityShieldedAccountStore: ObservableObject {
         await preparationTask?.value
     }
 
-    /// Without a scope does nothing. Waits for the running preparation. A scope that changes at any
-    /// point in the pass ends it with nothing published. Prepares the account if it is not prepared yet
-    /// (a failed preparation turns the card Unknown and reads nothing), then reads its balance: Available
-    /// when scanned this session, Syncing when restored or without history, Unknown when the read fails,
-    /// the account is missing or the wallet is unbound.
+    /// Without a scope does nothing. One pass-end read runs at a time: a pass that ends while one runs makes it
+    /// read once more when it is done, so results are published in read order. Returns when the read that
+    /// covers this pass is done.
     func syncPassFinished() async {
+        guard scope != nil else { return }
+        if let running = readTask {
+            readRequested = true
+            await running.value
+            return
+        }
+        let task = Task { [weak self] in
+            repeat {
+                self?.readRequested = false
+                await self?.readOnce()
+            } while self?.readRequested == true
+            self?.readTask = nil
+        }
+        readTask = task
+        await task.value
+    }
+
+    /// Waits for the running preparation. A scope change at any point ends the read with nothing published.
+    /// Prepares the account if it is not prepared yet (a failed preparation turns the card Unknown and reads
+    /// nothing), then reads its balance: Available when scanned this session, Syncing when restored or without
+    /// history, Unknown when the read fails, the account is missing or the wallet is unbound. A transient error
+    /// is read again (up to two more reads) and is published as Unknown only when every read hit one; a
+    /// cancelled read publishes nothing.
+    private func readOnce() async {
         guard let passScope = scope else { return }
+        let epoch = scopeEpoch
         await preparation()
-        guard scope == passScope else { return }
+        guard scopeEpoch == epoch else { return }
         if preparedScope != passScope {
             do {
                 try await sdk.prepare(scope: passScope)
             } catch {
                 Self.logFailure("prepare", reason: AppLogMessage.errorSummary(error))
-                publish(.unknown, for: passScope)
+                publish(.unknown, epoch: epoch)
                 return
             }
-            guard scope == passScope else { return }
+            guard scopeEpoch == epoch else { return }
             preparedScope = passScope
         }
         let reading: IdentityShieldedBalanceReading
         do {
-            reading = try await sdk.readBalance(scope: passScope)
+            reading = try await ShieldedBalanceController.readLocalSnapshot(
+                load: { [sdk] in
+                    guard self.scopeEpoch == epoch else { throw CancellationError() }
+                    return try await sdk.readBalance(scope: passScope)
+                },
+                // Retries a bind that crossed the read and a busy store lock alike: both mean a fresh read is safe.
+                isBindingChange: { [sdk] in sdk.isTransientReadError($0) })
+        } catch is CancellationError {
+            return
         } catch {
             Self.logFailure("balance read", reason: AppLogMessage.errorSummary(error))
-            publish(.unknown, for: passScope)
+            publish(.unknown, epoch: epoch)
             return
         }
         switch reading {
-        case .scannedThisSession(let amount): publish(.available(amount), for: passScope)
+        case .scannedThisSession(let amount): publish(.available(amount), epoch: epoch)
         // Bound but not scanned yet is not read yet in this session (AC-02);
         // a missing account or an unbound wallet is a failed read.
-        case .restored, .noHistory: publish(.syncing, for: passScope)
+        case .restored, .noHistory: publish(.syncing, epoch: epoch)
         case .accountMissing:
             Self.logFailure("balance read", reason: "account missing")
-            publish(.unknown, for: passScope)
+            publish(.unknown, epoch: epoch)
         case .unbound:
             Self.logFailure("balance read", reason: "unbound")
-            publish(.unknown, for: passScope)
+            publish(.unknown, epoch: epoch)
         }
     }
 
@@ -172,8 +213,8 @@ final class IdentityShieldedAccountStore: ObservableObject {
         DWLogger.log("IDENTITY-SHIELDED \(step) failed reason=\(reason)")
     }
 
-    private func publish(_ newState: IdentityShieldedState, for readScope: IdentityShieldedScope) {
-        guard scope == readScope else { return }
+    private func publish(_ newState: IdentityShieldedState, epoch: UInt64) {
+        guard scopeEpoch == epoch else { return }
         state = newState
     }
 }
@@ -234,6 +275,14 @@ final class SwiftDashSDKIdentityShieldedCalls: IdentityShieldedSDKCalling {
             case .scannedThisSession: return .scannedThisSession(account.spendableCredits)
             }
         }
+    }
+
+    /// A bind that crossed the read's delivery, or the store lock held past the read's budget (the FFI reports
+    /// it as a wallet operation error with no type of its own): a fresh read is safe. Everything else is final.
+    func isTransientReadError(_ error: Error) -> Bool {
+        if let error = error as? ShieldedLocalBalanceReadError, error == .bindingChanged { return true }
+        if let error = error as? PlatformWalletError, case .walletOperation = error { return true }
+        return false
     }
 
     private func currentManager(for scope: IdentityShieldedScope) throws -> PlatformWalletManager {
