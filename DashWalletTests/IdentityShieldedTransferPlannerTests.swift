@@ -196,6 +196,17 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         XCTAssertEqual(result, .failed, "a store, binding or planning failure is not a missing balance")
     }
 
+    // The smallest fee is a floor: notes that each add their own action's fee can fall short where it does not.
+    func testARefusedPlanOverNotesWhoseBestPayoutFallsShortIsRefusedWithTheMissingAmount() async {
+        let sweep = plan(amount: 3_000, input: 6_000, notes: 6)
+        let planner = planner(notes: Array(repeating: 1_000, count: 6)) { amount in
+            if case .sweepAll = amount { return sweep }
+            throw PlatformWalletError.walletOperation("raw")
+        }
+        let result = await run(planner, balance: 6_000, .exact(5_000))
+        XCTAssertEqual(result, .refusedMissing(2_000))
+    }
+
     func testARefusedPlanWithoutTheSmallestFeeIsAFailure() async {
         let planner = planner(smallestFee: .some(nil)) { _ in throw PlatformWalletError.walletOperation("raw") }
         let result = await run(planner, balance: 1_000, .exact(5_000))

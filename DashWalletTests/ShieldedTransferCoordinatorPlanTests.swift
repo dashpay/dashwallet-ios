@@ -193,6 +193,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
 
     // MARK: - Order and the happy path
 
+
     // Nothing can be sent without a running wallet: refused before the PIN, and the review stays confirmable.
     func testWithoutARunningWalletTheSendIsRefusedBeforeThePINAndTheReviewStaysConfirmable() async throws {
         let f = try makeFixture(runningWallet: false)
@@ -264,7 +265,8 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
 
     // MARK: - AC-09: a changed scope or plan sends nothing
 
-    func testScopeChangedSinceReviewIsStaleScopeAfterAuthAndSendsNothing() async throws {
+    // Known before the PIN: no PIN is asked for a send that cannot happen.
+    func testScopeChangedSinceReviewIsStaleScopeBeforeAuthAndSendsNothing() async throws {
         let changes: [(name: String, scope: IdentityShieldedScope?)] = [
             ("another identity", makeScope(identity: 2, index: 2)),
             ("another network", makeScope(identity: 1, index: 1, network: "mainnet")),
@@ -278,7 +280,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
             let outcome = await f.coordinator.sendReviewedPlan(review)
 
             XCTAssertEqual(outcome, .staleScope, change.name)
-            XCTAssertEqual(f.sdk.events, [.auth], "\(change.name): checked, then nothing sent, no address read")
+            XCTAssertEqual(f.sdk.events, [], "\(change.name): no PIN, nothing sent, no address read")
             XCTAssertEqual(f.coordinator.phase, .idle, change.name)
         }
     }

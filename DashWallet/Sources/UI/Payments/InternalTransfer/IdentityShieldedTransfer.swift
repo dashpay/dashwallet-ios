@@ -266,8 +266,10 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
 
     /// The SDK refused the exact plan with `walletOperation`, which it also raises for a store, binding or planning
     /// failure: the error proves no shortage. A shortage is taken only from the app's own read: no free credits
-    /// (`.refusedEmptySource`), or free credits short of the amount and the smallest transfer fee, which goes on to
-    /// `shortfallOutcome`. Credits or fee not read, or credits that cover both, are a failure. Each case is logged.
+    /// (`.refusedEmptySource`), free credits short of the amount and the smallest transfer fee, or free notes whose
+    /// best one-transfer payout (each note paying the fee it adds) is short of the amount; the last two go on to
+    /// `shortfallOutcome`. Credits or fee not read, or a read that covers the amount, are a failure. Each case is
+    /// logged.
     private func walletOperationOutcome(account: UInt32, requested: UInt64) async -> IdentityShieldedPlanOutcome {
         guard let credits = await spendableUnlessCancelled(account) else {
             return Self.failed(account, "plan refused, credits not read")
@@ -278,11 +280,25 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         }
         guard let fee = smallestFee() else { return Self.failed(account, "plan refused, fee estimate unavailable") }
         let (needed, overflow) = requested.addingReportingOverflow(fee)
-        guard overflow || needed > credits else {
+        guard overflow || needed > credits || notesFallShort(of: requested, account: account) == true else {
             return Self.failed(account, "plan refused, free credits cover the amount and its fee")
         }
         Self.logRefusal(account, "plan refused, free credits short of the amount and its fee")
         return await shortfallOutcome(account: account, requested: requested)
+    }
+
+    /// Whether the free notes cannot pay `requested` in one transfer: the best payout over them, with the fee of
+    /// each action count read, is below it. `nil` when the notes or a fee the planner asked for are not read.
+    private func notesFallShort(of requested: UInt64, account: UInt32) -> Bool? {
+        guard let notes = noteValues(account), !notes.isEmpty else { return nil }
+        var unreadFee = false
+        let best = ShieldedSweepPlanner.bestCandidate(noteValues: notes) { actions in
+            let fee = feeForActions(actions)
+            if fee == nil { unreadFee = true }
+            return fee
+        }
+        guard !unreadFee else { return nil }
+        return (best?.amountCredits ?? 0) < requested
     }
 
     private static func logRefusal(_ account: UInt32, _ reason: String) {
