@@ -290,12 +290,14 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         return await shortfallOutcome(account: account, requested: requested)
     }
 
-    /// Whether the free notes cannot pay `requested` in one transfer: the best payout over them, with the fee of
-    /// each action count read, is below it. `nil` when the notes or a fee the planner asked for are not read.
+    /// Whether the free notes cannot pay `requested` whatever the transfer limit: the best payout over all of them,
+    /// with the fee of each action count read, is below it. A payout the one-transfer limit alone keeps below the
+    /// amount is not a shortage (the SDK refuses that as too many notes). `nil` when the notes or a fee the planner
+    /// asked for are not read.
     private func notesFallShort(of requested: UInt64, account: UInt32) -> Bool? {
         guard let notes = noteValues(account), !notes.isEmpty else { return nil }
         var unreadFee = false
-        let best = ShieldedSweepPlanner.bestCandidate(noteValues: notes) { actions in
+        let best = ShieldedSweepPlanner.bestCandidate(noteValues: notes, maxActions: max(notes.count, 2)) { actions in
             let fee = feeForActions(actions)
             if fee == nil { unreadFee = true }
             return fee
