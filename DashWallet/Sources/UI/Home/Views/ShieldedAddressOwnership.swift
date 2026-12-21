@@ -185,7 +185,6 @@ final class ShieldedAddressOwnership {
         switch callError {
         case .managerChanged: return "manager changed"
         case .noManager: return "no manager"
-        case .restoreIncomplete: return nil
         }
     }
 }
