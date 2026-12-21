@@ -28,6 +28,34 @@ final class TransferPreviewExactAmountTests: XCTestCase {
         let route = InternalTransferViewModel.makeForPreview(source: .core, target: .platform)
         XCTAssertFalse(route.isTransferPreviewExact)
     }
+
+    // Every balance-route preflight (withdrawal, shield) runs only while its route is shown: the pair replaces it.
+    func testThePairStopsTheBalanceRoutesPreflights() {
+        let store = IdentityShieldedAccountStore(sdk: ExactPreviewSDK())
+        store.setScope(IdentityShieldedScope(
+            walletId: Data(repeating: 7, count: 32), network: "testnet", identityId: Data(repeating: 1, count: 32),
+            identityIndex: 0, managerInstance: ObjectIdentifier(store)))
+        let model = InternalTransferViewModel.makeForPreview(identityShieldedStore: store)
+        XCTAssertTrue(model.isBalanceRouteShown)
+        model.selectStandaloneDestination(.identityShielded)
+        XCTAssertFalse(model.isBalanceRouteShown, "route names the pair to return to, not the one on screen")
+        XCTAssertEqual(model.withdrawalMaxProbe, .idle)
+    }
+
+    // A fiat amount converts to a part of a duff: the exact preview shows the whole duffs sent, never rounded up.
+    func testThePairsPreviewShowsTheWholeDuffsItSends() throws {
+        let typed = try XCTUnwrap(Decimal(string: "0.000000019", locale: Locale(identifier: "en_US")))
+        let expected = (Decimal(1) / Decimal(100_000_000)).formattedDashAmountWithoutCurrencySymbol
+        XCTAssertEqual(InternalTransferViewModel.pairPreviewText(planCredits: nil, typed: typed), expected)
+        XCTAssertNotEqual(typed.formattedDashAmountWithoutCurrencySymbol, expected, "the old preview rounded up")
+    }
+
+    func testThePairsPreviewShowsTheFittedPlansAmount() {
+        let expected = (Decimal(1_250_000) / Decimal(100_000_000)).formattedDashAmountWithoutCurrencySymbol
+        XCTAssertEqual(
+            InternalTransferViewModel.pairPreviewText(planCredits: 1_250_000_000, typed: Decimal(string: "0.0125")!),
+            expected)
+    }
 }
 
 @MainActor
