@@ -359,8 +359,8 @@ final class ProfileShieldedAddressStore: ObservableObject {
     }
 
     /// Writes once and classifies the result: written; not sent for an error raised before anything was signed
-    /// (another write, the host no longer running the change's wallet, network or identity); a certain refusal
-    /// only for an error with a consensus code; every other error may have been applied (OD-37).
+    /// (another write, the host no longer running the change's wallet, network or identity); otherwise as
+    /// `classify` says (OD-37).
     private func writeOutcome(_ update: DashPayPaymentAddressUpdate, slot: ProfileWriteReservation,
                               profileExists: Bool) async -> ProfileShieldedAddressOutcome {
         do {
