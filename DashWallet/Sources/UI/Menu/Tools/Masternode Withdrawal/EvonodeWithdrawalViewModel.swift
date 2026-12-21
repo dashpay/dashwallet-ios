@@ -27,24 +27,39 @@ import UIKit
 /// it cannot stand behind. All of them happen before anything is sent. The SDK
 /// has no typed code for them, so they are told apart by their message.
 enum OwnerWithdrawalRefusal {
+    enum Reason: String {
+        /// Platform would pay another script than the one on record.
+        case payoutDiffers
+        /// There is no script to compare, or Platform has no usable payout key.
+        case payoutUnverifiable
+    }
+
     /// `nil` when `error` is not one of these refusals.
-    static func message(for error: Error) -> String? {
+    static func reason(for error: Error) -> Reason? {
         let detail = error.localizedDescription
         if detail.contains("Platform would pay a different script than the registered masternode payout") {
-            return String(
-                localized: "The payout address may have changed after registration, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update.",
-                comment: "Masternode withdrawal refused")
+            return .payoutDiffers
         }
         let unverifiable = [
             "cannot verify an owner withdrawal without a single registered payout script",
             "Platform has no usable payout key for this masternode",
         ]
-        if unverifiable.contains(where: detail.contains) {
+        return unverifiable.contains(where: detail.contains) ? .payoutUnverifiable : nil
+    }
+
+    static func message(for error: Error) -> String? {
+        switch reason(for: error) {
+        case .payoutDiffers:
+            return String(
+                localized: "The payout address may have changed after registration, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update.",
+                comment: "Masternode withdrawal refused")
+        case .payoutUnverifiable:
             return String(
                 localized: "This node's payout address couldn't be verified, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update.",
                 comment: "Masternode withdrawal refused")
+        case nil:
+            return nil
         }
-        return nil
     }
 }
 

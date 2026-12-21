@@ -206,6 +206,12 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
             && destinationOK
     }
 
+    /// A new form must not show the last one's failure: the signing key may
+    /// have changed since.
+    func clearWithdrawError() {
+        withdrawError = nil
+    }
+
     /// Authenticate, read the signing key from the vault, and submit the
     /// amount plus the Core fee (`WithdrawalCoreFee`), which Platform takes
     /// out of what it withdraws, so the destination receives the amount. The
@@ -240,6 +246,8 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
             claimableCredits = remaining
             return true
         } catch let error as PlatformWalletError {
+            let reason = OwnerWithdrawalRefusal.reason(for: error)?.rawValue ?? "other"
+            DWLogger.log("MASTERNODE :: tracked withdrawal failed, role \(role), reason \(reason)")
             if case .masternodeWithdrawalUnconfirmed = error {
                 // Ambiguous outcome: the nonce may be consumed. Drop the
                 // stale figure and re-read before any retry is possible.
@@ -486,6 +494,7 @@ struct TrackedMasternodeDetailScreen: View {
                 if let credits = viewModel.claimableCredits, credits > 0 {
                     if viewModel.withdrawalRole != nil {
                         Button {
+                            viewModel.clearWithdrawError()
                             showWithdrawSheet = true
                         } label: {
                             Label(String(localized: "Withdraw", comment: "Evonode withdrawal"), systemImage: "arrow.down.circle")
