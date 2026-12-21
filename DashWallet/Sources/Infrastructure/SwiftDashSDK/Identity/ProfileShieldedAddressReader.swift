@@ -385,3 +385,4 @@ final class SwiftDashSDKProfileShieldedAddressCalls: ProfileShieldedAddressCalls
     }
 }
 
+extension ProfileShieldedAddressReader: ProfileShieldedAddressStateReading {}

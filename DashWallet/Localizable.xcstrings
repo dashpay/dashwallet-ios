@@ -46159,6 +46159,9 @@
         }
       }
     },
+    "A profile change is being written. Save again when it has finished." : {
+      "comment" : "Profile shielded address"
+    },
     "A single wallet's recovery phrase cannot authorize deleting multiple different wallets." : {
       "localizations" : {
         "ar" : {
@@ -564137,6 +564140,9 @@
         }
       }
     },
+    "The wallet, the identity or the profile changed meanwhile. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
     "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it." : {
       "comment" : "SPV diagnostics",
       "localizations" : {
@@ -711502,6 +711508,9 @@
         }
       }
     },
+    "Your identity is not ready yet. Save again in a moment." : {
+      "comment" : "Edit Profile"
+    },
     "Your identity is ready. Finish registering a username using its existing credits." : {
       "comment" : "DashPay registration recovery",
       "localizations" : {
@@ -712027,6 +712036,9 @@
           }
         }
       }
+    },
+    "Your identity is still being registered. Save again when it is ready." : {
+      "comment" : "Edit Profile"
     },
     "Your identity needs %@ DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again." : {
       "comment" : "DashPay: existing identity top-up before a username",
