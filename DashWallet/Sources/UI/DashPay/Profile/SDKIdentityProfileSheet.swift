@@ -101,11 +101,13 @@ struct SDKIdentityProfileSheet: View {
                             .accessibilityIdentifier("finishUsernameRegistration")
                         }
                         namesSection
-                        if showsShieldedAddress {
-                            Divider()
-                            ProfileShieldedAddressSection(state: shieldedAddress.display,
-                                                          onAction: shieldedAddress.handle)
-                        }
+                    }
+                    // Shown for a known identity whether or not its names have loaded: the section reads and shows
+                    // its own state, «not ready» and «checking» included.
+                    if hasIdentity && showsShieldedAddress {
+                        Divider()
+                        ProfileShieldedAddressSection(state: shieldedAddress.display,
+                                                      onAction: shieldedAddress.handle)
                     }
                     // Edit Profile gated on hasIdentity: the editor's
                     // Save path resolves the identity via the SDK

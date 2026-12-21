@@ -115,6 +115,37 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sectionReader.reads, [scope()])
     }
 
+    func testAReadinessTickWaitsForARunningSaveOfTheScopesIdentityBeforeItReads() async {
+        let sut = await opened(.notReady)
+        saves.send([scope().identityId])
+        await settle()
+        readiness.send(())
+        await settle()
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        XCTAssertEqual(sectionReader.reads.count, 1, "the tick read through a running Edit Profile save")
+        saves.send([])
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, 2)
+    }
+
+    func testRepeatedCheckAgainWhileAReadRunsStartsNoSecondRead() async {
+        storeReader.results = [reading(.none)]
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(sut.display.actions, [.checkAgain])
+        let before = sectionReader.reads.count
+        sut.checkAgain()
+        sut.checkAgain()
+        sut.checkAgain()
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, before + 1)
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
     func testCheckAgainReadsAnew() async {
         let sut = await opened(.notKnown)
         XCTAssertEqual(sut.display.actions, [.checkAgain])
