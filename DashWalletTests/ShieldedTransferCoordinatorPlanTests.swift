@@ -548,6 +548,20 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         XCTAssertTrue(refused.allSatisfy { $0.contains("source=identityShielded") }, "\(refused)")
     }
 
+    // A failed read of the destination's address proves nothing about it: refused before the PIN, review not used up.
+    func testAFailedDestinationReadIsRefusedBeforeThePINAndTheReviewStaysConfirmable() async throws {
+        let f = try makeFixture()
+        f.sdk.addressError = PlatformWalletError.invalidHandle(rawPlatformText)
+        let review = makeReview(source: 0, digest: 6)
+        let outcome = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(outcome, .refused(.balanceNotRead))
+        XCTAssertEqual(f.auth.calls, 0)
+        f.sdk.addressError = nil
+        f.sdk.addresses = [0: mainAddress, identityAccount: mainAddress]
+        let again = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertNotEqual(again, .busy, "the review was used up by a failed read")
+    }
+
     func testAnUnavailableDestinationLineNamesTheError() async throws {
         let f = try makeFixture()
         f.sdk.addressError = PlatformWalletError.invalidHandle(rawPlatformText)

@@ -792,7 +792,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// The SDK and destination address a reviewed send goes through: the store's scope is still the review's
     /// (`.staleScope`), the host's live wallet, manager and network resolve (the wallet not running,
     /// `.refused(.balanceNotRead)`, which leaves the review confirmable) and match the review (`.staleScope`), and the
-    /// destination account has its default address (`.rejected`). Each refusal is logged.
+    /// destination account has its default address (`.rejected` when it has none; a failed read is
+    /// `.refused(.balanceNotRead)`, the review stays confirmable). Each refusal is logged.
     private func reviewedSendTarget(
         _ review: IdentityShieldedReview, line: String
     ) -> Result<(ShieldedSpendSDK, Data), ReviewedSendRefusal> {
@@ -824,8 +825,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
             return .success((environment.sdk, address))
         } catch {
+            // A failed read proves nothing about the destination: nothing was sent and the review stays confirmable.
             DWLogger.log("\(line) refused, destination unavailable: \(AppLogMessage.errorSummary(error))")
-            return .failure(ReviewedSendRefusal(outcome: .rejected))
+            return .failure(ReviewedSendRefusal(outcome: .refused(.balanceNotRead)))
         }
     }
 
@@ -834,7 +836,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `reviewedSendTarget` — the scope against the store (`.staleScope`), the host's live manager, wallet, running
     /// network and model container (`.refused(.balanceNotRead)` when one is missing, the review stays confirmable),
     /// their match with the review (`.staleScope`) and the destination's default address (`.rejected` when it is
-    /// missing or unreadable) — all before the PIN / biometric check (`.authCancelled`), and the target again after
+    /// missing, `.refused(.balanceNotRead)` when its read fails) — all before the PIN / biometric check (`.authCancelled`), and the target again after
     /// it, then the SDK's
     /// plan-bound transfer once: `.confirmed`; `.planChanged` when the notes moved (nothing sent); `.rejected`
     /// when the error proves nothing was sent; otherwise `.unknown`. Never retries. The send runs through the sync
