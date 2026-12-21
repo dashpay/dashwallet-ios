@@ -174,6 +174,44 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         XCTAssertEqual(result, fits(sweep, stays: .movable(1_400)), "two notes of 700 pay 1_000 and move 400")
     }
 
+    // A note that arrives between the Max plan and the reads after it: the notes are read again from a new plan.
+    func testNotesThatChangedDuringTheMaxPlanArePlannedAgain() async {
+        let stale = plan(amount: 59_000, input: 60_000, notes: 2)
+        // The stale plan leaves 2_000 by the balance, but the notes read after it leave 5_000.
+        let fresh = plan(amount: 64_000, input: 65_000, notes: 3)
+        let calls = CallLog()
+        let planner = planner(calls: calls, notes: [30_000, 30_000, 5_000]) { _ in
+            calls.amounts.count == 1 ? stale : fresh
+        }
+        let result = await run(planner, balance: 62_000, .sweepAll)
+        XCTAssertEqual(result, fits(fresh, stays: .none))
+        XCTAssertEqual(calls.amounts, [.sweepAll, .sweepAll])
+    }
+
+    // MARK: - walletOperation proves no shortage: only the app's own read does
+
+    func testARefusedPlanOverABalanceThatCoversTheAmountAndFeeIsAFailure() async {
+        let planner = planner { _ in throw PlatformWalletError.walletOperation("store failure") }
+        let result = await run(planner, balance: 100_000, .exact(5_000))
+        XCTAssertEqual(result, .failed, "a store, binding or planning failure is not a missing balance")
+    }
+
+    func testARefusedPlanWithoutTheSmallestFeeIsAFailure() async {
+        let planner = planner(smallestFee: .some(nil)) { _ in throw PlatformWalletError.walletOperation("raw") }
+        let result = await run(planner, balance: 1_000, .exact(5_000))
+        XCTAssertEqual(result, .failed)
+    }
+
+    func testARefusedPlanOverAReadShortBalanceIsRefusedWithTheMissingAmount() async {
+        let sweep = plan(amount: 2_000, input: 3_000)
+        let planner = planner { amount in
+            if case .sweepAll = amount { return sweep }
+            throw PlatformWalletError.walletOperation("raw")
+        }
+        let result = await run(planner, balance: 3_000, .exact(5_000))
+        XCTAssertEqual(result, .refusedMissing(3_000))
+    }
+
     func testNotesThatDoNotAddUpToTheRestLeaveTheEstimateToDecide() async {
         let sweep = plan(amount: 59_000, input: 60_000, notes: 2)
         let planner = planner(notes: [30_000, 30_000, 5_000]) { _ in sweep }
@@ -607,7 +645,9 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
             if case .exact = amount { throw PlatformWalletError.walletOperation("raw") }
             return self.plan(amount: 9_000, input: 10_000)
         }
-        _ = await run(covered, balance: 10_000, .exact(5_000))
+        _ = await run(covered, balance: 5_500, .exact(5_000))
+        // The exact plan is refused although the free credits cover the amount and its fee.
+        _ = await run(covered, balance: 100_000, .exact(5_000))
         // One credit more than the sweep fits.
         let probeFits = planner { amount in
             switch amount {
@@ -638,7 +678,7 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         DDLog.flushLog()
         DDLog.remove(capture)
         let reasons = [
-            "sweep carries the amount", "one credit more fits",
+            "sweep carries the amount", "plan refused, free credits cover the amount and its fee", "one credit more fits",
             "sweep refused: credits above the smallest fee", "sweep refused: no free credits",
             "sweep refused: fee estimate unavailable",
             "rest not judged: rest above the smallest fee", "rest not judged: fee estimate unavailable",

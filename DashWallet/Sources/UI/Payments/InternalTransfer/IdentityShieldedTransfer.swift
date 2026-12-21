@@ -247,7 +247,7 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
             let plan = try await planUnlessCancelled(account, .exact(requested))
             return .fits(plan: plan, amount: plan.amount, fee: plan.fee, total: plan.totalDebited, stays: .none)
         } catch PlatformWalletError.walletOperation {
-            return await shortfallOutcome(account: account, requested: requested)
+            return await walletOperationOutcome(account: account, requested: requested)
         } catch PlatformWalletError.shieldedSpendTooManyNotes {
             // The balance covers the amount; one transfer cannot carry it.
             switch await sweep(account: account) {
@@ -264,7 +264,32 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         }
     }
 
-    /// The exact plan was refused: the sweep plan says by how much the free notes fall short, when it spends every
+    /// The SDK refused the exact plan with `walletOperation`, which it also raises for a store, binding or planning
+    /// failure: the error proves no shortage. A shortage is taken only from the app's own read: no free credits
+    /// (`.refusedEmptySource`), or free credits short of the amount and the smallest transfer fee, which goes on to
+    /// `shortfallOutcome`. Credits or fee not read, or credits that cover both, are a failure. Each case is logged.
+    private func walletOperationOutcome(account: UInt32, requested: UInt64) async -> IdentityShieldedPlanOutcome {
+        guard let credits = await spendableUnlessCancelled(account) else {
+            return Self.failed(account, "plan refused, credits not read")
+        }
+        guard credits > 0 else {
+            Self.logRefusal(account, "plan refused, no free credits")
+            return .refusedEmptySource(missing: requested)
+        }
+        guard let fee = smallestFee() else { return Self.failed(account, "plan refused, fee estimate unavailable") }
+        let (needed, overflow) = requested.addingReportingOverflow(fee)
+        guard overflow || needed > credits else {
+            return Self.failed(account, "plan refused, free credits cover the amount and its fee")
+        }
+        Self.logRefusal(account, "plan refused, free credits short of the amount and its fee")
+        return await shortfallOutcome(account: account, requested: requested)
+    }
+
+    private static func logRefusal(_ account: UInt32, _ reason: String) {
+        DWLogger.log("Identity shielded transfer plan \(IdentityShieldedLog.source(account)): \(reason)")
+    }
+
+    /// The free notes fall short (`walletOperationOutcome`): the sweep plan says by how much, when it spends every
     /// free note. Whether it did is the SDK's answer for one credit more than it carries, never a comparison with
     /// the shown balance, which may still count notes a pending spend holds. A sweep that carries less than the
     /// request answers `.refusedAboveOneTransfer` (free notes stay behind the one-transfer limit), `.refusedMissing`
@@ -304,7 +329,9 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         }
     }
 
-    private func sweepOutcome(account: UInt32) async -> IdentityShieldedPlanOutcome {
+    /// `planAgain`: the sweep plan and the credits and notes read after it are three reads; a note that arrives
+    /// between them leaves notes that do not add up to the rest. That is read once more from a new plan.
+    private func sweepOutcome(account: UInt32, planAgain: Bool = true) async -> IdentityShieldedPlanOutcome {
         switch await sweep(account: account) {
         case .refused:
             return await refusedSweepOutcome(account: account)
@@ -319,6 +346,10 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
             }
             // The rest is the notes the sweep leaves: the SDK sweeps the largest first.
             let leftover = noteValues(account).map { Array($0.sorted(by: >).dropFirst(Int(sweep.noteCount))) }
+            if planAgain, let leftover, leftover.reduce(UInt64(0), { $0 &+ $1 }) != rest {
+                Self.logRefusal(account, "notes changed during the Max plan, planning again")
+                return await sweepOutcome(account: account, planAgain: false)
+            }
             let stays: IdentityShieldedStays
             switch canMove(rest, notes: leftover, account: account, named: "rest") {
             case .some(.moves):
