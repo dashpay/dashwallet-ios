@@ -14,6 +14,7 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
     private final class Manager {}
 
     private let manager = Manager()
+    private let managerB = Manager()
 
     private func scope(identity: UInt8 = 5) -> IdentityShieldedScope {
         IdentityShieldedScope(walletId: Data(repeating: 1, count: 32), network: "1",
@@ -198,6 +199,26 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         await settle()
         XCTAssertEqual(sectionReader.reads.count, before)
         XCTAssertEqual(store.state(for: scope()), .unconfirmed(target: .own))
+    }
+
+    // A scope change, a new SDK manager of the same identity included, drops a pending Check again: the mark stays
+    // with Check again offered, so nothing is shown that was not read and the user can ask again.
+    func testANewSDKManagerDropsAPendingCheckAgainAndKeepsCheckAgainOffered() async {
+        let sut = await unconfirmedWithAnAutomaticReadRunning()
+        sut.checkAgain()
+        store.setScope(scope(identity: 5, manager: managerB))
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .unconfirmed)
+        XCTAssertTrue(sut.display.isUsable(.checkAgain))
+        sut.checkAgain()
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
     }
 
     func testAScopeChangeDropsAQueuedCheckAgainAndItsAnswer() async {
