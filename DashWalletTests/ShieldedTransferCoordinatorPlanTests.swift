@@ -163,7 +163,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
 
     private func makeFixture(
         storeScope: IdentityShieldedScope? = nil, liveScope: ShieldedTransferCoordinator.LiveSpendScope? = nil,
-        spendOutcome: (@MainActor () -> Void)? = nil
+        spendOutcome: (@MainActor () -> Void)? = nil, runningWallet: Bool = true
     ) throws -> Fixture {
         let sdk = FakeSpendSDK()
         sdk.addresses = [0: mainAddress, identityAccount: identityAddress]
@@ -179,7 +179,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         let coordinator = ShieldedTransferCoordinator(
             failureStore: AssetLockFailureStore(defaults: defaults),
             authorize: { try await auth.run() },
-            spendSDK: sdk,
+            spendSDK: runningWallet ? sdk : nil,
             liveSpendScope: liveScope,
             identityShieldedStore: store,
             spendOutcome: spendOutcome,
@@ -192,6 +192,18 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
     }
 
     // MARK: - Order and the happy path
+
+    // Nothing can be sent without a running wallet: refused before the PIN, and the review stays confirmable.
+    func testWithoutARunningWalletTheSendIsRefusedBeforeThePINAndTheReviewStaysConfirmable() async throws {
+        let f = try makeFixture(runningWallet: false)
+        let review = makeReview(source: 0, digest: 5)
+
+        let outcome = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(outcome, .refused(.balanceNotRead))
+        XCTAssertEqual(f.auth.calls, 0, "no PIN for a send that cannot happen")
+        let again = await f.coordinator.sendReviewedPlan(review)
+        XCTAssertEqual(again, .refused(.balanceNotRead), "the review was not used up: not busy")
+    }
 
     func testConfirmedAsksForAuthThenTheDestinationAddressThenSendsOneTransferOfTheReviewedPlan() async throws {
         let f = try makeFixture()

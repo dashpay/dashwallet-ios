@@ -799,15 +799,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
             DWLogger.log("\(line) refused, busy")
             return .busy
         }
-        // A held source is refused before the PIN, as every route's is (AC-17); the gate checks again at the send.
-        if let walletId = spendSDK?.walletId ?? SwiftDashSDKHost.shared.wallet?.walletId {
-            do {
-                try spendGate.checkShieldedSpendNow(account: review.sourceAccount, walletId: walletId)
-            } catch {
-                submittedReviewIds.remove(review.id)
-                DWLogger.log("\(line) refused before authorization, \(error)")
-                return (error as? ShieldedSpendRefusal).map(IdentityShieldedSendOutcome.refused) ?? .busy
+        // A held source, and a wallet that does not run, are refused before the PIN, as every route's are (AC-17):
+        // nothing could be sent, and the review stays confirmable. The gate checks again at the send.
+        do {
+            guard let walletId = spendSDK?.walletId ?? SwiftDashSDKHost.shared.wallet?.walletId else {
+                throw ShieldedSpendRefusal.balanceNotRead
             }
+            try spendGate.checkShieldedSpendNow(account: review.sourceAccount, walletId: walletId)
+        } catch {
+            submittedReviewIds.remove(review.id)
+            DWLogger.log("\(line) refused before authorization, \(error)")
+            return (error as? ShieldedSpendRefusal).map(IdentityShieldedSendOutcome.refused) ?? .busy
         }
         // A route's own outcome on this coordinator (a submitted or failed transfer) stays when the review ends.
         let routePhase = phase
