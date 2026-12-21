@@ -58,7 +58,8 @@ final class CardsRelaySessionCleanup {
     }
 }
 
-/// The launch entry point `AppDelegate.m` calls. The sweep runs on its own task, off the launch path, and only once
+/// The launch entry point `AppDelegate.m` calls: sweeps the stored sessions and starts the reconciler of saved orders.
+/// The sweep runs on its own task, off the launch path, and only once
 /// the device's protected data can be read: launched while the device is locked (in the background, before the first
 /// unlock after a reboot included), UserDefaults may read as empty and the Keychain is locked, so it waits (ADR-0098).
 @objc(DWCardsRelayLaunch)
@@ -69,6 +70,8 @@ final class DWCardsRelayLaunch: NSObject {
             Task { @MainActor in
                 await DashSpendRepositoryFactory.shared.cardsRelaySessionCleanup.sweepAtLaunch()
             }
+            DashSpendRepositoryFactory.shared.cardsRelayOrderReconciler
+                .start(on: DashSpendRepositoryFactory.cardsRelayOrderTriggers)
         }
     }
 

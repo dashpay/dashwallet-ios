@@ -1127,6 +1127,25 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             isChainSynced: SyncingActivityMonitor.shared.state == .syncDone)
     }
 
+    /// Why the wallet cannot send `duffs` with the network fee; `nil` when it can.
+    static func fundsRefusal(sending duffs: UInt64) -> SendAmountError? {
+        let state = SwiftDashSDKWalletState.shared
+        let (ceilingDuffs, reserveDuffs) = state.feeAwareMaxSendableAndReserve()
+        // The screen shows the whole balance, the gate counts confirmed coins
+        // only — so right after a receive the shortfall is often just time,
+        // and must not read as "Insufficient funds".
+        return fundsRefusal(state.sendVerdict(
+            requestedDuffs: duffs, ceilingDuffs: ceilingDuffs, reserveDuffs: reserveDuffs))
+    }
+
+    /// Why the wallet cannot start sending `duffs` now: offline, restoring, or too little Dash; `nil` when it can.
+    static func walletRefusal(sending duffs: UInt64) -> SendAmountError? {
+        let reachability = NetworkReachability.shared
+        if reachability.isMonitoring, !reachability.isReachable { return .networkUnavailable }
+        if isResyncingWallet { return .syncingChain }
+        return fundsRefusal(sending: duffs)
+    }
+
     /// The refusal a wallet verdict gives here. It never says nothing can be
     /// sent yet: whether a card can be bought also turns on stock, merchant
     /// limits and the amount, which confirmation does not change.
