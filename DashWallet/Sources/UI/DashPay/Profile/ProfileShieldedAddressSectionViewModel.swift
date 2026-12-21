@@ -296,6 +296,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private var read: ProfileShieldedAddressReadResult?
     private var confirmation: ProfileShieldedAddressConfirmation?
     private var outcome: ProfileShieldedAddressOutcome?
+    /// The store's session the outcome line belongs to; the line is shown only while that session lasts.
+    private var outcomeSession: UInt64 = 0
     /// Counts reads; an answer of an older read is dropped.
     private var generation = 0
     private var isReading = false
@@ -336,6 +338,10 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in Task { @MainActor in self?.scopeChanged() } }
             .store(in: &subscriptions)
+        store.$sessionId
+            .dropFirst()
+            .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }
+            .store(in: &subscriptions)
         // Taken at once, not on a later hop, so an opening right after `init` sees a save already running.
         editProfileSaves
             .sink { [weak self] saves in MainActor.assumeIsolated { self?.savesChanged(saves) } }
@@ -355,6 +361,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     /// A new opening: with no step and no outcome from an earlier one, it reads, or first waits for an Edit Profile
     /// save of the scope's identity that is still running.
     func onAppear() {
+        // One opening at a time: a second appearance while My Profile stays open restarts nothing (its deadline,
+        // outcome line and in-place step stay).
+        guard openedAt == nil else { return }
         openedAt = clock.now
         waitDeadline = nil
         shown = nil
@@ -385,6 +394,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             endWait(reason: "closed")
             generation += 1
         }
+        openedAt = nil
         refresh()
     }
 
@@ -526,13 +536,10 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         }
     }
 
-    /// A new scope while My Profile is open: the in-place step is dropped and the new scope is read; another
-    /// wallet, network or identity also drops the last outcome line, which belongs to the old one.
+    /// A new scope while My Profile is open: the in-place step is dropped and the new scope is read. The last
+    /// outcome line stays while its session lasts (a scope only not known for a while keeps it).
     private func scopeChanged() {
         guard openedAt != nil, store.scope != scope else { return }
-        if store.scope.map(ProfileShieldedAddressScopeKey.init) != scope.map(ProfileShieldedAddressScopeKey.init) {
-            outcome = nil
-        }
         confirmation = nil
         if waitingForSave { endWait(reason: "scopeChanged") }
         startOpeningRead()
@@ -554,8 +561,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         Task { @MainActor in
             let execution = await store.execute(intent)
             isExecuting = false
+            // The outcome line belongs to the execution's session and is shown while it lasts. The read is of
+            // the change's scope and session: shown only while both last; otherwise the section reads itself.
             outcome = execution.outcome
-            if let fresh = execution.read {
+            outcomeSession = execution.session
+            let sameScope = store.scope.map(ProfileShieldedAddressScopeKey.init)
+                == ProfileShieldedAddressScopeKey(intent.scope)
+            if let fresh = execution.read, sameScope, execution.session == store.sessionId {
                 // The store's read is the newest: a read the section still runs is dropped.
                 generation += 1
                 isReading = false
@@ -577,7 +589,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private func refresh() {
         let storeState = scope.map { store.state(for: $0) } ?? .idle
         let next = ProfileShieldedAddressDisplay.make(store: storeState, read: read, confirmation: confirmation,
-                                                      outcome: outcome,
+                                                      outcome: outcomeSession == store.sessionId ? outcome : nil,
                                                       network: scope.flatMap(ProfileShieldedAddressReader.network(of:)),
                                                       starting: isExecuting, savingProfile: waitingForSave)
         if next.kind != shown?.kind || next.disabledActions != shown?.disabled, let openedAt {

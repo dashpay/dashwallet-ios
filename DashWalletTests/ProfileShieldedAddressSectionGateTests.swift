@@ -10,22 +10,24 @@ final class ProfileShieldedAddressSectionGateTests: XCTestCase {
     }
 
     func testNoWalletOrNoIdentityShowsNoSection() {
-        XCTAssertFalse(SDKIdentityProfileSheet.showsShieldedAddressSection(candidates: nil))
-        XCTAssertFalse(SDKIdentityProfileSheet.showsShieldedAddressSection(candidates: []))
+        XCTAssertFalse(SDKIdentityProfileSheet.showsShieldedAddressSection(
+            hasIdentity: false, candidates: nil, state: .unresolved))
+        XCTAssertFalse(SDKIdentityProfileSheet.showsShieldedAddressSection(
+            hasIdentity: false, candidates: [], state: .unresolved))
     }
 
     func testAMainIdentityARegistrationIsStillCreatingShowsNoSection() {
         XCTAssertFalse(SDKIdentityProfileSheet.showsShieldedAddressSection(
-            candidates: [candidate(registered: false, main: true)]))
+            hasIdentity: true, candidates: [candidate(registered: false, main: true)], state: .unresolved))
     }
 
     func testIdentitiesNoneOfWhichIsMainShowNoSection() {
         XCTAssertFalse(SDKIdentityProfileSheet.showsShieldedAddressSection(
-            candidates: [candidate(main: false), candidate(main: false)]))
+            hasIdentity: true, candidates: [candidate(main: false), candidate(main: false)], state: .unresolved))
     }
 
     func testARegisteredMainIdentityShowsTheSection() {
         XCTAssertTrue(SDKIdentityProfileSheet.showsShieldedAddressSection(
-            candidates: [candidate(main: false), candidate(main: true)]))
+            hasIdentity: true, candidates: [candidate(main: false), candidate(main: true)], state: .unresolved))
     }
 }
