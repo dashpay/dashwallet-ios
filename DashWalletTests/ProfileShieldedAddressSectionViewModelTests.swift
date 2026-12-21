@@ -598,6 +598,13 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sectionReader.reads.count, readsBefore, "a second appearance started a read")
     }
 
+    func testACoverOverMyProfileDoesNotCloseTheOpening() {
+        XCTAssertTrue(SDKIdentityProfileSheet.coversMyProfile(recovery: true, marketplace: false, topUp: false))
+        XCTAssertTrue(SDKIdentityProfileSheet.coversMyProfile(recovery: false, marketplace: true, topUp: false))
+        XCTAssertTrue(SDKIdentityProfileSheet.coversMyProfile(recovery: false, marketplace: false, topUp: true))
+        XCTAssertFalse(SDKIdentityProfileSheet.coversMyProfile(recovery: false, marketplace: false, topUp: false))
+    }
+
     func testNoScopeWhileOpenShowsNotReadyNotTheOldState() async {
         let sut = await opened(reading(.own))
         store.setScope(nil)
