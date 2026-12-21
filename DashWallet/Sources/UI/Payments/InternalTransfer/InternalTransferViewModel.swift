@@ -3039,12 +3039,12 @@ final class InternalTransferViewModel: ObservableObject {
                 isPairMax = false
                 clearsAmount = true
             }
-            if new.side == .source, old.source != .notRead, new.source == .notRead {
-                // An identity source no longer read can move no amount and no Max. A read one loses its amount; one
-                // whose hold just ended keeps it, planned again once read (AC-17). Shielded's unread spell keeps the
-                // amount and a Max, both planned again once it is read.
+            if new.side == .source, old.source.isRead, new.source == .notRead {
+                // An identity source that was read and is no longer can move no amount and no Max. One whose hold just
+                // ended keeps both, planned again once read (AC-17; a Max survives a hold, owner 2026-12-21). Shielded's
+                // unread spell keeps the amount and a Max, both planned again once it is read.
                 isPairMax = false
-                if old.source.isRead { clearsAmount = true }
+                clearsAmount = true
             }
         }
         if clearsAmount, amountText != "0" { amountText = "0" }
