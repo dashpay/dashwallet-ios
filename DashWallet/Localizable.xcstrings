@@ -681180,6 +681180,12 @@
         }
       }
     },
+    "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Refreshing the node's details may help; otherwise use the payout key if the node has one, or wait for an update." : {
+      "comment" : "Masternode withdrawal refused"
+    },
+    "Withdrawing with the owner key is blocked: the payout address doesn't match the node's registration. Nothing was sent. If the node has a payout key, use it; otherwise wait for an update." : {
+      "comment" : "Masternode withdrawal refused"
+    },
     "Withdrawing…" : {
       "comment" : "Tracked masternodes",
       "localizations" : {
