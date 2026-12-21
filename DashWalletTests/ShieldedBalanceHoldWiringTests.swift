@@ -137,18 +137,20 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         try context.save()
     }
 
+    /// A completed pass, and the store read it issues: it ends holds and counts marks beside that read.
     private func completedPass(
         _ coordinator: PlatformAddressSyncCoordinator, current: Bool = true, second: UInt64? = nil
-    ) {
+    ) async {
         coordinator.handleShieldedSyncEvent(
             .init(isCurrent: current, result: .init(success: true, skipped: false, cooldownSkip: false),
                   completedSecond: second),
             applyBalance: {})
+        for _ in 0 ..< 20 { await Task.yield() }
     }
 
     // MARK: Launch, passes and outcomes
 
-    func testLaunchWithAStoredHeldRowPublishesItAndLogsItsAge() throws {
+    func testLaunchWithAStoredHeldRowPublishesItAndLogsItsAge() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
 
@@ -159,31 +161,31 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(lines, ["SHIELDED-HOLD present source=shielded reason=awaitingScan age_s=90 trigger=launch"])
     }
 
-    func testAPassThatFindsTheNotesEndsTheHoldAndLogsItsAge() throws {
+    func testAPassThatFindsTheNotesEndsTheHoldAndLogsItsAge() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
         try insertChangeNote()
         now = start.addingTimeInterval(150)
 
-        completedPass(coordinator)
+        await completedPass(coordinator)
 
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
         XCTAssertEqual(lines.last, "SHIELDED-HOLD end source=shielded age_s=150")
     }
 
-    func testAPassThatDoesNotFindTheNotesKeepsTheHold() throws {
+    func testAPassThatDoesNotFindTheNotesKeepsTheHold() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
 
-        completedPass(coordinator)
+        await completedPass(coordinator)
 
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
         XCTAssertEqual(lines.count, 1, "no start or end line while the hold stays")
     }
 
-    func testAnOutcomeEvaluatesAndLogsTheStartOfAPendingHold() throws {
+    func testAnOutcomeEvaluatesAndLogsTheStartOfAPendingHold() async throws {
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
         try insertHeldPayment(status: 0)
@@ -195,15 +197,15 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(lines, ["SHIELDED-HOLD start source=shielded reason=pending trigger=outcome"])
     }
 
-    func testAPassOfAnotherWalletOrManagerIsDropped() throws {
+    func testAPassOfAnotherWalletOrManagerIsDropped() async throws {
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
         try insertHeldPayment()
 
-        completedPass(coordinator, current: false)
+        await completedPass(coordinator, current: false)
 
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "an old scope's pass evaluates nothing")
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the current scope's pass does")
     }
 
@@ -224,7 +226,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
 
     /// Shielded's read changes only at a pass, and the first pass after a transfer may have started before it: the
     /// figure waits for the second.
-    func testTheFigureIsPublishedOnlyAfterTwoPassesSinceTheTransferWasSeen() throws {
+    func testTheFigureIsPublishedOnlyAfterTwoPassesSinceTheTransferWasSeen() async throws {
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
         try insertHeldPayment()
@@ -232,18 +234,18 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         coordinator.evaluateShieldedHolds(trigger: "outcome")
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
         XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "the read is from before the transfer")
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "this pass may have started before it")
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
     }
 
-    func testChecksBetweenPassesNeverCountTheFigureAgain() throws {
+    func testChecksBetweenPassesNeverCountTheFigureAgain() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
 
         for trigger in ["identity-change", "outcome", "sync-start", "wallet-change", "shielded-recovery"] {
             coordinator.evaluateShieldedHolds(trigger: trigger)
@@ -251,30 +253,30 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         }
     }
 
-    func testAnotherTransferHidesTheFigureUntilTwoMorePasses() throws {
+    func testAnotherTransferHidesTheFigureUntilTwoMorePasses() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
         try insertSecondHeldPayment()
 
         coordinator.evaluateShieldedHolds(trigger: "outcome")
         XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits, "the read still counts its spent note")
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits)
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 600, "each transfer's change once")
     }
 
     /// Failed reads publish one state, re-trigger no reader, and do not start the figure's wait again once the read
     /// recovers.
-    func testRepeatedFailedReadsPublishOnceAndTheFigureComesBackWithThePassAfterThem() throws {
+    func testRepeatedFailedReadsPublishOnceAndTheFigureComesBackWithThePassAfterThem() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
 
         var publishes = 0
@@ -282,7 +284,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         failRead = true
         for _ in 0 ..< 3 {
             now = now.addingTimeInterval(10)
-            completedPass(coordinator)
+            await completedPass(coordinator)
         }
         XCTAssertEqual(publishes, 1, "a pass that cannot read drops the figure once, the same state after that")
         XCTAssertNil(coordinator.shieldedHolds.held[0]?.missingCredits)
@@ -291,7 +293,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(publishes, 1, "a failed check between passes changes nothing")
 
         failRead = false
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300, "no newer transfer: no new wait")
         watch.cancel()
     }
@@ -302,8 +304,8 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.held[0]?.missingCredits, 300)
 
         failRead = true
@@ -389,7 +391,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
-    func testAnIdentityChangeWithNoIdentityKeepsTheWalletsHoldWithoutLoggingItAgain() throws {
+    func testAnIdentityChangeWithNoIdentityKeepsTheWalletsHoldWithoutLoggingItAgain() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
@@ -400,7 +402,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
     }
 
-    func testAWalletSwitchReadsTheNewScopeAndDropsTheOldOneWithoutAnEndLine() throws {
+    func testAWalletSwitchReadsTheNewScopeAndDropsTheOldOneWithoutAnEndLine() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
@@ -413,7 +415,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(lines.contains { $0.hasPrefix("SHIELDED-HOLD end") }, "the old wallet's hold did not end")
     }
 
-    func testNoWalletToReadKeepsThePublishedHolds() throws {
+    func testNoWalletToReadKeepsThePublishedHolds() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
@@ -429,7 +431,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
 
     // MARK: Develop's transient zero through the one read
 
-    func testTheTransientZeroFlagHoldsShieldedThroughTheOneRead() {
+    func testTheTransientZeroFlagHoldsShieldedThroughTheOneRead() async {
         let reconciling = ShieldedHoldState(held: [:], shieldedReconciling: true)
         XCTAssertTrue(reconciling.isHeld(0))
         XCTAssertFalse(reconciling.isHeld(IdentityShieldedAccountStore.accountBase), "only Shielded")
@@ -438,12 +440,12 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
 
     // MARK: Log lines
 
-    func testNoLogLineCarriesAnAmountAddressOrNoteData() throws {
+    func testNoLogLineCarriesAnAmountAddressOrNoteData() async throws {
         try insertHeldPayment()
         let coordinator = makeCoordinator()
         coordinator.evaluateShieldedHolds(trigger: "launch")
         try insertChangeNote()
-        completedPass(coordinator)
+        await completedPass(coordinator)
 
         XCTAssertEqual(lines.count, 2)
         for line in lines {
@@ -538,9 +540,9 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         coordinator.endShieldedSpend(ticket, sentNothing: false)
         XCTAssertThrowsError(try coordinator.beginShieldedSpend(account: 0, walletId: walletId), "sent: held until a pass after it")
 
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the first pass after it may have started before it")
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "no row holds it: the second pass releases the mark")
         XCTAssertNoThrow(try coordinator.beginShieldedSpend(account: 0, walletId: walletId))
     }
@@ -552,15 +554,15 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
 
         await restoreBalance(coordinator, wallet: otherWalletId)
         readWallet = otherWalletId
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
 
         await restoreBalance(coordinator)
         readWallet = walletId
         coordinator.evaluateShieldedHolds(trigger: "restore")
         XCTAssertEqual(coordinator.shieldedHolds.spending, [0], "the other wallet's passes looked for nothing of it")
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.spending, [])
     }
 
@@ -622,7 +624,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         for _ in 0 ..< 20 { await Task.yield() }
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "no read applied: the reserved balance may be on screen")
         localCredits = 4_000
-        completedPass(coordinator)
+        await completedPass(coordinator)
         await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the pass's read releases it")
         XCTAssertEqual(coordinator.shieldedBalanceState.credits, 4_000)
@@ -650,9 +652,25 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         coordinator.endShieldedSpend(ticket, sentNothing: false)
         for _ in 0 ..< 40 { await Task.yield() }
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
+    // A pass ends holds only beside its own balance: one whose read of the store fails leaves the hold to a later pass.
+    func testAPassWhoseBalanceReadFailsEndsNoHold() async throws {
+        let coordinator = await readCoordinator()
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        try insertChangeNote()
+        localCredits = nil
+        await completedPass(coordinator)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the balance on screen is not the pass's: still held")
+        localCredits = 4_000
+        await completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(coordinator.shieldedBalanceState.credits, 4_000)
     }
 
     // A pass that completed by the outcome's second may have read the balance before the spend landed: it is not
@@ -662,15 +680,15 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
         coordinator.endShieldedSpend(ticket, sentNothing: false)
         let outcome = UInt64(now.timeIntervalSince1970)
-        for second in [outcome - 1, outcome] { completedPass(coordinator, second: second) }
-        completedPass(coordinator, second: outcome + 1)
+        for second in [outcome - 1, outcome] { await completedPass(coordinator, second: second) }
+        await completedPass(coordinator, second: outcome + 1)
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "one pass after it so far")
-        completedPass(coordinator, second: outcome + 5)
+        await completedPass(coordinator, second: outcome + 5)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
     // A stop and start on the same manager subscribes again: the event the manager already holds is not a new pass.
-    func testTheSyncEventTheManagerAlreadyHoldsIsNotANewPass() {
+    func testTheSyncEventTheManagerAlreadyHoldsIsNotANewPass() async {
         let events = CurrentValueSubject<Int?, Never>(1)
         var delivered: [Int?] = []
         let subscription = PlatformAddressSyncCoordinator.newShieldedSyncEvents(events).sink { delivered.append($0) }
@@ -687,9 +705,9 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         coordinator.endShieldedSpend(ticket, sentNothing: false)
         passRunning = false
 
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "that pass may have started before the spend landed")
-        completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
@@ -766,8 +784,8 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         let sent = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
         coordinator.endShieldedSpend(sent, sentNothing: false)
         readWallet = nil
-        completedPass(coordinator)
-        completedPass(coordinator)
+        await completedPass(coordinator)
+        await completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.spending, [])
     }
 
@@ -783,7 +801,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
 
     // MARK: The one-transaction ceiling, apart from Max
 
-    func testTheCeilingIsReadFromTheNotesAloneAndFailsClosedWithoutThem() {
+    func testTheCeilingIsReadFromTheNotesAloneAndFailsClosedWithoutThem() async {
         XCTAssertEqual(
             ShieldedTransferCoordinator.oneTransactionCeiling(noteValues: [], feeKind: .transfer) { _ in 1 }, .noNotes)
         XCTAssertEqual(
@@ -946,7 +964,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "an SDK error leaves ownership unknown: the hold stays")
 
         sdk.failing = false
-        completedPass(coordinator)
+        await completedPass(coordinator)
 
         XCTAssertEqual(coordinator.shieldedHolds.held, [:], "the new pass asks again and the payment is not own")
     }
