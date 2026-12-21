@@ -291,4 +291,22 @@ final class ProfileShieldedAddressSectionStateTests: XCTestCase {
                                                        outcome: nil, network: .testnet, starting: true)
         XCTAssertEqual(state.kind, .writing)
     }
+
+    func testAChangeTheWalletNeverSentSaysNothingWasSent() {
+        XCTAssertEqual(ProfileShieldedAddressDisplay.outcomeLine(.notSent(.notDelivered)),
+                       "The wallet could not send the change. Nothing was sent.")
+    }
+
+
+    func testAnotherAddressOfTheIdentitysOwnAccountDoesNotSayItsPaymentsMissTheIdentity() {
+        let read = ProfileShieldedAddressReadResult.reading(
+            ShieldedAddressReading(address: .other(Self.otherBytes), profileExists: true, hasOtherFields: true,
+                                   isOwnAccountAddress: true))
+        let state = make(read: read)
+        XCTAssertEqual(state.kind, .another)
+        XCTAssertEqual(state.actions, [.replace, .remove])
+        XCTAssertEqual(state.detailLines, [Texts.ownAccountExplanation])
+        XCTAssertFalse(state.detailLines.contains(Texts.anotherExplanation))
+    }
+
 }

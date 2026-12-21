@@ -560702,6 +560702,9 @@
         }
       }
     },
+    "The wallet could not send the change. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
     "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
       "localizations" : {
@@ -569235,6 +569238,9 @@
           }
         }
       }
+    },
+    "This address also pays Identity Shielded, but it is not its main address. Replace publishes the main one." : {
+      "comment" : "Profile shielded address"
     },
     "This address can't be paid from your %@ balance" : {
       "comment" : "Send sheet source/destination mismatch",
