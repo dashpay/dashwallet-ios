@@ -280,10 +280,13 @@ final class IdentityShieldedTransferPlanner: ObservableObject {
         }
         guard let fee = smallestFee() else { return Self.failed(account, "plan refused, fee estimate unavailable") }
         let (needed, overflow) = requested.addingReportingOverflow(fee)
-        guard overflow || needed > credits || notesFallShort(of: requested, account: account) == true else {
+        if overflow || needed > credits {
+            Self.logRefusal(account, "plan refused, free credits short of the amount and its fee")
+        } else if notesFallShort(of: requested, account: account) == true {
+            Self.logRefusal(account, "plan refused, the free notes' best one-transfer payout short of the amount")
+        } else {
             return Self.failed(account, "plan refused, free credits cover the amount and its fee")
         }
-        Self.logRefusal(account, "plan refused, free credits short of the amount and its fee")
         return await shortfallOutcome(account: account, requested: requested)
     }
 
