@@ -88,9 +88,17 @@ final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
         for cached in [false, true] {
             let fake = FakeWriter()
             fake.cachedProfile = cached
-            let coordinator = DWProfileUpdateCoordinator(writer: fake, didWrite: {})
+            let target = ProfileWriteTarget(walletId: Data(repeating: 1, count: 32), network: "1",
+                                            identityId: Data(repeating: 5, count: 32))
+            let coordinator = DWProfileUpdateCoordinator(writer: fake, didWrite: {}, host: {
+                ProfileWriteHost(walletId: target.walletId, network: target.network, candidates: [
+                    IdentityShieldedIdentityCandidate(identityId: target.identityId, identityIndex: 0,
+                                                      isRegistered: true, isMain: true),
+                ])
+            })
+            let slot = try XCTUnwrap(coordinator.reserve(.editProfile, target: target))
             try await coordinator.saveFields(displayName: "Alice", publicMessage: "about", avatarUrl: nil,
-                                             avatarBytes: nil, identityId: Data(repeating: 5, count: 32))
+                                             avatarBytes: nil, reservation: slot)
             XCTAssertEqual(fake.writes.first?.update.shieldedAddress, .keep)
         }
     }

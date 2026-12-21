@@ -132,6 +132,7 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         let sut = viewModel()
         sut.onAppear()
         await settle()
+        sut.onDisappear()
         sut.onAppear()
         await settle()
         sectionReader.answer(reading(.own))
@@ -266,6 +267,7 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         await settle()
         XCTAssertEqual(sut.display.kind, .unconfirmed, "reopening ended the mark on another state")
 
+        sut.onDisappear()
         sut.onAppear()
         await settle()
         sectionReader.answer(reading(.own))
@@ -355,6 +357,73 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         sectionReader.answer(reading(.own))
         await settle()
         XCTAssertNil(sut.display.outcomeLine)
+    }
+
+    func testARefusalWhoseScopeChangedMeanwhileShowsNeitherItsLineNorItsRead() async {
+        storeReader.results = [reading(.own), reading(.own)]
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "low")
+        var reads = 0
+        storeReader.beforeAnswer = { [unowned self] in
+            reads += 1
+            // The read again after the refusal: the identity changes while it runs.
+            if reads == 2 { self.store.setScope(self.scope(identity: 6)) }
+        }
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        sut.confirm()
+        await settle()
+        XCTAssertNil(sut.display.outcomeLine, "identity 5's refusal was shown for identity 6")
+        XCTAssertEqual(sut.display.kind, .checking, "identity 5's read was shown for identity 6")
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+        XCTAssertEqual(sectionReader.reads.last, scope(identity: 6))
+    }
+
+    func testAnOutcomeLineSurvivesAScopeOnlyNotKnownForAWhileAndEndsWithItsSession() async {
+        storeReader.results = [reading(.own), reading(.own)]
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "low")
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        sut.confirm()
+        await settle()
+        let line = sut.display.outcomeLine
+        XCTAssertNotNil(line)
+        // A runtime stop and start: the same wallet, network and identity come back.
+        store.scopeUnresolved()
+        await settle()
+        store.setScope(scope())
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.outcomeLine, line, "a scope only not known for a while dropped the outcome line")
+        // A wipe ends the session, even with the same scope back.
+        store.scopeUnresolved()
+        store.endSession(reason: "wipe")
+        store.setScope(scope())
+        await settle()
+        XCTAssertNil(sut.display.outcomeLine, "the old session's outcome line was shown in the new one")
+    }
+
+    // MARK: - One opening (R6)
+
+    func testASecondAppearanceWhileOpenRestartsNothing() async {
+        storeReader.results = [reading(.own), reading(.own)]
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "low")
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        sut.confirm()
+        await settle()
+        let line = sut.display.outcomeLine
+        XCTAssertNotNil(line)
+        let readsBefore = sectionReader.reads.count
+        sut.onAppear()
+        await settle()
+        XCTAssertEqual(sut.display.outcomeLine, line, "a second appearance dropped the outcome line")
+        XCTAssertEqual(sectionReader.reads.count, readsBefore, "a second appearance started a read")
     }
 
     func testNoScopeWhileOpenShowsNotReadyNotTheOldState() async {
