@@ -194,6 +194,16 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
     // MARK: - Order and the happy path
 
 
+    // A destination with no address is known before the PIN: no PIN is asked for a send that is certain to be refused.
+    func testADestinationWithNoAddressIsRejectedBeforeThePIN() async throws {
+        let f = try makeFixture()
+        f.sdk.addresses = [0: mainAddress]
+        let outcome = await f.coordinator.sendReviewedPlan(makeReview(source: 0))
+        XCTAssertEqual(outcome, .rejected)
+        XCTAssertEqual(f.auth.calls, 0)
+        XCTAssertEqual(f.sdk.transferCount, 0)
+    }
+
     // Nothing can be sent without a running wallet: refused before the PIN, and the review stays confirmable.
     func testWithoutARunningWalletTheSendIsRefusedBeforeThePINAndTheReviewStaysConfirmable() async throws {
         let f = try makeFixture(runningWallet: false)
@@ -206,7 +216,7 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         XCTAssertEqual(again, .refused(.balanceNotRead), "the review was not used up: not busy")
     }
 
-    func testConfirmedAsksForAuthThenTheDestinationAddressThenSendsOneTransferOfTheReviewedPlan() async throws {
+    func testConfirmedChecksTheDestinationBeforeAndAfterThePINThenSendsOneTransferOfTheReviewedPlan() async throws {
         let f = try makeFixture()
         let review = makeReview(source: 0, digest: 5)
 
@@ -215,9 +225,9 @@ final class ShieldedTransferCoordinatorPlanTests: XCTestCase {
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(
             f.sdk.events,
-            [.auth, .defaultAddress(account: identityAccount),
+            [.defaultAddress(account: identityAccount), .auth, .defaultAddress(account: identityAccount),
              .transfer(account: 0, recipient: identityAddress, digest: Data(repeating: 5, count: 32))],
-            "auth first, then the destination's address, then exactly one transfer of the reviewed plan")
+            "the destination checked before the PIN and again after it, then exactly one transfer of the reviewed plan")
     }
 
     func testBothDirectionsGoThroughThisOneEntryToTheDestinationAccountsDefaultAddress() async throws {

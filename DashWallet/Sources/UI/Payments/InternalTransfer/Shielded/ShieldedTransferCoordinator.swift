@@ -790,19 +790,25 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// The SDK and destination address a reviewed send goes through: the store's scope is still the review's
-    /// (`.staleScope`), the host's live wallet, manager and network resolve and match the review (`.rejected` when
-    /// one is missing, `.staleScope` when it differs), and the destination account has its default address
-    /// (`.rejected`); the address is read only with `readingDestination`, after the PIN. Each refusal is logged.
+    /// (`.staleScope`), the host's live wallet, manager and network resolve (the wallet not running,
+    /// `.refused(.balanceNotRead)`, which leaves the review confirmable) and match the review (`.staleScope`), and the
+    /// destination account has its default address (`.rejected`). Each refusal is logged.
     private func reviewedSendTarget(
-        _ review: IdentityShieldedReview, line: String, readingDestination: Bool
+        _ review: IdentityShieldedReview, line: String
     ) -> Result<(ShieldedSpendSDK, Data), ReviewedSendRefusal> {
         let store = injectedIdentityShieldedStore ?? PlatformAddressSyncCoordinator.shared.identityShielded
         guard store.scope == review.scope else {
             DWLogger.log("\(line) refused, scope changed since review")
             return .failure(ReviewedSendRefusal(outcome: .staleScope))
         }
+        let environment: SpendEnvironment
         do {
-            let environment = try resolveSpendEnvironment()
+            environment = try resolveSpendEnvironment()
+        } catch {
+            DWLogger.log("\(line) refused, wallet not running: \(AppLogMessage.errorSummary(error))")
+            return .failure(ReviewedSendRefusal(outcome: .refused(.balanceNotRead)))
+        }
+        do {
             // The store's scope arrives by notification; the wallet and manager the send uses are read live.
             guard Self.matchesReviewedScope(
                 review, walletId: environment.sdk.walletId, managerInstance: environment.liveScope?.managerInstance,
@@ -810,7 +816,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 DWLogger.log("\(line) refused, live wallet differs from the review")
                 return .failure(ReviewedSendRefusal(outcome: .staleScope))
             }
-            guard readingDestination else { return .success((environment.sdk, Data())) }
             guard let address = try environment.sdk.shieldedDefaultAddress(account: review.destinationAccount),
                   address.count == 43
             else {
@@ -825,11 +830,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Sends the plan the holder reviewed, from `review.sourceAccount` to the default address of
-    /// `review.destinationAccount`: the one-submit and in-flight guard (`.busy`), then the PIN / biometric
-    /// check (`.authCancelled`), then the scope re-check against the store (`.staleScope`), then the host's
-    /// live manager, wallet, running network and model container (`.rejected` when one is missing) and their
-    /// match with the review: wallet, manager, network and the review's account pair (`.staleScope`), then the
-    /// destination's default address (`.rejected` when it is missing or unreadable), then the SDK's
+    /// `review.destinationAccount`: the one-submit and in-flight guard (`.busy`), the held-source gate, and
+    /// `reviewedSendTarget` — the scope against the store (`.staleScope`), the host's live manager, wallet, running
+    /// network and model container (`.refused(.balanceNotRead)` when one is missing, the review stays confirmable),
+    /// their match with the review (`.staleScope`) and the destination's default address (`.rejected` when it is
+    /// missing or unreadable) — all before the PIN / biometric check (`.authCancelled`), and the target again after
+    /// it, then the SDK's
     /// plan-bound transfer once: `.confirmed`; `.planChanged` when the notes moved (nothing sent); `.rejected`
     /// when the error proves nothing was sent; otherwise `.unknown`. Never retries. The send runs through the sync
     /// owner's gate (`runShieldedSpend`), which hears every outcome and reads the balances again.
@@ -851,18 +857,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
             DWLogger.log("\(line) refused before authorization, \(error)")
             return (error as? ShieldedSpendRefusal).map(IdentityShieldedSendOutcome.refused) ?? .busy
         }
-        // A scope or wallet that already rules the send out is refused before the PIN as well. A changed scope or
-        // wallet has the outcome it has after the PIN, and the review is used up the same way. A runtime not fully
-        // up (no manager, network or container yet) is the wallet not running, as above: the review stays.
-        if case .failure(let refusal) = reviewedSendTarget(
-            review, line: "\(line) before authorization", readingDestination: false) {
-            switch refusal.outcome {
-            case .rejected:
-                submittedReviewIds.remove(review.id)
-                return .refused(.balanceNotRead)
-            case .staleScope, .busy, .authCancelled, .refused, .confirmed, .planChanged, .unknown:
-                return refusal.outcome
-            }
+        // A scope, wallet or destination that already rules the send out is refused before the PIN as well, with
+        // the outcome it has after the PIN.
+        if case .failure(let refusal) = reviewedSendTarget(review, line: "\(line) before authorization") {
+            if case .refused = refusal.outcome { submittedReviewIds.remove(review.id) }
+            return refusal.outcome
         }
         // A route's own outcome on this coordinator (a submitted or failed transfer) stays when the review ends.
         let routePhase = phase
@@ -881,10 +880,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // Checked again after the PIN: the scope or the wallet can change while it is asked.
         let sdk: ShieldedSpendSDK
         let recipient: Data
-        switch reviewedSendTarget(review, line: line, readingDestination: true) {
+        switch reviewedSendTarget(review, line: line) {
         case .success(let target):
             (sdk, recipient) = target
         case .failure(let refusal):
+            if case .refused = refusal.outcome { submittedReviewIds.remove(review.id) }
             return refusal.outcome
         }
 
