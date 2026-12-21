@@ -39,7 +39,7 @@ switch, and a second record that keeps a wrong pairing forever.
 
 **Positive**
 - No migration and no new storage; the rule is a pure function over the SDK's rows plus an injected ownership answer.
-- Works for rows rebuilt from a sync: the fee then reads «not known», because only the app's own submitted row carries it (AC-11).
+- Works for rows rebuilt from a sync: History shows the fee the SDK recovered for such a row, and «not known» only when the SDK could not recover it (AC-11).
 
 **Negative**
 - Every History build pays for the pairing and, for unpaired Sent rows, an ownership query; the cache keeps the cost to one query per address.
@@ -94,6 +94,20 @@ Re-review 2026-12-03 (R3, R7):
   plain row» no longer holds: AC-13 was amended with the owner.
 - The two rows of an own transfer may have their own entry ids or share one; the read handles both
   (the Context's «each with its own entry id» is the prototype's observation, not a rule; G11 a).
+
+## Amendment (2026-12-21, review of #1598)
+
+- A row's identity in the pairing is its entry id and account together: rows of different accounts
+  can share an entry id, and only the rows that paired are folded.
+- The SDK can fold several payments of one sync chunk into one Sent row rebuilt by a sync (its
+  `createdAtMs` is 0), with the sum of the payments as its amount and the first recipient as its
+  counterparty. So a Sent row pairs with a Received row only when the Received row's amount is the
+  Sent row's whole amount; otherwise both stay listed. A rebuilt Sent row is not asked the ownership
+  questions: an owned first recipient does not make its amount an own transfer. It stays a plain row
+  until its received half is scanned and pairs. A row the SDK recorded when it was sent holds one
+  payment and keeps the fallback.
+- The amount the pairing compares and the own-transfer row shows is the one History shows for the
+  row: the stored amount, or the sum of its notes when the SDK stored 0.
 
 ## Links
 

@@ -13,12 +13,13 @@ final class ShieldedOwnTransferPairingTests: XCTestCase {
 
     private func row(
         id: UInt8, account: UInt32, kind: ShieldedActivityItem.Kind, status: ShieldedActivityItem.Status = .confirmed,
-        cmxs: [UInt8], counterparty: Data = Data(), amount: UInt64 = 1_000_000_000, fee: UInt64? = 114_140_000
+        cmxs: [UInt8], counterparty: Data = Data(), amount: UInt64 = 1_000_000_000, fee: UInt64? = 114_140_000,
+        scanDerived: Bool = false
     ) -> ShieldedPairingRow {
         ShieldedPairingRow(
             entryId: cmx(id), accountIndex: account, kind: kind,
             direction: kind == .received ? .incoming : .outgoing, status: status,
-            amount: amount, fee: fee, counterparty: counterparty, noteCmxs: cmxs.map(cmx))
+            amount: amount, fee: fee, counterparty: counterparty, noteCmxs: cmxs.map(cmx), isScanDerived: scanDerived)
     }
 
     private func pair(
@@ -412,5 +413,64 @@ final class ShieldedOwnTransferPairingTests: XCTestCase {
         XCTAssertEqual(ids(result), [cmx(1), cmx(5)])
         XCTAssertEqual(result.first?.kind, .sent)
         XCTAssertNotNil(ownTransfer(result.last))
+    }
+
+    // MARK: A Sent row that also paid someone else (the SDK folds one sync chunk's payments into one row)
+
+    func testASentRowThatPaidMoreThanTheReceivedRowIsNotAnOwnTransfer() {
+        let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2, 3], counterparty: strangerAddress,
+                       amount: 3_000_000_000, scanDerived: true)
+        let received = row(id: 2, account: identity, kind: .received, cmxs: [1], amount: 1_000_000_000, scanDerived: true)
+        let result = pair([sent, received], owns: { _, _ in true })
+        XCTAssertTrue(isPlainSent(result.first { $0.entryId == cmx(1) }), "the external payment stays Sent")
+        XCTAssertTrue(isPlainReceived(result.first { $0.entryId == cmx(2) }), "the own leg stays listed")
+    }
+
+    func testARebuiltSentRowWithAnOwnedFirstRecipientIsNotAnOwnTransferByOwnershipAlone() {
+        let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2], counterparty: identityAddress,
+                       amount: 3_000_000_000, scanDerived: true)
+        let result = pair([sent], owns: { _, _ in true })
+        XCTAssertTrue(isPlainSent(result.first))
+        XCTAssertTrue(ShieldedOwnTransferPairing.ownershipQuestions(
+            rows: [sent], activeIdentityAccount: identity).isEmpty, "nothing is asked for a rebuilt row")
+    }
+
+    func testARecordedSentRowStillPairsByOwnership() {
+        let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1], counterparty: identityAddress)
+        let result = pair([sent], owns: { account, address in account == self.identity && address == self.identityAddress })
+        XCTAssertEqual(ownTransfer(result.first)?.to, identity)
+    }
+
+    func testAReceivedRowWithTheSentRowsWholeAmountPairs() {
+        let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2], counterparty: identityAddress,
+                       amount: 1_000_000_000, scanDerived: true)
+        let received = row(id: 2, account: identity, kind: .received, cmxs: [1], amount: 1_000_000_000, scanDerived: true)
+        let result = pair([sent, received])
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(ownTransfer(result.first)?.amount, 1_000_000_000)
+    }
+
+    // MARK: Rows of different accounts sharing an entry id
+
+    func testOnlyTheReceivedRowThatPairedIsHidden() {
+        // One entry id on two identity accounts: only the identity account's row whose notes the Sent row holds pairs.
+        let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2], counterparty: identityAddress)
+        let paired = row(id: 9, account: identity, kind: .received, cmxs: [1])
+        let unrelated = row(id: 9, account: otherIdentity, kind: .received, cmxs: [7])
+        let result = pair([sent, paired, unrelated])
+        XCTAssertEqual(ownTransfer(result.first { $0.entryId == cmx(1) })?.to, identity)
+        XCTAssertTrue(result.contains { $0.entryId == cmx(9) && $0.accountIndex == otherIdentity && isPlainReceived($0) },
+                      "the unrelated payment stays in History")
+        XCTAssertFalse(result.contains { $0.entryId == cmx(9) && $0.accountIndex == identity })
+    }
+
+    func testAPairOnOneAccountIsNotAppliedToAnotherAccountsSentRow() {
+        // Two Sent rows share an entry id: only the one holding the received notes is an own transfer.
+        let sentShielded = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2], counterparty: identityAddress)
+        let sentIdentity = row(id: 1, account: otherIdentity, kind: .sent, cmxs: [5], counterparty: strangerAddress)
+        let received = row(id: 2, account: identity, kind: .received, cmxs: [1])
+        let result = pair([sentShielded, sentIdentity, received])
+        XCTAssertEqual(ownTransfer(result.first { $0.accountIndex == shielded })?.to, identity)
+        XCTAssertTrue(isPlainSent(result.first { $0.accountIndex == otherIdentity }))
     }
 }

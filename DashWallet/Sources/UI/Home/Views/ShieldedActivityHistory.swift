@@ -558,10 +558,14 @@ struct ShieldedPairingRow: Equatable {
     let kind: ShieldedActivityItem.Kind
     let direction: ShieldedActivityItem.Direction
     let status: ShieldedActivityItem.Status
+    /// The row's amount, or the one its notes add up to when the SDK stored 0.
     let amount: UInt64
     let fee: UInt64?
     let counterparty: Data
     let noteCmxs: [Data]
+    /// Rebuilt by a sync, not recorded when it was sent: the SDK can fold several payments of one sync chunk into
+    /// one such Sent row, with the first recipient as its counterparty.
+    var isScanDerived = false
 }
 
 enum ShieldedOwnTransferFee: Equatable {
@@ -674,7 +678,7 @@ enum ShieldedOwnTransferPairing {
         let identities = identityAccounts(rows, active: activeIdentityAccount, wallet: walletIdentityAccounts)
         var seen = Set<OwnershipQuestion>()
         var questions: [OwnershipQuestion] = []
-        for row in rows where row.kind == .sent && paired[row.entryId] == nil {
+        for row in rows where row.kind == .sent && !row.isScanDerived && paired[RowKey(row)] == nil {
             questions += otherSideQuestions(row, identityAccounts: identities).filter { seen.insert($0).inserted }
         }
         return questions
@@ -714,10 +718,10 @@ enum ShieldedOwnTransferPairing {
         for row in rows {
             switch row.kind {
             case .sent:
-                let sent = sentRow(row, pairedTo: pairedSent[row.entryId], identityAccounts: identities, owns: owns)
+                let sent = sentRow(row, pairedTo: pairedSent[RowKey(row)], identityAccounts: identities, owns: owns)
                 if let sent { result.append(sent) }
             case .received:
-                if !hiddenReceived.contains(row.entryId) {
+                if !hiddenReceived.contains(RowKey(row)) {
                     result.append(ShieldedPairedRow(
                         entryId: row.entryId, accountIndex: row.accountIndex, kind: .received))
                 }
@@ -729,14 +733,28 @@ enum ShieldedOwnTransferPairing {
         return result
     }
 
+    /// A row's identity: rows of different accounts can share an `entryId`.
+    private struct RowKey: Hashable {
+        let entryId: Data
+        let accountIndex: UInt32
+
+        init(_ row: ShieldedPairingRow) {
+            entryId = row.entryId
+            accountIndex = row.accountIndex
+        }
+    }
+
     /// Pairing by commitments: a received row whose notes all belong to one non-failed Sent row of another
-    /// account, with exactly one of the two accounts Shielded (ADR-0108). Sent rows are indexed by commitment
-    /// once, so a received row is checked only against the Sent rows that hold its first note.
+    /// account, with exactly one of the two accounts Shielded, and whose amount is the Sent row's whole amount
+    /// (ADR-0108). A Sent row that paid more than the received row holds also paid someone else (the SDK folds
+    /// several payments of one sync chunk into one row): it stays a Sent row and the received row stays listed.
+    /// Sent rows are indexed by commitment once, so a received row is checked only against the Sent rows that
+    /// hold its first note.
     private static func commitmentPairs(
         _ rows: [ShieldedPairingRow]
-    ) -> (pairedSent: [Data: UInt32], hiddenReceived: Set<Data>) {
-        var pairedSent: [Data: UInt32] = [:] // sent entryId -> received account
-        var hiddenReceived = Set<Data>()
+    ) -> (pairedSent: [RowKey: UInt32], hiddenReceived: Set<RowKey>) {
+        var pairedSent: [RowKey: UInt32] = [:] // sent row -> received account
+        var hiddenReceived = Set<RowKey>()
         let sentRows = rows.filter { $0.kind == .sent && $0.status != .failed }
         let sentNotes = sentRows.map { Set($0.noteCmxs) }
         var sentByCmx: [Data: [Int]] = [:]
@@ -749,11 +767,12 @@ enum ShieldedOwnTransferPairing {
             let match = (sentByCmx[first] ?? []).first {
                 (sentRows[$0].accountIndex == shieldedAccount) != (received.accountIndex == shieldedAccount)
                     && notes.isSubset(of: sentNotes[$0])
+                    && sentRows[$0].amount == received.amount
             }
             if let match {
-                let sent = sentRows[match]
-                pairedSent[sent.entryId] = pairedSent[sent.entryId] ?? received.accountIndex
-                hiddenReceived.insert(received.entryId)
+                let sent = RowKey(sentRows[match])
+                pairedSent[sent] = pairedSent[sent] ?? received.accountIndex
+                hiddenReceived.insert(RowKey(received))
             }
         }
         return (pairedSent, hiddenReceived)
@@ -761,13 +780,15 @@ enum ShieldedOwnTransferPairing {
 
     /// A Sent row as History lists it: an own transfer when a commitment or the ownership fallback finds the
     /// other side; `nil` for a rejected own transfer (AC-16); a plain Sent row otherwise, a failed one included.
+    /// The fallback is not asked for a row a sync rebuilt: its counterparty is only its first recipient, and an
+    /// owned first recipient does not make the row's whole amount an own transfer.
     private static func sentRow(
         _ row: ShieldedPairingRow, pairedTo: UInt32?, identityAccounts: [UInt32], owns: (UInt32, Data) -> Bool?
     ) -> ShieldedPairedRow? {
         let plain = ShieldedPairedRow(entryId: row.entryId, accountIndex: row.accountIndex, kind: .sent)
         // The other side the ownership check finds: an identity account for Shielded's row, Shielded otherwise.
-        let owned = pairedTo ?? otherSideQuestions(row, identityAccounts: identityAccounts)
-            .first { owns($0.account, $0.address) == true }?.account
+        let owned = pairedTo ?? (row.isScanDerived ? nil : otherSideQuestions(row, identityAccounts: identityAccounts)
+            .first { owns($0.account, $0.address) == true }?.account)
         switch row.status {
         case .failed:
             return owned == nil ? plain : nil

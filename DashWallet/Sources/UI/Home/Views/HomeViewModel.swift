@@ -355,11 +355,13 @@ class HomeViewModel: ObservableObject {
         cache: ShieldedAddressOwnership,
         liveScope: @escaping @MainActor (Data) -> ShieldedOwnershipScope?
     ) -> AnyPublisher<Void, Never> {
-        let accountsChanged = events.walletAccounts.removeDuplicates().dropFirst().map { _ in () }
-        let bound = events.binds.removeDuplicates().dropFirst().map { _ in () }
+        // Each publisher replays its current value at subscription. Only the "nothing yet" value is skipped: accounts
+        // published, a bind or a pass completed before History subscribed can answer as much as a later one.
+        let accountsChanged = events.walletAccounts.removeDuplicates().drop(while: { $0 == nil }).map { _ in () }
+        let bound = events.binds.removeDuplicates().drop(while: { $0 == 0 }).map { _ in () }
         let answerable = historyReloads(for: store).merge(with: accountsChanged, bound)
             .handleEvents(receiveOutput: { MainActor.assumeIsolated { cache.askAgain() } })
-        let passEnded = events.passes.removeDuplicates().dropFirst()
+        let passEnded = events.passes.removeDuplicates().drop(while: { $0 == 0 })
             .filter { _ in MainActor.assumeIsolated { cache.recheck(liveScope: liveScope) } }
             .map { _ in () }
         return answerable.merge(with: passEnded).eraseToAnyPublisher()
@@ -2318,12 +2320,25 @@ class SwiftDashSDKWalletSource: TransactionSource {
         walletIdentityAccounts: [UInt32] = [],
         owns: @escaping (UInt32, Data) -> Bool?
     ) -> [ShieldedPairedRow] {
+        let context = ModelContext(container)
         let descriptor = FetchDescriptor<PersistentShieldedActivity>(
             predicate: #Predicate { $0.walletId == walletId })
-        guard let rows = try? ModelContext(container).fetch(descriptor) else { return [] }
+        guard let rows = try? context.fetch(descriptor) else { return [] }
         return pairedShieldedActivity(
             rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            answering: answering(owns))
+            amount: shieldedAmountCredits(in: context, walletId: walletId), answering: answering(owns))
+    }
+
+    /// A row's amount as History shows it: the stored amount, or the one its notes add up to when that is 0.
+    private static func shieldedAmountCredits(
+        in context: ModelContext, walletId: Data
+    ) -> (PersistentShieldedActivity) -> UInt64 {
+        let noteValueByCmx = shieldedNoteValueByCmx(in: context, walletId: walletId)
+        let outgoingNoteValueByCmx = outgoingShieldedNoteValueByCmx(in: context, walletId: walletId)
+        return {
+            projectedShieldedAmountCredits(
+                for: $0, noteValueByCmx: noteValueByCmx, outgoingNoteValueByCmx: outgoingNoteValueByCmx)
+        }
     }
 
     /// Pairs rows already read; the ownership questions are asked all at once, each once.
@@ -2331,9 +2346,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
         rows: [PersistentShieldedActivity],
         activeIdentityAccount: UInt32?,
         walletIdentityAccounts: [UInt32],
+        amount: (PersistentShieldedActivity) -> UInt64,
         answering: OwnershipAnswering
     ) -> [ShieldedPairedRow] {
-        let pairingRows = rows.map(pairingRow)
+        let pairingRows = rows.map { pairingRow($0, amount: amount($0)) }
         let answers = answering(ShieldedOwnTransferPairing.ownershipQuestions(
             rows: pairingRows, activeIdentityAccount: activeIdentityAccount,
             walletIdentityAccounts: walletIdentityAccounts))
@@ -2366,7 +2382,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         }
     }
 
-    private static func pairingRow(_ row: PersistentShieldedActivity) -> ShieldedPairingRow {
+    private static func pairingRow(_ row: PersistentShieldedActivity, amount: UInt64) -> ShieldedPairingRow {
         let cmxLength = 32
         let cmxs = stride(from: 0, to: row.noteCmxs.count - cmxLength + 1, by: cmxLength).map {
             Data(row.noteCmxs.dropFirst($0).prefix(cmxLength))
@@ -2376,8 +2392,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
             kind: ShieldedActivityItem.Kind(rawValue: row.kindTag) ?? .shieldedSpend,
             direction: ShieldedActivityItem.Direction(rawValue: row.direction) ?? .selfTransfer,
             status: ShieldedActivityItem.Status(rawValue: row.status) ?? .unknown,
-            amount: row.amount, fee: row.hasFee ? row.fee : nil,
-            counterparty: row.counterparty, noteCmxs: cmxs)
+            amount: amount, fee: row.hasFee ? row.fee : nil,
+            counterparty: row.counterparty, noteCmxs: cmxs,
+            // The SDK records a payment it makes with its time; a row a sync rebuilt has none.
+            isScanDerived: row.createdAtMs == 0)
     }
 
     /// Explicit snapshot inputs keep the persistence reader usable without starting the wallet runtime.
@@ -2417,9 +2435,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
         // A Received row the pairing folded into an own transfer is not listed; its Sent row is drawn as the
         // own-transfer row. A rejected own transfer is not listed at all (AC-16). Rows of every account stay
         // listed, old identities' included.
+        let amountCredits = shieldedAmountCredits(in: context, walletId: walletId)
         let paired = pairedShieldedActivity(
             rows: rows, activeIdentityAccount: activeIdentityAccount, walletIdentityAccounts: walletIdentityAccounts,
-            answering: answering)
+            amount: amountCredits, answering: answering)
         let listedRows = rowsThePairingKept(rows, paired: paired)
         let ownTransfers = ownTransferPresentations(paired)
 

@@ -1271,6 +1271,41 @@ final class IdentityShieldedAccountTests: XCTestCase {
         subscription.cancel()
     }
 
+    // AC-13: accounts published and a bind made before History subscribed answer as much as later ones: the cache asks
+    // again and History reads again at subscription.
+    func testEventsPublishedBeforeHistorySubscribedAskAgain() async {
+        final class Answering: ShieldedAddressOwnershipSDKCalling {
+            var answer: Bool?
+            func isOwn(scope: ShieldedOwnershipScope, account: UInt32, address: Data) throws -> Bool? { answer }
+        }
+        let scope = ShieldedOwnershipScope(walletId: walletId, network: "testnet",
+                                           managerInstance: ObjectIdentifier(manager))
+        let question = ShieldedOwnTransferPairing.OwnershipQuestion(
+            account: IdentityShieldedAccountStore.accountBase, address: Data(repeating: 1, count: 43))
+        let early: [(name: String, binds: Int, accounts: IdentityShieldedWalletAccounts?)] = [
+            ("accounts", 0, IdentityShieldedWalletAccounts(walletId: walletId, accounts: [1])),
+            ("bind", 1, nil),
+        ]
+        for event in early {
+            let ownership = Answering()
+            let cache = ShieldedAddressOwnership(sdk: ownership)
+            _ = cache.answer([question], scope: scope)
+            XCTAssertTrue(cache.hasUnanswered, event.name)
+            var reloads = 0
+            let subscription = HomeViewModel.ownershipReloads(
+                store: makeStore(FakeSDK()),
+                events: HomeViewModel.OwnershipEvents(
+                    passes: CurrentValueSubject<Int, Never>(0).eraseToAnyPublisher(),
+                    binds: CurrentValueSubject<Int, Never>(event.binds).eraseToAnyPublisher(),
+                    walletAccounts: CurrentValueSubject(event.accounts).eraseToAnyPublisher()),
+                cache: cache, liveScope: { _ in scope }
+            ).sink { reloads += 1 }
+            XCTAssertEqual(reloads, 1, "\(event.name) published before History subscribed")
+            XCTAssertFalse(cache.hasUnanswered, "\(event.name): the cache asks again")
+            subscription.cancel()
+        }
+    }
+
     // MARK: - Scope edges: a pass before the identity, a main change, a network switch, a wipe
 
     // Edge: a pass that finishes before the identity is known reads nothing.
