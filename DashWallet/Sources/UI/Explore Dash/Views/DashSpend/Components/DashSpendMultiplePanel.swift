@@ -63,6 +63,19 @@ struct DashSpendMultiplePanel: View {
     let onContinue: () -> Void
     let onReset: () -> Void
 
+    /// The list's natural height: it takes no more than this, and scrolls when the panel has less.
+    @State private var listHeight: CGFloat = 0
+    @State private var warningHeight: CGFloat = 0
+
+    /// How far the warning hangs below the list, and the card's inner padding.
+    private static let warningOverhang: CGFloat = 20
+    private static let cardPadding: CGFloat = 20
+
+    /// Extra scroll room, so the last row and Reset can be scrolled clear of a warning in large type.
+    private var warningInset: CGFloat {
+        inventoryWarning == nil ? 0 : max(0, warningHeight - Self.warningOverhang - Self.cardPadding)
+    }
+
     private var limits: DashSpendCartLimits {
         DashSpendCartLimits(quantities: quantities, inventoryLimits: inventoryLimits, totalCap: totalCap)
     }
@@ -72,13 +85,21 @@ struct DashSpendMultiplePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
-                DenominationCard(
-                    denominations: denominations,
-                    quantities: $quantities,
-                    totalCap: totalCap,
-                    inventoryLimits: inventoryLimits,
-                    onReset: onReset
-                )
+                ScrollView {
+                    DenominationCard(
+                        denominations: denominations,
+                        quantities: $quantities,
+                        totalCap: totalCap,
+                        inventoryLimits: inventoryLimits,
+                        onReset: onReset
+                    )
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                }
+                .contentMargins(.bottom, warningInset, for: .scrollContent)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: listHeight)
+                .background(Color.dash.secondaryBackground)
+                .cornerRadius(20)
 
                 if let warning = inventoryWarning {
                     Text(warning)
@@ -88,11 +109,14 @@ struct DashSpendMultiplePanel: View {
                         .padding(.vertical, 8)
                         .background(Color.dash.black1000Alpha70)
                         .cornerRadius(10)
-                        .offset(y: 20)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { warningHeight = $0 }
+                        .offset(y: Self.warningOverhang)
+                        .allowsHitTesting(false)
                 }
             }
-
-            Spacer()
+            // Room for the warning, which hangs below the list.
+            .padding(.bottom, 24)
+            .frame(maxHeight: .infinity, alignment: .top)
 
             VStack(spacing: 16) {
                 if let error = error {
@@ -108,6 +132,7 @@ struct DashSpendMultiplePanel: View {
                         .font(.subhead)
                         .foregroundColor(Color.dash.primaryText)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, 4)
                 }
@@ -167,8 +192,6 @@ private struct DenominationCard: View {
             }
         }
         .padding(20)
-        .background(Color.dash.secondaryBackground)
-        .cornerRadius(20)
     }
 }
 
@@ -183,6 +206,13 @@ private struct DenominationCard: View {
 #Preview("Fixed, one card, cap reached") {
     DashSpendMultiplePanelPreview(
         denominations: [10, 25, 50, 100], inventoryLimits: [50: 0], totalCap: 1, initial: [25: 1]
+    )
+}
+
+#Preview("Fixed, long list") {
+    DashSpendMultiplePanelPreview(
+        denominations: [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 500], inventoryLimits: [50: 0],
+        totalCap: 1, initial: [25: 1]
     )
 }
 

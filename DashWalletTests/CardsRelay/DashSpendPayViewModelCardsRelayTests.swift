@@ -19,6 +19,7 @@
 
 import Combine
 @testable import dashpay
+import SwiftUI
 import XCTest
 
 // MARK: - Stubs
@@ -163,15 +164,14 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "the host app has a wallet bound")
         catalogue = StubCatalogue()
         created = []
+        // Registered after the skip: a skipped test leaves the host wallet's published state alone.
+        addTeardownBlock { @MainActor [self] in
+            created.forEach { $0.unsubscribeFromAll() }
+            created = []
+            walletState.clearAllState()
+        }
         walletState.clearAllState()
         walletState.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000_000))
-    }
-
-    override func tearDown() async throws {
-        created.forEach { $0.unsubscribeFromAll() }
-        created = []
-        walletState.clearAllState()
-        try await super.tearDown()
     }
 
     // MARK: - Builders
@@ -1256,6 +1256,33 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(announced(viewModel).count, 1)
     }
 
+    func testAnOutcomeOnAnUncoveredScreenIsSaidAtOnceAndOnlyOnce() {
+        var speech = CardsRelayOutcomeSpeech()
+        let soldOut = CardsRelayAnnouncement(message: CardsRelayNotice.soldOut.message, sequence: 1)
+        XCTAssertEqual(speech.arrived(soldOut, notice: .soldOut, isCovered: false), soldOut.message)
+        XCTAssertNil(speech.uncovered(notice: .soldOut), "nothing is owed")
+        XCTAssertNil(speech.arrived(soldOut, notice: nil, isCovered: false), "the outcome is no longer on screen")
+    }
+
+    func testAnOutcomeUnderASheetOrDialogIsSaidOnceWhenItCloses() {
+        for notice in [CardsRelayNotice.couldNotLoad, .unavailable, .soldOut] {
+            var speech = CardsRelayOutcomeSpeech()
+            let announcement = CardsRelayAnnouncement(message: notice.message, sequence: 1)
+            XCTAssertNil(speech.arrived(announcement, notice: notice, isCovered: true))
+            XCTAssertEqual(speech.uncovered(notice: notice), notice.message)
+            XCTAssertNil(speech.uncovered(notice: notice), "said once")
+        }
+    }
+
+    func testAnOutcomeGoneBeforeTheCoverClosesIsNotSaid() {
+        for notice in [CardsRelayNotice.loading, nil] {
+            var speech = CardsRelayOutcomeSpeech()
+            let soldOut = CardsRelayAnnouncement(message: CardsRelayNotice.soldOut.message, sequence: 1)
+            XCTAssertNil(speech.arrived(soldOut, notice: .soldOut, isCovered: true))
+            XCTAssertNil(speech.uncovered(notice: notice))
+        }
+    }
+
     func testNoAnnouncementAfterTheScreenIsGone() async {
         let viewModel = makeViewModel()
         viewModel.subscribeToUpdates()
@@ -2325,5 +2352,63 @@ extension DashSpendPayViewModelCardsRelayTests {
         // A session's change reaches the view model on the main queue; let it run before judging.
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertTrue(viewModel.isUserSignedIn, "a CTX or PiggyCards sign-out signed the CardsRelay view model out")
+    }
+
+    // MARK: - Layout on the smallest iPhone
+
+    /// The space the screen's content gets on an iPhone SE: 375×667 less the status bar and the navigation bar.
+    private static let smallestContentSize = CGSize(width: 375, height: 573)
+
+    private func host(_ content: some View, typeSize: DynamicTypeSize = .large) throws -> UIView {
+        let host = UIHostingController(rootView: content.environment(\.dynamicTypeSize, typeSize))
+        host.safeAreaRegions = []
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: Self.smallestContentSize)
+        window.rootViewController = host
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        return host.view
+    }
+
+    private func scrollView(in view: UIView) -> UIScrollView? {
+        (view as? UIScrollView) ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
+    }
+
+    func testALongDenominationListScrollsAboveTheCostAndContinue() async throws {
+        let values = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 500]
+        let viewModel = await loadedViewModel(fixedMerchant(id: Self.mockUrlId, values.map { fixed("\($0)", stock: 5) }))
+        for typeSize in [DynamicTypeSize.large, .accessibility5] {
+            let view = try host(DashSpendFixedContent(viewModel: viewModel, quantities: .constant([25: 1]), onAction: {}),
+                                typeSize: typeSize)
+            await waitUntil { (self.scrollView(in: view)?.bounds.height ?? 0) > 0 }
+            let list = try XCTUnwrap(scrollView(in: view), "\(typeSize)")
+            let frame = list.convert(list.bounds, to: view)
+            XCTAssertGreaterThan(list.contentSize.height, frame.height, "the list scrolls at \(typeSize)")
+            XCTAssertGreaterThan(frame.height, 52, "a whole row shows at \(typeSize)")
+            XCTAssertLessThanOrEqual(frame.maxY, view.bounds.height - 72, "Continue fits below at \(typeSize)")
+        }
+    }
+
+    func testTheEndOfTheListScrollsClearOfTheWarningInLargeType() async throws {
+        let viewModel = await loadedViewModel(fixedMerchant(id: Self.mockUrlId, [10, 25, 50, 100].map { fixed("\($0)", stock: 5) }))
+        var insets: [CGFloat] = []
+        for quantities in [[:], [25: 1]] as [[Decimal: Int]] {
+            let view = try host(DashSpendFixedContent(viewModel: viewModel, quantities: .constant(quantities), onAction: {}),
+                                typeSize: .accessibility5)
+            await waitUntil { (self.scrollView(in: view)?.bounds.height ?? 0) > 0 }
+            await settle()
+            insets.append(try XCTUnwrap(scrollView(in: view)).adjustedContentInset.bottom)
+        }
+        XCTAssertEqual(insets[0], 0, "no warning, no extra room")
+        XCTAssertGreaterThan(insets[1], 0, "«One card per order» leaves room below Reset")
+    }
+
+    func testAShortDenominationListTakesItsNaturalHeight() async throws {
+        let viewModel = await loadedViewModel(fixedMerchant(id: Self.mockUrlId, [fixed("10", stock: 5), fixed("25", stock: 5)]))
+        let view = try host(DashSpendFixedContent(viewModel: viewModel, quantities: .constant([:]), onAction: {}))
+        await waitUntil { (self.scrollView(in: view)?.bounds.height ?? 0) > 0 }
+        let list = try XCTUnwrap(scrollView(in: view))
+        XCTAssertEqual(list.contentSize.height, list.bounds.height, accuracy: 0.5)
     }
 }

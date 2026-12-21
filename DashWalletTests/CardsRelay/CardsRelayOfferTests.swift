@@ -95,6 +95,12 @@ final class CardsRelayOfferTests: XCTestCase {
         XCTAssertEqual(label(of: offer.outcome), "unavailable")
     }
 
+    func testUnknownCardTypeIsReportedAsThatWhateverItsSavings() {
+        let merchant = CardsRelayMerchant(id: "demo-unknown", isEnabled: true, redeemType: .pin,
+                                          lowestSavingsBasisPoints: 9000, denominations: .unrecognised("bundle"))
+        XCTAssertEqual(label(of: CardsRelayOffer(merchant: merchant).outcome), "unsupported.unknownCardType")
+    }
+
     func testUnknownCardTypeIsUnsupported() throws {
         let offer = CardsRelayOffer(merchant: try decode(CardsRelayGuideFixtures.unknownDenominationsTypeMerchant))
         XCTAssertEqual(label(of: offer.outcome), "unsupported.unknownCardType")
@@ -181,6 +187,20 @@ final class CardsRelayOfferTests: XCTestCase {
             let offer = CardsRelayOffer(merchant: rangeMerchant(min: min, max: max, bands: []))
             XCTAssertEqual(label(of: offer.outcome), "unsupported.invalidRange", "\(min)–\(max)")
         }
+    }
+
+    func testRangeLimitsCountDecimalsByValueNotBySpelling() {
+        let offer = CardsRelayOffer(merchant: rangeMerchant(min: "5.000", max: "500.500", bands: []))
+        XCTAssertEqual(label(of: offer.outcome), "orderableRange")
+        XCTAssertEqual(offer.rangeMinimum, 5)
+        XCTAssertEqual(offer.rangeMaximum, dec("500.50"))
+    }
+
+    func testRangeAmountWithMoreThanTwoDecimalsHasNoPrice() {
+        let offer = CardsRelayOffer(merchant: rangeMerchant(min: "5", max: "200", bands: []))
+        XCTAssertNil(offer.price(for: dec("10.001")))
+        XCTAssertNotNil(offer.price(for: dec("10.01")))
+        XCTAssertNotNil(offer.price(for: dec("10.010")))
     }
 
     func testRangeWithMinimumAboveMaximumIsUnsupported() {
@@ -417,8 +437,8 @@ final class CardsRelayOfferTests: XCTestCase {
     }
 
     func testExactHalfCentRoundsUp() {
-        let zeroBand = rangeMerchant(min: "5", max: "200", bands: [band("5", "200", 0)], lowest: 0)
-        XCTAssertEqual(CardsRelayOffer(merchant: zeroBand).price(for: dec("9.785")), dec("9.79"))
+        // 10.30 at 5.00% is 9.785 exactly.
+        XCTAssertEqual(priceRange.price(for: dec("10.30")), dec("9.79"))
         // 10.50 at 5.00% is 9.975 exactly.
         XCTAssertEqual(priceRange.price(for: dec("10.50")), dec("9.98"))
     }
@@ -468,8 +488,9 @@ final class CardsRelayOfferTests: XCTestCase {
 
     func testRangePriceInAGapUsesTheCardsLowestSavings() {
         let gap = rangeMerchant(min: "5", max: "500.50",
-                                bands: [band("5", "99.99", 200), band("100", "500.50", 450)], lowest: 150)
-        XCTAssertEqual(CardsRelayOffer(merchant: gap).price(for: dec("99.995")), dec("98.50"))
+                                bands: [band("5", "99", 200), band("100", "500.50", 450)], lowest: 150)
+        // 99.50 at 1.50% is 98.0075.
+        XCTAssertEqual(CardsRelayOffer(merchant: gap).price(for: dec("99.50")), dec("98.01"))
     }
 
     func testPriceIsNilForSoldOutLeftOutAndUnlistedDenominations() {
@@ -737,6 +758,15 @@ final class CardsRelayOfferTests: XCTestCase {
         XCTAssertEqual(faceValues(offer), [25])
         XCTAssertEqual(states(offer), [.choosable])
         XCTAssertEqual(label(of: offer.outcome), "orderableFixed")
+    }
+
+    func testChoosableRowCarriesTheTextOfAListingInStock() {
+        let laterInStock = CardsRelayOffer(merchant: fixedMerchant([fixed("25", stock: 0), fixed("50", stock: 1),
+                                                                    fixed("25.00", stock: 5)]))
+        XCTAssertEqual(laterInStock.denominations.map(\.amount.text), ["25.00", "50"])
+        XCTAssertEqual(states(laterInStock), [.choosable, .choosable])
+        let bothInStock = CardsRelayOffer(merchant: fixedMerchant([fixed("25", stock: 1), fixed("25.00", stock: 5)]))
+        XCTAssertEqual(bothInStock.denominations.map(\.amount.text), ["25"])
     }
 
     func testRepeatedFaceValueIsSoldOutOnlyWhenEveryListingIsSoldOut() {

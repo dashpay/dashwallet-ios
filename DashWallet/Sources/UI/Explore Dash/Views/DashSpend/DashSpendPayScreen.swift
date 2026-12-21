@@ -37,6 +37,9 @@ struct DashSpendPayScreen: View {
     @State private var errorMessage = ""
     @State private var errorTitle = ""
     @State private var quantities: [Decimal: Int] = [:]
+    /// From the purchase sheet's appearance until it has left the screen, its closing animation included.
+    @State private var isPurchaseSheetOnScreen = false
+    @State private var outcomeSpeech = CardsRelayOutcomeSpeech()
     let onPurchaseSuccess: ((Data) -> Void)?
 
     init(
@@ -132,13 +135,15 @@ struct DashSpendPayScreen: View {
             viewModel.unsubscribeFromAll()
         }
         // VoiceOver hears a CardsRelay outcome when it replaces the loading message or the form, without exploring
-        // the screen again. Said only while the outcome is on screen, the app is active and the PIN screen does not
-        // cover it; one that arrives otherwise is not repeated later, it stays readable on the screen.
+        // the screen again; one that arrives under a sheet or a dialog is said when that closes. Said only while the
+        // app is active and the PIN screen does not cover it; otherwise it is not repeated later, it stays readable.
         .onChange(of: viewModel.cardsRelayAnnouncement) { announcement in
-            guard let announcement, announcement.message == viewModel.cardsRelayNotice?.message,
-                  UIApplication.shared.applicationState == .active,
-                  !WalletLifecycleOverlayPresenter.shared.lockScreenVisible else { return }
-            Self.announce(announcement.message)
+            guard let announcement else { return }
+            announceIfHeard(outcomeSpeech.arrived(announcement, notice: viewModel.cardsRelayNotice,
+                                                  isCovered: isFormCovered))
+        }
+        .onChange(of: isFormCovered) { isCovered in
+            if !isCovered { announceIfHeard(outcomeSpeech.uncovered(notice: viewModel.cardsRelayNotice)) }
         }
         .onChange(of: viewModel.isUserSignedIn) { isSignedIn in
             if !isSignedIn {
@@ -149,9 +154,23 @@ struct DashSpendPayScreen: View {
         .sheet(isPresented: isPurchaseSheetPresented, onDismiss: {
             viewModel.purchaseSheetDidDismiss()
             viewModel.confirmSheetDidClose()
+            isPurchaseSheetOnScreen = false
         }) {
             DashSpendPurchaseSheet(viewModel: viewModel, onConfirm: purchaseGiftCard)
+                .onAppear { isPurchaseSheetOnScreen = true }
         }
+    }
+
+    /// Whether the purchase sheet or a dialog of this screen covers the form.
+    private var isFormCovered: Bool {
+        viewModel.purchaseSheet != nil || isPurchaseSheetOnScreen || showErrorDialog || showCustomErrorDialog
+            || pendingPurchase != nil
+    }
+
+    private func announceIfHeard(_ message: String?) {
+        guard let message, UIApplication.shared.applicationState == .active,
+              !WalletLifecycleOverlayPresenter.shared.lockScreenVisible else { return }
+        Self.announce(message)
     }
 
     /// Replaces the cart with the one the view model keeps for the latest CardsRelay offer.

@@ -66,5 +66,5 @@ loaded successfully (AC-10), and the balance check counts the price, not the fac
 
 ## Operational notes
 
-- No database migration, no feature flag, no new endpoint: `CardsRelayAPI.merchant(id:)` (MO-1198) is read unchanged.
+- No database migration, no feature flag, no new endpoint: `CardsRelayAPI.merchant(id:)` (MO-1198) keeps its shape and now refuses an answer for another card.
 - Rollback: revert the PR.

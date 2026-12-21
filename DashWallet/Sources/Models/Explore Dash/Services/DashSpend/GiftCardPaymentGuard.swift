@@ -56,7 +56,7 @@ enum GiftCardPaymentGuard {
     struct Approval: Equatable {
         /// The confirmed price in duffs at `rate`.
         let amount: UInt64
-        /// The confirmed price in fiat (card value less the discount).
+        /// The confirmed price in fiat: the card value less the discount, or plus the premium.
         let fiatAmount: Decimal
         /// Fiat price of one Dash that `amount` was computed with.
         let rate: Decimal

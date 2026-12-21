@@ -257,12 +257,6 @@ extension UINavigationController {
         setViewControllers(viewControllers, animated: animated)
     }
     
-    func popToViewController<T>(ofType type: T.Type, animated: Bool) {
-        if let controller = controller(by: type) {
-            popToViewController(controller, animated: animated)
-        }
-    }
-
     /// Pops the top page once anything presented over the stack (an alert,
     /// a confirmation dialog) has gone, so the pop never starts while that
     /// presentation is still being dismissed.

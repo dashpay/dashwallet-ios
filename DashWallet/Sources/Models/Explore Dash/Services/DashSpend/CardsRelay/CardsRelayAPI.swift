@@ -146,6 +146,7 @@ final class CardsRelayAPI {
         })
     }
 
+    /// An answer for another card than `id` is an unexpected response: its amounts are never shown under this card.
     func merchant(id: String) async throws -> CardsRelayMerchant {
         let context = callContext.current()
         // The value is written to the line only once it has passed the check.
@@ -154,7 +155,8 @@ final class CardsRelayAPI {
                                  work: { baseURL in
             guard Self.isResourceId(id) else { throw CardsRelayError.invalidInput(inputs: ["id"]) }
             let (status, body) = try await self.send(.merchant(baseURL: baseURL, id: id))
-            guard let merchant = try? JSONDecoder().decode(CardsRelayMerchant.self, from: body) else {
+            guard let merchant = try? JSONDecoder().decode(CardsRelayMerchant.self, from: body),
+                  merchant.id == id else {
                 throw CardsRelayError.unexpectedResponse(httpStatus: status)
             }
             return merchant

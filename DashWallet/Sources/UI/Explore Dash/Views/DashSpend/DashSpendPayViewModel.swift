@@ -99,6 +99,30 @@ enum CardsRelayNotice: Equatable {
     }
 }
 
+/// Decides when VoiceOver hears a CardsRelay outcome: at once while nothing covers the form, or, when it arrived under
+/// a sheet or a dialog, once after the last of them closes, if the screen shows an outcome by then.
+struct CardsRelayOutcomeSpeech {
+    private var isOwed = false
+
+    /// What to say when `announcement` arrives; nil for nothing. `notice` is the one on screen.
+    mutating func arrived(_ announcement: CardsRelayAnnouncement, notice: CardsRelayNotice?,
+                          isCovered: Bool) -> String? {
+        isOwed = isCovered
+        guard !isCovered, announcement.message == notice?.message else { return nil }
+        return announcement.message
+    }
+
+    /// What to say when the last cover has closed; nil for nothing. An outcome that is gone by then is not said.
+    mutating func uncovered(notice: CardsRelayNotice?) -> String? {
+        guard isOwed else { return nil }
+        isOwed = false
+        switch notice {
+        case .couldNotLoad?, .unavailable?, .soldOut?: return notice?.message
+        case .loading?, nil: return nil
+        }
+    }
+}
+
 /// The purchase sheet's content.
 enum GiftCardPurchaseSheet: Equatable {
     /// The buyer is reading the price.

@@ -74,8 +74,9 @@ struct CardsRelayOffer {
     let unavailableReason: UnavailableReason?
     /// Fixed cards only, left-out ones included; empty otherwise. One row per face value: listings of the same
     /// decimal value («25» and «25.00») merge into one row at the first listing's position, in CardsRelay's order.
-    /// The row is choosable if any of its listings is, else sold out if any is, else left out. A listing whose
-    /// amount does not parse is not merged: it stays as its own left-out row.
+    /// The row is choosable if any of its listings is, else sold out if any is, else left out, and its `amount` is the
+    /// text of the first listing in that state: stock and orders go by the text, so a choosable row never names a
+    /// sold-out listing. A listing whose amount does not parse is not merged: it stays as its own left-out row.
     let denominations: [Denomination]
     /// Inclusive; `nil` unless the outcome is `.orderableRange`.
     let rangeMinimum: Decimal?
@@ -122,8 +123,8 @@ struct CardsRelayOffer {
                       lowestSavingsBasisPoints: lowest, denominations: merged.rows,
                       fixedSavingsByValue: merged.savings)
         case let .range(min, max, _):
-            if let low = min.decimal, let high = max.decimal, Self.hasAtMostTwoDecimals(min.text),
-               Self.hasAtMostTwoDecimals(max.text), low > 0, low <= high {
+            if let low = min.decimal, let high = max.decimal, Self.hasAtMostTwoDecimals(low),
+               Self.hasAtMostTwoDecimals(high), low > 0, low <= high {
                 let candidate = CardsRelayOffer(outcome: .orderableRange, unavailableReason: nil, source: source,
                                                 lowestSavingsBasisPoints: lowest, rangeMinimum: low,
                                                 rangeMaximum: high)
@@ -147,7 +148,7 @@ struct CardsRelayOffer {
     /// each row's savings, the lowest figure among its listings (a listing's own figure, else the card's `lowest`).
     private static func mergedDenominations(_ listed: [CardsRelayFixedDenomination],
                                             lowest: Int) -> (rows: [Denomination], savings: [Decimal: Int]) {
-        var rows: [(amount: CardsRelayAmount, states: [DenominationState])] = []
+        var rows: [[(amount: CardsRelayAmount, state: DenominationState)]] = []
         var rowOfValue: [Decimal: Int] = [:]
         var savings: [Decimal: Int] = [:]
         for listing in listed {
@@ -157,22 +158,16 @@ struct CardsRelayOffer {
                 savings[value] = min(savings[value] ?? figure, figure)
             }
             if let value = listing.amount.decimal, let index = rowOfValue[value] {
-                rows[index].states.append(state)
+                rows[index].append((listing.amount, state))
             } else {
                 if let value = listing.amount.decimal { rowOfValue[value] = rows.count }
-                rows.append((listing.amount, [state]))
+                rows.append([(listing.amount, state)])
             }
         }
-        let merged = rows.map { row -> Denomination in
-            let state: DenominationState
-            if row.states.contains(.choosable) {
-                state = .choosable
-            } else if row.states.contains(.soldOut) {
-                state = .soldOut
-            } else {
-                state = .leftOut
-            }
-            return Denomination(amount: row.amount, state: state)
+        let merged = rows.compactMap { listings -> Denomination? in
+            let shown = listings.first { $0.state == .choosable } ?? listings.first { $0.state == .soldOut }
+                ?? listings.first
+            return shown.map { Denomination(amount: $0.amount, state: $0.state) }
         }
         return (merged, savings)
     }
@@ -218,15 +213,16 @@ struct CardsRelayOffer {
     }
 
     /// What the buyer pays for a card of face value `amount`: the amount less its savings, rounded half away from zero
-    /// to 2 places. `nil` when the amount cannot be chosen on this offer (not a choosable denomination, or outside
-    /// the inclusive range limits), when the amount is not above zero, or when the rounded price is not above zero.
+    /// to 2 places. `nil` when the amount cannot be chosen on this offer (not a choosable denomination, outside the
+    /// inclusive range limits, or a range amount with more than 2 decimals), when the amount is not above zero, or when the rounded price is not above zero.
     func price(for amount: Decimal) -> Decimal? {
         guard amount > 0 else { return nil }
         switch outcome {
         case .orderableFixed:
             guard choosableValues.contains(amount) else { return nil }
         case .orderableRange:
-            guard let low = rangeMinimum, let high = rangeMaximum, low <= amount, amount <= high else { return nil }
+            guard let low = rangeMinimum, let high = rangeMaximum, low <= amount, amount <= high,
+                  Self.hasAtMostTwoDecimals(amount) else { return nil }
         case .unavailable, .soldOut, .unsupported:
             return nil
         }
@@ -247,11 +243,14 @@ struct CardsRelayOffer {
 
     private static func hasInvalidSavings(_ source: CardsRelayDenominations, lowest: Int) -> Bool {
         let limit = unsupportedSavingsBasisPoints
-        if lowest >= limit { return true }
         switch source {
-        case .fixed(let listed): return listed.contains { ($0.savingsBasisPoints ?? 0) >= limit }
-        case .range(_, _, let bands): return bands.contains { $0.basisPoints >= limit }
-        case .unrecognised: return false
+        case .fixed(let listed):
+            return lowest >= limit || listed.contains { ($0.savingsBasisPoints ?? 0) >= limit }
+        case .range(_, _, let bands):
+            return lowest >= limit || bands.contains { $0.basisPoints >= limit }
+        case .unrecognised:
+            // Reported as an unknown card type, whatever its savings.
+            return false
         }
     }
 
@@ -278,14 +277,18 @@ struct CardsRelayOffer {
     }
 
     private static func isWhole(_ value: Decimal) -> Bool {
-        var source = value
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &source, 0, .down)
-        return rounded == value
+        hasAtMost(0, decimalsIn: value)
     }
 
-    private static func hasAtMostTwoDecimals(_ text: String) -> Bool {
-        guard let dot = text.firstIndex(of: ".") else { return true }
-        return text.distance(from: dot, to: text.endIndex) - 1 <= 2
+    /// By value, not by spelling: 500.500 has one decimal. The most a range order can carry.
+    private static func hasAtMostTwoDecimals(_ value: Decimal) -> Bool {
+        hasAtMost(2, decimalsIn: value)
+    }
+
+    private static func hasAtMost(_ places: Int, decimalsIn value: Decimal) -> Bool {
+        var source = value
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &source, places, .down)
+        return rounded == value
     }
 }
