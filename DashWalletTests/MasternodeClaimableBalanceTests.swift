@@ -48,3 +48,31 @@ final class MasternodeClaimableBalanceTests: XCTestCase {
         }
     }
 }
+
+final class OwnerWithdrawalRefusalTests: XCTestCase {
+    private func error(_ detail: String) -> Error {
+        NSError(domain: "test", code: 0, userInfo: [NSLocalizedDescriptionKey: detail])
+    }
+
+    func testADifferentPayoutScriptSaysTheAddressMayHaveChanged() {
+        let message = OwnerWithdrawalRefusal.message(for: error(
+            "Invalid identity data: Platform would pay a different script than the registered masternode payout"))
+        XCTAssertEqual(message?.contains("may have changed"), true)
+        XCTAssertEqual(message?.contains("Nothing was sent"), true)
+    }
+
+    func testAPayoutThatCannotBeVerifiedDoesNotClaimItChanged() {
+        for detail in [
+            "Invalid parameter: cannot verify an owner withdrawal without a single registered payout script",
+            "Invalid identity data: Platform has no usable payout key for this masternode",
+        ] {
+            let message = OwnerWithdrawalRefusal.message(for: error(detail))
+            XCTAssertEqual(message?.contains("couldn't be verified"), true, detail)
+            XCTAssertEqual(message?.contains("Nothing was sent"), true, detail)
+        }
+    }
+
+    func testAnyOtherFailureKeepsItsOwnMessage() {
+        XCTAssertNil(OwnerWithdrawalRefusal.message(for: error("masternode withdrawal failed: timeout")))
+    }
+}

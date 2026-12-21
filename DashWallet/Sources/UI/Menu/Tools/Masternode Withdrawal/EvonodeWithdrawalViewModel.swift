@@ -21,6 +21,33 @@ import Foundation
 import SwiftDashSDK
 import UIKit
 
+// MARK: - OwnerWithdrawalRefusal
+
+/// Plain wording for the SDK's refusals of an owner-key withdrawal whose payout
+/// it cannot stand behind. All of them happen before anything is sent. The SDK
+/// has no typed code for them, so they are told apart by their message.
+enum OwnerWithdrawalRefusal {
+    /// `nil` when `error` is not one of these refusals.
+    static func message(for error: Error) -> String? {
+        let detail = error.localizedDescription
+        if detail.contains("Platform would pay a different script than the registered masternode payout") {
+            return String(
+                localized: "The payout address may have changed after registration, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update.",
+                comment: "Masternode withdrawal refused")
+        }
+        let unverifiable = [
+            "cannot verify an owner withdrawal without a single registered payout script",
+            "Platform has no usable payout key for this masternode",
+        ]
+        if unverifiable.contains(where: detail.contains) {
+            return String(
+                localized: "This node's payout address couldn't be verified, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update.",
+                comment: "Masternode withdrawal refused")
+        }
+        return nil
+    }
+}
+
 // MARK: - EvonodeWithdrawalViewModel
 
 /// Claim (withdraw) an evonode's Platform credits to the Core chain.
@@ -370,7 +397,7 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
             phase = .submittedUnconfirmed(detail)
         } catch {
             Self.logger.error("🏛️ EVONODE :: withdrawal failed: \(error)")
-            phase = .failed(error.localizedDescription)
+            phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? error.localizedDescription)
         }
     }
 

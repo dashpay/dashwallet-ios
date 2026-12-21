@@ -547151,6 +547151,9 @@
         }
       }
     },
+    "The payout address may have changed after registration, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update." : {
+      "comment" : "Masternode withdrawal refused"
+    },
     "The pending Max transfer completed." : {
       "comment" : "Send: Core drain recovery success",
       "localizations" : {
@@ -584295,6 +584298,9 @@
           }
         }
       }
+    },
+    "This node's payout address couldn't be verified, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update." : {
+      "comment" : "Masternode withdrawal refused"
     },
     "This page could not be loaded." : {
       "comment" : "DashSpend"

@@ -249,7 +249,7 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
                     localized: "The withdrawal was sent but its result couldn't be confirmed. The balance is being re-checked — don't retry until it settles.",
                     comment: "Tracked masternodes")
             } else {
-                withdrawError = error.errorDescription
+                withdrawError = OwnerWithdrawalRefusal.message(for: error) ?? error.errorDescription
             }
             return false
         } catch {
