@@ -7,7 +7,7 @@ import SQLite
 import XCTest
 @testable import dashpay
 
-/// Timing harness for the merchant list and search speed target (spec §6): the median time of a
+/// Timing harness for the merchant list and search speed target (ADR-0109): the median time of a
 /// page of results. The same file runs on develop and on the branch in the same simulator, so it
 /// uses only symbols both trees have. It reads the explore database from `MO1185_EXPLORE_DB`
 /// (skips when absent) and appends one `PERF` line per query to `MO1185_PERF_OUT`.

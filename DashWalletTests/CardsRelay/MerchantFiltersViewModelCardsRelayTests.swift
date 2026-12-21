@@ -6,7 +6,7 @@
 import XCTest
 @testable import dashpay
 
-/// The list filter with «CardsRelay gift card» as a provider option (AC-02, AC-10, AC-11; SCR-02): options per
+/// The list filter with «CardsRelay gift card» as a provider option (AC-02, AC-10, AC-11): options per
 /// network, defaults, Reset, the last-option flip and `hasChanges`. The offered snapshot is injected; the checked
 /// options are read from what the filter would apply (`buildFilters()`).
 @MainActor
@@ -42,7 +42,7 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
     }
 
     /// A restricted region narrows the options: PiggyCards has no option there, so the filter holds no state the
-    /// wallet user cannot see (ADR-0002, owner 2026-12-19).
+    /// wallet user cannot see (ADR-0109, owner 2026-12-19).
     func testRestrictedRegionHasNoPiggyCardsOption() {
         XCTAssertEqual(makeViewModel(network: .mainnet, restricted: true).providerOptions, [.ctx])
         XCTAssertEqual(makeViewModel(network: .testnet, restricted: true).providerOptions, [.ctx, .cardsRelay])
@@ -89,7 +89,7 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(Set(mainnet.merchantPaymentTypes ?? []), [.dash, .ctx, .piggyCards])
     }
 
-    // MARK: The last-option rule (SCR-02, develop's flip with CardsRelay counted as a provider option)
+    // MARK: The last-option rule (develop's flip with CardsRelay counted as a provider option)
 
     func testUncheckingCardsRelayWhileOthersStayCheckedJustUnchecksIt() {
         let viewModel = makeViewModel()

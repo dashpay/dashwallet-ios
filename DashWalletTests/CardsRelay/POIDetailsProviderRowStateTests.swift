@@ -2,7 +2,7 @@
 //  POIDetailsProviderRowStateTests.swift
 //  DashWalletTests
 //
-//  T10: what each «Select gift card provider» row and the single-provider block show (AC-03, AC-04, AC-06, AC-07),
+//  What each «Select gift card provider» row and the single-provider block show (AC-03, AC-04, AC-06, AC-07),
 //  as state of `POIDetailsViewModel`, so the SwiftUI view stays thin:
 //
 //      struct GiftCardProviderRowState: Equatable {
@@ -184,7 +184,7 @@ final class POIDetailsProviderRowStateTests: XCTestCase {
         }
     }
 
-    /// One rule for every provider (owner, 2026-12-19): a CTX or PiggyCards whose every entry is disabled is greyed,
+    /// One rule for every provider: a CTX or PiggyCards whose every entry is disabled is greyed,
     /// «Temporarily unavailable», shows no figure and cannot be chosen, like a disabled CardsRelay entry.
     func testDisabledCTXAndPiggyCardsRowsAreGreyedUnavailableAndNotChosen() async {
         for id in ["ctx", "piggycards"] {

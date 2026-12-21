@@ -6,10 +6,10 @@
 import XCTest
 @testable import dashpay
 
-/// Branch-only half of the speed check (spec §6): every provider filter combination that includes
+/// Branch-only half of the speed check (ADR-0109): every provider filter combination that includes
 /// the CardsRelay option. Run it with `MerchantQueryPerformanceTests` (same harness, same database).
 ///
-/// Develop counterpart of each row (ADR-0002: all provider options checked = no restriction):
+/// Develop counterpart of each row (ADR-0109: all provider options checked = no restriction):
 /// - `online[ctx+piggy+cr]` and `online[dash+ctx+piggy+cr]` pair with `online[ctx+piggy]` / `online[dash+ctx+piggy]`
 /// - `online[X+cr]` pairs with `online[X]` for X in dash, ctx, piggy, dash+ctx, dash+piggy, ctx+piggy
 /// - `online[cr]` alone has no develop twin: compare it with the single-provider rows `online[ctx]` / `online[piggy]`

@@ -2,7 +2,7 @@
 //  MerchantDAOOfferedProvidersTests.swift
 //  DashWalletTests
 //
-//  T5 (AC-01, AC-05, AC-10, AC-11): `MerchantDAO` takes one `OfferedGiftCardProviders` snapshot per public call,
+//  AC-01, AC-05, AC-10, AC-11: `MerchantDAO` takes one `OfferedGiftCardProviders` snapshot per public call,
 //  hides a gift card merchant whose provider rows all name a known provider that is not offered, attaches only
 //  the rows of offered providers (in row-id order, with the enabled mark), and keeps one CardsRelay entry.
 //
