@@ -1316,8 +1316,8 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     /// Whether the balance pair `route` names is the one on screen: not while the identity is the source or the
-    /// Identity Shielded pair is shown, when `route` is the stale pair to return to.
-    var isBalanceRouteShown: Bool { !isIdentitySource && identityShieldedSide == nil }
+    /// destination, or the Identity Shielded pair is shown, when `route` is the stale pair to return to.
+    var isBalanceRouteShown: Bool { !isIdentitySource && !isIdentityDestination && identityShieldedSide == nil }
 
     /// Runs the preflight the shown balance route needs and stops the others; with no balance route shown, every
     /// route preflight stays down.
@@ -3345,8 +3345,13 @@ final class InternalTransferViewModel: ObservableObject {
         // A Max chosen before is not this pair's: no route Max or Core drain stays.
         clearMaxSelection()
         applyPairContext()
-        // The pair replaces the balance route on screen, and gives it back when released.
-        syncRoutePreflights()
+        // The pair replaces the balance route on screen, and gives it back when released. Inside a batch (leaving the
+        // pair for the identity) the batch's end decides, once every endpoint is set.
+        if isApplyingRouteChange {
+            routeChangeIsPending = true
+        } else {
+            syncRoutePreflights()
+        }
     }
 
     /// Max asks for a sweep; the amount is filled from the plan once it fits (`applyPairMaxFill`).
