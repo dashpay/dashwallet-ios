@@ -94,7 +94,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     private func defaultDestination(for route: SendRoute) -> Destination {
         switch route {
-        case .coreToShielded, .shieldedToShielded, .platformToShielded:
+        case .coreToShielded, .shieldedToShielded, .platformToShielded, .shieldedToContact, .identityShieldedToContact:
             return shieldedDestination
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")

@@ -128,23 +128,7 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
             comment: "Identity Shielded review: nothing moved, the holder confirms the fresh plan")
     }
 
-    var staysRow: StaysRow? {
-        let title = String.localizedStringWithFormat(
-            String(localized: "Stays on %@", comment: "Identity Shielded review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"),
-            fromName)
-        switch stays {
-        case .none:
-            return nil
-        case .movable(let credits):
-            return StaysRow(
-                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
-                note: nil)
-        case .unmovableRemainder(let credits):
-            return StaysRow(
-                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
-                note: String(localized: "cannot be moved", comment: "Identity Shielded review: an unmovable remainder"))
-        }
-    }
+    var staysRow: StaysRow? { stays.row(sourceName: fromName) }
 
     var isConfirmEnabled: Bool { !isConfirming }
     var isCancelEnabled: Bool { !isConfirming }
