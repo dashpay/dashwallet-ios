@@ -407,6 +407,178 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertNil(sut.display.outcomeLine, "the old session's outcome line was shown in the new one")
     }
 
+    func testAnOpeningDuringAnotherOpeningsWriteReadsAgainWhenTheWriteEnds() async {
+        // The first opening confirms Publish; the write is held.
+        storeReader.results = [reading(.none), reading(.own)]
+        writer.hold = true
+        let first = await opened(reading(.none))
+        first.tapPublish()
+        while !writer.isHeld { await Task.yield() }
+        first.onDisappear()
+
+        // My Profile opened again while the change is written: a new view model reads the state from before it.
+        let second = viewModel()
+        second.onAppear()
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(second.display.kind, .writing)
+        let readsBefore = sectionReader.reads.count
+
+        writer.release()
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, readsBefore + 1, "the end of the write was not read after")
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(second.display.kind, .published, "the state from before the change was shown as current")
+    }
+
+    func testAWaitForASaveStartedAfterAnotherOpeningsWriteReadsNothingMeanwhile() async {
+        storeReader.results = [reading(.none), reading(.own)]
+        writer.hold = true
+        let first = await opened(reading(.none))
+        first.tapPublish()
+        while !writer.isHeld { await Task.yield() }
+        let second = viewModel()
+        second.onAppear()
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        // Another identity becomes active while its Edit Profile save runs: the opening waits for that save.
+        saves.send([Data(repeating: 6, count: 32)])
+        store.setScope(scope(identity: 6))
+        await settle()
+        let readsDuringWait = sectionReader.reads.count
+        XCTAssertEqual(second.display.kind, .updatingProfile)
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, readsDuringWait, "the section read during the wait for a save")
+        writer.release()
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, readsDuringWait, "the end of the old write read during the wait")
+    }
+
+    func testAMarkAnotherOpeningEndedIsReadAgainNotShownOverTheOldRead() async {
+        // This opening's change ends unconfirmed: the mark shows over its read from before the change.
+        storeReader.results = [reading(.none)]
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let first = await opened(reading(.none))
+        first.tapPublish()
+        await settle()
+        XCTAssertEqual(first.display.kind, .unconfirmed)
+        // Another opening's read shows the target and ends the mark.
+        store.endMark(scope: scope(), read: reading(.own), onCheckAgain: false)
+        await settle()
+        XCTAssertNotEqual(first.display.kind, .notPublished, "the state from before the change was shown as current")
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(first.display.kind, .published)
+    }
+
+    func testAReadInFlightWhenAnotherOpeningsWriteEndsIsReadAgain() async {
+        // The first opening's Publish is written; the second opening's read is still in flight when it ends.
+        storeReader.results = [reading(.none), reading(.own)]
+        writer.hold = true
+        let first = await opened(reading(.none))
+        first.tapPublish()
+        while !writer.isHeld { await Task.yield() }
+        let second = viewModel()
+        second.onAppear()
+        await settle()
+        writer.release()
+        await settle()
+        // The pre-write answer lands after the write ended.
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertNotEqual(second.display.kind, .notPublished, "a read from before the write was shown as current")
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(second.display.kind, .published)
+    }
+
+    func testAnOwnChangeWhoseSessionEndedReadsAgainInsteadOfShowingTheOldRead() async {
+        storeReader.results = [reading(.none)]
+        writer.hold = true
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        while !writer.isHeld { await Task.yield() }
+        // A wipe ends the session; the same wallet, network and identity come back.
+        store.scopeUnresolved()
+        store.endSession(reason: "wipe")
+        store.setScope(scope())
+        await settle()
+        writer.release()
+        await settle()
+        XCTAssertNotEqual(sut.display.kind, .notPublished, "the state from before the change was shown as current")
+        let pending = sectionReader.pending
+        XCTAssertGreaterThan(pending, 0, "the scope was not read again")
+    }
+
+    func testAChangeStoppedByASessionEndDuringItsPINReadsAgain() async {
+        let sut = await opened(reading(.none))
+        authorizer.duringPrompt = { [unowned self] in
+            self.store.scopeUnresolved()
+            self.store.endSession(reason: "wipe")
+            self.store.setScope(self.scope())
+        }
+        let readsBefore = sectionReader.reads.count
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, readsBefore + 1, "the read from before the session end stayed current")
+        XCTAssertTrue(writer.writes.isEmpty)
+    }
+
+    func testAStaleReadWaitsForASaveOfTheScopesIdentityInsteadOfReadingDuringIt() async {
+        let sut = await opened(reading(.none))
+        saves.send([Data(repeating: 5, count: 32)])
+        await settle()
+        let readsBefore = sectionReader.reads.count
+        // The store changes for another reason while the save runs.
+        store.endSession(reason: "test")
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, readsBefore, "the section read during the save (AC-11)")
+        XCTAssertEqual(sut.display.kind, .updatingProfile)
+        saves.send([])
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, readsBefore + 1, "the end of the save was not read after")
+    }
+
+    func testAReReadDropsTheInPlaceStepShownOverTheOldRead() async {
+        let sut = await opened(reading(.own))
+        sut.tapRemove()
+        XCTAssertEqual(sut.display.actions, [.confirmRemove, .cancel])
+        // Another opening's change makes the read stale: the section reads again.
+        store.endSession(reason: "test")
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.actions, [.remove], "the step drawn for the old read was shown over the new one")
+    }
+
+    func testAChangeWrittenForAClosedOpeningStillMakesTheNewOpeningReadTheCredits() async {
+        storeReader.results = [reading(.none), reading(.own)]
+        writer.hold = true
+        let first = await opened(reading(.none))
+        first.tapPublish()
+        while !writer.isHeld { await Task.yield() }
+        first.onDisappear()
+        let second = viewModel()
+        second.onAppear()
+        await settle()
+        writer.release()
+        await settle()
+        XCTAssertEqual(second.confirmedChanges, 1, "the new opening's sheet does not read the paid credits again")
+    }
+
+    func testTheOpeningThatRanTheChangeDoesNotReadAgainAfterItsOwnWrite() async {
+        storeReader.results = [reading(.none), reading(.own)]
+        let sut = await opened(reading(.none))
+        let readsBefore = sectionReader.reads.count
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sectionReader.reads.count, readsBefore, "the store's read back was read again")
+    }
+
     // MARK: - One opening (R6)
 
     func testASecondAppearanceWhileOpenRestartsNothing() async {

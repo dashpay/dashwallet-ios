@@ -284,7 +284,8 @@ enum ProfileShieldedAddressDisplay {
 @MainActor
 final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     @Published private(set) var display: ProfileShieldedAddressDisplayState
-    /// Counts the changes this opening confirmed by a read back; the sheet reads the credits again on each.
+    /// Counts the changes the SDK wrote while this opening exists, whichever opening ran them (each is paid from
+    /// the identity's credits); the sheet reads the credits again on each (AC-02).
     @Published private(set) var confirmedChanges = 0
 
     private let store: ProfileShieldedAddressStore
@@ -293,7 +294,17 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     /// The scope this opening reads and decides for; nil while the active identity's scope is not resolved.
     private var scope: IdentityShieldedScope?
-    private var read: ProfileShieldedAddressReadResult?
+    private var read: ProfileShieldedAddressReadResult? {
+        didSet {
+            // A read the section did not take from the profile (none yet, a wait's limit) is current for no count.
+            readStamp = nil
+            // An in-place step belongs to the read it was shown over (AC-12): another read drops it.
+            confirmation = nil
+        }
+    }
+    /// The store's change count the shown read is current for; nil for a read not taken from the profile. Another
+    /// count means the store's write or mark changed since: the section reads again.
+    private var readStamp: UInt64?
     private var confirmation: ProfileShieldedAddressConfirmation?
     private var outcome: ProfileShieldedAddressOutcome?
     /// The store's session the outcome line belongs to; the line is shown only while that session lasts.
@@ -327,9 +338,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         self.clock = clock ?? SystemProfileShieldedAddressClock()
         display = ProfileShieldedAddressDisplay.make(store: .idle, read: nil, confirmation: nil, outcome: nil,
                                                      network: nil)
-        store.$state
+        store.$writtenChanges
             .dropFirst()
-            .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }
+            .sink { [weak self] _ in Task { @MainActor in self?.confirmedChanges += 1 } }
+            .store(in: &subscriptions)
+        store.$changeCount
+            .dropFirst()
+            .sink { [weak self] _ in Task { @MainActor in self?.storeChanged() } }
             .store(in: &subscriptions)
         readiness
             .sink { [weak self] _ in Task { @MainActor in self?.readinessTick() } }
@@ -337,10 +352,6 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         store.$scope
             .dropFirst()
             .sink { [weak self] _ in Task { @MainActor in self?.scopeChanged() } }
-            .store(in: &subscriptions)
-        store.$sessionId
-            .dropFirst()
-            .sink { [weak self] _ in Task { @MainActor in self?.refresh() } }
             .store(in: &subscriptions)
         // Taken at once, not on a later hop, so an opening right after `init` sees a save already running.
         editProfileSaves
@@ -517,6 +528,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         generation += 1
         let readGeneration = generation
         scope = store.scope
+        let stamp = store.changeCount
         read = nil
         refresh()
         guard let scope else {
@@ -530,9 +542,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             let result = await reader.read(scope: scope)
             guard readGeneration == generation else { return }
             isReading = false
+            let beforeEnd = store.changeCount
             store.endMark(scope: scope, read: result, onCheckAgain: onCheckAgain)
             read = result
+            // Current for the count at its start; the end of the mark this read made itself changes nothing it shows.
+            readStamp = beforeEnd == stamp ? store.changeCount : stamp
             refresh()
+            readAgainIfStale()
         }
     }
 
@@ -542,6 +558,22 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         guard openedAt != nil, store.scope != scope else { return }
         confirmation = nil
         if waitingForSave { endWait(reason: "scopeChanged") }
+        startOpeningRead()
+    }
+
+    private func storeChanged() {
+        refresh()
+        readAgainIfStale()
+    }
+
+    /// The shown read predates a change of the store's write or mark (another opening's change ended, another
+    /// opening's read ended the mark, a session ended): it is not the current state (AC-12), so the scope is read
+    /// again — unless a read or this opening's own change runs, or a wait for an Edit Profile save reads when it
+    /// ends; a save that runs now is waited for first (AC-11).
+    private func readAgainIfStale() {
+        guard openedAt != nil, !isExecuting, !isReading, !waitingForSave,
+              let readStamp, readStamp != store.changeCount else { return }
+        // As an opening reads: a save of the scope's identity that runs now is waited for first (AC-11).
         startOpeningRead()
     }
 
@@ -573,16 +605,20 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
                 isReading = false
                 self.scope = store.scope
                 read = fresh
+                readStamp = execution.readStamp
+            } else if read != nil, readStamp == execution.startStamp, let own = execution.ownStamp {
+                // Every change of the store since this opening's read was this change's own: a mark now shows over
+                // the read. Anything else that changed the store meanwhile (a session end included) leaves it stale.
+                readStamp = own
             } else if read == nil, !isReading, !waitingForSave {
                 // Nothing to show and nothing being read: read the current scope again. A wait for a save reads
                 // when it ends.
                 startRead(onCheckAgain: false)
             }
-            switch execution.outcome {
-            case .confirmed: confirmedChanges += 1
-            case .unconfirmed, .refusedCredits, .refused, .notSent, .cancelled: break
-            }
             refresh()
+            // A change that ended without a read of its own (a session ended, another write held the store) leaves
+            // the read from before it: read again when the store changed since.
+            readAgainIfStale()
         }
     }
 
