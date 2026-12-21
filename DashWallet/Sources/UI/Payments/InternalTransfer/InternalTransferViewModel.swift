@@ -502,9 +502,9 @@ final class InternalTransferViewModel: ObservableObject {
                 endTransferHandOff()
             }
             guard !isApplyingMax else { return }
+            // The holder's own amount ends a pair Max; the same amount re-rendered in the other unit is still the Max.
+            if !isConvertingUnit { isPairMax = false }
             clearMaxSelection()
-            // The holder's own amount: a pair Max no longer applies.
-            isPairMax = false
             applyPairContext()
         }
     }
@@ -3271,7 +3271,9 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     /// The review sheet went away (closed, cancelled or swiped down): the form's amount is its own again, at today's rate.
-    func identityShieldedReviewDidClose() {
+    /// Only that review's binding goes: a sheet that left after the next one opened changes nothing.
+    func identityShieldedReviewDidClose(_ review: IdentityShieldedReviewViewModel) {
+        guard openReview == nil || openReview === review else { return }
         openReview = nil
         openReviewKey = nil
         applyPairContext()
@@ -3455,6 +3457,9 @@ final class InternalTransferViewModel: ObservableObject {
         isPlatformShieldMaxQueued = false
         hasPlatformShieldCapacityChangeNotice = false
         routeMaxNotice = nil
+        // A pair Max is the pair's own choice: what clears a route's Max (a unit switch, a route change under the pair)
+        // fills it again from its plan, exact duffs and all.
+        applyPairMaxFill()
     }
 
     /// The amount Max fills on Platform → Core: the latest maximum the SDK's
