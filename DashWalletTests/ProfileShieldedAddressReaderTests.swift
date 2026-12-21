@@ -87,6 +87,20 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         }
     }
 
+    func testANumberThatIsNotExactlyAByteIsAFailedReadNeverTruncated() {
+        let bad: [NSNumber] = [NSNumber(value: 1.5), NSNumber(value: 256), NSNumber(value: -1),
+                               NSNumber(value: 255.0001), NSNumber(value: Double.nan), NSNumber(value: Double.infinity),
+                               NSNumber(value: true), NSNumber(value: Int64.max), NSNumber(value: UInt64.max)]
+        for number in bad {
+            var numbers = Self.validShieldedBytes.map { NSNumber(value: $0) }
+            numbers[numbers.count - 1] = number
+            let document = profile(["displayName": "Alice", "shieldedAddress": numbers])
+            XCTAssertEqual(decode(response([document])), .failure(.malformedAnswer), "\(number)")
+        }
+        XCTAssertEqual(ProfileShieldedAddressReader.byte(of: NSNumber(value: 7.0)), 7)
+        XCTAssertEqual(ProfileShieldedAddressReader.byte(of: NSNumber(value: UInt8(255))), 255)
+    }
+
     func testAShieldedFieldOfAnUnexpectedShapeIsAFailedReadNeverNone() {
         let document = profile(["displayName": "Alice", "shieldedAddress": 42])
         XCTAssertEqual(decode(response([document])), .failure(.malformedAnswer))
@@ -105,8 +119,11 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
     }
 
     func testEachOtherProfileFieldCountsAndANullDoesNot() {
-        for field in ["displayName", "publicMessage", "avatarUrl", "avatarHash", "avatarFingerprint",
-                      "corePaymentAddress", "platformPaymentAddress"] {
+        let fields = ["displayName", "publicMessage", "avatarUrl", "avatarHash", "avatarFingerprint",
+                      "corePaymentAddress", "platformPaymentAddress", "postQuantumPlatformPaymentAddress"]
+        // Every non-shielded property of DashPay v1–v4's profile; a new one must be added here and to the reader.
+        XCTAssertEqual(Set(ProfileShieldedAddressReader.otherFieldNames), Set(fields))
+        for field in fields {
             let document = profile([field: "AQID"])
             XCTAssertTrue(try decode(response([document])).get().hasOtherFields, field)
         }
@@ -153,11 +170,14 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         var documents: Result<[String: Any], Error> = .success(["documents": []])
         var ownership: Result<Bool?, Error> = .success(true)
         var holdQuery = false
+        /// Runs inside the synchronous default-address call, as a slow SDK call on the main actor would.
+        var onDefaultAddress: (() -> Void)?
         private var heldQuery: CheckedContinuation<Void, Never>?
         private(set) var calls: [String] = []
 
         func defaultAddress(scope: IdentityShieldedScope) throws -> Data? {
             calls.append("defaultAddress")
+            onDefaultAddress?()
             return try defaultAddress.get()
         }
 
@@ -190,18 +210,32 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
     final class FakeClock: ProfileShieldedAddressClock {
         var now = Date(timeIntervalSince1970: 1_764_590_000)
         private(set) var sleeps: [TimeInterval] = []
-        private var sleepers: [CheckedContinuation<Void, Never>] = []
+        private var sleepers: [UUID: CheckedContinuation<Void, Never>] = [:]
 
+        /// Ends when the test passes time, or at once when its task is cancelled.
         func sleep(seconds: TimeInterval) async {
             sleeps.append(seconds)
-            await withCheckedContinuation { sleepers.append($0) }
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if Task.isCancelled { continuation.resume() } else { sleepers[id] = continuation }
+                }
+            } onCancel: {
+                Task { @MainActor in self.wake(id) }
+            }
         }
 
         func pass(_ seconds: TimeInterval) {
             now += seconds
             let waiting = sleepers
-            sleepers = []
-            waiting.forEach { $0.resume() }
+            sleepers = [:]
+            waiting.values.forEach { $0.resume() }
+        }
+
+        var sleeping: Int { sleepers.count }
+
+        private func wake(_ id: UUID) {
+            sleepers.removeValue(forKey: id)?.resume()
         }
     }
 
@@ -338,6 +372,62 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         calls.releaseQuery()
         await settle()
         XCTAssertFalse(calls.calls.contains("ownership"), "the late answer went on to the ownership check")
+    }
+
+    func testAnAnswerCompletingAfterTheDeadlineIsNotKnownEvenBeforeTheTimerFires() async {
+        let calls = FakeCalls()
+        calls.holdQuery = true
+        calls.documents = .success(named(Self.validShieldedBytes))
+        let clock = FakeClock()
+        let sut = reader(calls, clock)
+        let read = Task { await sut.read(scope: self.scope) }
+        await settle()
+        // The limit passed while the timer had no chance to run: its sleep is still pending.
+        clock.now += 31
+        calls.releaseQuery()
+        let result = await read.value
+        XCTAssertEqual(result, .notKnown)
+    }
+
+    func testTheDeadlineCountsFromTheReadsStartNotFromTheTimersStart() async {
+        let calls = FakeCalls()
+        calls.holdQuery = true
+        let clock = FakeClock()
+        // The synchronous default-address call takes 20 s before the timer task gets to run.
+        calls.onDefaultAddress = { clock.now += 20 }
+        let sut = reader(calls, clock)
+        let read = Task { await sut.read(scope: self.scope) }
+        await settle()
+        XCTAssertEqual(clock.sleeps, [10])
+        clock.pass(10)
+        let result = await read.value
+        XCTAssertEqual(result, .notKnown)
+        calls.releaseQuery()
+    }
+
+    func testACancelledCallerResumesAtOnceAsNotKnownAndTheLateAnswerIsDropped() async {
+        let calls = FakeCalls()
+        calls.holdQuery = true
+        calls.documents = .success(named(Self.validShieldedBytes))
+        let clock = FakeClock()
+        let sut = reader(calls, clock)
+        let read = Task { await sut.read(scope: self.scope) }
+        await settle()
+        XCTAssertTrue(calls.queryIsHeld)
+        read.cancel()
+        let result = await read.value
+        XCTAssertEqual(result, .notKnown)
+        calls.releaseQuery()
+        await settle()
+        XCTAssertFalse(calls.calls.contains("ownership"), "the cancelled read went on to the ownership check")
+        XCTAssertEqual(clock.sleeping, 0, "the timer still sleeps after the read ended")
+    }
+
+    func testAReadEndsItsTimer() async {
+        let clock = FakeClock()
+        _ = await reader(FakeCalls(), clock).read(scope: scope)
+        await settle()
+        XCTAssertEqual(clock.sleeping, 0)
     }
 
     func testAReadAnsweredInTimeIsNotCutByTheLimit() async {
