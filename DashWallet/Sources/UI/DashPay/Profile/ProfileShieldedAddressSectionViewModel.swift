@@ -426,6 +426,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         confirmation = nil
         outcome = nil
         requestRead(.checkAgain)
+        // A tap the running Check again answers still drops the outcome line and the step.
+        refresh()
     }
 
     /// Publish goes straight to the PIN: the notice is already on screen.
@@ -508,10 +510,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         case .checkAgain:
             return tapDecision(phase: phase)
         case .tick, .stale, .executionEnd:
-            switch phase {
-            case .idle: return automatic
-            case .waiting, .reading: return .ignore
-            }
+            guard phase == .idle else { return .ignore }
+            // A change held the profile write slot until now, so no save of the identity ran meanwhile to wait for.
+            return cause == .executionEnd ? .read(.automatic) : automatic
         case .saveEnded:
             switch phase {
             case .waiting: return .read(.automatic)
@@ -595,8 +596,15 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         guard phase == .waiting(id: id) else { return }
         endWait(reason: "timedOut")
         generation += 1
-        scope = store.scope
-        read = scope == nil ? .notReady : .notKnown
+        // The opening's budget is spent: no later restart waits again.
+        waitDeadline = clock.now
+        // The wait's scope stays the shown one, so a scope change that has not reached the section yet still reads.
+        if store.scope == nil {
+            scope = nil
+            read = .notReady
+        } else {
+            read = .notKnown
+        }
         refresh()
     }
 
@@ -649,8 +657,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         // Current for the count at its start; the end of the mark this read made itself changes nothing it shows.
         readStamp = beforeEnd == stamp ? store.changeCount : stamp
         refresh()
-        // A Check again tapped during this read gets a read sent after the tap, while it is still to be answered.
-        if queuedTap, openedAt != nil, display.isUsable(.checkAgain) {
+        // A Check again tapped during this read gets a read sent after the tap, while it is still to be answered and
+        // only for the scope it was tapped on: a scope change not yet handled drops it.
+        if queuedTap, openedAt != nil, store.scope == scope, display.isUsable(.checkAgain) {
             requestRead(.checkAgain)
             return
         }
