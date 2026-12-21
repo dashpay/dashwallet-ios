@@ -88386,6 +88386,18 @@
         }
       }
     },
+    "Balance hidden (More identity row)" : {
+      "comment" : "More: VoiceOver value of an identity balance row concealed by Autohide Balance",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Balance hidden"
+          }
+        }
+      }
+    },
     "Balance unavailable" : {
       "comment" : "Balance not restored\nDash DEX\nMax requires a known source balance\nSelected source balance not restored",
       "localizations" : {

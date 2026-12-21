@@ -277,6 +277,23 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
                        IdentityBalanceCardsState(credits: .amount(credits: 8_000_000), shielded: .amount(credits: 7_000_000)))
     }
 
+    func testChangingTheSettingElsewhereRedrawsTheCardsOnce() async {
+        var redraws = 0
+        let cancellable = viewModel.objectWillChange.sink { _ in redraws += 1 }
+        balanceHidden = true
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
+        for _ in 0 ..< 20 { await Task.yield() }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        cancellable.cancel()
+        XCTAssertEqual(redraws, 1, "another default changing redraws nothing; the setting changing redraws once")
+    }
+
+    func testAConcealedRowHasItsOwnVoiceOverValue() {
+        XCTAssertEqual(IdentityBalanceCardsView.hiddenAccessibilityValue, "Balance hidden")
+        XCTAssertFalse(IdentityBalanceCardsView.hiddenAccessibilityValue.contains("*"))
+    }
+
     func testReturningToTheForegroundRedrawsTheCards() {
         var redraws = 0
         let cancellable = viewModel.objectWillChange.sink { _ in redraws += 1 }

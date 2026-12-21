@@ -68,8 +68,17 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
         store.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellableBag)
-        // The setting can change while the app was away; More reads it again when it appears too.
+        // The setting is stored in the user defaults: a change made on another screen, or while the app was away,
+        // redraws the rows.
         NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellableBag)
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .map { _ in MainActor.assumeIsolated { isBalanceHidden() } }
+            .prepend(isBalanceHidden())
+            .removeDuplicates()
+            .dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellableBag)
     }
@@ -156,8 +165,20 @@ struct IdentityBalanceCardsView: View {
         .modifier(MenuViewModifier())
     }
 
+    @ViewBuilder
     private func row(title: String, value: IdentityBalanceCardValue) -> some View {
-        DashUIKit.MenuItem(title: title, accessory: Self.accessory(for: value))
+        let item = DashUIKit.MenuItem(title: title, accessory: Self.accessory(for: value))
+        if value == .hidden {
+            item.accessibilityValue(Text(Self.hiddenAccessibilityValue))
+        } else {
+            item
+        }
+    }
+
+    /// What VoiceOver reads for a concealed amount instead of its asterisks.
+    static var hiddenAccessibilityValue: String {
+        String(localized: "Balance hidden (More identity row)", defaultValue: "Balance hidden",
+               comment: "More: VoiceOver value of an identity balance row concealed by Autohide Balance")
     }
 
     /// Every duff a balance holds is shown: the design system's default of 5 decimals would show a small
