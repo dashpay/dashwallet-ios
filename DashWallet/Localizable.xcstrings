@@ -113980,7 +113980,7 @@
       }
     },
     "Checked" : {
-      "comment" : "Sync diagnostics",
+      "comment" : "Pay contact: the changed-address caution was acknowledged\nSync diagnostics",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -247550,6 +247550,9 @@
           }
         }
       }
+    },
+    "I checked the new address" : {
+      "comment" : "Pay contact"
     },
     "I got it" : {
       "comment" : "Coinbase authorization limit info screen\nPayments",
