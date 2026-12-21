@@ -159,12 +159,14 @@ enum ProfileShieldedAddressDisplay {
             return state(.another, Texts.another, shortForm: shortForm, details: Texts.confirmRemoveAnother,
                          actions: [.confirmRemove, .cancel], outcome: nil)
         case .some(.remove), .none:
+            // An address of Identity Shielded's own account that is not its default one still pays it (OD-22).
+            let explanation = reading.isOwnAccountAddress ? Texts.ownAccountExplanation : Texts.anotherExplanation
             guard reading.hasOtherFields else {
                 return state(.another, Texts.another, shortForm: shortForm,
-                             details: [Texts.anotherExplanation, Texts.onlyField], actions: [.replace, .remove],
+                             details: [explanation, Texts.onlyField], actions: [.replace, .remove],
                              disabled: [.remove], outcome: withoutOnlyField(outcome))
             }
-            return state(.another, Texts.another, shortForm: shortForm, details: [Texts.anotherExplanation],
+            return state(.another, Texts.another, shortForm: shortForm, details: [explanation],
                          actions: [.replace, .remove], outcome: outcome)
         }
     }
@@ -200,6 +202,7 @@ enum ProfileShieldedAddressDisplay {
             case .couldNotCheck: return Texts.couldNotCheck
             case .onlyField: return Texts.onlyField
             case .anotherWriteInFlight: return Texts.anotherChange
+            case .notDelivered: return Texts.notDelivered
             }
         }
     }
@@ -247,6 +250,9 @@ enum ProfileShieldedAddressDisplay {
         static let anotherExplanation = String(
             localized: "Payments to this address don't reach this identity's Identity Shielded.",
             comment: "Profile shielded address")
+        static let ownAccountExplanation = String(
+            localized: "This address also pays Identity Shielded, but it is not its main address. Replace publishes the main one.",
+            comment: "Profile shielded address")
         static let confirmReplace = [
             String(localized: "Contacts who read your profile from now on will pay this identity's Identity Shielded.",
                    comment: "Profile shielded address"),
@@ -271,6 +277,8 @@ enum ProfileShieldedAddressDisplay {
                                     comment: "Profile shielded address")
         static let anotherChange = String(localized: "Another profile change is being written. Nothing was sent.",
                                           comment: "Profile shielded address")
+        static let notDelivered = String(localized: "The wallet could not send the change. Nothing was sent.",
+                                         comment: "Profile shielded address")
         static let publish = String(localized: "Publish", comment: "Profile shielded address")
         static let remove = String(localized: "Remove", comment: "Profile shielded address")
         static let replace = String(localized: "Replace", comment: "Profile shielded address")
