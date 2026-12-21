@@ -1222,6 +1222,19 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertEqual(calls.amounts.last, .sweepAll, "Max survives the hold and an unread hold-end read")
     }
 
+    func testAPairMaxSurvivesAUnitSwitchAndCanStillBeReviewed() async {
+        let calls = Calls()
+        let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
+        model.fillMaxFromWallet()
+        await waitUntil { model.canContinue }
+
+        model.unit = .fiat
+
+        XCTAssertEqual(calls.amounts.last, .sweepAll, "the Max is still asked for")
+        XCTAssertTrue(model.canContinue, "the Max figure is filled again with its exact duffs")
+        XCTAssertNotNil(model.makeIdentityShieldedReview())
+    }
+
     func testAMaxTappedJustBeforeAHoldIsNotLost() async {
         let calls = Calls()
         let store = await store(balance: balance)
@@ -1253,7 +1266,7 @@ final class IdentityShieldedFormTests: XCTestCase {
         await waitUntil { model.canContinue }
         let gone = try XCTUnwrap(model.makeIdentityShieldedReview(sender: OneOutcomeSender(.confirmed)))
         let goneCloses = await gone.confirm()
-        model.identityShieldedReviewDidClose()
+        model.identityShieldedReviewDidClose(gone)
         let open = try XCTUnwrap(model.makeIdentityShieldedReview(sender: OneOutcomeSender(.confirmed)))
 
         _ = model.identityShieldedReviewEnded(gone, closes: goneCloses)
@@ -1277,7 +1290,7 @@ final class IdentityShieldedFormTests: XCTestCase {
         let closes = await review.confirm()
         XCTAssertFalse(closes, "the review's fresh plan is still its own transfer")
 
-        model.identityShieldedReviewDidClose()
+        model.identityShieldedReviewDidClose(review)
         await waitUntil { calls.amounts.last == .exact(credits(ofDash: "0.02")) }
         XCTAssertEqual(calls.amounts.last, .exact(credits(ofDash: "0.02")), "closed, the form plans its own amount")
     }

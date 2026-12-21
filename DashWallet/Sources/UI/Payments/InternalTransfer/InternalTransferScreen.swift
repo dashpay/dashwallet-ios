@@ -201,7 +201,6 @@ struct InternalTransferScreen: View {
             message: viewModel.identityShieldedErrorMessage ?? "")
         .onAppear { viewModel.refreshPendingForPair() }
         .sheet(item: $identityShieldedReview, onDismiss: {
-            viewModel.identityShieldedReviewDidClose()
             guard leavesAfterConfirmation else { return }
             leavesAfterConfirmation = false
             onCompleted()
@@ -210,6 +209,7 @@ struct InternalTransferScreen: View {
                 viewModel: review,
                 onFinished: { closes in finishIdentityShieldedReview(review, closes: closes) },
                 onCancel: { identityShieldedReview = nil })
+                .onDisappear { viewModel.identityShieldedReviewDidClose(review) }
         })
         .sheet(item: $confirmation, onDismiss: {
             guard leavesAfterConfirmation else { return }
