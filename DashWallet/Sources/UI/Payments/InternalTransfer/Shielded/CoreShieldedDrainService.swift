@@ -28,6 +28,16 @@ struct CoreShieldedDrainConfirmation: Equatable {
     }
 }
 
+extension CoreShieldedDrainConfirmation {
+    init(context: CoreShieldedDrainContext, quote: WalletDrainPreview) {
+        self.init(
+            context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
+            estimatedRecipientCredits: quote.estimatedRecipientCredits,
+            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
+            estimatedLockDuffs: quote.estimatedLockDuffs)
+    }
+}
+
 /// How both amount screens draw an active Max selection: an estimate, or the
 /// intent while none is known. Digits only — the screens draw the symbol.
 @MainActor
@@ -248,6 +258,15 @@ struct CoreShieldedDrainService {
     let store: any CoreShieldedDrainStoring
     init(store: any CoreShieldedDrainStoring = CoreShieldedDrainFileStore()) { self.store = store }
 
+    /// Whether a NEW drain is offered on `network`: the wallet's rule (`WalletDrainRules.startOffered`), false on
+    /// mainnet and with no running network. Recovering an existing operation is offered everywhere and does not ask.
+    static func isNewDrainOffered(on network: Network?) -> Bool {
+        network.map { WalletDrainRules.startOffered(on: $0) } ?? false
+    }
+
+    /// `isNewDrainOffered` on the running network.
+    @MainActor static var isNewDrainOfferedNow: Bool { isNewDrainOffered(on: SwiftDashSDKHost.shared.runningNetwork) }
+
     static func currentContext() throws -> CoreShieldedDrainContext {
         guard WalletLifecycleTransitionState.shared.phase == .idle,
               let wallet = SwiftDashSDKHost.shared.wallet,
@@ -324,6 +343,8 @@ struct CoreShieldedDrainService {
     func prepare(_ context: CoreShieldedDrainContext, recipient: CoreShieldedDrainRecipient) throws -> CoreShieldedDrainOperation {
         _ = try manager(for: context)
         guard try store.load(context) == nil else { throw CoreShieldedDrainFileStore.StoreError.pendingOperation }
+        // Every new drain starts here: only where the wallet offers one.
+        guard Self.isNewDrainOffered(on: SwiftDashSDKHost.shared.runningNetwork) else { throw ServiceError.startNotOffered }
         let operation = CoreShieldedDrainOperation(id: UUID(), context: context, recipient: recipient)
         try store.save(operation)
         Self.activeOperations.insert(operation.id)
@@ -335,10 +356,57 @@ struct CoreShieldedDrainService {
         if outcome.state != .pending { try store.remove(operation) }
     }
 
+    /// Reads a Max drain's preview again with the manager it began with. Whatever the read returned, the wallet,
+    /// network and manager must still be those (`currentManager` returns the same instance): a change is that change,
+    /// thrown as `contextChanged` (each caller names it in its own words), not a Max to plan again. A read that failed
+    /// in the same context is a Max not confirmed (`drainPreviewUnreadable`), which carries what it threw: the old
+    /// Send shows that error's own words, the new Send a Max not confirmed. The SDK runs the read
+    /// detached, so a cancelled caller neither ends it early nor gets a cancellation from it. The executor's
+    /// confirmation and the coordinator's own re-read both go through it.
+    @MainActor
+    static func previewAgain<Manager: AnyObject, Preview>(
+        begunWith manager: Manager,
+        read: () async throws -> Preview,
+        currentManager: () throws -> Manager,
+        contextChanged: Error,
+        logPrefix: String
+    ) async throws -> Preview {
+        let result: Result<Preview, Error>
+        do {
+            result = .success(try await read())
+        } catch {
+            result = .failure(error)
+        }
+        let current: Manager
+        do {
+            current = try currentManager()
+        } catch {
+            DWLogger.log("\(logPrefix): the wallet or network changed during the drain preview (\(type(of: error)))")
+            throw contextChanged
+        }
+        guard current === manager else {
+            DWLogger.log("\(logPrefix): the drain manager was replaced during the preview")
+            throw contextChanged
+        }
+        switch result {
+        case .success(let preview):
+            return preview
+        case .failure(let error):
+            DWLogger.log("\(logPrefix): the drain preview could not be read again (\(type(of: error)))")
+            throw ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(error)
+        }
+    }
+
     enum ServiceError: LocalizedError {
         case unavailable, contextChanged, requiresSync
+        /// A new drain where the wallet does not offer one (`isNewDrainOffered`).
+        case startNotOffered
         var errorDescription: String? {
             switch self {
+            case .startNotOffered:
+                return String(
+                    localized: "Moving your whole Transparent balance to Shielded with Max is not available on this network. Enter an amount instead.",
+                    comment: "Core drain: a new Max drain is not offered on this network")
             case .unavailable: return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
             case .contextChanged: return String(localized: "The wallet or network changed. Select Max again.", comment: "Core drain")
             case .requiresSync: return String(localized: "Wait until the chain is fully synced to make transfers", comment: "Core drain")

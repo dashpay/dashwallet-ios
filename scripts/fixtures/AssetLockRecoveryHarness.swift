@@ -110,8 +110,13 @@ extension Notification.Name {
 }
 @MainActor
 final class ShieldedTransferCoordinator {
+    /// Not copied (it reads the block reading, which names every SDK case): these fixtures carry no refusal another
+    /// payment causes.
+    /// What the production reading returns, set by a test; nil by default.
+    nonisolated(unsafe) static var blockedReading: Error?
+    static func blockedBeforeSpend(_ error: Error, spendCalled: Bool, lockHeld: Bool) -> Error? { blockedReading }
     enum CoordinatorError: Error {
-        case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
+        case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, assetLockRowMissing, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         var errorDescription: String? { "Authentication cancelled" }
@@ -131,14 +136,42 @@ final class ShieldedTransferCoordinator {
     struct ResumeRow {
         let identity: CoreShieldedDrainRowIdentity
         let recordedRecipientRaw43: Data?
+
+        func recipient(
+            marker: () -> CoreShieldedDrainMarkerLookup,
+            callerRaw43: Data?,
+            ownRaw43: Data
+        ) -> ShieldedResumeRecipient {
+            ShieldedResumeRecipient.resolve(
+                recordedRaw43: recordedRecipientRaw43,
+                row: identity,
+                marker: marker,
+                callerRaw43: callerRaw43,
+                ownRaw43: ownRaw43)
+        }
     }
     static var rowLookup: (() -> CoreShieldedDrainRowIdentity?)?
     /// The recipient the SDK recorded on the row; `nil` for a row tracked
     /// before the SDK recorded recipients.
     static var recordedRecipient: Data?
     static func resumeRow(outPointTxidWire: Data, vout: UInt32, walletId: Data, in container: Void) -> ResumeRow? {
+        guard case .found(let row) = resumeRowLookup(
+            outPointTxidWire: outPointTxidWire, vout: vout, walletId: walletId, in: container)
+        else { return nil }
+        return row
+    }
+    enum ResumeRowLookup {
+        case found(ResumeRow)
+        case missing
+        case unreadable
+    }
+    /// The configured row, or missing; the store's own read stays out of the harness.
+    static func resumeRowLookup(
+        outPointTxidWire: Data, vout: UInt32, walletId: Data, in container: Void
+    ) -> ResumeRowLookup {
         guard let rowLookup else { preconditionFailure("Test must configure the asset-lock row") }
-        return rowLookup().map { ResumeRow(identity: $0, recordedRecipientRaw43: recordedRecipient) }
+        guard let identity = rowLookup() else { return .missing }
+        return .found(ResumeRow(identity: identity, recordedRecipientRaw43: recordedRecipient))
     }
     typealias BasicEnvironment = Environment
     var basicEnvironmentOverride: Environment?

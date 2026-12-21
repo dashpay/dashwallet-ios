@@ -292,7 +292,8 @@ struct DiagnosticLogExporter {
         guard let rows = try? context.fetch(descriptor) else { return nil }
         let failures = failureStore.allFailures()
         return rows.compactMap { row in
-            guard row.statusRaw != consumedAssetLockStatus else { return nil }
+            // A complete lock (consumed, or a proven Max drain) needs no diagnosis.
+            guard AssetLockStatus(rawValue: row.statusRaw)?.isComplete != true else { return nil }
             return AssetLockDiagnosticRecord(
                 outPointHex: row.outPointHex,
                 fundingTypeRaw: row.fundingTypeRaw,
@@ -304,10 +305,6 @@ struct DiagnosticLogExporter {
                 lastFailure: failures[row.outPointHex])
         }
     }
-
-    /// `AssetLockStatus::Consumed` as it crosses the FFI — the one terminal
-    /// success, and the only status the section leaves out.
-    static let consumedAssetLockStatus = Int(ManagedAssetLockManager.AssetLockStatus.consumed.rawValue)
 
     /// The asset-lock section of `summary.txt`, one block per lock. Pure:
     /// `nil` records means the capture could not run (no wallet, fetch

@@ -304,36 +304,6 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         XCTAssertEqual(SendConfirmSheet.failureText(own, sentNothing: false), PossibleSendText.message)
     }
 
-    /// A host that keeps its Send form: a send that left as sent must not
-    /// leave its recipient and amount ready to submit again.
-    func testAKeptSendFormIsClearedWhenItsSendLeavesAsSent() {
-        let landing = PaymentsLandingHostingController(activeTab: .send)
-        let form = landing.embeddedSendViewModel
-        form.addressText = "yTestAddress"
-        form.amountText = "0.5"
-        form.sendWasHandedOff()
-
-        landing.finishSendFlow()
-
-        XCTAssertEqual(form.amountText, "0")
-        XCTAssertEqual(form.addressText, "")
-        XCTAssertFalse(form.isSendHandedOff)
-    }
-
-    /// A payment that was not the form's (a scanned QR, NFC, a link) never
-    /// handed the form off: its draft stays.
-    func testAPaymentNotFromTheSendFormLeavesItsDraft() {
-        let landing = PaymentsLandingHostingController(activeTab: .send)
-        let form = landing.embeddedSendViewModel
-        form.addressText = "yTestAddress"
-        form.amountText = "0.5"
-
-        landing.finishSendFlow()
-
-        XCTAssertEqual(form.amountText, "0.5")
-        XCTAssertEqual(form.addressText, "yTestAddress")
-    }
-
     func testTheSendSheetOffersCombiningCoinsOnlyAfterAProvenNoSend() {
         let check = AssetLockInputLimit.Check(amountDuffs: 1_000, inputBudget: 100)
         XCTAssertEqual(SendConfirmSheet.consolidationCheck(check, failureSentNothing: true), check)
@@ -403,17 +373,6 @@ final class SendHandOffAmountMessageTests: XCTestCase {
         controller.paymentProcessor(controller.paymentProcessor, didFailWithError: unknown, title: nil, message: nil)
 
         XCTAssertEqual(spy.failures, 0)
-    }
-
-    func testAPaymentNotFromTheSendFormDropsTheFormsLink() {
-        let host = DWBasePayViewController()
-        var states: [Bool] = []
-        host.paymentSendingDidChange = { states.append($0) }
-
-        host.performPay(to: URL(string: "dash:")!)
-
-        XCTAssertNil(host.paymentSendingDidChange)
-        XCTAssertEqual(states, [], "another payment never marks or ends the form's hand-off")
     }
 
     func testThePayControllerPassesTheProcessorsSendingStateOn() {

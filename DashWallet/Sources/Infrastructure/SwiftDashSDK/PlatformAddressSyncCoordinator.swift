@@ -176,6 +176,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var sdk: SDK?
     private var walletManager: PlatformWalletManager?
     private var wallet: ManagedPlatformWallet?
+    /// The wallet the `derivedAddresses` snapshot was read for, set with it; nil while it is empty.
+    private(set) var derivedAddressesWalletId: Data?
     private var platformAddressWallet: ManagedPlatformAddressWallet?
     private var modelContainer: ModelContainer?
 
@@ -1091,6 +1093,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         platformBalanceSession = nil
         activeAddressCount = 0
         derivedAddresses = []
+        derivedAddressesWalletId = nil
     }
 
     /// Platform recovery must never turn a failed Core start into a periodic
@@ -1474,6 +1477,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               let network = runningNetwork
         else { throw SendError.coordinatorNotReady }
 
+        // Another network's address is refused before anything is built.
+        try Self.requireExternalDestination(destination, on: network)
         guard let recipient = Self.parsePlatformRecipient(bech32m: destination)
         else { throw SendError.invalidDestination }
         // FFI's `PlatformAddressFFI → PlatformAddress` conversion in
@@ -1500,14 +1505,73 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // No change routing since the SDK's credit-balance transfer model:
         // the Rust auto-selector partially consumes the last input and the
         // surplus stays on the source address (no change output exists).
-        let updated = try await addressWallet.transfer(
-            accountIndex: senderAccountIndex,
-            outputs: [output],
-            signer: signer)
+        // Every caller passes a destination the user gave (Send), so the
+        // ledger reads whose it is.
+        let updated = try await Self.recordingTransfer(
+            destination: destination, amountCredits: amount, spendingWalletId: walletId,
+            destinationOwner: .unknownToSite, ledger: .init(network: network, modelContainer: container)
+        ) {
+            try await addressWallet.transfer(
+                accountIndex: senderAccountIndex,
+                outputs: [output],
+                signer: signer)
+        }
 
         applyUpdatedBalances(updated, context: context)
 
         Task { await self.syncNow() }
+    }
+
+    /// History's record of a Platform transfer (`CreditSendLedger.recordingExternal`) around `spend`, the transfer's
+    /// SDK call, for the wallet that spends: a row unless `destination` is one of that wallet's own addresses, as the
+    /// caller knows (`destinationOwner`) or the ledger reads.
+    static func recordingTransfer<T>(
+        destination: String, amountCredits: UInt64, spendingWalletId: Data,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> T
+    ) async throws -> T {
+        let send = CreditSend(
+            source: .platform, destinationKind: .platform, destination: destination, amountCredits: amountCredits)
+        return try await CreditSendLedger.recordingExternal(
+            send, spendingWalletId: spendingWalletId, destinationOwner: destinationOwner, context: ledger, spend)
+    }
+
+    /// History's record of a Platform → Core withdrawal (`CreditSendLedger.recordingExternal`) around `spend`, the
+    /// withdrawal's SDK call, for the wallet that spends: a row unless `coreAddress` is one of that wallet's own, as
+    /// the caller knows (`destinationOwner`) or the ledger reads.
+    static func recordingWithdrawal<T>(
+        coreAddress: String, amountCredits: UInt64, spendingWalletId: Data,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> T
+    ) async throws -> T {
+        let send = CreditSend(
+            source: .platform, destinationKind: .core, destination: coreAddress, amountCredits: amountCredits)
+        return try await CreditSendLedger.recordingExternal(
+            send, spendingWalletId: spendingWalletId, destinationOwner: destinationOwner, context: ledger, spend)
+    }
+
+    /// The credits `transfer` can draw on: every funded row of the account
+    /// it selects (`highestBalanceAccountIndex`), not the wallet's aggregate.
+    public func transferAccountCredits() throws -> UInt64 {
+        guard isRunning, let container = modelContainer, let walletId = wallet?.walletId
+        else { throw SendError.coordinatorNotReady }
+        let context = container.mainContext
+        let accountIndex = try highestBalanceAccountIndex(context: context, walletId: walletId)
+        let rows = try context.fetch(FetchDescriptor<PersistentPlatformAddress>(
+            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId }))
+        return rows.reduce(UInt64(0)) { total, row in
+            guard row.accountIndex == accountIndex else { return total }
+            let (sum, overflow) = total.addingReportingOverflow(row.balance)
+            return overflow ? .max : sum
+        }
+    }
+
+    /// The credits of the one row a partial `withdrawToCore` spends (the
+    /// highest-balance funded address), before the fee it holds back.
+    public func withdrawalRowCredits() throws -> UInt64 {
+        guard isRunning, let container = modelContainer, let walletId = wallet?.walletId
+        else { throw SendError.coordinatorNotReady }
+        return try highestBalanceRow(context: container.mainContext, walletId: walletId).balance
     }
 
     /// Account index holding the highest-balance Platform address — the
@@ -1629,9 +1693,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// transition fee on top of the amount; an amount the account cannot
     /// meet throws before anything is signed. The L1 payout arrives
     /// asynchronously once the chain processes the withdrawal.
-    public func withdrawToCore(
+    func withdrawToCore(
         amountCredits: UInt64,
-        address coreAddress: String
+        address coreAddress: String,
+        destinationOwner: CreditSendDestinationOwner
     ) async throws {
         guard isRunning,
               let addressWallet = platformAddressWallet,
@@ -1646,12 +1711,17 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Self.logger.info(
             "🛰️ PLATFORM-WITHDRAW :: amount=\(amountCredits, privacy: .private) account=\(accountIndex)")
 
-        let updated = try await addressWallet.withdraw(
-            accountIndex: accountIndex,
-            coreAddress: coreAddress,
-            amountCredits: amountCredits,
-            coreFeePerByte: WithdrawalCoreFee.ratePerByte,
-            signer: signer)
+        let updated = try await Self.recordingWithdrawal(
+            coreAddress: coreAddress, amountCredits: amountCredits, spendingWalletId: walletId,
+            destinationOwner: destinationOwner, ledger: .init(network: network, modelContainer: container)
+        ) {
+            try await addressWallet.withdraw(
+                accountIndex: accountIndex,
+                coreAddress: coreAddress,
+                amountCredits: amountCredits,
+                coreFeePerByte: WithdrawalCoreFee.ratePerByte,
+                signer: signer)
+        }
 
         applyUpdatedBalances(updated, context: context)
         Task { await self.syncNow() }
@@ -1924,6 +1994,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformBalanceSession = nil
             activeAddressCount = 0
             derivedAddresses = []
+            derivedAddressesWalletId = nil
         }
         if !preservingShieldedBalance { shieldedBalances.clear() }
         isShieldedBalanceReconciling = false
@@ -2723,6 +2794,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     address: row.address, accountIndex: row.accountIndex,
                     addressIndex: row.addressIndex, isUsed: row.isUsed, balance: row.balance)
             }
+            derivedAddressesWalletId = session.scope.walletId
             activeAddressCount = snapshot?.activeAddressCount ?? 0
             return snapshot == nil ? .unavailable : .available
         } catch {
@@ -2817,22 +2889,21 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// expects. Per rs-dpp's `address_funds/platform_address.rs`, only
     /// `0xb0` (P2PKH) and `0x80` (P2SH) are valid wire bytes — `0x00`/`0x01`
     /// are storage bytes and must never appear in a `tdash1…`/`dash1…`
-    /// string.
+    /// string. Decoded by `DashAddressClassifier.decodeBech32m`, the one decoder the Address screen uses too, so a
+    /// text it refuses (mixed case, another HRP) is refused here.
     static func parsePlatformRecipient(bech32m: String) -> PlatformRecipient? {
-        guard let decoded = Bech32m.decode(bech32m.lowercased()),
-              decoded.hrp == "dash" || decoded.hrp == "tdash",
-              decoded.data.count == 21
-        else { return nil }
-
-        let ffiType: UInt8
-        switch decoded.data[0] {
-        case 0xb0: ffiType = 0
-        case 0x80: ffiType = 1
-        default: return nil
+        guard case .platform(let isScript, let hash)? = DashAddressClassifier.decodeBech32m(bech32m)?.form else {
+            return nil
         }
-        return PlatformRecipient(
-            ffiAddressType: ffiType,
-            hash: decoded.data.subdata(in: 1..<21))
+        return PlatformRecipient(ffiAddressType: isScript ? 1 : 0, hash: hash)
+    }
+
+    /// Throws `invalidDestination` unless the bech32m HRP of `destination` names `network` (`dash` on mainnet,
+    /// `tdash` on any other network), so `transfer` never pays another network's address.
+    static func requireExternalDestination(_ destination: String, on network: Network) throws {
+        guard DashAddressClassifier.decodeBech32m(destination)?.isMainnet == (network == .mainnet) else {
+            throw SendError.invalidDestination
+        }
     }
 
     static func resolveCoreToPlatformAddressPair(
@@ -3011,6 +3082,24 @@ final class ShieldedTxLookup {
         /// `ShieldedAssetLocksInFlight` treat the lock of a drain that holds its claim as in
         /// flight before the drain's SDK call reports its outpoint.
         let drainOperation: UUID?
+        /// The 43-byte Orchard recipient a shielded funding (type 5) was built
+        /// to pay (`PersistentAssetLock.shieldedRecipientRaw43`); nil for other
+        /// types and for locks tracked before the SDK recorded it.
+        var recipientRaw43: Data? = nil
+        /// Whose the recorded recipient is (`resolvingRecipients`). Nil for a
+        /// lock without a recorded recipient (tracked before the SDK recorded
+        /// it) and for other types, which keep the Internal Transfer reading.
+        var recipient: Recipient? = nil
+
+        /// Own, someone else's, or not decidable now. Only a proven external
+        /// recipient reads as a send; an undecided one reads as an own lock
+        /// (`Transaction.shieldedRecipientAddress`). The address is the
+        /// recipient's display form.
+        enum Recipient: Equatable, Sendable {
+            case own
+            case external(address: String)
+            case undecided(address: String)
+        }
     }
 
     /// Value-only result crossing from the detached SwiftData reader back to
@@ -3036,12 +3125,19 @@ final class ShieldedTxLookup {
     /// Main-actor generation prevents a slow read from an old container (or
     /// an earlier refresh of the same container) from replacing newer state.
     @MainActor private var refreshGeneration: UInt64 = 0
+    /// Decided ownership answers by wallet id + recipient: an address's owner
+    /// never changes, so each costs one blocking SDK check, not one per refresh.
+    @MainActor private var ownRecipientAnswers: [Data: Bool] = [:]
 
     /// Where `refresh` reads from: the active model container, and the
     /// snapshot built from it off the main actor.
     struct RefreshSource: Sendable {
         let activeContainer: @MainActor @Sendable () -> ModelContainer?
         let buildSnapshot: @Sendable (ModelContainer) async -> SnapshotBuildResult
+        /// Whether a shielded lock's recorded recipient is one of the wallet's
+        /// own Orchard addresses; nil when that cannot be told now.
+        var isOwnShieldedRecipient: @MainActor @Sendable (_ walletId: Data, _ raw43: Data) -> Bool? = { _, _ in nil }
+        var isMainnet: @MainActor @Sendable () -> Bool = { WalletEnvironment.isMainnet }
 
         /// The running wallet's container, read through SwiftData in a
         /// detached task.
@@ -3051,6 +3147,10 @@ final class ShieldedTxLookup {
                 await Task.detached(priority: .utility) {
                     ShieldedTxLookup.buildSnapshot(in: container)
                 }.value
+            },
+            isOwnShieldedRecipient: { walletId, raw43 in
+                guard let manager = SwiftDashSDKHost.shared.manager else { return nil }
+                return (try? manager.isOwnShieldedAddress(walletId: walletId, raw43: raw43)) ?? nil
             })
     }
 
@@ -3123,7 +3223,9 @@ final class ShieldedTxLookup {
             vout: entry.vout,
             fundingTypeRaw: entry.fundingTypeRaw,
             walletId: entry.walletId,
-            drainOperation: entry.drainOperation)
+            drainOperation: entry.drainOperation,
+            recipientRaw43: entry.recipientRaw43,
+            recipient: entry.recipient)
     }
 
     /// Records that a transfer consumed the asset lock funded by `txidWire`,
@@ -3180,7 +3282,14 @@ final class ShieldedTxLookup {
             return
         }
 
-        guard let map = result.map else { return }
+        guard let built = result.map else { return }
+        let map = Self.resolvingRecipients(of: built, mainnet: source.isMainnet()) { walletId, raw43 in
+            let key = walletId + raw43
+            if let known = ownRecipientAnswers[key] { return known }
+            let answer = source.isOwnShieldedRecipient(walletId, raw43)
+            if let answer { ownRecipientAnswers[key] = answer }
+            return answer
+        }
         store(map)
         DWLogger.log(
             "🛡️ SHIELD-TX-REFRESH [\(refreshID)] finish in \(elapsedMS)ms reason=\(reason) offMain=\(result.workerRanOffMain) rows=\(result.assetLockCount) snapshot=\(map.count) uncovered=\(result.uncoveredTxids.count)")
@@ -3224,9 +3333,10 @@ final class ShieldedTxLookup {
                     vout: vout,
                     fundingTypeRaw: row.fundingTypeRaw,
                     walletId: row.walletId,
-                    drainOperation: CoreShieldedDrainRowIdentity(operationIdBytes: row.operationId).operation)
+                    drainOperation: CoreShieldedDrainRowIdentity(operationIdBytes: row.operationId).operation,
+                    recipientRaw43: row.fundingTypeRaw == shieldedFundingType ? row.shieldedRecipientRaw43 : nil)
                 func rank(_ statusRaw: Int) -> Int {
-                    statusRaw == AssetLockRecoveryService.consumedStatus ? .max : statusRaw
+                    AssetLockStatus(rawValue: statusRaw)?.isComplete == true ? .max : statusRaw
                 }
                 if let existing = map[txid], rank(existing.statusRaw) >= rank(info.statusRaw) { continue }
                 map[txid] = info
@@ -3261,6 +3371,29 @@ final class ShieldedTxLookup {
         }
     }
 
+    /// Sets `recipient` on every shielded lock with a recorded recipient from
+    /// what `isOwn` answers: own (true), someone else's (false) or undecided
+    /// (nil). A lock without a recorded recipient (tracked before the SDK
+    /// recorded it) keeps no answer and the Internal Transfer reading.
+    @MainActor
+    static func resolvingRecipients(
+        of map: [String: ShieldedLockInfo],
+        mainnet: Bool,
+        isOwn: (_ walletId: Data, _ raw43: Data) -> Bool?
+    ) -> [String: ShieldedLockInfo] {
+        map.mapValues { info in
+            guard info.fundingTypeRaw == shieldedFundingType, let raw43 = info.recipientRaw43,
+                  let address = Bech32m.shieldedDisplayAddress(raw43: raw43, mainnet: mainnet) else { return info }
+            var resolved = info
+            switch isOwn(info.walletId, raw43) {
+            case true?: resolved.recipient = .own
+            case false?: resolved.recipient = .external(address: address)
+            case nil: resolved.recipient = .undecided(address: address)
+            }
+            return resolved
+        }
+    }
+
     /// Publishes `map` as the snapshot. `refresh` is its only production
     /// caller; tests publish snapshots through it directly.
     @MainActor
@@ -3268,16 +3401,28 @@ final class ShieldedTxLookup {
         lock.lock()
         let changed = infoByTxid != map
         infoByTxid = map
-        // A snapshot that shows a lock consumed speaks for it itself. A lock
-        // missing from the snapshot keeps its mark: an empty snapshot is also
-        // what a refresh without a model container stores.
+        // A snapshot that shows a lock complete (consumed, or a proven Max
+        // drain) speaks for it itself. A lock missing from the snapshot keeps
+        // its mark: an empty snapshot is also what a refresh without a model
+        // container stores.
         consumedOverlay = consumedOverlay.filter {
-            map[$0]?.statusRaw != AssetLockRecoveryService.consumedStatus
+            map[$0].flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete != true
         }
         lock.unlock()
         if changed {
             NotificationCenter.default.post(name: .shieldedTxLookupDidChange, object: self)
         }
+    }
+}
+
+extension Bech32m {
+    /// A 43-byte raw Orchard address in its DIP-0018 display form: HRP
+    /// `dash` on mainnet and `tdash` elsewhere (devnet uses the testnet
+    /// encoding), payload = 0x10 type byte + the raw bytes. Nil for any other
+    /// length.
+    static func shieldedDisplayAddress(raw43: Data, mainnet: Bool) -> String? {
+        guard raw43.count == 43 else { return nil }
+        return encode(hrp: platformHrp(mainnet: mainnet), data: Data([0x10]) + raw43)
     }
 }
 

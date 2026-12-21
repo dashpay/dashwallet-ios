@@ -295,6 +295,7 @@ final class AssetLockDiagnosticsTests: XCTestCase {
         }
         context.insert(lock(restoredOutPoint, wallet: walletId, statusRaw: 5))
         context.insert(lock("\(String(repeating: "ab", count: 32)):1", wallet: walletId, statusRaw: 4))
+        context.insert(lock("\(String(repeating: "ef", count: 32)):2", wallet: walletId, statusRaw: 6))
         context.insert(lock("\(String(repeating: "cd", count: 32)):0", wallet: otherWalletId, statusRaw: 1))
         try context.save()
 
@@ -307,14 +308,10 @@ final class AssetLockDiagnosticsTests: XCTestCase {
         let captured = try XCTUnwrap(DiagnosticLogExporter.captureAssetLocks(
             walletId: walletId, context: context, failureStore: store))
 
-        // The consumed row and the other wallet's row are left out.
+        // The complete rows (consumed, a proven Max drain) and the other wallet's row are left out.
         XCTAssertEqual(captured.map(\.outPointHex), [restoredOutPoint])
         XCTAssertEqual(captured.first?.statusRaw, 5)
         XCTAssertEqual(captured.first?.lastFailure, failure)
-    }
-
-    func testConsumedIsTheStatusTheSectionLeavesOut() {
-        XCTAssertEqual(DiagnosticLogExporter.consumedAssetLockStatus, 4)
     }
 
     // MARK: describing a failure
