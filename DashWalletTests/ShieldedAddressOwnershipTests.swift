@@ -433,6 +433,26 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertTrue(isOwnTransfer(rows.first, from: shielded, to: identity, fee: .known(114_140_000)))
     }
 
+    // A restored Sent row keeps amount 0; History reads its amount from its notes. The pairing must see that amount.
+    func testARestoredSentRowWithAZeroStoredAmountPairsAndShowsTheAmountItsNotesAddUpTo() throws {
+        let value: UInt64 = 250_000_000
+        let rows = try read {
+            self.insert($0, id: 0x14, account: self.shielded, kind: .sent, cmxs: [0xB1], counterparty: self.addressA,
+                        amount: 0)
+            $0.insert(PersistentShieldedOutgoingNote(
+                walletId: self.walletId, accountIndex: self.shielded, cmx: self.cmx(0xB1), recipient: self.addressA,
+                value: value, memo: Data(), blockHeight: 0))
+            self.insert($0, id: 0x14, account: self.identity, kind: .received, cmxs: [0xB1], amount: value)
+        }
+        XCTAssertEqual(rows.count, 1)
+        guard case let .ownTransfer(from, to, amount, _, _)? = rows.first?.kind else {
+            return XCTFail("not paired: \(rows)")
+        }
+        XCTAssertEqual(from, shielded)
+        XCTAssertEqual(to, identity)
+        XCTAssertEqual(amount, value, "the stored zero was shown")
+    }
+
     func testReverseOwnTransferReadsAsIdentityToShielded() throws {
         let rows = try read {
             self.insert($0, id: 0x12, account: self.identity, kind: .sent, cmxs: [0xA2], counterparty: self.addressB)
