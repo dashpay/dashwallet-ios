@@ -31,7 +31,7 @@ flow, a durable session and the session's lifecycle on top of it.
   cannot be removed, a dialog says so, Log Out stays, and the session is never used again, also
   after a relaunch or a restore; removal is retried at every launch (ADR-0098, ADR-0099). Removing
   a wallet and a full wipe sign out of CardsRelay first.
-- **Buy:** while CardsRelay is chosen, Buy stays unavailable until ordering ships (MO-1185).
+- **Buy:** while CardsRelay is chosen, Buy opens the Enter amount screen ([cardsrelay-amount](../cardsrelay-amount/README.md)).
 - **Changes for CTX and PiggyCards:** on a gift-card merchant, Buy now follows the chosen provider;
   the merchant's own deeplink opens only when no provider is chosen (before, the deeplink opened
   first). A gift-card merchant with no provider hides the provider block, and its Buy opens the

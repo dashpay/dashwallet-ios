@@ -154,6 +154,8 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
     private let payments = StubPayments()
     private let purchases = StubPurchases()
     private var created: [DashSpendPayViewModel] = []
+    /// What a Confirm sheet opened in these tests would buy through; none of them confirms.
+    private var purchaseWorld: CardsRelayPurchaseWorld!
     private let walletState = SwiftDashSDKWalletState.shared
     /// One session per provider, so a test can tell which one a view model follows.
     private let session = StubSession()
@@ -164,6 +166,7 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
         try super.setUpWithError()
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "the host app has a wallet bound")
         catalogue = StubCatalogue()
+        purchaseWorld = try CardsRelayPurchaseWorld()
         created = []
         // Registered after the skip: a skipped test leaves the host wallet's published state alone.
         addTeardownBlock { @MainActor [self] in
@@ -267,7 +270,8 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
         let rate = rate ?? GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctxSession, piggyCards: piggyCardsSession, cardsRelay: session, cardsRelayCatalogue: catalogue,
-            payments: payments, purchases: purchases)
+            payments: payments, purchases: purchases,
+            makeCardsRelayPurchase: { [unowned self] in purchaseWorld.makePurchase() })
         let providerId: String
         switch provider {
         case .ctx: providerId = "ctx"
@@ -320,6 +324,7 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
         case .loading(let previous)?: return previous == nil ? "loading" : "loading+previous"
         case .loaded?: return "loaded"
         case .failed?: return "failed"
+        case .kept?: return "kept"
         }
     }
 
@@ -2277,34 +2282,6 @@ extension DashSpendPayViewModelCardsRelayTests {
         XCTAssertNil(viewModel.purchaseSheet)
         XCTAssertThrowsError(try viewModel.beginPurchase(price: 50, quantities: [25: 2]))
         XCTAssertNil(viewModel.purchaseSheet)
-    }
-
-    func testAC12ConfirmOnAFixedCardIsRefusedAndNothingIsSentOrRecorded() async throws {
-        let viewModel = await fundedViewModel(twoInStock, accepting: Self.tenDash)
-        try viewModel.beginPurchase(mode: .multiple, cart: [25: 1])
-        guard case .confirm(let snapshot)? = viewModel.purchaseSheet else {
-            return XCTFail("the Confirm sheet did not open")
-        }
-        await assertConfirmIsRefused(snapshot, on: viewModel)
-    }
-
-    func testAC12ConfirmOnARangeCardIsRefusedAndNothingIsSentOrRecorded() async throws {
-        let viewModel = await fundedViewModel(halfCentCard, accepting: Self.tenDash)
-        viewModel.input = typed("30")
-        let snapshot = try openedSnapshot(viewModel)
-        await assertConfirmIsRefused(snapshot, on: viewModel)
-    }
-
-    private func assertConfirmIsRefused(_ snapshot: GiftCardPurchaseSnapshot,
-                                        on viewModel: DashSpendPayViewModel) async {
-        do {
-            _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
-            XCTFail("a CardsRelay purchase went through")
-        } catch {
-            XCTAssertEqual(error.localizedDescription, "Buying gift cards from CardsRelay is not available yet.")
-        }
-        XCTAssertEqual(payments.callCount, 0)
-        XCTAssertTrue(purchases.records.isEmpty)
     }
 }
 

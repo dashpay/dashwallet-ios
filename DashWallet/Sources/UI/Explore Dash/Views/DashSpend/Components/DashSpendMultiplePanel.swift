@@ -60,6 +60,8 @@ struct DashSpendMultiplePanel: View {
     let costMessage: String
     let inventoryLimits: [Decimal: Int]
     var totalCap: Int?
+    /// The amount being paid stays on screen until the purchase is over: the list only scrolls.
+    var isListLocked = false
     let onContinue: () -> Void
     let onReset: () -> Void
 
@@ -88,11 +90,13 @@ struct DashSpendMultiplePanel: View {
                 ScrollView {
                     DenominationCard(
                         denominations: denominations,
-                        quantities: $quantities,
+                        // A VoiceOver action may still reach a disabled stepper; it changes nothing then.
+                        quantities: isListLocked ? .constant(quantities) : $quantities,
                         totalCap: totalCap,
                         inventoryLimits: inventoryLimits,
                         onReset: onReset
                     )
+                    .disabled(isListLocked)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                 }
                 .contentMargins(.bottom, warningInset, for: .scrollContent)

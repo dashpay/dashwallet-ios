@@ -49,6 +49,10 @@ enum DashSpendError: Error, LocalizedError {
     /// all. The purchase is still recorded against `txIdWire`: if CTX did receive the signed
     /// transaction it broadcasts it and fulfils the order, and the card must not be lost.
     case paymentNotAcknowledged(txIdWire: Data, reason: String)
+    /// The CardsRelay session ended before the purchase was paid: the screen closes and the merchant details say so.
+    case cardsRelaySessionEnded
+    /// A CardsRelay purchase that ended with nothing sent, with what the wallet user is told.
+    case cardsRelayPurchaseFailed(CardsRelayPurchaseDialog)
 
     var errorDescription: String? {
         switch self {
@@ -106,6 +110,10 @@ enum DashSpendError: Error, LocalizedError {
             )
         case .authenticationCancelled:
             return String(localized: "Authentication cancelled", comment: "DashSpend/Maya")
+        case .cardsRelaySessionEnded:
+            return Self.tokenRefreshFailed.errorDescription
+        case .cardsRelayPurchaseFailed(let dialog):
+            return dialog.text
         case .purchaseCancelled:
             // Never shown: the buyer declined, left the screen, or tapped Confirm twice.
             return nil

@@ -76,7 +76,9 @@ struct GiftCardDetailsView: View {
             merchantHeaderSection
             giftCardInfoSection
             transactionDetailsSection
-            howToUseSection
+            if !viewModel.uiState.isOnItsWay {
+                howToUseSection
+            }
             poweredBySection
         }
         .padding(.horizontal, 20)
@@ -114,6 +116,7 @@ struct GiftCardDetailsView: View {
             loadingError: viewModel.uiState.loadingError,
             orderEndedMessage: viewModel.uiState.orderEndedMessage,
             onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
+            isOnItsWay: viewModel.uiState.isOnItsWay,
             onOpenClaimLink: openClaimLink,
             onCopy: copyToPasteboard
         )
@@ -236,4 +239,8 @@ struct GiftCardDetailsView: View {
 
 #Preview("Loading State") {
     GiftCardDetailsView(previewViewModel: .previewLoadingCard())
+}
+
+#Preview("CardsRelay card on its way") {
+    GiftCardDetailsView(previewViewModel: .previewOnItsWayCard())
 }

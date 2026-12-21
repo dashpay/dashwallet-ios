@@ -222,7 +222,8 @@ final class DashSpendPurchaseTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, cardsRelay: ctx, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
-            payments: payments, purchases: recorder)
+            payments: payments, purchases: recorder,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         let viewModel = DashSpendPayViewModel(
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
@@ -1021,7 +1022,8 @@ extension DashSpendPurchaseTests {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: ctx, piggyCards: piggyCards, cardsRelay: ctx, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
-            payments: payments, purchases: recorder)
+            payments: payments, purchases: recorder,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         return DashSpendPayViewModel(
             merchant: merchant(savingsBasisPoints: savingsBasisPoints), provider: provider,
             exchangeRate: { rate }, dependencies: dependencies)

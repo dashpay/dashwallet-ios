@@ -21,23 +21,33 @@ import DashUIKit
 struct GiftCardDetailsPoweredBySection: View {
     let provider: String?
 
+    /// A logo and the size it is shown at; no width keeps its own proportions.
+    struct Logo {
+        let name: String
+        var width: CGFloat?
+        let height: CGFloat
+    }
+
+    /// The provider's logo; a purchase stored with no provider is CTX's.
+    var logo: Logo {
+        switch provider {
+        case "PiggyCards": return Logo(name: "piggycards.logo", height: 22)
+        case GiftCardProvider.cardsRelay.displayName:
+            return Logo(name: GiftCardProvider.cardsRelay.logoName, height: 16)
+        default: return Logo(name: "ctx.logo", width: 43, height: 13)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 5) {
             Text(String(localized: "Powered by", comment: "DashSpend"))
                 .font(.caption)
                 .foregroundColor(.dash.tertiaryText)
 
-            if provider == "PiggyCards" {
-                Image("piggycards.logo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 22)
-            } else {
-                Image("ctx.logo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 43, height: 13)
-            }
+            Image(logo.name)
+                .resizable()
+                .scaledToFit()
+                .frame(width: logo.width, height: logo.height)
         }
         .frame(maxWidth: .infinity)
     }
@@ -51,6 +61,12 @@ struct GiftCardDetailsPoweredBySection: View {
 
 #Preview("PiggyCards") {
     GiftCardDetailsPoweredBySection(provider: "PiggyCards")
+        .padding()
+        .background(Color.dash.primaryBackground)
+}
+
+#Preview("CardsRelay") {
+    GiftCardDetailsPoweredBySection(provider: "CardsRelay")
         .padding()
         .background(Color.dash.primaryBackground)
 }

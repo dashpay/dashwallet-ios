@@ -102781,9 +102781,6 @@
         }
       }
     },
-    "Buying gift cards from CardsRelay is not available yet." : {
-      "comment" : "DashSpend"
-    },
     "by default all transactions to or from your linked accounts (exchanges, staking, etc) will be marked as a transfer." : {
       "comment" : "Reclassify transactions info screen",
       "localizations" : {
@@ -125429,6 +125426,9 @@
         }
       }
     },
+    "Confirm in %lld s" : {
+      "comment" : "DashSpend: the button is off for this many seconds"
+    },
     "Confirm instant username" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -139673,6 +139673,9 @@
           }
         }
       }
+    },
+    "Copy address" : {
+      "comment" : "DashSpend: copies the support email"
     },
     "Copy Identity ID" : {
       "comment" : "Receive, Identity option"
@@ -309865,6 +309868,9 @@
           }
         }
       }
+    },
+    "Merchant details couldn't be loaded, so nothing was ordered. Please try again." : {
+      "comment" : "DashSpend"
     },
     "Merchant has only %lld cards available" : {
       "comment" : "DashSpend",
@@ -545286,6 +545292,9 @@
         }
       }
     },
+    "The purchase couldn't start and nothing was ordered. Please try again." : {
+      "comment" : "DashSpend"
+    },
     "The purchase limits for this merchant have changed. Please contact CTX Support for more information." : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -667660,6 +667669,9 @@
         }
       }
     },
+    "We couldn't confirm your order. Nothing was paid. Please try again." : {
+      "comment" : "DashSpend"
+    },
     "We couldn't prepare this swap. Please try again." : {
       "comment" : "Dash DEX / dex_error_build_failed",
       "localizations" : {
@@ -700312,6 +700324,9 @@
         }
       }
     },
+    "Your CardsRelay session ended before the purchase was finished. Nothing was sent. Please sign in again to buy this card." : {
+      "comment" : "DashSpend"
+    },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Asset-lock input limit",
       "localizations" : {
@@ -704256,6 +704271,9 @@
         }
       }
     },
+    "Your device can't open an email draft. Write to %@." : {
+      "comment" : "DashSpend: the argument is an email address"
+    },
     "Your device time is %@ by %lld seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin." : {
       "comment" : "TimeSkew",
       "localizations" : {
@@ -705340,6 +705358,9 @@
           }
         }
       }
+    },
+    "Your gift card is on its way" : {
+      "comment" : "DashSpend"
     },
     "Your history, organized" : {
       "comment" : "DashPay intro: feature title",

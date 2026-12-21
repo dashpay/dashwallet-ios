@@ -28,6 +28,8 @@ struct GiftCardDetailsInfoCard: View {
     var orderEndedMessage: String? = nil
     /// Offered when the poller gave up on a run of failures; nil hides the affordance.
     var onRetryLoading: (() -> Void)? = nil
+    /// The card is bought and not there yet: says so in the barcode's place, and leaves out what speaks of a number.
+    var isOnItsWay: Bool = false
     let onOpenClaimLink: (String) -> Void
     let onCopy: (String) -> Void
 
@@ -56,9 +58,15 @@ struct GiftCardDetailsInfoCard: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color(UIColor.systemGray6))
-                    .frame(height: 72)
+                    .frame(minHeight: 72, maxHeight: isOnItsWay ? nil : 72)
 
-                if isLoadingCardDetails {
+                if isOnItsWay {
+                    Text(String(localized: "Your gift card is on its way", comment: "DashSpend"))
+                        .font(.footnote)
+                        .foregroundColor(.dash.tertiaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                } else if isLoadingCardDetails {
                     if hasBeenPollingForLongTime {
                         Text(String(localized: "As soon as your code is generated, it will be displayed here", comment: "DashSpend"))
                             .font(.footnote)
@@ -152,13 +160,15 @@ struct GiftCardDetailsInfoCard: View {
                     )
                 }
 
-                multilineValueRow(
-                    title: String(localized: "Cashier instructions", comment: "DashSpend"),
-                    value: String(
-                        localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
-                        comment: "DashSpend"
+                if !isOnItsWay {
+                    multilineValueRow(
+                        title: String(localized: "Cashier instructions", comment: "DashSpend"),
+                        value: String(
+                            localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
+                            comment: "DashSpend"
+                        )
                     )
-                )
+                }
             }
             .padding(.horizontal, 14)
         }
@@ -287,6 +297,21 @@ struct GiftCardDetailsInfoCard: View {
         isLoadingCardDetails: true,
         hasBeenPollingForLongTime: true,
         loadingError: nil,
+        onOpenClaimLink: { _ in },
+        onCopy: { _ in }
+    )
+    .padding()
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("On its way") {
+    GiftCardDetailsInfoCard(
+        formattedPrice: "$25.00",
+        card: nil,
+        isLoadingCardDetails: false,
+        hasBeenPollingForLongTime: false,
+        loadingError: nil,
+        isOnItsWay: true,
         onOpenClaimLink: { _ in },
         onCopy: { _ in }
     )

@@ -32,13 +32,15 @@ loaded successfully (AC-10), and the balance check counts the price, not the fac
   and the balance check. A premium card reads «(1.5% premium)» and, on the Confirm sheet, «Premium 1.5%».
 - **Cannot buy:** a card that is disabled, sold out, could not be loaded, or answers in a shape the wallet cannot use
   (unknown card type, an invalid range, savings of 90% or more) explains why and keeps Pay off; no edit, network or
-  balance change turns it back on.
+  balance change turns it back on. Once the Confirm sheet was opened, also after Cancel, a failed read leaves the form with Pay off, except to
+  repeat a card whose order is unknown while the last answer still offers its amount (ADR-0111). A card that was already sold out or unavailable has no form to leave: the
+  screen says that the details could not be loaded.
 - **Re-reads:** the details are read again on every appearance (opened, back from the background, back from the
-  Confirm sheet) and when the network returns after a failure. Pay is off while a read is in flight. A denomination
+  Confirm sheet) and when the network returns after a failure. Pay is off while a read is in flight, except for that same repeat after a failed read. A denomination
   that went sold out or unlisted meanwhile is removed and the amount returns to $0.
 - **Confirm:** the existing Confirm sheet shows the card value, price, savings and Dash amount exactly as the screen
-  did; its Confirm still tells the wallet user that buying from CardsRelay is not available yet. Nothing is ordered
-  or sent until MO-1189.
+  did. Its Confirm places the order and pays it: [cardsrelay-purchase](../cardsrelay-purchase/README.md)
+  (MO-1189).
 - **Log:** one `DWLogger` line per load with the card id, card type, counts of listed / choosable / sold out / left
   out denominations (CardsRelay's listing, also for a card that cannot be ordered), the band count and the outcome. Never the email, session credentials, a refund address or
   CardsRelay's raw error text.
@@ -52,7 +54,7 @@ loaded successfully (AC-10), and the balance check counts the price, not the fac
 - **AC-05 – AC-08** Savings per denomination and per band, premium wording, one price half a cent up, 2-decimal percentages.
 - **AC-09** One card per order.
 - **AC-10, AC-11** Loading, unavailable, sold out, could not load, unusable answer; re-reads keep Pay honest.
-- **AC-12, AC-13** Confirm sheet matches the screen and still refuses; balance check on the price.
+- **AC-12, AC-13** Confirm sheet matches the screen (it refused until MO-1189); balance check on the price.
 - **AC-14** Buy routes through sign-in straight to Enter amount.
 - **AC-15** One log line per load, no private data.
 - **AC-16, AC-17** The kept entry only; CTX and PiggyCards unchanged apart from AC-08.
@@ -61,8 +63,8 @@ loaded successfully (AC-10), and the balance check counts the price, not the fac
 
 - Android (#1825) shows the higher saving at a shared band edge; iOS shows the lower.
 - Whether CardsRelay rounds a half cent up or half to even in its quote: MO-1189's quote will show it.
-- The release assumption: this stack reaches develop only together with MO-1189, so no build exposes a Buy whose
-  Confirm always refuses.
+- The release assumption: this stack reaches develop only together with MO-1191; without it a wallet user would pay and
+  never see the card.
 
 ## Operational notes
 
