@@ -15642,6 +15642,17 @@
         }
       }
     },
+    "%@, %@" : {
+      "comment" : "More: a held identity balance below one duff: the expected amount, then «Syncing»",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
     "%@, spending up to %@ of your identity's credits until %@" : {
       "comment" : "DashConnect App Connect v2: what a key can do, an amount with its unit (0.5 DASH), a date",
       "localizations" : {

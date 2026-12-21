@@ -105,13 +105,15 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
                                          shielded: Self.concealed(shielded, if: hidden))
     }
 
-    /// Autohide Balance hides an amount, an expected one included; a status (Syncing, Unknown) holds no amount and
-    /// stays.
+    /// Autohide Balance hides an amount; a held balance keeps its Syncing without its expected amount; a status
+    /// (Syncing, Unknown) holds no amount and stays.
     private static func concealed(_ value: IdentityBalanceCardValue, if hidden: Bool) -> IdentityBalanceCardValue {
         guard hidden else { return value }
         switch value {
-        case .amount, .syncingAmount:
+        case .amount:
             return .hidden
+        case .syncingAmount:
+            return .syncing
         case .hidden, .syncing, .unknown:
             return value
         }
@@ -202,7 +204,9 @@ struct IdentityBalanceCardsView: View {
             return .balance(dash: Int64(clamping: duffs), maximumFractionDigits: dashFractionDigits)
         case .syncingAmount(let credits):
             guard credits % PlatformCreditsFormatter.creditsPerDuff == 0 else {
-                return .text("\(PlatformCreditsFormatter.dashString(credits)), \(value.statusText ?? "")")
+                return .text(String(
+                    localized: "\(PlatformCreditsFormatter.dashString(credits)), \(value.statusText ?? "")",
+                    comment: "More: a held identity balance below one duff: the expected amount, then «Syncing»"))
             }
             let duffs = credits / PlatformCreditsFormatter.creditsPerDuff
             return .balance(dash: Int64(clamping: duffs), fiat: value.statusText, maximumFractionDigits: dashFractionDigits)
@@ -236,6 +240,16 @@ struct IdentityBalanceCardsView: View {
 #Preview("Held, expected amount") {
     // A transfer holds Identity Shielded (AC-06, AC-17): its expected balance with Syncing.
     IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 2_934_567_000), shielded: .syncingAmount(credits: 535_860_000)))
+        .padding(20)
+}
+
+#Preview("Held, expected amount below one duff") {
+    IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 2_934_567_000), shielded: .syncingAmount(credits: 1_234_567)))
+        .padding(20)
+}
+
+#Preview("Hidden, both rows") {
+    IdentityBalanceCardsView(cards: .init(credits: .hidden, shielded: .hidden))
         .padding(20)
 }
 

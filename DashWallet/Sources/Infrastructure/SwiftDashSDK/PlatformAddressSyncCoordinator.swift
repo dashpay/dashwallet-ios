@@ -463,16 +463,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
         // The SDK reserved the spend's notes and has released them now. A pass that completed meanwhile published a
         // Shielded balance without them, which the mark hid: the mark stays until Shielded's balance is read again
-        // from the SDK's store. A read that fails, or that a newer balance or another scope overtook, leaves the
-        // mark to the passes as for a spend that may have been sent.
+        // from the SDK's store. A read that fails, that a newer balance or another scope overtook, or that a running
+        // pass may follow with a balance read while the notes were reserved, leaves the mark to the passes as for a
+        // spend that may have been sent.
         let scope = mark.scope
         let revision = shieldedBalances.revision
         Task { @MainActor [weak self] in
             guard let self else { return }
             let credits = await self.shieldedLocalCredits(self, scope)
-            guard self.shieldedSpendMarks[ticket.id] != nil else { return }
+            // Still this outcome's mark: not gone, and not handed to the passes by another end meanwhile.
+            guard let mark = self.shieldedSpendMarks[ticket.id], mark.passesToRelease == nil else { return }
             guard let credits, self.shieldedBalances.scope == scope, self.shieldedBalances.revision == revision,
-                  !self.isShieldedBalanceReconciling else {
+                  !self.isShieldedBalanceReconciling, !self.isShieldedPassRunning(self) else {
                 self.holdLog("SHIELDED-HOLD spend sent nothing, balance not read again: waits for a pass")
                 self.waitForPasses(ticket)
                 return
@@ -508,14 +510,20 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     /// Shielded's spendable credits from the SDK's local store, read through the host's manager while it is the bound
     /// one and the scope is the selected wallet's; `nil` otherwise or when the read fails.
+    /// A binding change is read again, as the restore's read is; an account with no history proves nothing.
     private func liveShieldedLocalCredits(scope: ShieldedBalanceController.Scope) async -> UInt64? {
         guard let manager = walletManager, SwiftDashSDKHost.shared.manager === manager,
               let network = UInt32(scope.network).flatMap(Network.init(rawValue:)),
               isSelectedWalletScope(walletId: scope.walletId, network: network),
-              case .ready(let snapshot)? = try? await manager.localShieldedBalanceSnapshot(walletId: scope.walletId),
+              case .ready(let snapshot)? = try? await ShieldedBalanceController.readLocalSnapshot(
+                  load: { try await manager.localShieldedBalanceSnapshot(walletId: scope.walletId) },
+                  isBindingChange: { ($0 as? ShieldedLocalBalanceReadError) == .bindingChanged }),
               let account = snapshot.accounts[0]
         else { return nil }
-        return account.spendableCredits
+        switch account.source {
+        case .noHistory: return nil
+        case .restored, .scannedThisSession: return account.spendableCredits
+        }
     }
 
     /// A completed pass of the balance's scope counts down the marks of that scope that wait for passes, and
@@ -2253,12 +2261,23 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // fires on new events), then mirror the shielded balance from each
         // completed shielded sync pass. Balance is in credits (1e11/DASH).
         // Cooldown skips carry a zero payload, so they are never a valid seed.
+        // A balance this coordinator already holds for the wallet (a stop and start keeps it) is as new as that event
+        // or newer: a spend that sent nothing reads it again after the event, which then is not applied over it.
+        let holdsRefreshedBalance: Bool
+        if case .refreshed = shieldedBalances.state,
+           shieldedBalances.scope?.walletId == walletId {
+            holdsRefreshedBalance = true
+        } else {
+            holdsRefreshedBalance = false
+        }
         if let result = manager.lastShieldedSyncEvent?.result(for: walletId),
            result.success,
            !result.skipped,
            !result.cooldownSkip {
-            shieldedBalances.accept(credits: result.balance)
-            latestObservedShieldedBalance = result.balance
+            if !holdsRefreshedBalance {
+                shieldedBalances.accept(credits: result.balance)
+                latestObservedShieldedBalance = result.balance
+            }
             lastFullShieldedSyncAt = Date()
         }
         // Install the completion subscription before awaiting the initial
