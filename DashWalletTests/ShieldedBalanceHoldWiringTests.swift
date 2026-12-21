@@ -63,6 +63,13 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
     /// What the SDK's local store answers for Shielded's spendable credits; nil: the read fails.
     private var localCredits: UInt64? = 4_000
     private var localReads = 0
+    /// While set, each local read waits until `releaseRead(_:with:)`.
+    private var holdReads = false
+    private var heldReads: [CheckedContinuation<UInt64?, Never>] = []
+
+    private func releaseRead(_ index: Int, with credits: UInt64?) {
+        heldReads[index].resume(returning: credits)
+    }
 
     private func releaseSleeps() {
         let held = heldSleeps
@@ -99,6 +106,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
             },
             shieldedLocalCredits: { [unowned self] _, _ in
                 self.localReads += 1
+                if self.holdReads { return await withCheckedContinuation { self.heldReads.append($0) } }
                 return self.localCredits
             })
     }
@@ -129,9 +137,12 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         try context.save()
     }
 
-    private func completedPass(_ coordinator: PlatformAddressSyncCoordinator, current: Bool = true) {
+    private func completedPass(
+        _ coordinator: PlatformAddressSyncCoordinator, current: Bool = true, second: UInt64? = nil
+    ) {
         coordinator.handleShieldedSyncEvent(
-            .init(isCurrent: current, result: .init(success: true, skipped: false, cooldownSkip: false)),
+            .init(isCurrent: current, result: .init(success: true, skipped: false, cooldownSkip: false),
+                  completedSecond: second),
             applyBalance: {})
     }
 
@@ -528,7 +539,9 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertThrowsError(try coordinator.beginShieldedSpend(account: 0, walletId: walletId), "sent: held until a pass after it")
 
         completedPass(coordinator)
-        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "no row holds it: the pass releases the mark")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the first pass after it may have started before it")
+        completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "no row holds it: the second pass releases the mark")
         XCTAssertNoThrow(try coordinator.beginShieldedSpend(account: 0, walletId: walletId))
     }
 
@@ -546,6 +559,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         readWallet = walletId
         coordinator.evaluateShieldedHolds(trigger: "restore")
         XCTAssertEqual(coordinator.shieldedHolds.spending, [0], "the other wallet's passes looked for nothing of it")
+        completedPass(coordinator)
         completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.spending, [])
     }
@@ -584,57 +598,48 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertNoThrow(try coordinator.beginShieldedSpend(account: 0, walletId: walletId))
     }
 
-    // A pass during a spend that sent nothing read Shielded without the notes the spend reserved: the mark goes only
-    // with Shielded's balance read again from the SDK's store.
+    // A pass during a spend that sent nothing read Shielded without the notes the spend reserved: no pass's figure is
+    // applied, and the mark goes with Shielded's balance read again from the SDK's store.
     func testASpendThatSentNothingShowsShieldedReadAgainBeforeItsMarkGoes() async throws {
         let coordinator = await readCoordinator()
         let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
-        coordinator.shieldedBalances.accept(credits: 0) // a pass while the notes were reserved
-        localCredits = 4_000
+        holdReads = true
         coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { self.heldReads.count == 1 }
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the mark stays until the read")
+        releaseRead(0, with: 4_000)
         await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
         XCTAssertEqual(coordinator.shieldedBalanceState.credits, 4_000)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
-    func testASpendThatSentNothingWhoseReadFailsWaitsForAPass() async throws {
+    func testASpendThatSentNothingWhoseReadFailsIsReleasedByTheNextRead() async throws {
         let coordinator = await readCoordinator()
         let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
         localCredits = nil
         coordinator.endShieldedSpend(ticket, sentNothing: true)
-        await waitUntil { self.lines.contains { $0.contains("waits for a pass") } }
-        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "no read: the reserved balance may still be on screen")
+        await waitUntil { self.localReads == 1 }
+        for _ in 0 ..< 20 { await Task.yield() }
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "no read applied: the reserved balance may be on screen")
+        localCredits = 4_000
         completedPass(coordinator)
-        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the pass's read releases it")
+        XCTAssertEqual(coordinator.shieldedBalanceState.credits, 4_000)
     }
 
-    func testASentNothingReadOvertakenByANewerBalanceDoesNotReplaceIt() async throws {
+    // Reads apply in the order they were issued: one issued earlier that lands later replaces nothing.
+    func testAnOlderReadLandingLaterDoesNotReplaceANewerOne() async throws {
         let coordinator = await readCoordinator()
-        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
-        localCredits = 4_000
-        coordinator.endShieldedSpend(ticket, sentNothing: true)
-        coordinator.shieldedBalances.accept(credits: 9_000) // a pass landed before the read did
+        holdReads = true
+        coordinator.readShieldedBalanceLocally()
+        coordinator.readShieldedBalanceLocally()
+        await waitUntil { self.heldReads.count == 2 }
+        releaseRead(1, with: 9_000)
+        await waitUntil { coordinator.shieldedBalanceState.credits == 9_000 }
+        releaseRead(0, with: 4_000)
         for _ in 0 ..< 40 { await Task.yield() }
         XCTAssertEqual(coordinator.shieldedBalanceState.credits, 9_000)
-        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "left to the passes")
-        completedPass(coordinator)
-        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
-    }
-
-    // A pass running when the spend sent nothing may publish a balance read while the notes were reserved: the mark
-    // waits for the pass after it.
-    func testASpendThatSentNothingDuringARunningPassWaitsForThePassAfterIt() async throws {
-        let coordinator = await readCoordinator()
-        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
-        passRunning = true
-        coordinator.endShieldedSpend(ticket, sentNothing: true)
-        await waitUntil { self.lines.contains { $0.contains("waits for a pass") } }
-        completedPass(coordinator)
-        passRunning = false
-        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the running pass may carry the reserved balance")
-        completedPass(coordinator)
-        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
     // Another end of the same spend handed the mark to the passes: the read that lands after it releases nothing.
@@ -646,6 +651,21 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         for _ in 0 ..< 40 { await Task.yield() }
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
         completedPass(coordinator)
+        completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
+    // A pass that completed by the outcome's second may have read the balance before the spend landed: it is not
+    // counted, however late it is delivered.
+    func testAPassCompletedByTheOutcomesSecondIsNotCounted() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        coordinator.endShieldedSpend(ticket, sentNothing: false)
+        let outcome = UInt64(now.timeIntervalSince1970)
+        for second in [outcome - 1, outcome] { completedPass(coordinator, second: second) }
+        completedPass(coordinator, second: outcome + 1)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "one pass after it so far")
+        completedPass(coordinator, second: outcome + 5)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
@@ -746,6 +766,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         let sent = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
         coordinator.endShieldedSpend(sent, sentNothing: false)
         readWallet = nil
+        completedPass(coordinator)
         completedPass(coordinator)
         XCTAssertEqual(coordinator.shieldedHolds.spending, [])
     }

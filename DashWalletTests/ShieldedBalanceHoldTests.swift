@@ -180,6 +180,21 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         XCTAssertEqual(held([row(hasFee: false, cmxs: [])], [spentNote()]), [:])
     }
 
+    // A sync can rebuild one row from several payments, fee included (rho linkage): it holds nothing.
+    func testARebuiltRowWithAFeeFoldingSeveralPaymentsHoldsNothing() {
+        let rebuilt = row(counterparty: otherAddress, cmxs: [paidCmx, 0xC3, changeCmx, 0xC4], createdAtMs: 0)
+        let change = note(account: 0, cmx: changeCmx, nullifier: 0xF2, value: 300)
+        XCTAssertEqual(held([rebuilt], [spentNote(), change]), [:])
+    }
+
+    // A payment the app sent to two people: with the spent notes' values known, the change alone decides.
+    func testAPaymentToSeveralPeopleEndsOnceItsChangeIsFound() {
+        let payment = row(counterparty: otherAddress, cmxs: [paidCmx, 0xC3, changeCmx])
+        XCTAssertEqual(Set(held([payment], [spentNote()]).keys), [0])
+        let change = note(account: 0, cmx: changeCmx, nullifier: 0xF2, value: 300)
+        XCTAssertEqual(held([payment], [spentNote(), change]), [:])
+    }
+
     func testRowWithNoSpentNullifiersIsNotASpendAndHoldsNothing() {
         XCTAssertEqual(held([row(nullifiers: [])], [spentNote()]), [:])
     }

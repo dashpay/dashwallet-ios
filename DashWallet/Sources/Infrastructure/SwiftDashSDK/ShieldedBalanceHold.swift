@@ -215,7 +215,7 @@ enum ShieldedBalanceHoldPredicate {
         let seenSpent = Set(notes.filter(\.isSpent).map(\.nullifier))
         var held: [UInt32: ShieldedBalanceHold] = [:]
         for row in rows where !row.spentNullifiers.isEmpty {
-            guard let hold = hold(of: row, noteCmxs: noteCmxs, owner: owner) else {
+            guard let hold = hold(of: row, noteCmxs: noteCmxs, noteValues: noteValues, owner: owner) else {
                 continue
             }
             let since = Date(timeIntervalSince1970: TimeInterval(row.createdAtMs) / 1000)
@@ -314,7 +314,7 @@ enum ShieldedBalanceHoldPredicate {
     /// Why `row` holds and whose its paid output is, or `nil` when it holds nothing. Cheap checks first: the
     /// status, then whether every visible output is already found; the owner is asked only after that.
     private static func hold(
-        of row: PersistentShieldedActivity, noteCmxs: Set<Data>,
+        of row: PersistentShieldedActivity, noteCmxs: Set<Data>, noteValues: [Data: UInt64],
         owner: (Data) -> ShieldedAddressOwner
     ) -> (reason: ShieldedHoldReason, paid: ShieldedAddressOwner)? {
         switch ShieldedSpendOutcome(rawStatus: row.status) {
@@ -323,22 +323,33 @@ enum ShieldedBalanceHoldPredicate {
         case .failed:
             return nil
         case .confirmed, .unknown:
-            // A row rebuilt from a sync: the scan that wrote it found its notes.
-            guard row.hasFee else { return nil }
-            // The row's commitments are its recoverable outputs (the SDK leaves dummy outputs out): its change, and
-            // its paid output when that is a shielded address. Every one but a paid output to someone else is the
-            // wallet's own and is found by a scan. The spent notes' values are not used: one missing from the store
-            // would read as no change.
+            // A row rebuilt from a sync (no creation time, or no fee): the scan that wrote it found its notes. It may
+            // also fold several payments into one row.
+            guard row.hasFee, row.createdAtMs != 0 else { return nil }
             let outputs = chunks(row.noteCmxs)
             let found = outputs.filter { noteCmxs.contains($0) }.count
             guard found < outputs.count else { return nil }
-            let owner = paidOwner(of: row, owner: owner)
-            let notOwnOutputs: Int
-            switch owner {
-            case .notOwn: notOwnOutputs = row.counterparty.count == addressSize ? 1 : 0
-            case .own, .unknown: notOwnOutputs = 0
+            guard let hasChange = hasChange(row, noteValues: noteValues) else {
+                // A spent note's value is not in the store, so whether there was change is not known: every
+                // recorded output (the SDK leaves dummy outputs out) but a paid one to someone else is waited for.
+                let owner = paidOwner(of: row, owner: owner)
+                let notOwnOutputs: Int
+                switch owner {
+                case .notOwn: notOwnOutputs = row.counterparty.count == addressSize ? 1 : 0
+                case .own, .unknown: notOwnOutputs = 0
+                }
+                return found < outputs.count - notOwnOutputs ? (.awaitingScan, owner) : nil
             }
-            return found < outputs.count - notOwnOutputs ? (.awaitingScan, owner) : nil
+            let change = hasChange ? 1 : 0
+            // Without a paid output of the wallet the change alone can hold: no need to ask.
+            if found >= change + 1 { return nil }
+            let owner = paidOwner(of: row, owner: owner)
+            let paidOutputs: Int
+            switch owner {
+            case .own, .unknown: paidOutputs = 1
+            case .notOwn: paidOutputs = 0
+            }
+            return found < change + paidOutputs ? (.awaitingScan, owner) : nil
         }
     }
 
@@ -383,6 +394,17 @@ enum ShieldedBalanceHoldPredicate {
         case 13, 14: return row.fee
         default: return row.amount &+ row.fee
         }
+    }
+
+    /// Whether the notes `row` spent are worth more than what left them: the rest came back as change. `nil` while
+    /// the value of a note it spent is not in the store: a missing value is not 0.
+    private static func hasChange(_ row: PersistentShieldedActivity, noteValues: [Data: UInt64]) -> Bool? {
+        var spent: UInt64 = 0
+        for nullifier in chunks(row.spentNullifiers) {
+            guard let value = noteValues[nullifier] else { return nil }
+            spent &+= value
+        }
+        return spent > leavingValue(of: row)
     }
 
     /// Two holds of one account from different rows of one read: the figures add up (nil when either is unknown).
