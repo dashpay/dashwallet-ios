@@ -29,6 +29,7 @@ SCANNED_DIR = os.path.join("DashWallet", "Sources")
 SPEND_CALL = re.compile(
     r"\.(shieldedUnshield|shieldedWithdraw|shieldedTransfer|shieldedIdentityCreateFromPool|"
     r"shieldedIdentityTopUpFromPool|sendShieldedTip|sendPrivateContactRequest|acceptPrivateContactRequest|"
+    r"acceptContactRequestReplyingInKind|"
     r"createPrivateDocumentEntry|shieldedTokenTransfer|shieldedTokenUnshield|shieldedTokenPurchaseFromPool)\s*\("
 )
 REPORTING = re.compile(r"\brunShieldedSpend\b")
