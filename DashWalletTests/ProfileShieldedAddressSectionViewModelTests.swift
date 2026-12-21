@@ -146,6 +146,27 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .published)
     }
 
+    func testCheckAgainDuringAnAutomaticReadMakesThatReadACheckAgainThatEndsTheMarkOnAnotherState() async {
+        storeReader.results = [reading(.none)]
+        writer.error = PlatformWalletError.unknown("connection lost")
+        let sut = await opened(reading(.none))
+        sut.tapPublish()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .unconfirmed)
+        // A reopening starts the opening's read, not a Check again; the mark keeps Check again on screen.
+        sut.onDisappear()
+        sut.onAppear()
+        await settle()
+        let before = sectionReader.reads.count
+        XCTAssertTrue(sut.display.isUsable(.checkAgain))
+        sut.checkAgain()
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, before, "the tap started a second read")
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished, "the user's Check again left the mark on another state")
+    }
+
     func testCheckAgainReadsAnew() async {
         let sut = await opened(.notKnown)
         XCTAssertEqual(sut.display.actions, [.checkAgain])
@@ -747,6 +768,21 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         await settle()
         XCTAssertEqual(sut.display.kind, .checking, "Check again waited for the save")
         XCTAssertEqual(sectionReader.reads, [scope()])
+    }
+
+    func testAReadinessTickAfterTheOpeningsLimitReadsAtOnceDuringASave() async {
+        let sut = await openedDuringASave()
+        clock.pass(30)
+        await settle()
+        sut.checkAgain()
+        await settle()
+        sectionReader.answer(.notReady)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notReady)
+        readiness.send(())
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "the tick ended as not known without a read")
+        XCTAssertEqual(sectionReader.reads.count, 2)
     }
 
     // AC-13: a wait that times out before Identity Shielded is ready ends as not ready, which ranks above not known.

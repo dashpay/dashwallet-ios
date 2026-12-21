@@ -320,6 +320,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     /// Counts reads; an answer of an older read is dropped.
     private var generation = 0
     private var isReading = false
+    /// Whether the running read answers a Check again: only such a read ends the mark on a state other than its
+    /// target (AC-12).
+    private var readIsCheckAgain = false
     private var isExecuting = false
     /// The Edit Profile saves running now, by identity.
     private var editProfileSaves: [Identifier] = []
@@ -418,10 +421,15 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     }
 
     func checkAgain() {
-        // A tap while a read runs adds no second read: the running one answers.
-        guard display.isUsable(.checkAgain), !isReading else { return }
+        guard display.isUsable(.checkAgain) else { return }
         confirmation = nil
         outcome = nil
+        // A tap while a read runs adds no second read: the running one answers it, as a Check again.
+        guard !isReading else {
+            readIsCheckAgain = true
+            refresh()
+            return
+        }
         // A read the user asks for replaces the opening's: a wait for a save ends with it.
         if waitingForSave { endWait(reason: "checkAgain") }
         startRead(onCheckAgain: true)
@@ -547,12 +555,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             return
         }
         isReading = true
+        readIsCheckAgain = onCheckAgain
         Task { @MainActor in
             let result = await reader.read(scope: scope)
             guard readGeneration == generation else { return }
             isReading = false
             let beforeEnd = store.changeCount
-            store.endMark(scope: scope, read: result, onCheckAgain: onCheckAgain)
+            store.endMark(scope: scope, read: result, onCheckAgain: readIsCheckAgain)
             read = result
             // Current for the count at its start; the end of the mark this read made itself changes nothing it shows.
             readStamp = beforeEnd == stamp ? store.changeCount : stamp
@@ -586,11 +595,16 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         startOpeningRead()
     }
 
-    /// While the section says «not ready», each readiness tick of the scope owner reads by itself, as an opening
-    /// reads: a running Edit Profile save of the scope's identity is waited for first (AC-11).
+    /// While the section says «not ready», each readiness tick of the scope owner reads by itself: within the
+    /// opening's limit as an opening reads, a running Edit Profile save of the scope's identity waited for first
+    /// (AC-11); once that limit is spent, at once, as Check again reads during a save.
     private func readinessTick() {
         guard read == .notReady, !isReading, !isExecuting, openedAt != nil else { return }
-        startOpeningRead()
+        if let waitDeadline, clock.now >= waitDeadline {
+            startRead(onCheckAgain: false)
+        } else {
+            startOpeningRead()
+        }
     }
 
     private func execute(_ action: ProfileShieldedAddressAction) {
