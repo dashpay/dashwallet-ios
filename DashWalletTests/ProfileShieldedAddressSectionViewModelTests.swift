@@ -847,13 +847,16 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(decide(.checkAgain, auto, .spent), .queueTap)
         XCTAssertEqual(decide(.checkAgain, check, .spent), .ignore)
         // Automatic causes wait only with the store idle, a save holding the scope and budget left.
-        for cause in [Section.ReadCause.opening, .scopeChanged, .tick, .stale, .executionEnd] {
+        for cause in [Section.ReadCause.opening, .scopeChanged, .tick, .stale] {
             XCTAssertEqual(decide(cause, .idle, .unset), .wait(ProfileShieldedAddressReader.timeLimit), "\(cause)")
             XCTAssertEqual(decide(cause, .idle, .left(7)), .wait(7), "\(cause)")
             XCTAssertEqual(decide(cause, .idle, .spent), .read(.automatic), "\(cause)")
             XCTAssertEqual(decide(cause, .idle, .left(7), saves: false), .read(.automatic), "\(cause)")
             XCTAssertEqual(decide(cause, .idle, .left(7), idle: false), .read(.automatic), "\(cause)")
         }
+        // A change's end reads at once: it held the write slot, so no save ran to wait for.
+        XCTAssertEqual(decide(.executionEnd, .idle, .unset), .read(.automatic))
+        XCTAssertEqual(decide(.executionEnd, .idle, .left(7)), .read(.automatic))
         // A restart replaces what runs; the other automatic causes leave a wait or a read alone.
         for phase in [Section.ReadPhase.waiting(id: 1), auto, check] {
             XCTAssertEqual(decide(.scopeChanged, phase, .spent), .read(.automatic))
