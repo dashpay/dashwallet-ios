@@ -3293,21 +3293,24 @@ final class InternalTransferViewModel: ObservableObject {
     ) -> IdentityShieldedReviewEnd {
         guard closes else { return .stays }
         refreshPendingForPair()
+        // A late outcome of a review already gone leaves the form alone while another review is open: that review's
+        // amount, Max and plan stay as it shows them.
+        let isTheOpenReview = openReview == nil || openReview === review
+        if isTheOpenReview {
+            openReview = nil
+            openReviewKey = nil
+        }
         if let notice = review.notice {
             switch notice {
             case .done, .stillConfirming:
-                // The transfer may have moved the amount: a form the host keeps never offers it again. The review no
-                // longer binds what the form asks for; a late outcome of a review already gone leaves the open one's.
-                if openReview === review {
-                    openReview = nil
-                    openReviewKey = nil
-                }
-                amountText = "0"
+                // The transfer may have moved the amount: a form the host keeps never offers it again.
+                if isTheOpenReview { amountText = "0" }
             case .failed, .busy:
                 break
             }
             return .leaves(notice)
         }
+        guard isTheOpenReview else { return .backToForm }
         // The plan reviewed is not offered again: a stale review's plan is made again; a fresh plan that no longer
         // fits is already the form's.
         if review.closedOnStaleScope { notesEpoch &+= 1 }

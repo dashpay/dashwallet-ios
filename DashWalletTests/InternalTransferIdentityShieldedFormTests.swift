@@ -1247,6 +1247,22 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertEqual(model.amountText, "0", "the amount was the pair's, not the route the cards fall back to")
     }
 
+    func testALateOutcomeOfAGoneReviewLeavesTheOpenReviewsForm() async throws {
+        let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)))
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+        let gone = try XCTUnwrap(model.makeIdentityShieldedReview(sender: OneOutcomeSender(.confirmed)))
+        let goneCloses = await gone.confirm()
+        model.identityShieldedReviewDidClose()
+        let open = try XCTUnwrap(model.makeIdentityShieldedReview(sender: OneOutcomeSender(.confirmed)))
+
+        _ = model.identityShieldedReviewEnded(gone, closes: goneCloses)
+
+        XCTAssertEqual(model.amountText, "0.01", "the open review's amount stays")
+        XCTAssertTrue(model.canContinue)
+        withExtendedLifetime(open) {}
+    }
+
     func testAnOpenReviewKeepsTheAmountItWasMadeOf() async throws {
         let calls = Calls()
         let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
