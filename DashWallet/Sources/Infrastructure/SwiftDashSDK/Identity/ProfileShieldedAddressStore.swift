@@ -378,9 +378,18 @@ final class ProfileShieldedAddressStore: ObservableObject {
         }
     }
 
-    /// An SDK error: a certain refusal only with a consensus code; not sent when the SDK classed the failure as
-    /// never having left the wallet; anything else may have been applied (OD-37).
+    /// An SDK error: the wallet's own credits check is the credits refusal; a failure Rust classes as maybe sent
+    /// or holding a lock may have been applied, even with a consensus code; otherwise a consensus code is a certain
+    /// refusal; not sent when the SDK classed the failure as never having left the wallet; anything else may have
+    /// been applied (OD-37).
     private static func classify(_ error: Error) -> ProfileShieldedAddressOutcome {
+        // The wallet's own check that the credits do not cover the change: the credits refusal (AC-04).
+        if case .insufficientIdentityCredits? = error as? PlatformWalletError { return .refusedCredits }
+        let delivery = (error as? PlatformWalletError)?.delivery
+        switch delivery {
+        case .maybeSent?, .lockHeld?: return .unconfirmed
+        case .notSent?, nil: break
+        }
         switch PlatformRefusal.of(error) {
         case .some(.identityBalanceTooLow): return .refusedCredits
         case .some(.assetLockOutPointConsumed), .some(.documentNotFound), .some(.duplicateUniqueIndex),
@@ -390,10 +399,8 @@ final class ProfileShieldedAddressStore: ObservableObject {
              .some(.other):
             return .refused
         case .none:
-            // The wallet's own check that the credits do not cover the change: the credits refusal (AC-04).
-            if case .insufficientIdentityCredits? = error as? PlatformWalletError { return .refusedCredits }
             // Only Rust's own class proves nothing left the wallet; no class proves nothing (OD-37).
-            switch (error as? PlatformWalletError)?.delivery {
+            switch delivery {
             case .notSent?: return .notSent(.notDelivered)
             case .maybeSent?, .lockHeld?, nil: return .unconfirmed
             }
