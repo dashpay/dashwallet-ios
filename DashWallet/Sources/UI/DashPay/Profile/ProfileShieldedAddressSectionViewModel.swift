@@ -317,18 +317,14 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private var outcome: ProfileShieldedAddressOutcome?
     /// The store's session the outcome line belongs to; the line is shown only while that session lasts.
     private var outcomeSession: UInt64 = 0
-    /// Counts reads; an answer of an older read is dropped.
+    /// Counts reads and waits; an answer of an older read is dropped.
     private var generation = 0
-    private var isReading = false
-    /// Whether the running read answers a Check again: only such a read ends the mark on a state other than its
-    /// target (AC-12).
-    private var readIsCheckAgain = false
+    /// What the section's reading does now: nothing, a wait for an Edit Profile save of its scope's identity
+    /// (AC-11), or one read of a kind fixed when it was sent. At most one read runs.
+    private var phase: ReadPhase = .idle
     private var isExecuting = false
     /// The Edit Profile saves running now, by identity.
     private var editProfileSaves: [Identifier] = []
-    /// True while this opening waits for an Edit Profile save of its scope's identity before its read. Only the
-    /// save's end, the time limit, a scope change or closing ends it; nothing reads meanwhile (AC-11).
-    private var waitingForSave = false
     /// Counts waits; the time limit of an older wait is dropped. Reads do not move it, so a read or a write that
     /// ends during the wait leaves its time limit running.
     private var waitCount = 0
@@ -392,8 +388,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         DWLogger.log("PROFILE-SHIELDED section opened")
         confirmation = nil
         outcome = nil
-        if waitingForSave { endWait(reason: "reopened") }
-        startOpeningRead()
+        requestRead(.opening)
     }
 
     /// Forwards a tap of the section.
@@ -412,9 +407,15 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     /// opening when the save ends; nothing is written.
     func onDisappear() {
         confirmation = nil
-        if waitingForSave {
+        switch phase {
+        case .waiting:
             endWait(reason: "closed")
             generation += 1
+        case let .reading(kind, _):
+            // The read runs on (a read writes nothing); a tap queued on it no longer asks for a read of its own.
+            phase = .reading(kind: kind, queuedTap: false)
+        case .idle:
+            break
         }
         openedAt = nil
         refresh()
@@ -424,15 +425,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         guard display.isUsable(.checkAgain) else { return }
         confirmation = nil
         outcome = nil
-        // A tap while a read runs adds no second read: the running one answers it, as a Check again.
-        guard !isReading else {
-            readIsCheckAgain = true
-            refresh()
-            return
-        }
-        // A read the user asks for replaces the opening's: a wait for a save ends with it.
-        if waitingForSave { endWait(reason: "checkAgain") }
-        startRead(onCheckAgain: true)
+        requestRead(.checkAgain)
     }
 
     /// Publish goes straight to the PIN: the notice is already on screen.
@@ -471,54 +464,139 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     // MARK: - Internals
 
-    /// The opening's read, held while an Edit Profile save of the scope's identity runs (AC-11). No wait while
-    /// the store writes or holds the mark (AC-12): those states rank above it.
-    private func startOpeningRead() {
-        let next = store.scope
-        let storeState = next.map { store.state(for: $0) } ?? .idle
-        guard storeState == .idle, savesHoldRead(of: next) else {
-            startRead(onCheckAgain: false)
-            return
+    /// Why the section reads. Every read and every wait for a save starts from `requestRead` with one of these.
+    enum ReadCause: Equatable {
+        case opening, scopeChanged, tick, stale, executionEnd, saveEnded, checkAgain
+    }
+
+    /// The kind of a read, fixed when it is sent: only a Check again ends the mark on a state other than its target.
+    enum ReadKind: Equatable {
+        case automatic, checkAgain
+    }
+
+    enum ReadPhase: Equatable {
+        case idle
+        case waiting(id: Int)
+        /// `queuedTap`: Check again was tapped during this automatic read; one Check again read follows its answer.
+        case reading(kind: ReadKind, queuedTap: Bool)
+    }
+
+    /// The opening's budget for waiting for Edit Profile saves: one limit per opening, from its first wait.
+    enum SaveWaitBudget: Equatable {
+        case unset
+        case left(TimeInterval)
+        case spent
+    }
+
+    enum ReadDecision: Equatable {
+        case wait(TimeInterval)
+        case read(ReadKind)
+        case queueTap
+        case ignore
+    }
+
+    /// What a cause does in a phase. An automatic read waits for a running save of the scope's identity only while
+    /// the store is idle and the opening's budget is not spent; with the budget spent it reads at once, as Check
+    /// again reads during a save (screens.md:87): only a live wait's timer shows «not known» without a read.
+    static func decide(_ cause: ReadCause, phase: ReadPhase, budget: SaveWaitBudget, saveHolds: Bool,
+                       storeIdle: Bool) -> ReadDecision {
+        let automatic = automaticDecision(budget: budget, waits: storeIdle && saveHolds)
+        switch cause {
+        case .opening, .scopeChanged:
+            // A restart replaces whatever runs: an older read's answer and an older wait's timer are dropped.
+            return automatic
+        case .checkAgain:
+            return tapDecision(phase: phase)
+        case .tick, .stale, .executionEnd:
+            switch phase {
+            case .idle: return automatic
+            case .waiting, .reading: return .ignore
+            }
+        case .saveEnded:
+            switch phase {
+            case .waiting: return .read(.automatic)
+            case .idle, .reading: return .ignore
+            }
         }
+    }
+
+    /// A Check again: a read of its own after any wait, queued on an automatic read, ignored on a Check again read.
+    private static func tapDecision(phase: ReadPhase) -> ReadDecision {
+        switch phase {
+        case .idle, .waiting: .read(.checkAgain)
+        case .reading(kind: .automatic, queuedTap: _): .queueTap
+        case .reading(kind: .checkAgain, queuedTap: _): .ignore
+        }
+    }
+
+    /// An automatic read: a wait for the save while `waits` and the budget is not spent, otherwise a read.
+    private static func automaticDecision(budget: SaveWaitBudget, waits: Bool) -> ReadDecision {
+        let seconds: TimeInterval
+        switch budget {
+        case .unset: seconds = ProfileShieldedAddressReader.timeLimit
+        case .left(let left): seconds = left
+        case .spent: return .read(.automatic)
+        }
+        return waits ? .wait(seconds) : .read(.automatic)
+    }
+
+    private var budget: SaveWaitBudget {
+        guard let waitDeadline else { return .unset }
         let limit = ProfileShieldedAddressReader.timeLimit
-        let deadline = waitDeadline ?? clock.now.addingTimeInterval(limit)
-        waitDeadline = deadline
         // Never more than the limit, whatever the device clock did since the deadline was set.
-        let remaining = min(limit, max(0, deadline.timeIntervalSince(clock.now)))
-        guard remaining > 0 else {
-            // The opening already waited its limit: it ends as a timed-out wait does, without waiting again.
-            generation += 1
-            scope = next
-            isReading = false
-            DWLogger.log("PROFILE-SHIELDED section wait ended reason=limitPassed")
-            endAtLimit()
+        let remaining = min(limit, max(0, waitDeadline.timeIntervalSince(clock.now)))
+        return remaining > 0 ? .left(remaining) : .spent
+    }
+
+    /// The one entry of every read and every wait for a save.
+    private func requestRead(_ cause: ReadCause) {
+        let next = store.scope
+        let storeIdle = (next.map { store.state(for: $0) } ?? .idle) == .idle
+        let decision = Self.decide(cause, phase: phase, budget: budget, saveHolds: savesHoldRead(of: next),
+                                   storeIdle: storeIdle)
+        switch decision {
+        case .ignore:
             return
+        case .queueTap:
+            if case let .reading(kind, _) = phase { phase = .reading(kind: kind, queuedTap: true) }
+            refresh()
+        case .wait(let seconds):
+            startWait(seconds: seconds, scope: next)
+        case .read(let kind):
+            if case .waiting = phase {
+                endWait(reason: Self.name(cause))
+                // A Check again during a wait spends the opening's budget: no later read waits again.
+                if kind == .checkAgain { waitDeadline = clock.now }
+            }
+            startRead(kind)
         }
+    }
+
+    /// Waits for an Edit Profile save of the scope's identity: its end reads; the opening's limit shows not known.
+    private func startWait(seconds: TimeInterval, scope next: IdentityShieldedScope?) {
+        waitDeadline = waitDeadline ?? clock.now.addingTimeInterval(ProfileShieldedAddressReader.timeLimit)
         generation += 1
         waitCount += 1
         let thisWait = waitCount
         scope = next
         read = nil
-        isReading = false
-        waitingForSave = true
+        phase = .waiting(id: thisWait)
         DWLogger.log("PROFILE-SHIELDED section waits for an Edit Profile save")
         refresh()
         Task { @MainActor in
-            await clock.sleep(seconds: remaining)
-            guard waitingForSave, thisWait == waitCount else { return }
-            endWait(reason: "timedOut")
-            endAtLimit()
+            await clock.sleep(seconds: seconds)
+            waitTimedOut(thisWait)
         }
     }
 
-    /// The end of a wait that reached the opening's limit: not known, or not ready without a scope, which ranks
-    /// above it (AC-13).
-    private func endAtLimit() {
-        guard store.scope != nil else {
-            startRead(onCheckAgain: false)
-            return
-        }
-        read = .notKnown
+    /// The only place that shows a state without a read: a live wait that reached the opening's limit is not known,
+    /// or not ready without a scope, which ranks above it (AC-13).
+    private func waitTimedOut(_ id: Int) {
+        guard phase == .waiting(id: id) else { return }
+        endWait(reason: "timedOut")
+        generation += 1
+        scope = store.scope
+        read = scope == nil ? .notReady : .notKnown
         refresh()
     }
 
@@ -531,17 +609,16 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     private func savesChanged(_ saves: [Identifier]) {
         editProfileSaves = saves
-        guard waitingForSave, !savesHoldRead(of: scope) else { return }
-        endWait(reason: "saveEnded")
-        startRead(onCheckAgain: false)
+        guard case .waiting = phase, !savesHoldRead(of: scope) else { return }
+        requestRead(.saveEnded)
     }
 
     private func endWait(reason: String) {
-        waitingForSave = false
+        phase = .idle
         DWLogger.log("PROFILE-SHIELDED section wait ended reason=\(reason)")
     }
 
-    private func startRead(onCheckAgain: Bool) {
+    private func startRead(_ kind: ReadKind) {
         generation += 1
         let readGeneration = generation
         scope = store.scope
@@ -549,25 +626,35 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         read = nil
         refresh()
         guard let scope else {
-            isReading = false
+            phase = .idle
             read = .notReady
             refresh()
             return
         }
-        isReading = true
-        readIsCheckAgain = onCheckAgain
+        phase = .reading(kind: kind, queuedTap: false)
         Task { @MainActor in
             let result = await reader.read(scope: scope)
-            guard readGeneration == generation else { return }
-            isReading = false
-            let beforeEnd = store.changeCount
-            store.endMark(scope: scope, read: result, onCheckAgain: readIsCheckAgain)
-            read = result
-            // Current for the count at its start; the end of the mark this read made itself changes nothing it shows.
-            readStamp = beforeEnd == stamp ? store.changeCount : stamp
-            refresh()
-            readAgainIfStale()
+            finishRead(result, kind: kind, scope: scope, stamp: stamp, generation: readGeneration)
         }
+    }
+
+    /// The only caller of `endMark`: with the read's kind as it was sent (AC-12).
+    private func finishRead(_ result: ProfileShieldedAddressReadResult, kind: ReadKind, scope: IdentityShieldedScope,
+                            stamp: UInt64, generation readGeneration: Int) {
+        guard readGeneration == generation, case let .reading(_, queuedTap) = phase else { return }
+        phase = .idle
+        let beforeEnd = store.changeCount
+        store.endMark(scope: scope, read: result, onCheckAgain: kind == .checkAgain)
+        read = result
+        // Current for the count at its start; the end of the mark this read made itself changes nothing it shows.
+        readStamp = beforeEnd == stamp ? store.changeCount : stamp
+        refresh()
+        // A Check again tapped during this read gets a read sent after the tap, while it is still to be answered.
+        if queuedTap, openedAt != nil, display.isUsable(.checkAgain) {
+            requestRead(.checkAgain)
+            return
+        }
+        readAgainIfStale()
     }
 
     /// A new scope while My Profile is open: the in-place step is dropped and the new scope is read. The last
@@ -575,8 +662,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     private func scopeChanged() {
         guard openedAt != nil, store.scope != scope else { return }
         confirmation = nil
-        if waitingForSave { endWait(reason: "scopeChanged") }
-        startOpeningRead()
+        requestRead(.scopeChanged)
     }
 
     private func storeChanged() {
@@ -586,25 +672,17 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
 
     /// The shown read predates a change of the store's write or mark (another opening's change ended, another
     /// opening's read ended the mark, a session ended): it is not the current state (AC-12), so the scope is read
-    /// again — unless a read or this opening's own change runs, or a wait for an Edit Profile save reads when it
-    /// ends; a save that runs now is waited for first (AC-11).
+    /// again — unless a read, a wait or this opening's own change runs.
     private func readAgainIfStale() {
-        guard openedAt != nil, !isExecuting, !isReading, !waitingForSave,
+        guard openedAt != nil, !isExecuting, phase == .idle,
               let readStamp, readStamp != store.changeCount else { return }
-        // As an opening reads: a save of the scope's identity that runs now is waited for first (AC-11).
-        startOpeningRead()
+        requestRead(.stale)
     }
 
-    /// While the section says «not ready», each readiness tick of the scope owner reads by itself: within the
-    /// opening's limit as an opening reads, a running Edit Profile save of the scope's identity waited for first
-    /// (AC-11); once that limit is spent, at once, as Check again reads during a save.
+    /// While the section says «not ready», each readiness tick of the scope owner reads by itself.
     private func readinessTick() {
-        guard read == .notReady, !isReading, !isExecuting, openedAt != nil else { return }
-        if let waitDeadline, clock.now >= waitDeadline {
-            startRead(onCheckAgain: false)
-        } else {
-            startOpeningRead()
-        }
+        guard read == .notReady, phase == .idle, !isExecuting, openedAt != nil else { return }
+        requestRead(.tick)
     }
 
     private func execute(_ action: ProfileShieldedAddressAction) {
@@ -626,7 +704,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             if let fresh = execution.read, sameScope, execution.session == store.sessionId {
                 // The store's read is the newest: a read the section still runs is dropped.
                 generation += 1
-                isReading = false
+                if case .reading = phase { phase = .idle }
                 self.scope = store.scope
                 read = fresh
                 readStamp = execution.readStamp
@@ -634,10 +712,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
                 // Every change of the store since this opening's read was this change's own: a mark now shows over
                 // the read. Anything else that changed the store meanwhile (a session end included) leaves it stale.
                 readStamp = own
-            } else if read == nil, !isReading, !waitingForSave {
-                // Nothing to show and nothing being read: read the current scope again. A wait for a save reads
-                // when it ends.
-                startRead(onCheckAgain: false)
+            } else if read == nil {
+                // Nothing to show: read the current scope again, unless a read or a wait for a save runs.
+                requestRead(.executionEnd)
             }
             refresh()
             // A change that ended without a read of its own (a session ended, another write held the store) leaves
@@ -651,7 +728,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         let next = ProfileShieldedAddressDisplay.make(store: storeState, read: read, confirmation: confirmation,
                                                       outcome: outcomeSession == store.sessionId ? outcome : nil,
                                                       network: scope.flatMap(ProfileShieldedAddressReader.network(of:)),
-                                                      starting: isExecuting, savingProfile: waitingForSave)
+                                                      starting: isExecuting, savingProfile: isWaiting)
         if next.kind != shown?.kind || next.disabledActions != shown?.disabled, let openedAt {
             shown = (next.kind, next.disabledActions)
             let elapsed = String(format: "%.1f", clock.now.timeIntervalSince(openedAt))
@@ -659,6 +736,25 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             DWLogger.log("PROFILE-SHIELDED section shows kind=\(Self.name(next.kind))\(remove) elapsed=\(elapsed)s")
         }
         display = next
+    }
+
+    private var isWaiting: Bool {
+        switch phase {
+        case .waiting: true
+        case .idle, .reading: false
+        }
+    }
+
+    private static func name(_ cause: ReadCause) -> String {
+        switch cause {
+        case .opening: "reopened"
+        case .scopeChanged: "scopeChanged"
+        case .tick: "tick"
+        case .stale: "stale"
+        case .executionEnd: "executionEnd"
+        case .saveEnded: "saveEnded"
+        case .checkAgain: "checkAgain"
+        }
     }
 
     private static func name(_ kind: ProfileShieldedAddressDisplayState.Kind) -> String {
