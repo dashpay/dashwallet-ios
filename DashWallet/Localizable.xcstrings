@@ -500689,7 +500689,7 @@
       }
     },
     "Stays on %@" : {
-      "comment" : "Identity Shielded review: the amount left on the source"
+      "comment" : "Identity Shielded review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"
     },
     "Step %ld" : {
       "extractionState" : "stale",

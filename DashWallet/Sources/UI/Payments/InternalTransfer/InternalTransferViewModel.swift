@@ -814,6 +814,13 @@ final class InternalTransferViewModel: ObservableObject {
     /// (store went to `noIdentity`, or Simple mode and a known-empty source).
     private func releaseIdentityShieldedIfNotOffered() {
         guard let side = identityShieldedSide, !offersIdentityShielded(on: side) else { return }
+        releasePairNotChosen()
+    }
+
+    /// The pair goes away without the holder's pick (no identity any more, another wallet, Simple mode): the amount
+    /// was typed for the pair, and is not offered for the route the cards fall back to.
+    private func releasePairNotChosen() {
+        if amountText != "0" { amountText = "0" }
         identityShieldedSide = nil
     }
 
@@ -828,7 +835,7 @@ final class InternalTransferViewModel: ObservableObject {
                 guard let side = self.identityShieldedSide else { return }
                 if !IdentityShieldedEndpointOffering.isOffered(
                     on: side, advancedMode: self.isAdvancedMode, state: state) {
-                    self.identityShieldedSide = nil
+                    self.releasePairNotChosen()
                     return
                 }
                 self.applyPairContext()
@@ -3289,7 +3296,10 @@ final class InternalTransferViewModel: ObservableObject {
         if let notice = review.notice {
             switch notice {
             case .done, .stillConfirming:
-                // The transfer may have moved the amount: a form the host keeps never offers it again.
+                // The transfer may have moved the amount: a form the host keeps never offers it again. The review no
+                // longer binds what the form asks for.
+                openReview = nil
+                openReviewKey = nil
                 amountText = "0"
             case .failed, .busy:
                 break

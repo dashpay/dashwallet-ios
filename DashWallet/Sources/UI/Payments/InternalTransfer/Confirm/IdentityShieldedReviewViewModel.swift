@@ -130,7 +130,7 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
 
     var staysRow: StaysRow? {
         let title = String.localizedStringWithFormat(
-            String(localized: "Stays on %@", comment: "Identity Shielded review: the amount left on the source"),
+            String(localized: "Stays on %@", comment: "Identity Shielded review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"),
             fromName)
         switch stays {
         case .none:

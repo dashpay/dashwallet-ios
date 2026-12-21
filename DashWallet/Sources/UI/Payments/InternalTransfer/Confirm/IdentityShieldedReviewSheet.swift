@@ -200,4 +200,13 @@ private func reviewSheetSample(_ viewModel: IdentityShieldedReviewViewModel) -> 
         .task { _ = await viewModel.confirm() }
 }
 
+/// Identity Shielded as the source, its balance still updating: the refusal names Identity Shielded.
+@available(iOS 17, *)
+#Preview("Refused, Identity Shielded updating") {
+    let viewModel = reviewSample(
+        direction: .identityToShielded, sender: PreviewSender(outcome: .refused(.held(.awaitingScan))))
+    return reviewSheetSample(viewModel)
+        .task { _ = await viewModel.confirm() }
+}
+
 #endif

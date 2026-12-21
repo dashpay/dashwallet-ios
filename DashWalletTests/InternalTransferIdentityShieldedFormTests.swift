@@ -1235,6 +1235,18 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertNotEqual(model.amountText, "0", "the sweep filled the amount once the hold ended")
     }
 
+    func testThePairGoingAwayWithoutAPickTakesItsAmountWithIt() async {
+        let store = await store(balance: balance)
+        let model = shieldedToIdentity(planner: planner(Calls(), ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.amountText = "0.01"
+        await waitUntil { model.canContinue }
+
+        store.markUnresolved()
+
+        XCTAssertNil(model.identityShieldedSide)
+        XCTAssertEqual(model.amountText, "0", "the amount was the pair's, not the route the cards fall back to")
+    }
+
     func testAnOpenReviewKeepsTheAmountItWasMadeOf() async throws {
         let calls = Calls()
         let model = shieldedToIdentity(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)))
