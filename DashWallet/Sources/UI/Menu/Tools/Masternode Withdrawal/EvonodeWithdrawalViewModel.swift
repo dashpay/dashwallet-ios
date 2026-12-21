@@ -34,6 +34,14 @@ enum OwnerWithdrawalRefusal {
         case payoutUnverifiable
     }
 
+    /// One exportable line for a withdrawal that did not succeed: the refusal's
+    /// reason when it is one, and the error's type, never its text.
+    static func log(_ error: Error, screen: String, role: String) {
+        let refusal = reason(for: error).map { ", refused \($0.rawValue)" } ?? ""
+        DWLogger.log("MASTERNODE :: \(screen) withdrawal not completed, role \(role)\(refusal), \(AppLogMessage.errorSummary(error))")
+    }
+
+    // TODO(platform-error-codes): the SDK has no typed code for these refusals.
     /// `nil` when `error` is not one of these refusals.
     static func reason(for error: Error) -> Reason? {
         let detail = error.localizedDescription
@@ -55,7 +63,7 @@ enum OwnerWithdrawalRefusal {
                 comment: "Masternode withdrawal refused")
         case .payoutUnverifiable:
             return String(
-                localized: "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Try again later; if it keeps failing, use the payout key or wait for an update.",
+                localized: "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Refreshing the node's details may help; otherwise use the payout key if the node has one, or wait for an update.",
                 comment: "Masternode withdrawal refused")
         case nil:
             return nil
@@ -406,12 +414,15 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
                 destinationAddress: destination,
                 ownerKeyIndexHint: ownerKeyIndexHint)
             Self.logger.info("🏛️ EVONODE :: withdrawal accepted, remaining \(remaining, privacy: .private) credits")
+            DWLogger.log("MASTERNODE :: wallet withdrawal accepted, role \(signingKey)")
             phase = .success(remainingCredits: remaining)
         } catch PlatformWalletError.masternodeWithdrawalUnconfirmed(let detail, _) {
             Self.logger.error("🏛️ EVONODE :: withdrawal outcome unconfirmed: \(detail)")
+            DWLogger.log("MASTERNODE :: wallet withdrawal unconfirmed, role \(signingKey)")
             phase = .submittedUnconfirmed(detail)
         } catch {
             Self.logger.error("🏛️ EVONODE :: withdrawal failed: \(error)")
+            OwnerWithdrawalRefusal.log(error, screen: "wallet", role: "\(signingKey)")
             phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? error.localizedDescription)
         }
     }
