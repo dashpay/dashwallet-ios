@@ -1182,20 +1182,36 @@ final class IdentityShieldedFormTests: XCTestCase {
         XCTAssertNotNil(model.pendingBannerText, "the form says why")
     }
 
-    func testAHoldOfTheOtherSideDropsAPairMaxAndKeepsItsFigure() async {
+    func testAPairMaxSurvivesAHoldAndIsSweptAgainWhenItEnds() async {
+        for heldAccount in [UInt32(0), identityAccount] {
+            let calls = Calls()
+            let box = LedgerBox(Ledger(balance: balance, fee: fee))
+            let store = await store(balance: balance)
+            let model = identityToShielded(planner: planner(calls, box: box), store: store)
+            model.fillMaxFromWallet()
+            await waitUntil { model.canContinue }
+
+            model.applyShieldedHolds(hold(heldAccount))
+            XCTAssertFalse(model.canContinue, "nothing is planned while held")
+            box.ledger.balance = balance / 2
+            model.applyShieldedHolds(.none)
+
+            await waitUntil { model.canContinue && calls.amounts.count >= 2 }
+            XCTAssertEqual(calls.amounts.last, .sweepAll, "Max stays all that can move (account \(heldAccount))")
+        }
+    }
+
+    func testAMaxTappedJustBeforeAHoldIsNotLost() async {
         let calls = Calls()
         let store = await store(balance: balance)
         let model = identityToShielded(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)), store: store)
         model.fillMaxFromWallet()
-        await waitUntil { model.canContinue }
-        let figure = model.amountText
-
         model.applyShieldedHolds(hold(0))
         model.applyShieldedHolds(.none)
 
-        await waitUntil { calls.amounts.count >= 2 && model.canContinue }
-        XCTAssertEqual(model.amountText, figure, "the amount stays as typed (AC-17)")
-        XCTAssertEqual(calls.amounts.last, .exact(credits(ofDash: figure)), "planned as the figure, not a new sweep")
+        await waitUntil { model.canContinue }
+        XCTAssertEqual(calls.amounts.last, .sweepAll)
+        XCTAssertNotEqual(model.amountText, "0", "the sweep filled the amount once the hold ended")
     }
 
     func testAnOpenReviewKeepsTheAmountItWasMadeOf() async throws {
