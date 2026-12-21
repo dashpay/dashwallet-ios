@@ -207,6 +207,16 @@ final class IdentityShieldedTransferPlannerTests: XCTestCase {
         XCTAssertEqual(result, .refusedMissing(2_000))
     }
 
+    // Notes that cover the amount only past the one-transfer limit are not short of it: that is the SDK's
+    // too-many-notes refusal, so a walletOperation there proves nothing.
+    func testNotesShortOnlyByTheOneTransferLimitAreNoShortage() async {
+        let planner = planner(notes: Array(repeating: 10_000, count: 8), feePerAction: 100) { _ in
+            throw PlatformWalletError.walletOperation("raw")
+        }
+        let result = await run(planner, balance: 80_000, .exact(70_000))
+        XCTAssertEqual(result, .failed)
+    }
+
     func testARefusedPlanWithoutTheSmallestFeeIsAFailure() async {
         let planner = planner(smallestFee: .some(nil)) { _ in throw PlatformWalletError.walletOperation("raw") }
         let result = await run(planner, balance: 1_000, .exact(5_000))
