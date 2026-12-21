@@ -43,6 +43,17 @@ enum ContactPaymentOutcome: Equatable {
         return table == .inFlight ? .notSent(.failed) : table
     }
 
+    /// Whether a tip attempt that threw `error` sent nothing, for the hold its own spend set: the one proof, and also
+    /// a pending tip the wallet classes not sent (`shieldedTipPending`). That refusal is caused by another payment,
+    /// which keeps its own mark; this attempt moved nothing. What the payer is told stays `outcome(ofTipError:)`'s.
+    static func tipAttemptSentNothing(_ error: Error) -> Bool {
+        if SpendFailureProof.sentNothing(error, afterSpendCall: true) { return true }
+        guard let wallet = AssetLockInputLimit.innermost(error) as? PlatformWalletError,
+              case .shieldedTipPending = wallet
+        else { return false }
+        return wallet.delivery == .notSent
+    }
+
     // swiftlint:disable cyclomatic_complexity
     /// The outcome of a tip that threw `error`, by its case. Every case is named, so an SDK case added later does not compile
     /// until someone decides its row. The tip's contract: only its unconfirmed errors (spend, shielded broadcast,

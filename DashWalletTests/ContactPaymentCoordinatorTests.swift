@@ -290,6 +290,25 @@ final class ContactPaymentCoordinatorTests: XCTestCase {
         XCTAssertTrue(f.coordinator.spendCalled, "the tip is marked as the attempt's SDK spend call")
     }
 
+    /// The gate's mark is the attempt's own: a tip the wallet classes not sent drops it, also when another pending
+    /// payment refused it (AC-15); an unclassified or maybe-sent tip keeps it.
+    func testATipRefusedForAnotherPendingPaymentReleasesItsOwnMark() async throws {
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        let maybeSent = PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.shieldedTipPending("pending", payment: notSent), true),
+            (.shieldedTipPending("pending"), false),
+            (.shieldedTipPending("pending", payment: maybeSent), false),
+            (.shieldedTipRecipientChanged("changed", payment: notSent), true),
+        ]
+        for (error, sentNothing) in cases {
+            let f = try makeFixture()
+            f.sdk.tipError = error
+            _ = await f.coordinator.sendContactPayment(try makeReview())
+            XCTAssertEqual(f.gate.ends, [sentNothing], "\(error)")
+        }
+    }
+
     // MARK: - ADR-0002: the runner's one door for contact payments and Internal Transfer
 
     private func routeRequest() -> InternalTransferRequest {
@@ -307,6 +326,26 @@ final class ContactPaymentCoordinatorTests: XCTestCase {
         guard case .busy = outcome else { return XCTFail("\(outcome)") }
         XCTAssertTrue(f.sdk.tips.isEmpty)
         XCTAssertEqual(f.authCalls(), 0, "no PIN is asked for a payment that cannot start")
+    }
+
+    /// A contact payment goes through the reviewed-send door: the coordinator's phase while it is sent never reaches
+    /// the runner's route state, so the route before it keeps its outcome on screen.
+    func testAContactPaymentLeavesTheRouteBeforeItsOutcome() async throws {
+        let f = try makeFixture()
+        let runner = InternalTransferRunner.makeForTesting(coordinator: f.coordinator)
+        let route = await DWIdentityAuthorizer.preauthorized { await runner.start(routeRequest()) }
+        XCTAssertEqual(route, .started)
+        for _ in 0 ..< 2000 where runner.phase == .inFlight || runner.phase == .idle { await Task.yield() }
+        let routeOutcome = runner.phase
+        XCTAssertNotEqual(routeOutcome, .inFlight)
+        f.sdk.holdTip = true
+        let payment = Task { await runner.sendContactPayment(try makeReview()) }
+        for _ in 0 ..< 200 where !f.sdk.tipIsHeld { await Task.yield() }
+        XCTAssertTrue(f.sdk.tipIsHeld)
+        XCTAssertEqual(runner.phase, routeOutcome, "the payment's phase does not reach the route's state")
+        f.sdk.releaseTip()
+        _ = try await payment.value
+        XCTAssertEqual(runner.phase, routeOutcome, "the route's outcome stays when the payment ends")
     }
 
     func testWhileAContactPaymentIsSentNoRouteTransferOrSecondPaymentStarts() async throws {

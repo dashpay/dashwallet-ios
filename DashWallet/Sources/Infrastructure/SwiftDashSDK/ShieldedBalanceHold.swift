@@ -478,10 +478,13 @@ extension PlatformAddressSyncCoordinator: ShieldedSpendGate {}
 /// (`ShieldedSpendRefusal`, nothing sent), else marks the source held. After it, on every path, it hears the
 /// outcome: nothing sent for certain (`SpendFailureProof`) drops the mark, anything else keeps it until a pass.
 /// Errors are rethrown. `walletId` is the wallet the spend runs on: refused unless it is the Shielded balance's.
-/// `gate` is the sync owner unless a test brings one.
+/// `gate` is the sync owner unless a test brings one. `sentNothing` reads a failure as this attempt's: the one proof
+/// (`SpendFailureProof`) unless the spend's own reading is narrower (a shielded tip, `ContactPaymentOutcome`).
 @MainActor
 func runShieldedSpend<T>(
-    account: UInt32 = 0, walletId: Data, gate: ShieldedSpendGate? = nil, _ spend: () async throws -> T
+    account: UInt32 = 0, walletId: Data, gate: ShieldedSpendGate? = nil,
+    sentNothing: (Error) -> Bool = { SpendFailureProof.sentNothing($0, afterSpendCall: true) },
+    _ spend: () async throws -> T
 ) async throws -> T {
     let gate = gate ?? PlatformAddressSyncCoordinator.shared
     let ticket = try gate.beginShieldedSpend(account: account, walletId: walletId)
@@ -490,7 +493,7 @@ func runShieldedSpend<T>(
         gate.endShieldedSpend(ticket, sentNothing: false)
         return value
     } catch {
-        gate.endShieldedSpend(ticket, sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: true))
+        gate.endShieldedSpend(ticket, sentNothing: sentNothing(error))
         throw error
     }
 }

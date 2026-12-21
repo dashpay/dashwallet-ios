@@ -246,6 +246,14 @@ final class SendMaxPlannerTests: XCTestCase {
         let unknown = await live.maxPlan(route: .shieldedToCore)
         XCTAssertEqual(unknown, .unavailable(reason: nil))
         XCTAssertEqual(shieldedPlans.calls.count, routes.count)
+
+        // The records read Shielded's own account: an Identity Shielded contact's Max is planned whatever they say;
+        // its account is held by the holds gate instead.
+        for waiting in [ShieldedSpendWaiting.waiting(5_000_000), .unknown] {
+            shieldedWaiting = waiting
+            let identity = await live.maxPlan(route: .identityShieldedToContact)
+            guard case .planned = identity else { return XCTFail("\(waiting): \(identity)") }
+        }
     }
 
     /// The sweep answer from the notes: with the fee priced but no note prefix paying more than it, too little for the

@@ -152,6 +152,18 @@ enum ShieldedSpendWaiting: Equatable {
     case clear
     case waiting(UInt64)
     case unknown
+
+    /// The earlier spends `route`'s plan or sweep is read against. The app's records read Shielded's own account
+    /// (account 0); an Identity Shielded source is held by the holds gate instead (`refuseHeldSource`), so a spend
+    /// still pending on Shielded's account does not stop it.
+    static func of(_ route: SendRoute, _ read: () async -> ShieldedSpendWaiting) async -> ShieldedSpendWaiting {
+        switch route.source {
+        case .shielded, .core, .platform, .identity:
+            return await read()
+        case .identityShielded:
+            return .clear
+        }
+    }
 }
 
 /// Why the SDK refused a Shielded spend or its plan, as Continue, Send's Max and the Max at spend read it
@@ -622,7 +634,7 @@ extension PlatformSendFundingChecking {
         guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .none }
         // The app's records of earlier spends first: one still confirming says so; records it cannot read leave the
         // ceiling unread (Try again), never read as no earlier spend.
-        switch await shieldedSpendWaiting() {
+        switch await ShieldedSpendWaiting.of(route, { await shieldedSpendWaiting() }) {
         case .clear: break
         case .waiting: return .earlierSpendWaiting
         case .unknown: return .unread
@@ -1368,7 +1380,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         guard !overflow else { throw ExternalSendError.balanceNotEnough }
         if isMax {
-            switch shieldedSpendWaiting() {
+            switch await ShieldedSpendWaiting.of(route, { shieldedSpendWaiting() }) {
             case .clear:
                 break
             case .waiting:
@@ -1412,7 +1424,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         } catch {
             // A plan that failed while a hold started is the hold: not a refusal of the amount, nor the fee failure.
             try await refuseHeldSource(of: route, before: "plan refusal")
-            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting())
+            let refusal = ShieldedRefusal.read(
+                error, earlierSpendWaiting: await ShieldedSpendWaiting.of(route, { shieldedSpendWaiting() }))
             DWLogger.log("External send: Shielded plan refused route=\(route) max=\(isMax) refusal=\(refusal)")
             throw Self.continueError(refusal, isMax: isMax)
         }
@@ -1442,7 +1455,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         do {
             grossed = try await shieldedPlans.plan(route: route, amount: .exact(grossCredits))
         } catch {
-            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting())
+            let refusal = ShieldedRefusal.read(
+                error, earlierSpendWaiting: await ShieldedSpendWaiting.of(route, { shieldedSpendWaiting() }))
             DWLogger.log("External send: Shielded link gross-up refused route=\(route) refusal=\(refusal)")
             // The link amount itself planned, so a grossed reserve outside the range is the maximum's end of the gap.
             if refusal == .outsideWithdrawalRange { throw ExternalSendError.amountRefused(.recipientShortOfLink) }
@@ -1694,9 +1708,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return SendDecision(.inFlight, cause: "alreadySubmitted")
         case .authCancelled:
             return SendDecision(.notSent(.failed), cause: "authCancelled")
-        // The sync owner's gate refused a held or unread source before the SDK call: nothing was sent.
+        // The sync owner's gate refused a held or unread source before the SDK call: nothing was sent. The notes the
+        // review planned are not there to spend, as at Continue (`ExternalSendError.sourceHeld`): back to Send, where
+        // the source is read again (AC-14, AC-15: another shielded send of the wallet gives no answer of its own).
         case .refused(let refusal):
-            return .decided(by: refusal)
+            return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld \(refusal)")
         case .failed(let error):
             return await contactPaymentDecision(error, review: review)
         }
