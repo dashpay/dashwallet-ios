@@ -3099,7 +3099,9 @@ final class ExternalSendExecutorTests: XCTestCase {
         for (index, route) in coordinatorRoutes.enumerated() {
             XCTAssertEqual(credits.runs[index].destination, destination(for: route))
             XCTAssertEqual(credits.runs[index].amount, Self.amount)
-            XCTAssertEqual(credits.runs[index].fee, Self.twoStepFee, "the run carries the fee Confirm showed")
+            // A Shielded withdrawal to Core carries the Core fee on top of the amount, in the fee Confirm showed.
+            let fee = route == .shieldedToCore ? Self.twoStepFee + WithdrawalCoreFee.feeDuffs : Self.twoStepFee
+            XCTAssertEqual(credits.runs[index].fee, fee, "the run carries the fee Confirm showed: \(route)")
         }
         XCTAssertEqual(credits.sawPreauthorized, coordinatorRoutes.map { _ in true },
                        "the user authenticated on Confirm's Send; the coordinator must not prompt again")
@@ -3364,9 +3366,10 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// A sweep plan of 6_082_800 + 800 credits is not whole duffs: Continue plans exactly those credits, and the
-    /// Shielded seam gets the SDK plan made for them. A typed amount is planned for its credits.
+    /// Shielded seam gets the SDK plan made for them. A typed amount is planned for its credits; on a withdrawal to
+    /// Core with the Core fee on top (`WithdrawalCoreFee.grossCredits`), so the recipient receives the typed amount.
     func testShieldedMaxHandsThePlansExactCreditsToTheSeam() async throws {
-        let planCredits: UInt64 = 6_082_800 + 800
+        let planCredits: UInt64 = 60_828_000 + 800
         let executor = makeExecutor()
         for route in shieldedCoordinatorRoutes {
             _ = await confirmSend(executor, try await prepare(
@@ -3374,10 +3377,13 @@ final class ExternalSendExecutorTests: XCTestCase {
             _ = await confirmSend(executor, try await prepare(executor, route))
         }
 
+        func typedCredits(_ route: SendRoute) -> UInt64 {
+            route == .shieldedToCore ? Self.amount * 1000 + WithdrawalCoreFee.feeCredits : Self.amount * 1000
+        }
         XCTAssertEqual(credits.runs.map(\.planCredits),
-                       shieldedCoordinatorRoutes.flatMap { _ in [planCredits, Self.amount * 1000] })
+                       shieldedCoordinatorRoutes.flatMap { [planCredits, typedCredits($0)] })
         XCTAssertEqual(shieldedPlans.calls.map(\.amount),
-                       shieldedCoordinatorRoutes.flatMap { _ in [.sweepAll, .exact(Self.amount * 1000)] })
+                       shieldedCoordinatorRoutes.flatMap { [.sweepAll, .exact(typedCredits($0))] })
     }
 
     /// The biometric limit counts the plan's total debit, rounded up to duffs once: rounding the sweep down and the
@@ -3398,11 +3404,14 @@ final class ExternalSendExecutorTests: XCTestCase {
         shieldedPlans.feeCredits = 7_000_001
         let executor = makeExecutor()
         for route in shieldedCoordinatorRoutes {
-            let max = try await prepare(executor, route, amount: 6_082, isMax: true, sweepCredits: 6_082_800)
+            let max = try await prepare(executor, route, amount: 60_828, isMax: true, sweepCredits: 60_828_000)
             XCTAssertEqual(max.fee, 7_001, "\(route)")
-            XCTAssertEqual(max.shieldedPlan?.amountCredits, 6_082_800, "\(route)")
+            XCTAssertEqual(max.shieldedPlan?.amountCredits, 60_828_000, "\(route)")
             let typed = try await prepare(executor, route)
-            XCTAssertEqual(typed.fee, 7_001, "\(route)")
+            // A typed withdrawal to Core: everything that leaves the pool beyond the typed amount, the pool fee and the
+            // Core fee it carries, rounded up to duffs.
+            let typedFeeCredits = 7_000_001 + (route == .shieldedToCore ? WithdrawalCoreFee.feeCredits : 0)
+            XCTAssertEqual(typed.fee, (typedFeeCredits + 999) / 1000, "\(route)")
             XCTAssertEqual(typed.recipientAmount, Self.amount, "\(route)")
             XCTAssertTrue(route.isFeeExact, "\(route)")
         }
@@ -3415,15 +3424,16 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertNil(LiveShieldedSpendPlanner.kind(of: .platformToCore))
     }
 
-    /// The plan fixes a withdrawal's reserve and its pool fee; the recipient's amount after the Core fee is its quote,
-    /// kept apart from the fee.
+    /// A typed withdrawal to Core is what the recipient receives (#1606): it is planned carrying the Core fee on top,
+    /// the recipient amount is the typed amount (not a quote), and the fee is the pool fee plus the Core fee.
     func testShieldedWithdrawalKeepsThePoolFeeAndQuotesTheRecipientAmount() async throws {
-        shieldedPlans.coreFeeCredits = 226_000
+        shieldedPlans.coreFeeCredits = WithdrawalCoreFee.feeCredits
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .shieldedToCore)
+        XCTAssertEqual(shieldedPlans.calls.last?.amount, .exact(Self.amount * 1000 + WithdrawalCoreFee.feeCredits))
         XCTAssertEqual(prepared.amount, Self.amount)
-        XCTAssertEqual(prepared.fee, Self.twoStepFee, "the pool fee only")
-        XCTAssertEqual(prepared.recipientAmount, Self.amount - 226)
+        XCTAssertEqual(prepared.fee, Self.twoStepFee + WithdrawalCoreFee.feeDuffs, "the pool fee and the Core fee")
+        XCTAssertEqual(prepared.recipientAmount, Self.amount)
     }
 
     /// Every plan failure is not sent; the wallet does not allow running these again.
@@ -3470,7 +3480,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 shieldedWaiting = waiting ? .waiting(5_000) : .clear
                 let prompts = prompt.spendAmounts.count
                 do {
-                    _ = try await prepare(executor, .shieldedToCore, amount: 6_082, isMax: isMax)
+                    _ = try await prepare(executor, .shieldedToCore, amount: 60_820, isMax: isMax)
                     XCTFail("\(name) isMax=\(isMax)")
                 } catch {
                     XCTAssertEqual(error as? ExternalSendError, expected, "\(name) isMax=\(isMax)")
@@ -3591,7 +3601,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testUnreadableEarlierSpendsAtContinueAreTryAgain() async {
         shieldedWaiting = .unknown
         let asked = shieldedPlans.calls.count
-        await assertPrepareThrows(.shieldedToCore, .feeUnavailable, amount: 6_082, isMax: true)
+        // A Max to Core above the Core fee the sweep carries (`WithdrawalCoreFee`), so the range admits it.
+        await assertPrepareThrows(.shieldedToCore, .feeUnavailable, amount: 60_820, isMax: true)
         XCTAssertEqual(shieldedPlans.calls.count, asked)
         shieldedPlans.error = Self.fold
         await assertPrepareThrows(.shieldedToCore, .feeUnavailable, amount: 6_082)
@@ -3606,101 +3617,123 @@ final class ExternalSendExecutorTests: XCTestCase {
         Destination(type: .coreAddress, text: Self.coreAddress, amountDuffs: amount)
     }
 
-    /// A Core link's own amount, paid from Shielded, reaches the recipient: the first plan's quote is short by the
-    /// Core fee, so the reserve is grossed up once by that shortfall, and the second plan's quote reaches the link
-    /// amount. Confirm shows the link amount as what the recipient gets (a quote) and the gross-up in the fee; the
-    /// spend runs the grossed-up plan.
+    /// A Core link's own amount, paid from Shielded, reaches the recipient: like a typed amount it is what the Core
+    /// recipient receives (#1606), so it is planned once carrying the Core fee on top
+    /// (`WithdrawalCoreFee.grossCredits`), and that plan's quote reaches the link amount. Confirm shows the link amount
+    /// as what the recipient gets (not a quote) and the pool fee plus the Core fee as the fee; the spend runs that plan.
     func testACoreLinkAmountFromShieldedIsGrossedUpToReachTheRecipient() async throws {
         let link = Self.linkAmount * 1000
-        shieldedPlans.coreFeeCredits = 226_000
+        let gross = link + WithdrawalCoreFee.feeCredits
+        XCTAssertEqual(WithdrawalCoreFee.grossCredits(forRecipientCredits: link), gross)
+        shieldedPlans.coreFeeCredits = WithdrawalCoreFee.feeCredits
         let executor = makeExecutor()
         let prepared = try await executor.prepare(
             route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
-        XCTAssertEqual(shieldedPlans.calls.map(\.amount), [.exact(link), .exact(link + 226_000)])
+        XCTAssertEqual(shieldedPlans.calls.map(\.amount), [.exact(gross)])
         XCTAssertEqual(prepared.amount, Self.linkAmount)
         XCTAssertEqual(prepared.recipientAmount, Self.linkAmount)
-        XCTAssertTrue(prepared.recipientIsQuote)
-        XCTAssertEqual(prepared.fee, Self.twoStepFee + 226, "the pool fee and the gross-up")
-        XCTAssertEqual(prepared.shieldedPlan?.amountCredits, link + 226_000)
+        XCTAssertEqual(prepared.fee, Self.twoStepFee + WithdrawalCoreFee.feeDuffs, "the pool fee and the Core fee")
+        XCTAssertEqual(prepared.shieldedPlan?.amountCredits, gross)
         _ = await confirmSend(executor, prepared)
-        XCTAssertEqual(credits.runs.last?.planCredits, link + 226_000)
+        XCTAssertEqual(credits.runs.last?.planCredits, gross)
     }
 
-    /// When one gross-up still leaves the recipient short of the link amount, Shielded does not pay that link: back
-    /// to Send with its reason, Continue off, no PIN. An amount the holder edited is a typed amount, planned once.
+    /// When the plan's quote leaves the recipient short of the amount (the protocol took more than the Core fee),
+    /// Shielded does not pay it: back to Send with its reason, Continue off, no PIN; a link amount and a typed amount
+    /// alike. An edited amount the quote reaches is planned once and prepared for exactly that amount.
     func testACoreLinkAmountShielededCannotReachIsRefusedAndAnEditedAmountIsTyped() async throws {
         let link = Self.linkAmount * 1000
-        shieldedPlans.recipientOf = { $0 == link ? link - 226_000 : link - 1 }
+        let gross = WithdrawalCoreFee.grossCredits(forRecipientCredits: link)
+        shieldedPlans.recipientOf = { $0 == gross ? link - 1 : WithdrawalCoreFee.recipientCredits(fromGrossCredits: $0) }
         let executor = makeExecutor()
-        do {
-            _ = try await executor.prepare(
-                route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
-                sweepCredits: nil, destinationOwner: .unknownToSite)
-            XCTFail("a short link payment was prepared")
-        } catch {
-            XCTAssertEqual(error as? ExternalSendError, .amountRefused(.recipientShortOfLink))
+        for destination in [linkDestination(), Destination(type: .coreAddress, text: Self.coreAddress)] {
+            let asked = shieldedPlans.calls.count
+            do {
+                _ = try await executor.prepare(
+                    route: .shieldedToCore, destination: destination, amount: Self.linkAmount, isMax: false,
+                    sweepCredits: nil, destinationOwner: .unknownToSite)
+                XCTFail("a short withdrawal was prepared: \(destination)")
+            } catch {
+                XCTAssertEqual(error as? ExternalSendError, .amountRefused(.recipientShortOfLink), "\(destination)")
+            }
+            XCTAssertEqual(shieldedPlans.calls.count, asked + 1, "planned once: \(destination)")
         }
         XCTAssertTrue(ShieldedRefusal.recipientShortOfLink.blocksContinue)
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
 
         let asked = shieldedPlans.calls.count
         let edited = try await executor.prepare(
-            route: .shieldedToCore, destination: linkDestination(Self.linkAmount + 1), amount: Self.linkAmount,
+            route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount + 1,
             isMax: false, sweepCredits: nil, destinationOwner: .unknownToSite)
         XCTAssertEqual(shieldedPlans.calls.count, asked + 1, "an edited amount is planned once")
-        XCTAssertEqual(edited.recipientAmount, Self.linkAmount - 226)
+        XCTAssertEqual(shieldedPlans.calls.last?.amount,
+                       .exact(WithdrawalCoreFee.grossCredits(forRecipientCredits: (Self.linkAmount + 1) * 1000)))
+        XCTAssertEqual(edited.recipientAmount, Self.linkAmount + 1)
         shieldedPlans.recipientOf = nil
     }
 
-    /// A link amount the first plan already delivers (no Core-fee part in its quote) is planned once.
+    /// A link amount is planned once, carrying the Core fee on top; a quote that reaches the amount, or exceeds it,
+    /// prepares exactly the link amount for the recipient.
     func testALinkAmountTheFirstPlanDeliversIsPlannedOnce() async throws {
-        let link = Self.linkAmount * 1000
-        shieldedPlans.coreFeeCredits = 0
-        let executor = makeExecutor()
-        let prepared = try await executor.prepare(
-            route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
-            sweepCredits: nil, destinationOwner: .unknownToSite)
-        XCTAssertEqual(shieldedPlans.calls.map(\.amount), [.exact(link)])
-        XCTAssertEqual(prepared.recipientAmount, Self.linkAmount)
+        let gross = WithdrawalCoreFee.grossCredits(forRecipientCredits: Self.linkAmount * 1000)
+        for coreFee in [WithdrawalCoreFee.feeCredits, 0] {
+            shieldedPlans.coreFeeCredits = coreFee
+            let asked = shieldedPlans.calls.count
+            let prepared = try await makeExecutor().prepare(
+                route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            XCTAssertEqual(shieldedPlans.calls.dropFirst(asked).map(\.amount), [.exact(gross)], "core fee \(coreFee)")
+            XCTAssertEqual(prepared.recipientAmount, Self.linkAmount, "core fee \(coreFee)")
+        }
     }
 
-    /// Only one outcome on a link is the link's own: a grossed plan made whose quote is still short. A refusal of
-    /// either plan reads as for a typed amount; no sweep is asked.
+    /// No outcome on a link is the link's own: its one plan is the typed amount's plan, so every refusal of it, and a
+    /// quote short of the amount, reads as for a typed amount; no sweep is asked.
     func testEveryRefusalOnALinkReadsAsForATypedAmount() async {
         let link = Self.linkAmount * 1000
-        shieldedPlans.coreFeeCredits = 226_000
+        shieldedPlans.coreFeeCredits = WithdrawalCoreFee.feeCredits
         shieldedPlans.sweepCredits = 5_000_000_000
         let outOfRange = PlatformWalletError.shieldedWithdrawalAmountOutOfRange("79", payment: Self.planRefused)
         let tooMany = PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused)
         let pending = PlatformWalletError.shieldedTipPending("tip", payment: Self.planRefused)
         let unsupported = PlatformWalletError.networkProtocolVersionUnsupported("81", payment: Self.planRefused)
-        let gross = ShieldedSpendAmount.exact(link + 226_000)
+        let gross = ShieldedSpendAmount.exact(WithdrawalCoreFee.grossCredits(forRecipientCredits: link))
         let cases: [(String, (ShieldedSpendAmount) -> Error?, ExternalSendError)] = [
-            ("first 79", { $0 == .exact(link) ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
-            ("first notes short", { $0 == .exact(link) ? Self.fold : nil }, .balanceNotEnough),
-            ("first 78", { $0 == .exact(link) ? tooMany : nil }, .amountRefused(.tooManyNotes)),
-            ("first pending", { $0 == .exact(link) ? pending : nil }, .amountRefused(.blockedByAnotherPayment)),
-            ("first 81", { $0 == .exact(link) ? unsupported : nil }, .amountRefused(.permanent)),
-            ("grossed notes short", { $0 == gross ? Self.fold : nil }, .balanceNotEnough),
-            ("grossed 78", { $0 == gross ? tooMany : nil }, .amountRefused(.tooManyNotes)),
-            // The link amount itself planned: a grossed reserve outside the range is the maximum's end of the gap.
-            ("grossed 79", { $0 == gross ? outOfRange : nil }, .amountRefused(.recipientShortOfLink)),
-            ("grossed pending", { $0 == gross ? pending : nil }, .amountRefused(.blockedByAnotherPayment)),
+            ("79", { $0 == gross ? outOfRange : nil }, .amountRefused(.outsideWithdrawalRange)),
+            ("notes short", { $0 == gross ? Self.fold : nil }, .balanceNotEnough),
+            ("78", { $0 == gross ? tooMany : nil }, .amountRefused(.tooManyNotes)),
+            ("pending", { $0 == gross ? pending : nil }, .amountRefused(.blockedByAnotherPayment)),
+            ("81", { $0 == gross ? unsupported : nil }, .amountRefused(.permanent)),
         ]
+        let destinations = [linkDestination(), Destination(type: .coreAddress, text: Self.coreAddress)]
         let executor = makeExecutor()
         for (name, errorFor, expected) in cases {
             shieldedPlans.errorFor = errorFor
-            do {
-                _ = try await executor.prepare(
-                    route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
-                    sweepCredits: nil, destinationOwner: .unknownToSite)
-                XCTFail(name)
-            } catch {
-                XCTAssertEqual(error as? ExternalSendError, expected, name)
+            for destination in destinations {
+                do {
+                    _ = try await executor.prepare(
+                        route: .shieldedToCore, destination: destination, amount: Self.linkAmount, isMax: false,
+                        sweepCredits: nil, destinationOwner: .unknownToSite)
+                    XCTFail("\(name): \(destination)")
+                } catch {
+                    XCTAssertEqual(error as? ExternalSendError, expected, "\(name): \(destination)")
+                }
             }
         }
         shieldedPlans.errorFor = nil
+        shieldedPlans.recipientOf = { _ in link - 1 }
+        for destination in destinations {
+            do {
+                _ = try await executor.prepare(
+                    route: .shieldedToCore, destination: destination, amount: Self.linkAmount, isMax: false,
+                    sweepCredits: nil, destinationOwner: .unknownToSite)
+                XCTFail("short quote: \(destination)")
+            } catch {
+                XCTAssertEqual(error as? ExternalSendError, .amountRefused(.recipientShortOfLink), "\(destination)")
+            }
+        }
+        shieldedPlans.recipientOf = nil
         XCTAssertFalse(shieldedPlans.calls.contains { $0.amount == .sweepAll }, "no sweep on a link")
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
         XCTAssertFalse(ShieldedRefusal.outsideWithdrawalRange.blocksContinue)
@@ -3882,10 +3915,18 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// A Shielded to Core Max above Platform's maximum withdrawal is not prepared: Send plans Max again, and the
-    /// planner says why. The other Shielded routes have no such maximum.
+    /// A Shielded to Core Max whose recipient would receive more than Platform's maximum withdrawal less the Core fee
+    /// is not prepared: Send plans Max again, and the planner says why. The range is in what the recipient receives,
+    /// so a sweep at Platform's maximum (the SDK caps a withdrawal sweep there) is within it. The other Shielded routes
+    /// have no such maximum.
     func testShieldedToCoreMaxAboveTheMaximumWithdrawalSendsBackToPlanMaxAgain() async throws {
-        let above = IdentityWithdrawViewModel.maximumWithdrawalCredits + 1_000
+        let capped = IdentityWithdrawViewModel.platformMaximumWithdrawalCredits
+        let recipient = ExternalSendExecutor.withdrawalCredits(route: .shieldedToCore, amount: 0, sweepCredits: capped)
+        XCTAssertEqual(recipient, capped - WithdrawalCoreFee.feeCredits, "the sweep less the Core fee it carries")
+        XCTAssertTrue(IdentityWithdrawViewModel.withdrawalCreditsRange.contains(recipient), "a capped sweep is a Max")
+        XCTAssertEqual(ExternalSendExecutor.withdrawalCredits(route: .identityToCore, amount: 7, sweepCredits: capped), 7)
+
+        let above = IdentityWithdrawViewModel.platformMaximumWithdrawalCredits + 1_000
         let executor = makeExecutor()
         do {
             _ = try await prepare(executor, .shieldedToCore, amount: above / 1000, isMax: true, sweepCredits: above)

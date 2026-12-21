@@ -148,10 +148,14 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
         }
     }
 
-    func testShieldedToCoreIsTheWithdrawalFloorOfTwoActionsInDuffs() async {
+    /// The pool fee of two actions plus the Core fee the withdrawal carries on top (`WithdrawalCoreFee`), as Confirm
+    /// shows it.
+    func testShieldedToCoreIsTheWithdrawalFloorOfTwoActionsAndTheCoreFeeInDuffs() async {
         let sources = FakeSources()
         let result = await estimate(.shieldedToCore, sources)
-        XCTAssertEqual(result, .fee(11_001)) // 11_000_003 credits, rounded up
+        // 11_000_003 credits of pool fee and the Core fee, rounded up to duffs.
+        let expected = await MainActor.run { ExternalSendFeeEstimator.duffs(11_000_003 + WithdrawalCoreFee.feeCredits) }
+        XCTAssertEqual(result, .fee(expected))
         XCTAssertEqual(sources.shieldedCalls.map(\.kind), [.withdrawal])
         XCTAssertEqual(sources.shieldedCalls.map(\.numActions), [2])
     }
@@ -206,9 +210,14 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
         XCTAssertEqual(result, .fee(IdentityTopUpViewModel.observedTopUpTransitionFeeCredits / 1000))
     }
 
-    func testIdentityToCoreIsTheWithdrawalMinimumInCredits() async {
+    /// An Identity withdrawal to Core carries the Core fee on top of the typed amount (#1606), so its fee is
+    /// Platform's withdrawal minimum plus `WithdrawalCoreFee.feeCredits`.
+    func testIdentityToCoreIsTheWithdrawalMinimumPlusTheCoreFeeInCredits() async {
         let result = await estimate(.identityToCore, FakeSources())
-        XCTAssertEqual(result, .fee(IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)))
+        let expected = await MainActor.run { IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent) }
+        XCTAssertEqual(result, .fee(expected))
+        XCTAssertEqual(result, .fee(IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)
+                + WithdrawalCoreFee.feeCredits))
     }
 
     func testIdentityToPlatformIsTheCreditTransferMinimumInCredits() async {

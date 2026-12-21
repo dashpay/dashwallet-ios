@@ -131,7 +131,8 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
         case .platformToIdentity:
             return Self.duffs(IdentityTopUpViewModel.observedTopUpTransitionFeeCredits)
         case .identityToCore:
-            return IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)
+            // The transition fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`).
+            return IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
         case .identityToPlatform:
             return IdentityWithdrawViewModel.minimumFeeCredits(target: .platform)
         case .identityToIdentity:
@@ -190,7 +191,9 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
     private func shieldedSourceFee(route: SendRoute) async throws -> UInt64? {
         switch route {
         case .shieldedToCore:
-            return try await Self.duffs(shieldedFee(.withdrawal))
+            // The pool fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`), as Confirm shows.
+            let (credits, overflow) = try await shieldedFee(.withdrawal).addingReportingOverflow(WithdrawalCoreFee.feeCredits)
+            return overflow ? nil : Self.duffs(credits)
         case .shieldedToPlatform:
             return try await Self.duffs(shieldedFee(.unshield))
         case .shieldedToIdentity:

@@ -54,6 +54,37 @@ def check_spend_calls_are_marked():
 
 
 
+def check_withdrawals_to_core_gross_up_once():
+    """Every withdrawal to Core is in what the recipient receives, and carries the Core fee on top exactly once, at
+    its SDK call (`WithdrawalCoreFee.grossCredits`): Platform in `withdrawToCore`, Identity in
+    `IdentityCreditSpend.withdraw`, Shielded in the coordinator's `spendCredits`. Their callers pass the recipient's
+    amount, so a gross-up added at a caller, or dropped at the call, pays the Core fee twice or not at all."""
+    import re
+    def body(path, marker):
+        text = (repository / path).read_text()
+        start = text.index(marker)
+        index = text.index("{", start)
+        depth = 1
+        while depth:
+            index += 1
+            depth += (text[index] == "{") - (text[index] == "}")
+        return text[start:index]
+    gross = "WithdrawalCoreFee.grossCredits("
+    sites = {
+        ("DashWallet/Sources/Infrastructure/SwiftDashSDK/PlatformAddressSyncCoordinator.swift", "    func withdrawToCore("): 1,
+        ("DashWallet/Sources/UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift",
+         "    static func withdraw(\n        wallet: ManagedPlatformWallet"): 1,
+        ("DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift",
+         "    nonisolated static func spendCredits("): 1,
+        ("DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift",
+         "    func performPlatformWithdraw("): 0,
+    }
+    for (path, marker), count in sites.items():
+        marker = marker.replace("\\n", "\n")
+        found = body(path, marker).count(gross)
+        assert found == count, f"{path} {marker.strip()}: {found} gross-ups, expected {count}"
+
+
 def check_non_form_payments_drop_the_forms_link():
     """A payment that is not the Send form's (a QR scan, the pasteboard, NFC,
     a link) drops the form's `paymentSendingDidChange` link before anything
@@ -73,6 +104,7 @@ def check_non_form_payments_drop_the_forms_link():
 
 check_spend_calls_are_marked()
 check_non_form_payments_drop_the_forms_link()
+check_withdrawals_to_core_gross_up_once()
 with tempfile.TemporaryDirectory(prefix="asset-lock-recovery-tests-") as directory:
     package = Path(directory)
     source = package / "Sources/RecoveryHarness"

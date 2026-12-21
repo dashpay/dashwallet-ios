@@ -304,12 +304,16 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             guard plan.amountCredits >= PlatformPaymentIdentityFundingPolicy.creditsPerDuff else {
                 return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
             }
-            if let outside = ShieldedTransferCoordinator.withdrawalRangeError(plan.amountCredits, feeKind: feeKind) {
+            // What the recipient receives: a withdrawal's sweep less the Core fee (`WithdrawalCoreFee`).
+            if let outside = ShieldedTransferCoordinator.withdrawalRangeError(plan.recipientCredits, feeKind: feeKind) {
                 return .unavailable(reason: outside.errorDescription)
             }
             return .planned(SendMaxPlan(
-                duffs: plan.amountCredits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
-                sweepCredits: plan.amountCredits, sweepFeeCredits: plan.feeCredits))
+                duffs: plan.recipientCredits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
+                // Everything that leaves the pool beyond what the recipient receives: the pool fee and, on a
+                // withdrawal, the Core fee the sweep carries.
+                sweepCredits: plan.amountCredits,
+                sweepFeeCredits: plan.totalDebitedCredits - min(plan.totalDebitedCredits, plan.recipientCredits)))
         case .failure(.notesShort):
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.shielded))
         case .failure(.earlierPaymentPending), .failure(.blockedByAnotherPayment):

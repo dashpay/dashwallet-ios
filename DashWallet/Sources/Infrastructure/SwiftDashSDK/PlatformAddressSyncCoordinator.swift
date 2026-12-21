@@ -955,14 +955,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             coreFeePerByte: WithdrawalCoreFee.ratePerByte)
     }
 
-    /// Platform → Core withdrawal of `amountCredits` to `coreAddress` at the
-    /// Core fee rate `WithdrawalCoreFee.ratePerByte`. `amountCredits` is
-    /// what leaves Platform; the Core fee comes out of it, so `coreAddress`
-    /// receives `amountCredits − WithdrawalCoreFee.feeCredits`. The SDK
-    /// chooses the paying addresses (largest first) and reserves the
-    /// transition fee on top of the amount; an amount the account cannot
-    /// meet throws before anything is signed. The L1 payout arrives
-    /// asynchronously once the chain processes the withdrawal.
+    /// Platform → Core withdrawal: `coreAddress` receives `amountCredits`. The withdrawal carries it plus the Core fee
+    /// at `WithdrawalCoreFee.ratePerByte` (`WithdrawalCoreFee.grossCredits`), which Platform takes out of what it
+    /// withdraws; History records what the recipient receives. The SDK chooses the paying addresses (largest first)
+    /// and reserves the transition fee on top; an amount the account cannot meet throws before anything is signed.
+    /// The L1 payout arrives asynchronously once the chain processes the withdrawal.
     func withdrawToCore(
         amountCredits: UInt64,
         address coreAddress: String,
@@ -988,7 +985,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             try await addressWallet.withdraw(
                 accountIndex: accountIndex,
                 coreAddress: coreAddress,
-                amountCredits: amountCredits,
+                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
                 coreFeePerByte: WithdrawalCoreFee.ratePerByte,
                 signer: signer)
         }

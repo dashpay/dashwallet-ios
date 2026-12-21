@@ -66,19 +66,17 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// The smallest withdrawal to Core Platform accepts, in credits: from protocol 14 every withdrawal to Core
-    /// (identity, shielded or address) must reserve `min_withdrawal_amount` (1000 duffs) plus the Core fee of its asset unlock
-    /// transaction, which is carved out of the amount (rs-dpp `withdrawal::min_withdrawal_amount_with_core_fee`:
-    /// `ASSET_UNLOCK_TX_SIZE` 190 bytes × `core_fee_per_byte` × 1000 credits per duff). The wallet sends a Core fee
-    /// of 1 per byte on every withdrawal (the SDK's identity withdrawal default, `shieldedWithdraw`'s
-    /// `coreFeePerByte` default), so the floor is 1_000_000 + 190_000 = 1_190_000 credits, 1190 duffs. The SDK does
-    /// not expose it, so it is derived here from the same formula. Protocols before 14 accept from 1000 duffs; the
-    /// higher floor refuses nothing there that protocol 14 accepts, and an amount between the two is never broadcast
-    /// to be rejected on 14 (an Identity withdrawal Platform rejects after broadcast reads as maybe sent).
+    /// The least a withdrawal's Core recipient may receive, mirroring
+    /// `platform_version.system_limits.min_withdrawal_amount` — 1000 duffs
+    /// since protocol v12 (raised from 190). The protocol's minimum
+    /// withdrawal is this plus the Core fee, which the app adds on top of
+    /// the amount the recipient receives (`WithdrawalCoreFee`), so the
+    /// screens refuse a smaller amount before Confirm rather than letting
+    /// the network do it. The Shielded → Core withdrawals check it too.
     ///
     /// Applies to `.transparent` only: a credit transfer produces no L1
     /// output and carries no equivalent protocol floor.
-    nonisolated static let minimumWithdrawalCredits: UInt64 = 1_190_000
+    nonisolated static let minimumWithdrawalCredits: UInt64 = 1_000_000
 
     /// The most one withdrawal to Core may carry, in credits, inclusive: Platform's
     /// `system_limits.max_withdrawal_amount`, 500 DASH in every system-limits version of the pinned platform
@@ -87,12 +85,20 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// Shielded withdrawal (`rs-dpp` `shielded_withdrawal_transition` structure validation, `rs-drive-abci`
     /// `shielded_proof.rs`); the SDK's own withdrawal sweep is capped at it. The SDK does not expose it, so it is
     /// written here. The Shielded spend ceiling (`ShieldedTransferCoordinator.maximumSpendCredits`) and the Identity
-    /// withdrawal range (`withdrawalCreditsRange`) apply it.
-    nonisolated static let maximumWithdrawalCredits: UInt64 = 50_000_000_000_000
+    /// withdrawal range (`withdrawalCreditsRange`) apply it, less the Core fee the withdrawal carries.
+    nonisolated static let platformMaximumWithdrawalCredits: UInt64 = 50_000_000_000_000
 
-    /// The amounts one Identity or Shielded withdrawal to Core may carry, in credits (Platform's minimum with the
-    /// asset unlock's Core fee, up to its maximum).
-    nonisolated static let withdrawalCreditsRange = minimumWithdrawalCredits ... maximumWithdrawalCredits
+    /// The most the Core recipient of one withdrawal may receive: Platform's maximum less the Core fee the app adds
+    /// on top (`WithdrawalCoreFee`).
+    nonisolated static var maximumWithdrawalCredits: UInt64 {
+        WithdrawalCoreFee.recipientCredits(fromGrossCredits: platformMaximumWithdrawalCredits)
+    }
+
+    /// What the Core recipient of one Identity or Shielded withdrawal may receive, in credits: Platform's minimum up to
+    /// its maximum less the Core fee. The withdrawal carries the amount plus that fee (`WithdrawalCoreFee`).
+    nonisolated static var withdrawalCreditsRange: ClosedRange<UInt64> {
+        minimumWithdrawalCredits ... maximumWithdrawalCredits
+    }
 
     /// Why an amount below `minimumWithdrawalCredits` cannot be withdrawn: the consensus floor, not a product choice
     /// (below it the network rejects the transition).

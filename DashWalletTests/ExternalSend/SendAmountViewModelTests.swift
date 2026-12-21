@@ -771,10 +771,12 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// A typed Shielded to Core or Identity to Core amount below Platform's minimum withdrawal is refused on Send with
-    /// the minimum, the one the send path refuses it by, instead of only at send.
+    /// the minimum, the one the send path refuses it by, instead of only at send. The typed amount is what the Core
+    /// recipient receives (#1606, `WithdrawalCoreFee`): the Core fee is added on top at the SDK call, so the minimum
+    /// is Platform's `min_withdrawal_amount` alone, in recipient terms.
     func testAWithdrawalToCoreBelowPlatformsMinimumIsBelowMinimumOnSend() async {
-        // Platform's floor from protocol 14: `min_withdrawal_amount` plus the Core fee of the asset unlock at 1 per byte.
-        let minimumDuffs: UInt64 = 1_000 + 190
+        let minimumDuffs: UInt64 = 1_000
+        XCTAssertEqual(IdentityWithdrawViewModel.minimumWithdrawalCredits, minimumDuffs * 1000)
         for route in [SendRoute.shieldedToCore, .identityToCore] {
             XCTAssertEqual(ExternalSendExecutor.minimumWithdrawalCredits(route), minimumDuffs * 1000, "\(route)")
         }

@@ -421,6 +421,14 @@ final class SendMaxPlannerTests: XCTestCase {
         // The plan's fee for the notes it spends goes with the Max, for Send to show.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500), feeKind: .transfer),
                        .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))
+        // A withdrawal sweep is the Max of what the recipient receives: the sweep less the Core fee it carries, which
+        // goes with the pool fee into the fee Send shows (everything that leaves the pool beyond the recipient).
+        let gross: UInt64 = 250_000_000
+        let core = WithdrawalCoreFee.feeCredits
+        let withdrawal = PlannedShieldedSpend(amountCredits: gross, recipientCredits: gross - core, feeCredits: 4,
+                                              totalDebitedCredits: gross + 4, digest: Data([0x02]))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.success(withdrawal), feeKind: .withdrawal),
+                       .planned(SendMaxPlan(duffs: (gross - core) / 1000, sweepCredits: gross, sweepFeeCredits: core + 4)))
         // A sweep to Core above Platform's maximum withdrawal cannot be cut down to it: no Max, with the limit named.
         // The other fee kinds have no such maximum.
         let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits

@@ -410,10 +410,9 @@ final class ConfirmViewModelTests: XCTestCase {
 
     /// A Shielded spend runs the SDK plan made at Continue, so the amount, its pool fee and the total are exact. A
     /// withdrawal's Core fee is only the plan's quote: Confirm says what the recipient receives after it, "about".
-    func testAShieldedSpendShowsThePlansExactPoolFeeAndQuotesAWithdrawalsRecipient() async {
+    func testAShieldedSpendShowsThePlansExactFee() async {
         for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
             executor = FakeExecutor()
-            executor.recipientShortfall = route == .shieldedToCore ? 226 : 0
             executor.prepareResults = [.success(fee)]
             let vm = makeVM(route: route)
             await vm.start()
@@ -421,12 +420,8 @@ final class ConfirmViewModelTests: XCTestCase {
             XCTAssertEqual(vm.amountDuffs, Int64(oneDash), "\(route)")
             XCTAssertEqual(vm.feeText, fee.formattedDashAmount, "\(route)")
             XCTAssertEqual(vm.totalText, (oneDash + fee).formattedDashAmount, "\(route)")
-            let quote = vm.warnings.filter { $0.contains("The recipient receives about") }
-            if route == .shieldedToCore {
-                XCTAssertEqual(quote, ["The recipient receives about \((oneDash - 226).formattedDashAmount) after the Core network fee."])
-            } else {
-                XCTAssertTrue(quote.isEmpty, "\(route)")
-            }
+            // A withdrawal to Core carries its Core fee on top: the recipient receives the amount, with no quote.
+            XCTAssertTrue(vm.warnings.allSatisfy { !$0.contains("The recipient receives about") }, "\(route)")
         }
     }
 
@@ -577,10 +572,10 @@ final class ConfirmViewModelTests: XCTestCase {
 
         // Max fills the balance less the fee, and the executor drains the wallet.
         let drain = await readyVM(route: .coreToShielded, amount: coreBalance - fee, isMax: true)
-        XCTAssertTrue(drain.warnings.contains { $0.contains("Sends all eligible Transparent funds") },
+        XCTAssertTrue(drain.warnings.contains { $0.contains("Sends all eligible Core funds") },
                       "\(drain.warnings)")
         let notMax = await readyVM(route: .coreToShielded, amount: coreBalance)
-        XCTAssertFalse(notMax.warnings.contains { $0.contains("Sends all eligible Transparent funds") },
+        XCTAssertFalse(notMax.warnings.contains { $0.contains("Sends all eligible Core funds") },
                        "\(notMax.warnings)")
 
         let platform = await readyVM(route: .platformToCore)
@@ -885,30 +880,32 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(details.feeText?.hasPrefix("~"), true, details.feeText ?? "nil")
     }
 
-    /// The withdrawals to Core and Core → Identity pay out another amount than the one shown, typed or Max; a Core →
-    /// Shielded Max shields what the drain picks; every other route pays the amount shown.
+    /// Core → Identity pays out another amount than the one shown, typed or Max; a Platform → Core Max and a Core →
+    /// Shielded Max pay what is left at execution; every other route, the withdrawals to Core typed included (their
+    /// Core fee is carried on top), pays the amount shown.
     func testTheRecipientGetsAnEstimateOnlyWhereThePayoutDiffersFromTheAmount() {
         for route in [SendRoute.coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
                       .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
                       .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform,
                       .identityToIdentity] {
-            let always = [SendRoute.platformToCore, .identityToCore, .coreToIdentity].contains(route)
+            let always = route == .coreToIdentity
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: false), always, "\(route) typed")
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: true),
-                           always || route == .coreToShielded, "\(route) Max")
+                           always || route == .coreToShielded || route == .platformToCore, "\(route) Max")
         }
     }
 
-    /// What this sheet showed as an estimate stays one on the success screen: a Shielded withdrawal whose recipient
-    /// the plan quotes below the amount, and a Shielded Max whose sweep was rounded to duffs. An exact Shielded spend
-    /// stays exact.
-    func testSentDetailsMarkAShieldedQuoteOrRoundedSweepAsAnEstimate() async {
+    /// What this sheet showed as an estimate stays one on the success screen: a Shielded Max whose sweep was rounded
+    /// to duffs. An exact Shielded spend stays exact, a typed withdrawal to Core included (its Core fee is on top).
+    func testSentDetailsMarkARoundedSweepAsAnEstimate() async {
         let date = Date(timeIntervalSince1970: 1_796_000_000)
-        executor.recipientShortfall = 226
-        let quoted = await readyVM(route: .shieldedToCore)
-        XCTAssertTrue(quoted.sentDetails(at: date).isAmountEstimate, "the recipient gets the quote, not the amount")
+        let withdrawal = await readyVM(route: .shieldedToCore)
+        XCTAssertFalse(withdrawal.sentDetails(at: date).isAmountEstimate, "the recipient receives the amount")
+        for route in [SendRoute.identityToCore, .platformToCore] {
+            let typed = await readyVM(route: route)
+            XCTAssertFalse(typed.sentDetails(at: date).isAmountEstimate, "\(route): the recipient receives the amount")
+        }
 
-        executor.recipientShortfall = 0
         executor.isAmountRounded = true
         let roundedMax = await readyVM(route: .shieldedToPlatform, isMax: true)
         XCTAssertTrue(roundedMax.sentDetails(at: date).isAmountEstimate, "the sweep was rounded to duffs")
@@ -938,10 +935,10 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertFalse(exact.sentDetails(at: Date()).isAmountEstimate, "a Shielded fee is exact")
         executor = FakeExecutor()
         let typed = await readyVM(route: .platformToCore, amount: 1_000_000)
-        XCTAssertTrue(typed.sentDetails(at: Date()).isAmountEstimate, "a withdrawal's Core fee comes out of the amount")
+        XCTAssertFalse(typed.sentDetails(at: Date()).isAmountEstimate, "a typed withdrawal carries its Core fee on top")
         executor = FakeExecutor()
         let identity = await readyVM(route: .identityToCore, amount: 1_000_000)
-        XCTAssertTrue(identity.sentDetails(at: Date()).isAmountEstimate, "an identity withdrawal too")
+        XCTAssertFalse(identity.sentDetails(at: Date()).isAmountEstimate, "an identity withdrawal too")
         executor = FakeExecutor()
         let toIdentity = await readyVM(route: .coreToIdentity, amount: 1_000_000)
         XCTAssertTrue(toIdentity.sentDetails(at: Date()).isAmountEstimate, "the identity gets the unused fee too")
@@ -1228,7 +1225,6 @@ private final class FakeExecutor: ExternalSendExecuting {
     var prepareResults: [Result<UInt64, ExternalSendError>] = []
     var sendOutcome: SendOutcome = .sent
     /// Taken from the amount for what the recipient receives, as a Shielded withdrawal's Core fee is.
-    var recipientShortfall: UInt64 = 0
     /// The prepared amount or fee was rounded from the plan's credits.
     var isRounded = false
     /// The prepared amount itself was rounded from the plan's credits.
@@ -1282,8 +1278,7 @@ private final class FakeExecutor: ExternalSendExecuting {
         switch prepareResults.removeFirst() {
         case .success(let fee):
             return PreparedExternalSend(
-                route: route, amount: amount, recipientAmount: amount - recipientShortfall,
-                recipientIsQuote: recipientShortfall > 0, fee: fee, isRounded: isRounded,
+                route: route, amount: amount, fee: fee, isRounded: isRounded,
                 isAmountRounded: isAmountRounded, isMax: isMax,
                 plan: .routed(destination: destination))
         case .failure(let error):

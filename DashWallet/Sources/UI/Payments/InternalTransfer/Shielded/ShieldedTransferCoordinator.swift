@@ -768,8 +768,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// The Core fee rate, in duffs per byte, of a shielded withdrawal the external send plans with the SDK: its plan
-    /// is made at this rate and the withdrawal runs at the same one. 1 is the SDK's default rate.
-    nonisolated static let withdrawalCoreFeePerByte: UInt32 = 1
+    /// is made at this rate and the withdrawal runs at the same one, the rate every withdrawal pays (`WithdrawalCoreFee`).
+    nonisolated static var withdrawalCoreFeePerByte: UInt32 { WithdrawalCoreFee.ratePerByte }
 
     /// What a spend of `feeKind` carries for its recipient to receive `recipientCredits`: a withdrawal adds the Core
     /// fee (`WithdrawalCoreFee`); every other kind carries the amount. The inverse of `recipientCredits(ofSpend:)`.
@@ -785,8 +785,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// The credits a Shielded spend submits. With an SDK plan the SDK checks the plan against the notes when it
-    /// spends, so the planned amount is submitted as is. A sweep (a Max) goes only while it is still the whole sweep
+    /// The credits a Shielded spend submits; `amountCredits` is what the recipient receives. With an SDK plan the SDK
+    /// checks the plan against the notes when it spends, so the planned amount (`ShieldedSpendPlan.amount`, which for a
+    /// withdrawal carries the Core fee) is submitted as is. A sweep (a Max) goes only while it is still the whole sweep
     /// (`sweepRefusalAtSpend`). nil after the failure is reported.
     private func submittableAmount(
         _ amountCredits: UInt64,
@@ -797,14 +798,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
         walletId: Data
     ) async -> UInt64? {
         guard let plan else { return submittableAmount(amountCredits, sweepAll: sweepAll, feeKind: feeKind) }
-        guard sweepAll else { return amountCredits }
+        guard sweepAll else { return plan.amount }
         // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
         // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
         if let refusal = await Self.sweepRefusal(plan: plan, manager: manager, walletId: walletId) {
             handleFailure(refusal)
             return nil
         }
-        return amountCredits
+        return plan.amount
     }
 
     /// Why the sweep `plan` is no longer sent now (`sweepRefusalAtSpend`), re-planned over `manager`'s account 0 at
@@ -2351,7 +2352,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         do {
             try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
-                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
+                amountCredits: amountCredits,
                 address: coreAddress,
                 destinationOwner: destinationOwner)
         } catch {
