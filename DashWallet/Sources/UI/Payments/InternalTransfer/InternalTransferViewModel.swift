@@ -1312,10 +1312,17 @@ final class InternalTransferViewModel: ObservableObject {
         clearMaxSelection()
         refreshShieldedSpendCeiling()
         refreshIdentityPlatformCeiling()
+        syncRoutePreflights()
+    }
 
-        // With the identity as the source, no balance route is active at all:
-        // `route` is a stale pair, so every route preflight stays down.
-        guard !isIdentitySource else {
+    /// Whether the balance pair `route` names is the one on screen: not while the identity is the source or the
+    /// Identity Shielded pair is shown, when `route` is the stale pair to return to.
+    var isBalanceRouteShown: Bool { !isIdentitySource && identityShieldedSide == nil }
+
+    /// Runs the preflight the shown balance route needs and stops the others; with no balance route shown, every
+    /// route preflight stays down.
+    private func syncRoutePreflights() {
+        guard isBalanceRouteShown else {
             withdrawalPreflightTask?.cancel()
             withdrawalPreflightTask = nil
             withdrawalMaxProbe = .idle
@@ -1435,7 +1442,7 @@ final class InternalTransferViewModel: ObservableObject {
         #if DEBUG
         if isPreviewInstance { return }
         #endif
-        let routeActive = !isIdentitySource && !isIdentityDestination && route == .platformToCore
+        let routeActive = isBalanceRouteShown && !isIdentityDestination && route == .platformToCore
         // Max was asked about another balance: ask again.
         if routeActive, withdrawalPreflightTask == nil,
            let asked = withdrawalMaxProbeBalance, asked != platformCredits {
@@ -2729,8 +2736,19 @@ final class InternalTransferViewModel: ObservableObject {
     /// "You will transfer" preview line. Credits are never shown to the user;
     /// `creditsPreview` (the raw integer) is kept only for SDK args + the
     /// reverse balance check.
+    /// The Identity Shielded pair's preview is exact (`isTransferPreviewExact`): it shows the whole duffs the pair
+    /// moves, the fitted plan's amount once there is one, never a typed fiat amount rounded up past them.
     var dashAmountFormatted: String {
-        parsedDashAmount.formattedDashAmountWithoutCurrencySymbol
+        guard identityShieldedSide != nil else { return parsedDashAmount.formattedDashAmountWithoutCurrencySymbol }
+        var planCredits: UInt64?
+        if case .result(.fits(let plan, _, _, _, _)) = pairPlannerState { planCredits = plan.amount }
+        return Self.pairPreviewText(planCredits: planCredits, typed: parsedDashAmount)
+    }
+
+    /// The pair's preview: the plan's amount, else the typed amount cut to whole duffs as the request sends it.
+    static func pairPreviewText(planCredits: UInt64?, typed: Decimal) -> String {
+        let duffs = planCredits.map { $0 / PlatformCreditsFormatter.creditsPerDuff } ?? typed.plainDashAmount
+        return (Decimal(duffs) / Decimal(100_000_000)).formattedDashAmountWithoutCurrencySymbol
     }
 
     /// Formatted BIP44 balance as DASH for the balance cards — display
@@ -3327,6 +3345,8 @@ final class InternalTransferViewModel: ObservableObject {
         // A Max chosen before is not this pair's: no route Max or Core drain stays.
         clearMaxSelection()
         applyPairContext()
+        // The pair replaces the balance route on screen, and gives it back when released.
+        syncRoutePreflights()
     }
 
     /// Max asks for a sweep; the amount is filled from the plan once it fits (`applyPairMaxFill`).
@@ -3504,7 +3524,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// Max can retry an attempt that failed, instead of leaving the route
     /// stuck at 0 until the user toggles the route.
     private func startWithdrawalPreflightIfNeeded() {
-        guard route == .platformToCore, withdrawalPreflightTask == nil else { return }
+        guard isBalanceRouteShown, route == .platformToCore, withdrawalPreflightTask == nil else { return }
         let balance = platformCredits
         withdrawalMaxProbeBalance = balance
         let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
@@ -3557,7 +3577,7 @@ final class InternalTransferViewModel: ObservableObject {
     private func refreshPlatformShieldPreflight(
         after event: PlatformShieldAmountPolicy.PreflightRefreshEvent = .other
     ) {
-        guard route == .platformToShielded,
+        guard isBalanceRouteShown, route == .platformToShielded,
               PlatformShieldAmountPolicy.shouldRefreshPreflight(
                 after: event,
                 awaitingPlatformResync: awaitingPlatformShieldResync)
