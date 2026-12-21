@@ -738,9 +738,12 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(reason(moved), .contactUsernameMoved)
         let refused = try await sendPrepared(.failed(.shieldedBroadcastFailed("x", payment: Self.notSent)))
         XCTAssertEqual(reason(refused), .rejected)
-        // The sync owner's gate refused a held source before the SDK call: nothing sent, an earlier transfer pending.
-        let held = try await sendPrepared(.refused(.held(.pending)))
-        XCTAssertEqual(reason(held), .earlierPaymentPending)
+        // The sync owner's gate refused a held or unread source before the SDK call: nothing sent, the planned notes
+        // are not there to spend: back to Send, as Continue's held source (AC-14, AC-15).
+        for refusal in [ShieldedSpendRefusal.held(.pending), .held(.awaitingScan), .balanceNotRead] {
+            let held = try await sendPrepared(.refused(refusal))
+            XCTAssertEqual(reason(held), .balanceChanged, "\(refusal)")
+        }
         for outcome in [ContactPaymentSendOutcome.alreadySubmitted, .failed(.unknown("x")),
                         .failed(.shieldedSpendUnconfirmed("x"))] {
             let sent = try await sendPrepared(outcome)

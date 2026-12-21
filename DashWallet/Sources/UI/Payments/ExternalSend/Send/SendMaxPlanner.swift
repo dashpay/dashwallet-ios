@@ -237,7 +237,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says an earlier
     /// payment is pending, without asking the SDK.
     private func sweepPlan(_ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind) async -> SendMaxPlanResult {
-        switch await MainActor.run(body: { shieldedSpendWaiting() }) {
+        switch await ShieldedSpendWaiting.of(route, { await MainActor.run(body: { shieldedSpendWaiting() }) }) {
         case .clear:
             break
         case .waiting:
@@ -251,7 +251,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         do {
             planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll))
         } catch {
-            let waiting = await MainActor.run(body: { shieldedSpendWaiting() })
+            let waiting = await ShieldedSpendWaiting.of(route, { await MainActor.run(body: { shieldedSpendWaiting() }) })
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: waiting)
             DWLogger.log("External send: no Shielded Max route=\(route) refusal=\(refusal)")
             planned = .failure(refusal)

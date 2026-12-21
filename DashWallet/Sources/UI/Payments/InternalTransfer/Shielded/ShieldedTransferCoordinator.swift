@@ -1151,7 +1151,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         DWLogger.log("\(line) sending")
         let outcome: ContactPaymentSendOutcome
         do {
-            try await runShieldedSpend(account: review.sourceAccount, walletId: sdk.walletId, gate: spendGate) {
+            // The mark is this attempt's. A tip the wallet classes not sent sent nothing now, also when it is refused
+            // because another payment is pending (`shieldedTipPending`, AC-15): that payment holds its own mark.
+            try await runShieldedSpend(
+                account: review.sourceAccount, walletId: sdk.walletId, gate: spendGate,
+                sentNothing: ContactPaymentOutcome.tipAttemptSentNothing
+            ) {
                 // Marks the attempt's SDK spend call (`SpendFailureProof`); the outcome is this payment's own, read
                 // by the outcome table, and the route's stored outcome stays.
                 spendCalled = true
