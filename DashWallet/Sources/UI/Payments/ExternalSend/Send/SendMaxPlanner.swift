@@ -106,7 +106,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
-        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
+        // A contact's Max is the sweep of the paying account: Shielded's or the active identity's (AC-06).
+        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity, .shieldedToContact,
+             .identityShieldedToContact:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
             return await sweepPlan(route, feeKind: feeKind)
         case .coreToShielded:

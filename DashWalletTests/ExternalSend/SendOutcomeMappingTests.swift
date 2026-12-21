@@ -385,6 +385,7 @@ final class SendOutcomeMappingTests: XCTestCase {
         let errors: [CoordinatorError] = [
             .noWallet, .noShieldedAddress, .shieldedBalanceUnavailable,
             .platformShieldCapacityChanged(maxShieldableCredits: nil), .coinJoinDrainRequiresSync,
+            .unsupportedSourceAccount,
         ]
         for error in errors {
             XCTAssertNotNil(assertNotSent(error), "\(error)")

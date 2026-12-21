@@ -23,6 +23,9 @@ enum SendSource: CaseIterable {
     case shielded
     case platform
     case identity
+    /// The active identity's own Shielded account. Offered only for a contact payment
+    /// (`SendPairPolicy.offers(_:for:)`).
+    case identityShielded
 }
 
 extension SendSource {
@@ -33,6 +36,7 @@ extension SendSource {
         case .shielded: return String(localized: "Shielded", comment: "External send")
         case .platform: return String(localized: "Platform", comment: "External send")
         case .identity: return String(localized: "Identity", comment: "External send")
+        case .identityShielded: return String(localized: "Identity Shielded", comment: "External send")
         }
     }
 }
