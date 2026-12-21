@@ -42,6 +42,20 @@ final class TransferPreviewExactAmountTests: XCTestCase {
         XCTAssertEqual(model.withdrawalMaxProbe, .idle)
     }
 
+    // The identity destination replaces the balance route as the pair does: leaving the pair for it leaves the route
+    // off screen and no route preflight has run.
+    func testLeavingThePairForTheIdentityLeavesTheBalanceRouteOffScreen() {
+        let store = IdentityShieldedAccountStore(sdk: ExactPreviewSDK())
+        store.setScope(IdentityShieldedScope(
+            walletId: Data(repeating: 7, count: 32), network: "testnet", identityId: Data(repeating: 1, count: 32),
+            identityIndex: 0, managerInstance: ObjectIdentifier(store)))
+        let model = InternalTransferViewModel.makeForPreview(identityShieldedStore: store)
+        model.selectStandaloneDestination(.identityShielded)
+        model.selectStandaloneDestination(.identity)
+        XCTAssertFalse(model.isBalanceRouteShown, "the identity destination replaces the route too")
+        XCTAssertEqual(model.withdrawalMaxProbe, .idle)
+    }
+
     // A fiat amount converts to a part of a duff: the exact preview shows the whole duffs sent, never rounded up.
     func testThePairsPreviewShowsTheWholeDuffsItSends() throws {
         let typed = try XCTUnwrap(Decimal(string: "0.000000019", locale: Locale(identifier: "en_US")))
