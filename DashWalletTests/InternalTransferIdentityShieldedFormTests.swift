@@ -1201,6 +1201,27 @@ final class IdentityShieldedFormTests: XCTestCase {
         }
     }
 
+    func testAPairMaxSurvivesAHoldWhoseEndReadsNothingYet() async {
+        let calls = Calls()
+        let sdk = ToggleSDK(amount: balance)
+        let store = IdentityShieldedAccountStore(sdk: sdk)
+        store.setScope(scope)
+        await store.syncPassFinished()
+        let model = identityToShielded(planner: planner(calls, ledger: Ledger(balance: balance, fee: fee)), store: store)
+        model.fillMaxFromWallet()
+        await waitUntil { model.canContinue }
+
+        store.setHeld(true)
+        sdk.amount = nil
+        store.setHeld(false)
+        await store.syncPassFinished()
+        sdk.amount = balance
+        await store.syncPassFinished()
+
+        await waitUntil { model.canContinue && calls.amounts.count >= 2 }
+        XCTAssertEqual(calls.amounts.last, .sweepAll, "Max survives the hold and an unread hold-end read")
+    }
+
     func testAMaxTappedJustBeforeAHoldIsNotLost() async {
         let calls = Calls()
         let store = await store(balance: balance)
