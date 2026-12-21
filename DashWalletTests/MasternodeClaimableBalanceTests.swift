@@ -54,10 +54,10 @@ final class OwnerWithdrawalRefusalTests: XCTestCase {
         NSError(domain: "test", code: 0, userInfo: [NSLocalizedDescriptionKey: detail])
     }
 
-    func testADifferentPayoutScriptSaysTheAddressMayHaveChanged() {
+    func testADifferentPayoutScriptSaysItDoesNotMatchTheRegistration() {
         let message = OwnerWithdrawalRefusal.message(for: error(
             "Invalid identity data: Platform would pay a different script than the registered masternode payout"))
-        XCTAssertEqual(message?.contains("may have changed"), true)
+        XCTAssertEqual(message?.contains("doesn't match the node's registration"), true)
         XCTAssertEqual(message?.contains("Nothing was sent"), true)
     }
 

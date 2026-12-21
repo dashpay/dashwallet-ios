@@ -51,11 +51,11 @@ enum OwnerWithdrawalRefusal {
         switch reason(for: error) {
         case .payoutDiffers:
             return String(
-                localized: "The payout address may have changed after registration, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update.",
+                localized: "Withdrawing with the owner key is blocked: the payout address doesn't match the node's registration. Nothing was sent. If the node has a payout key, use it; otherwise wait for an update.",
                 comment: "Masternode withdrawal refused")
         case .payoutUnverifiable:
             return String(
-                localized: "This node's payout address couldn't be verified, so withdrawing with the owner key is blocked. Nothing was sent. Use the payout key, or wait for an app update.",
+                localized: "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Try again later; if it keeps failing, use the payout key or wait for an update.",
                 comment: "Masternode withdrawal refused")
         case nil:
             return nil
