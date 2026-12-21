@@ -136689,9 +136689,6 @@
     "Contacts will no longer see a shielded address on this profile." : {
       "comment" : "Profile shielded address"
     },
-    "Contacts will no longer see an address to pay you." : {
-      "comment" : "Profile shielded address"
-    },
     "Continue" : {
       "comment" : "Buy Dash\nContinue\nDashPay registration recovery\nDashSpend",
       "localizations" : {

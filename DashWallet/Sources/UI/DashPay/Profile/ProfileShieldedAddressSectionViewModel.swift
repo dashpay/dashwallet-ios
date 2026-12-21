@@ -239,7 +239,7 @@ enum ProfileShieldedAddressDisplay {
             localized: "Your profile has nothing else on it yet, so you can remove the address later only after you add a display name.",
             comment: "Profile shielded address")
         static let confirmRemoveOwn = [
-            String(localized: "Contacts will no longer see an address to pay you.",
+            String(localized: "Contacts will no longer see a shielded address on this profile.",
                    comment: "Profile shielded address"),
             String(localized: "Payments sent to it can still arrive.", comment: "Profile shielded address"),
             String(localized: "The money on Identity Shielded stays.", comment: "Profile shielded address"),
@@ -418,7 +418,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     }
 
     func checkAgain() {
-        guard display.isUsable(.checkAgain) else { return }
+        // A tap while a read runs adds no second read: the running one answers.
+        guard display.isUsable(.checkAgain), !isReading else { return }
         confirmation = nil
         outcome = nil
         // A read the user asks for replaces the opening's: a wait for a save ends with it.
@@ -585,10 +586,11 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         startOpeningRead()
     }
 
-    /// While the section says «not ready», each readiness tick of the scope owner reads by itself.
+    /// While the section says «not ready», each readiness tick of the scope owner reads by itself, as an opening
+    /// reads: a running Edit Profile save of the scope's identity is waited for first (AC-11).
     private func readinessTick() {
         guard read == .notReady, !isReading, !isExecuting, openedAt != nil else { return }
-        startRead(onCheckAgain: false)
+        startOpeningRead()
     }
 
     private func execute(_ action: ProfileShieldedAddressAction) {
