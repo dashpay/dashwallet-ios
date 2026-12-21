@@ -636,8 +636,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `releasingPending`: accounts whose spend just sent nothing for certain and no other spend marks; their pending
     /// hold is not kept by a non-pass read that no longer holds them (its row failed: a certain rejection holds
     /// nothing, AC-17).
-    func evaluateShieldedHolds(trigger: String, endsHolds: Bool = false, releasingPending: Set<UInt32> = []) {
-        guard let fresh = shieldedHoldReading(self) else { return }
+    func evaluateShieldedHolds(
+        trigger: String, endsHolds: Bool = false, releasingPending: Set<UInt32> = [],
+        reading: ShieldedHoldRead?? = nil
+    ) {
+        guard let fresh = reading ?? shieldedHoldReading(self) else { return }
         let now = holdClock()
         let readScope = ShieldedBalanceController.Scope(walletId: fresh.scope.walletId, network: fresh.scope.network)
         let previous = shieldedHoldScope == readScope ? shieldedHolds.held : nil
@@ -2469,7 +2472,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // count (`HomeViewModel.ownershipReloads`, delivered synchronously), so the hold reads their new answers.
         shieldedPassCount += 1
         // The pass's own balance is read from the store first: it ends holds and counts marks only beside it. A read
-        // that fails leaves both to a later pass, and the balance on screen stays held.
+        // that fails leaves both to a later pass, and the balance on screen stays held. The rows and notes that may
+        // end a hold are read before the balance, so the evidence is never newer than the balance beside it.
+        let holdReading = shieldedHoldReading(self)
         readShieldedBalanceLocally { [weak self] fresh in
             guard let self else { return }
             guard fresh else {
@@ -2478,7 +2483,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             self.shieldedReadPassCount += 1
             self.releaseShieldedSpendMarks(completedSecond: completedSecond)
-            self.evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true)
+            self.evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true, reading: .some(holdReading))
         }
         Task { @MainActor in
             await self.identityShieldedSyncPassFinished(passCounted: true)

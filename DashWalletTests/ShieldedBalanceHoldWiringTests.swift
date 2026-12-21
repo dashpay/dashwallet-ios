@@ -141,11 +141,14 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
     private func completedPass(
         _ coordinator: PlatformAddressSyncCoordinator, current: Bool = true, second: UInt64? = nil
     ) async {
+        let reads = localReads
         coordinator.handleShieldedSyncEvent(
             .init(isCurrent: current, result: .init(success: true, skipped: false, cooldownSkip: false),
                   completedSecond: second),
             applyBalance: {})
-        for _ in 0 ..< 20 { await Task.yield() }
+        // The pass's store read was asked for (when there is a balance to read), then its callback ran.
+        await waitUntil { self.localReads > reads || coordinator.shieldedBalances.scope == nil || !current }
+        for _ in 0 ..< 10 { await Task.yield() }
     }
 
     // MARK: Launch, passes and outcomes
@@ -698,17 +701,21 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         subscription.cancel()
     }
 
-    func testAMarkOutlivesThePassThatWasRunningAtItsOutcome() async throws {
+    // The first pass completed after the outcome may have started before it: only the second, serialized behind it,
+    // releases the mark, and its own read is on screen when it does.
+    func testASentMarkWaitsForTheSecondPassAfterItsOutcome() async throws {
         let coordinator = await readCoordinator()
         let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
-        passRunning = true
         coordinator.endShieldedSpend(ticket, sentNothing: false)
-        passRunning = false
 
+        localCredits = 3_000
         await completedPass(coordinator)
+        XCTAssertEqual(coordinator.shieldedBalanceState.credits, 3_000, "the first pass's read landed")
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "that pass may have started before the spend landed")
+        localCredits = 5_000
         await completedPass(coordinator)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(coordinator.shieldedBalanceState.credits, 5_000, "released beside the second pass's own read")
     }
 
     func testASpendBeforeTheBalancesHoldsAreReadIsRefusedAsNotRead() async {
