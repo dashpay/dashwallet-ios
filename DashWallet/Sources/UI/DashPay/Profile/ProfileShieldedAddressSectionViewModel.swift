@@ -510,9 +510,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         case .checkAgain:
             return tapDecision(phase: phase)
         case .tick, .stale, .executionEnd:
-            guard phase == .idle else { return .ignore }
-            // A change held the profile write slot until now, so no save of the identity ran meanwhile to wait for.
-            return cause == .executionEnd ? .read(.automatic) : automatic
+            // A change may have ended because a save held the profile write slot: it waits as any automatic read.
+            return phase == .idle ? automatic : .ignore
         case .saveEnded:
             switch phase {
             case .waiting: return .read(.automatic)
@@ -659,7 +658,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         refresh()
         // A Check again tapped during this read gets a read sent after the tap, while it is still to be answered and
         // only for the scope it was tapped on: a scope change not yet handled drops it.
-        if queuedTap, openedAt != nil, store.scope == scope, display.isUsable(.checkAgain) {
+        let sameScope = store.scope.map(ProfileShieldedAddressScopeKey.init) == ProfileShieldedAddressScopeKey(scope)
+        if queuedTap, openedAt != nil, sameScope, display.isUsable(.checkAgain) {
             requestRead(.checkAgain)
             return
         }
@@ -721,8 +721,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
                 // Every change of the store since this opening's read was this change's own: a mark now shows over
                 // the read. Anything else that changed the store meanwhile (a session end included) leaves it stale.
                 readStamp = own
-            } else if read == nil {
-                // Nothing to show: read the current scope again, unless a read or a wait for a save runs.
+            } else if read == nil, openedAt != nil {
+                // Nothing to show while open: read the current scope again, unless a read or a wait for a save runs.
+                // A closed opening starts nothing, so no wait outlives it.
                 requestRead(.executionEnd)
             }
             refresh()
