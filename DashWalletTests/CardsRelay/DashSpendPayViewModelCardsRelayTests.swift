@@ -115,7 +115,8 @@ private final class StubPayments: GiftCardPaying {
         throw DashSpendError.networkError
     }
 
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data {
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
         callCount += 1
         throw DashSpendError.networkError
     }

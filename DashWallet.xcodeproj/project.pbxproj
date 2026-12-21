@@ -1180,7 +1180,9 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		AA0030092FD0000000000009 /* SwapOrdersDAO.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0030082FD0000000000008 /* SwapOrdersDAO.swift */; };
 		AA00300A2FD000000000000A /* SwapOrdersDAO.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0030082FD0000000000008 /* SwapOrdersDAO.swift */; };
 		AA00300C2FD000000000000C /* AddSwapOrdersTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00300B2FD000000000000B /* AddSwapOrdersTable.swift */; };
+		E756BCEE5F75F95FAECD9951 /* AddCardsRelayOrdersTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17E93F4A4A69F89104CB4861 /* AddCardsRelayOrdersTable.swift */; };
 		AA00300D2FD000000000000D /* AddSwapOrdersTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00300B2FD000000000000B /* AddSwapOrdersTable.swift */; };
+		F319DCC4BD8F3408AAEF4331 /* AddCardsRelayOrdersTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17E93F4A4A69F89104CB4861 /* AddCardsRelayOrdersTable.swift */; };
 		AA00300F2FD000000000000F /* SwapOrderMetadataProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00300E2FD000000000000E /* SwapOrderMetadataProvider.swift */; };
 		AA0030102FD0000000000010 /* SwapOrderMetadataProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00300E2FD000000000000E /* SwapOrderMetadataProvider.swift */; };
 		AA00301B2FD000000000001B /* SwapBuyTransactionMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00301A2FD000000000001A /* SwapBuyTransactionMatcher.swift */; };
@@ -2051,6 +2053,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		BABA1000000000000000000A /* PaymentProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000009 /* PaymentProtocolTests.swift */; };
 		6C1F7A00000000000000A004 /* GiftCardPaymentGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1F7A00000000000000A005 /* GiftCardPaymentGuardTests.swift */; };
 		6C1F7A00000000000000B004 /* DashSpendPurchaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1F7A00000000000000B005 /* DashSpendPurchaseTests.swift */; };
+		1D000B7E706D5A5B2C56945C /* WalletSendServiceLastCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F4F3C96001AFB5D49E0D26 /* WalletSendServiceLastCheckTests.swift */; };
 		6C1F7A00000000000000C3A1 /* PercentageFormatterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1F7A00000000000000C3A2 /* PercentageFormatterTests.swift */; };
 		BABA1000000000000000000C /* PhraseRepairEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000000B /* PhraseRepairEngineTests.swift */; };
 		BABA1000000000000000000E /* WalletLifecycleTransitionStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000000D /* WalletLifecycleTransitionStateTests.swift */; };
@@ -3252,6 +3255,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		AA0030042FD0000000000004 /* SwapTrackingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapTrackingService.swift; sourceTree = "<group>"; };
 		AA0030082FD0000000000008 /* SwapOrdersDAO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapOrdersDAO.swift; sourceTree = "<group>"; };
 		AA00300B2FD000000000000B /* AddSwapOrdersTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddSwapOrdersTable.swift; sourceTree = "<group>"; };
+		17E93F4A4A69F89104CB4861 /* AddCardsRelayOrdersTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddCardsRelayOrdersTable.swift; sourceTree = "<group>"; };
 		AA00300E2FD000000000000E /* SwapOrderMetadataProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapOrderMetadataProvider.swift; sourceTree = "<group>"; };
 		AA00301A2FD000000000001A /* SwapBuyTransactionMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapBuyTransactionMatcher.swift; sourceTree = "<group>"; };
 		AA0030202FD0000000000020 /* CoinbaseMetadataProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseMetadataProvider.swift; sourceTree = "<group>"; };
@@ -3843,6 +3847,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		BABA10000000000000000009 /* PaymentProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentProtocolTests.swift; sourceTree = "<group>"; };
 		6C1F7A00000000000000A005 /* GiftCardPaymentGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftCardPaymentGuardTests.swift; sourceTree = "<group>"; };
 		6C1F7A00000000000000B005 /* DashSpendPurchaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashSpendPurchaseTests.swift; sourceTree = "<group>"; };
+		F6F4F3C96001AFB5D49E0D26 /* WalletSendServiceLastCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletSendServiceLastCheckTests.swift; sourceTree = "<group>"; };
 		6C1F7A00000000000000C3A2 /* PercentageFormatterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PercentageFormatterTests.swift; sourceTree = "<group>"; };
 		BABA1000000000000000000B /* PhraseRepairEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhraseRepairEngineTests.swift; sourceTree = "<group>"; };
 		BABA1000000000000000000D /* WalletLifecycleTransitionStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletLifecycleTransitionStateTests.swift; sourceTree = "<group>"; };
@@ -5746,6 +5751,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				AA0000032DUMMYID001234567 /* AddProviderToGiftCardsTable.swift */,
 				F4C406090000000100000003 /* AddRedeemUrlChallengeToGiftCardsTable.swift */,
 				AA00300B2FD000000000000B /* AddSwapOrdersTable.swift */,
+				17E93F4A4A69F89104CB4861 /* AddCardsRelayOrdersTable.swift */,
 			);
 			path = Migrations;
 			sourceTree = "<group>";
@@ -7204,6 +7210,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA10000000000000000009 /* PaymentProtocolTests.swift */,
 				6C1F7A00000000000000A005 /* GiftCardPaymentGuardTests.swift */,
 				6C1F7A00000000000000B005 /* DashSpendPurchaseTests.swift */,
+				F6F4F3C96001AFB5D49E0D26 /* WalletSendServiceLastCheckTests.swift */,
 				6C1F7A00000000000000C3A2 /* PercentageFormatterTests.swift */,
 				BABA1000000000000000000B /* PhraseRepairEngineTests.swift */,
 				BABA1000000000000000000D /* WalletLifecycleTransitionStateTests.swift */,
@@ -9847,6 +9854,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				AA0000012DUMMYID001234567 /* AddProviderToGiftCardsTable.swift in Sources */,
 				F4C406090000000100000001 /* AddRedeemUrlChallengeToGiftCardsTable.swift in Sources */,
 				AA00300C2FD000000000000C /* AddSwapOrdersTable.swift in Sources */,
+				E756BCEE5F75F95FAECD9951 /* AddCardsRelayOrdersTable.swift in Sources */,
 				AA0030022FD0000000000002 /* SwapOrder.swift in Sources */,
 				AA0030052FD0000000000005 /* SwapTrackingService.swift in Sources */,
 				AA00301B2FD000000000001B /* SwapBuyTransactionMatcher.swift in Sources */,
@@ -10376,6 +10384,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA1000000000000000000A /* PaymentProtocolTests.swift in Sources */,
 				6C1F7A00000000000000A004 /* GiftCardPaymentGuardTests.swift in Sources */,
 				6C1F7A00000000000000B004 /* DashSpendPurchaseTests.swift in Sources */,
+				1D000B7E706D5A5B2C56945C /* WalletSendServiceLastCheckTests.swift in Sources */,
 				6C1F7A00000000000000C3A1 /* PercentageFormatterTests.swift in Sources */,
 				BABA1000000000000000000C /* PhraseRepairEngineTests.swift in Sources */,
 				BABA1000000000000000000E /* WalletLifecycleTransitionStateTests.swift in Sources */,
@@ -10930,6 +10939,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				AA0000022DUMMYID001234567 /* AddProviderToGiftCardsTable.swift in Sources */,
 				F4C406090000000100000002 /* AddRedeemUrlChallengeToGiftCardsTable.swift in Sources */,
 				AA00300D2FD000000000000D /* AddSwapOrdersTable.swift in Sources */,
+				F319DCC4BD8F3408AAEF4331 /* AddCardsRelayOrdersTable.swift in Sources */,
 				AA0030032FD0000000000003 /* SwapOrder.swift in Sources */,
 				AA0030062FD0000000000006 /* SwapTrackingService.swift in Sources */,
 				AA00301C2FD000000000001C /* SwapBuyTransactionMatcher.swift in Sources */,

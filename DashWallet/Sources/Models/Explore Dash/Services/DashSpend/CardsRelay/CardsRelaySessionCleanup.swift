@@ -22,8 +22,8 @@ import UIKit
 /// Removes CardsRelay sessions that belong to a removed wallet and retries the removals that failed.
 /// Built on the same client and store as the repository, so the client's in-memory state drops the session too.
 final class CardsRelaySessionCleanup {
-    /// Posted on the main thread after every change this cleanup makes to the stored sessions, so a published
-    /// signed-in state is read again from the store.
+    /// Posted on the main thread after every change this cleanup makes to the stored sessions, and after a call to
+    /// CardsRelay found a session ended, so a published signed-in state is read again from the store.
     static let sessionsDidChange = Notification.Name("CardsRelaySessionCleanupSessionsDidChange")
 
     private let api: CardsRelayAPI
@@ -50,8 +50,11 @@ final class CardsRelaySessionCleanup {
     }
 
     @MainActor
-    private func didChangeSessions() {
-        NotificationCenter.default.post(name: Self.sessionsDidChange, object: nil)
+    private func didChangeSessions() { Self.postSessionsDidChange() }
+
+    @MainActor
+    static func postSessionsDidChange() {
+        NotificationCenter.default.post(name: sessionsDidChange, object: nil)
     }
 }
 

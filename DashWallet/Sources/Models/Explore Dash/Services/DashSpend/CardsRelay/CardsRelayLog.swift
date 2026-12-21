@@ -153,8 +153,8 @@ enum CardsRelayLog {
              .stillProcessing, .sessionStoreFailed, .rateLimited, .codeInvalid, .codeExpired,
              .tooManyAttempts, .merchantNotFound, .orderNotFound, .endpointNotFound,
              .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled,
-             .orderRefused, .idempotencyConflict, .clientUnknown, .methodNotAllowed, .payloadTooLarge,
-             .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse:
+             .orderRefused, .unpaidOrdersPaused, .idempotencyConflict, .clientUnknown, .methodNotAllowed,
+             .payloadTooLarge, .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse:
             return []
         }
     }
@@ -188,6 +188,7 @@ enum CardsRelayLog {
         case .cryptoUnavailable: return "cryptoUnavailable"
         case .merchantDisabled: return "merchantDisabled"
         case .orderRefused: return "orderRefused"
+        case .unpaidOrdersPaused: return "unpaidOrdersPaused"
         case .idempotencyConflict: return "idempotencyConflict"
         case .clientUnknown: return "clientUnknown"
         case .methodNotAllowed: return "methodNotAllowed"

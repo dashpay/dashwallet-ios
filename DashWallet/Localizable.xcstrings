@@ -107519,6 +107519,9 @@
         }
       }
     },
+    "CardsRelay declined this order. Nothing was sent. Please contact support." : {
+      "comment" : "DashSpend"
+    },
     "CardsRelay gift card" : {
       "comment" : "Explore Dash/Filters"
     },
@@ -165985,6 +165988,9 @@
           }
         }
       }
+    },
+    "Dash payments are temporarily unavailable. Please try again later." : {
+      "comment" : "DashSpend"
     },
     "Dash payments can't be less than %@" : {
       "comment" : "Coinbase\nSend Dash",
@@ -323552,6 +323558,9 @@
           }
         }
       }
+    },
+    "New CardsRelay orders are paused because earlier ones were not paid. Please contact support." : {
+      "comment" : "DashSpend"
     },
     "New contenders" : {
       "comment" : "Username marketplace: until when other identities can join the contest",
@@ -566636,6 +566645,26 @@
         }
       }
     },
+    "This amount can't be bought right now. Please choose an amount from %@ to %@." : {
+      "comment" : "DashSpend",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This amount can't be bought right now. Please choose an amount from %1$@ to %2$@."
+          }
+        }
+      }
+    },
+    "This amount can't be bought right now. Please choose another amount." : {
+      "comment" : "DashSpend"
+    },
+    "This amount can't be bought right now. The maximum is %@." : {
+      "comment" : "DashSpend"
+    },
+    "This amount can't be bought right now. The minimum is %@." : {
+      "comment" : "DashSpend"
+    },
     "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount." : {
       "comment" : "Dash DEX / dex_error_no_route",
       "localizations" : {
@@ -567164,6 +567193,9 @@
           }
         }
       }
+    },
+    "This amount is sold out. Please choose another amount or provider." : {
+      "comment" : "DashSpend"
     },
     "This app asks for more keys than one approval can add. Ask the app to ask for fewer." : {
       "comment" : "DashConnect App Connect v2",
@@ -578238,6 +578270,9 @@
           }
         }
       }
+    },
+    "This merchant can't be bought from right now. Please choose another provider." : {
+      "comment" : "DashSpend"
     },
     "This merchant is currently unavailable." : {
       "comment" : "DashSpend",
@@ -697116,6 +697151,9 @@
           }
         }
       }
+    },
+    "You've reached today's limit. Please try again tomorrow." : {
+      "comment" : "DashSpend"
     },
     "Your %@ balance is empty." : {
       "comment" : "Max pressed with no funds",

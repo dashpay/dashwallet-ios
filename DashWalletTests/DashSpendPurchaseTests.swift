@@ -101,6 +101,8 @@ private final class StubPayments: GiftCardPaying {
     var failure: Error?
     private(set) var urlPayments: [(url: String, amount: UInt64, awaitAcceptance: Bool)] = []
     private(set) var addressPayments: [(address: String, amount: UInt64)] = []
+    /// Whether each address payment was asked to run a last check before the broadcast.
+    private(set) var lastChecks: [Bool] = []
 
     var isEmpty: Bool { urlPayments.isEmpty && addressPayments.isEmpty }
 
@@ -117,7 +119,9 @@ private final class StubPayments: GiftCardPaying {
         return Self.txidWire
     }
 
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data {
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
+        lastChecks.append(lastCheck != nil)
         if let failure { throw failure }
         addressPayments.append((address, amount))
         return Self.txidWire
@@ -135,6 +139,7 @@ private final class StubPurchaseRecorder: GiftCardPurchaseRecording {
 
 /// The stores the production purchase recorder writes to, kept in memory.
 private final class StubTransactionMetadataDAO: TransactionMetadataDAO {
+    func createIfMissing(dto: TransactionMetadata) {}
     func create(dto: TransactionMetadata) {}
     func get(by hash: Data, ignoreCache: Bool) -> TransactionMetadata? { nil }
     func update(dto: TransactionMetadata) {}
@@ -604,6 +609,16 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertFalse(viewModel.isProcessingPayment)
     }
 
+    /// PiggyCards pays as before the CardsRelay purchase: nothing runs between the PIN and the broadcast.
+    func testPiggyCardsPaymentHasNoLastCheck() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .piggyCards)
+        piggyCards.quotedDash = try XCTUnwrap(Decimal(string: "0.625"))
+
+        _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+
+        XCTAssertEqual(payments.lastChecks, [false])
+    }
+
     /// Fails when the PiggyCards path pays an order without comparing its amount.
     func testPiggyCardsHigherPriceIsPutToTheBuyerBeforeAnythingIsPaid() async throws {
         let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .piggyCards)
@@ -676,6 +691,17 @@ final class DashSpendPurchaseTests: XCTestCase {
 
         XCTAssertTrue(WalletSendService.isBroadcastRejectedError(try XCTUnwrap(thrown) as NSError))
         XCTAssertTrue(recorder.records.isEmpty)
+    }
+
+    /// Only a CardsRelay purchase is silent about a cancelled PIN (cardsrelay-purchase, AC-20): these two
+    /// still hand the error to the screen, which shows its dialog.
+    func testACancelledPINStillReachesTheScreenForCTXAndPiggyCards() async throws {
+        for provider in [GiftCardProvider.ctx, .piggyCards] {
+            let cancelled = NSError(domain: "org.dashfoundation.dash.wallet-send-service", code: 1)
+            let thrown = try await purchase(provider: provider, endingWith: cancelled)
+            XCTAssertTrue(WalletSendService.isAuthenticationCancelledError(try XCTUnwrap(thrown) as NSError))
+            XCTAssertTrue(recorder.records.isEmpty)
+        }
     }
 
     // MARK: What the buyer is told
@@ -855,13 +881,13 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
             .unknown(txid: String(repeating: "d5", count: 32), reason: "no acceptance signal")
         }
         var paid: [(address: String, amount: UInt64, sessionAuthSufficient: Bool)] = []
-        let service = SendCoinsService(sendToAddress: { address, amount, sessionAuthSufficient in
+        let service = SendCoinsService(sendToAddress: { address, amount, sessionAuthSufficient, _ in
             paid.append((address, amount, sessionAuthSufficient))
             return try WalletSendService.broadcastCarryingUnknownOutcome(send)
         })
 
         do {
-            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000)
+            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000, lastCheck: nil)
             XCTFail("the payment reported an accepted broadcast")
         } catch DashSpendError.paymentStatusUnknown(let txid, let reason) {
             XCTAssertEqual(txid, send.txidWire)
@@ -873,16 +899,31 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
         XCTAssertEqual(paid.map(\.amount), [100_000])
     }
 
+    /// A caller's last check reaches the send as it is.
+    func testGiftCardPaymentPassesTheLastCheckOn() async throws {
+        let send = prepared(hashByte: 0xd8) { .accepted(txid: String(repeating: "d8", count: 32)) }
+        let service = SendCoinsService(sendToAddress: { _, _, _, lastCheck in
+            try await lastCheck?(send.txidWire)
+            return try WalletSendService.broadcastCarryingUnknownOutcome(send)
+        })
+        var checked: [Data] = []
+
+        _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000,
+                                               lastCheck: { checked.append($0) })
+
+        XCTAssertEqual(checked, [send.txidWire])
+    }
+
     /// An unlocked app is not enough to pay for a gift card: the send is asked to prompt.
     func testGiftCardPaymentAsksForThePIN() async throws {
         let send = prepared(hashByte: 0xd7) { .accepted(txid: String(repeating: "d7", count: 32)) }
         var sessionAuthSufficient: [Bool] = []
-        let service = SendCoinsService(sendToAddress: { _, _, flag in
+        let service = SendCoinsService(sendToAddress: { _, _, flag, _ in
             sessionAuthSufficient.append(flag)
             return try WalletSendService.broadcastCarryingUnknownOutcome(send)
         })
 
-        let txid = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000)
+        let txid = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000, lastCheck: nil)
 
         XCTAssertEqual(txid, send.txidWire)
         XCTAssertEqual(sessionAuthSufficient, [false])
@@ -892,12 +933,12 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
         let send = prepared(hashByte: 0xd6) {
             .rejected(txid: String(repeating: "d6", count: 32), reason: "not started")
         }
-        let service = SendCoinsService(sendToAddress: { _, _, _ in
+        let service = SendCoinsService(sendToAddress: { _, _, _, _ in
             try WalletSendService.broadcastCarryingUnknownOutcome(send)
         })
 
         do {
-            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000)
+            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000, lastCheck: nil)
             XCTFail("the payment reported an accepted broadcast")
         } catch {
             XCTAssertTrue(WalletSendService.isBroadcastRejectedError(error as NSError), "\(error)")

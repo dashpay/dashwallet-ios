@@ -968,7 +968,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             // Paid to the order's address; this is where the PIN is asked.
             do {
                 txidWire = try await dependencies.payments.payGiftCardOrder(
-                    address: giftCardInfo.paymentAddress, amount: dashAmountInSatoshis)
+                    address: giftCardInfo.paymentAddress, amount: dashAmountInSatoshis, lastCheck: nil)
             } catch DashSpendError.paymentStatusUnknown(let unconfirmedTxIdWire, let reason) {
                 // The transaction was handed to the network and no acceptance was seen in
                 // time; the wallet keeps trying while it is open. Record the order against

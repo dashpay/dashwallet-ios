@@ -58,13 +58,15 @@ protocol PiggyCardsGiftCardOrdering: GiftCardProviderSession {
 extension PiggyCardsRepository: PiggyCardsGiftCardOrdering {}
 
 /// The two ways a gift card order is paid: a payment request URL (CTX) and a plain address
-/// with an amount (PiggyCards). Both return the wire-order txid of the payment, and both
+/// with an amount (PiggyCards, CardsRelay). Both return the wire-order txid of the payment, and both
 /// throw `DashSpendError.paymentStatusUnknown` with the txid when the payment was handed to
 /// the network and its outcome is unknown.
 protocol GiftCardPaying {
     func payWithDashUrl(url paymentUrlString: String, awaitAcceptance: Bool,
                         validate: @escaping (Confirmation) async throws -> Void) async throws -> Data
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data
+    /// `lastCheck` runs between the PIN and the broadcast; `nil` for none.
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data
 }
 
 extension SendCoinsService: GiftCardPaying {}
@@ -79,8 +81,9 @@ struct GiftCardPurchaseRecord: Equatable {
     let merchantIconUrl: String
     /// The card value the buyer confirmed, stored as the card's price.
     let price: Decimal
-    /// The order id, or the order metadata, the details poller reads.
-    let note: String
+    /// The order id, or the order metadata, the details poller reads. `nil` for CardsRelay: the poller asks CTX or
+    /// PiggyCards about a row with a note, and the CardsRelay order id is kept in `cardsrelay_orders`.
+    let note: String?
 }
 
 @MainActor
@@ -96,7 +99,7 @@ protocol GiftCardIconUpdating {
 extension CustomIconMetadataProvider: GiftCardIconUpdating {}
 
 /// Writes a purchase to the app's stores: the tax and service metadata of the transaction,
-/// the merchant icon, and the `gift_cards` row whose `note` carries the order id.
+/// the merchant icon, and the `gift_cards` row whose `note` carries the order id of CTX and PiggyCards.
 @MainActor
 final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
     private let makeTxMetadataDao: () -> TransactionMetadataDAO
@@ -116,6 +119,52 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
     }
 
     func record(_ purchase: GiftCardPurchaseRecord) {
+        txMetadataDao.update(dto: Self.metadata(of: purchase))
+        customIconProvider.updateIcon(txId: purchase.txidWire, iconUrl: purchase.merchantIconUrl)
+        Self.logSaved(purchase)
+        let giftCard = Self.giftCard(of: purchase)
+        let giftCardsDao = giftCardsDao
+        Task {
+            await giftCardsDao.create(dto: giftCard)
+        }
+    }
+
+    /// `record`, for a caller that goes on only once everything was written. It writes off the main thread and keeps
+    /// what `repairMetadata` keeps.
+    /// - Returns: whether the `gift_cards` row is there.
+    @discardableResult
+    func recordAndWait(_ purchase: GiftCardPurchaseRecord) async -> Bool {
+        await repairMetadata(of: purchase)
+        await giftCardsDao.create(dto: Self.giftCard(of: purchase))
+        // `create` logs its error and does not report it.
+        guard await giftCardsDao.get(byTxId: purchase.txidWire) != nil else { return false }
+        Self.logSaved(purchase)
+        return true
+    }
+
+    /// Writes the service, the category and the icon of a purchase as far as the database lacks them; a
+    /// category the wallet user chose stays.
+    func repairMetadata(of purchase: GiftCardPurchaseRecord) async {
+        let txMetadataDao = txMetadataDao
+        let lacksIcon = await Task.detached {
+            // Not from the cache: it also keeps a row whose write failed.
+            guard let stored = txMetadataDao.get(by: purchase.txidWire, ignoreCache: true) else {
+                txMetadataDao.createIfMissing(dto: Self.metadata(of: purchase))
+                return true
+            }
+            if stored.service == nil {
+                var missing = Self.metadata(of: purchase)
+                if stored.taxCategory != .unknown { missing.taxCategory = stored.taxCategory }
+                txMetadataDao.update(dto: missing)
+            }
+            return stored.customIconId == nil
+        }.value
+        if lacksIcon, !purchase.merchantIconUrl.isEmpty {
+            customIconProvider.updateIcon(txId: purchase.txidWire, iconUrl: purchase.merchantIconUrl)
+        }
+    }
+
+    private nonisolated static func metadata(of purchase: GiftCardPurchaseRecord) -> TransactionMetadata {
         var txMetadata = TransactionMetadata(txHash: purchase.txidWire)
         txMetadata.taxCategory = TxMetadataTaxCategory.expense
         switch purchase.provider {
@@ -126,25 +175,22 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
             txMetadata.service = ServiceName.piggyCards.rawValue
         #endif
         case .cardsRelay:
-            // TODO(MO-1189): a CardsRelay purchase is recorded once ordering exists; until then none reaches here.
-            DWLogger.log("Gift card not recorded: CardsRelay purchases are not supported yet")
-            return
+            txMetadata.service = ServiceName.cardsRelay.rawValue
         }
-        txMetadataDao.update(dto: txMetadata)
+        return txMetadata
+    }
 
-        customIconProvider.updateIcon(txId: purchase.txidWire, iconUrl: purchase.merchantIconUrl)
-
-        DWLogger.log("Gift card saved - txId: \(purchase.txidWire.hexEncodedString())")
-        let giftCard = GiftCard(
+    private static func giftCard(of purchase: GiftCardPurchaseRecord) -> GiftCard {
+        GiftCard(
             txId: purchase.txidWire,
             merchantName: purchase.merchantName,
             merchantUrl: purchase.merchantUrl,
             price: purchase.price,
             note: purchase.note,
             provider: purchase.provider.displayName)
-        let giftCardsDao = giftCardsDao
-        Task {
-            await giftCardsDao.create(dto: giftCard)
-        }
+    }
+
+    private static func logSaved(_ purchase: GiftCardPurchaseRecord) {
+        DWLogger.log("Gift card saved - txId: \(purchase.txidWire.hexEncodedString())")
     }
 }

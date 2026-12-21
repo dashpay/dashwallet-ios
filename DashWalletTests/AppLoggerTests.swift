@@ -1873,7 +1873,7 @@ final class AppLoggerTests: XCTestCase {
         // A row above is satisfied by any hit: each DAO keeps all its failure lines.
         let failureLines = [
             "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 7,
-            "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 7,
+            "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 8,
             "Models/Tx Metadata/DAO/IconBitmapDAO.swift": 4,
             "Models/Swap/DAO/SwapOrdersDAO.swift": 6,
             "Models/Voting/VoteHistoryDAO.swift": 3,

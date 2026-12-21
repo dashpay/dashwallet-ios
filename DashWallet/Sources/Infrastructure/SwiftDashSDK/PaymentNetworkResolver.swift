@@ -22,7 +22,12 @@ enum PaymentNetworkResolver {
     /// is now rejected as a network mismatch instead of being signed and
     /// broadcast by a host running on a devnet.
     static func current() throws -> PaymentNetwork {
-        switch WalletEnvironment.networkKind {
+        token(for: WalletEnvironment.networkKind)
+    }
+
+    /// The `PaymentNetwork` token of a network the caller already holds.
+    static func token(for network: WalletEnvironment.NetworkKind) -> PaymentNetwork {
+        switch network {
         case .mainnet: return .mainnet
         case .testnet: return .testnet
         case .devnet: return .devnet

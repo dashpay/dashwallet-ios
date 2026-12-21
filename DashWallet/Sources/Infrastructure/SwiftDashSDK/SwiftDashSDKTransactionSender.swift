@@ -1042,7 +1042,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     @discardableResult
     static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner?) throws -> CoreTransactionBroadcastOutcome {
         // Serialize for logging BEFORE submit — broadcasting consumes the handle.
-        let displayHash = computeTxHash(from: try tx.serializedData())
+        let displayHash = computeTxHash(from: try beforeSubmit { try tx.serializedData() })
             .map { String(format: "%02x", $0) }.joined()
 
         let submit = { @MainActor () throws -> CoreTransactionBroadcastOutcome in
@@ -1054,7 +1054,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
             guard let wallet = SwiftDashSDKHost.shared.wallet else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
             }
-            let core = try wallet.coreWallet()
+            let core = try beforeSubmit { try wallet.coreWallet() }
             return try core.broadcastTransactionWithOutcome(tx)
         }
 
@@ -1076,6 +1076,11 @@ final class SwiftDashSDKTransactionSender: NSObject {
             logger.error(broadcastLine(outcome, displayHash: displayHash))
         }
         return outcome
+    }
+
+    /// Marks a failure of `step` as one that came before the transaction was handed to the SDK.
+    static func beforeSubmit<T>(_ step: () throws -> T) throws -> T {
+        do { return try step() } catch { throw SendError.failedBeforeSubmit(error) }
     }
 
     /// The TXSEND line for a broadcast outcome: the full txid and hash, and
@@ -1285,6 +1290,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
         case coinJoinMoveQuoteStale
         /// The wallet or network the transaction was signed with is no longer the active one.
         case signerChanged
+        /// A broadcast failed before the transaction was handed to the SDK: nothing was sent.
+        case failedBeforeSubmit(Error)
 
         var errorDescription: String? {
             switch self {
@@ -1300,6 +1307,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
             case .coinJoinMoveQuoteStale:
                 return String(localized: "Your mixed coins changed. Review the move again.", comment: "CoinJoin move: the coins changed after the fee was shown")
+            case .failedBeforeSubmit(let error):
+                return error.localizedDescription
             case .signerChanged:
                 return String(
                     localized: "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again.",
