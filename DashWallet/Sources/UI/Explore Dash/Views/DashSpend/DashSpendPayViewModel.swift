@@ -44,6 +44,61 @@ struct GiftCardPurchaseSnapshot: Equatable {
     let approval: GiftCardPaymentGuard.Approval
 }
 
+/// Where the live CardsRelay merchant details stand. It is kept apart from `error`, which the wallet checks rewrite on
+/// every edit, so only a successful read can turn Pay on.
+enum CardsRelayLoadState {
+    /// A read is in flight; `previous` is the offer of the last successful read, if any.
+    case loading(previous: CardsRelayOffer?)
+    /// The read answered, or there was no card id to read. The offer says whether the card can be ordered.
+    case loaded(CardsRelayOffer)
+    /// The read failed.
+    case failed(CardsRelayErrorKind)
+}
+
+/// What the CardsRelay body of the Enter amount screen says instead of the denomination list and the keyboard, while
+/// the card cannot be chosen from.
+/// A CardsRelay outcome for VoiceOver: its message and the count of announcements so far.
+struct CardsRelayAnnouncement: Equatable {
+    let message: String
+    let sequence: Int
+}
+
+enum CardsRelayNotice: Equatable {
+    /// The live merchant details have not answered yet.
+    case loading
+    /// The read failed, first or on a re-read.
+    case couldNotLoad
+    /// The card cannot be ordered now, or the answer is unusable.
+    case unavailable
+    /// A fixed card with no denomination in stock.
+    case soldOut
+
+    /// The text the screen shows for this notice.
+    var message: String {
+        switch self {
+        case .loading:
+            return String(localized: "Loading gift card options...", comment: "DashSpend")
+        case .couldNotLoad:
+            return String(localized: "Unable to load merchant details. Please try again.", comment: "DashSpend")
+        case .unavailable:
+            return DashSpendError.merchantUnavailable.errorDescription ?? ""
+        case .soldOut:
+            return String(
+                localized: "This gift card is sold out. Please try again later or choose a different merchant.",
+                comment: "DashSpend")
+        }
+    }
+
+    /// The notice a loaded offer gives; nil when the card can be ordered.
+    fileprivate init?(outcome: CardsRelayOffer.Outcome) {
+        switch outcome {
+        case .orderableFixed, .orderableRange: return nil
+        case .unavailable, .unsupported: self = .unavailable
+        case .soldOut: self = .soldOut
+        }
+    }
+}
+
 /// The purchase sheet's content.
 enum GiftCardPurchaseSheet: Equatable {
     /// The buyer is reading the price.
@@ -57,6 +112,8 @@ enum GiftCardPurchaseSheet: Equatable {
 @MainActor
 class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHandling {
     private var cancellableBag = Set<AnyCancellable>()
+    /// Starts a CardsRelay read when the app returns to the foreground; `unsubscribeFromAll()` clears it.
+    private var foregroundObserver: AnyCancellable?
     private let fiatFormatter = NumberFormatter.fiatFormatter(currencyCode: defaultCurrency)
     private let provider: GiftCardProvider
     private let dependencies: Dependencies
@@ -71,6 +128,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         var piggyCards: any PiggyCardsGiftCardOrdering
         #endif
         var cardsRelay: any GiftCardProviderSession
+        var cardsRelayCatalogue: any CardsRelayCatalogueReading
         var payments: any GiftCardPaying
         var purchases: any GiftCardPurchaseRecording
 
@@ -80,10 +138,12 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             #if PIGGYCARDS_ENABLED
             return Dependencies(ctx: CTXSpendRepository.shared, piggyCards: PiggyCardsRepository.shared,
                                 cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
+                                cardsRelayCatalogue: DashSpendRepositoryFactory.shared.cardsRelayAPI,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #else
             return Dependencies(ctx: CTXSpendRepository.shared,
                                 cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
+                                cardsRelayCatalogue: DashSpendRepositoryFactory.shared.cardsRelayAPI,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #endif
         }
@@ -126,6 +186,29 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// `true` from the screen's `unsubscribeFromAll()` until its next `subscribeToUpdates()`:
     /// no purchase sheet can be shown then, so nobody could answer a price change.
     private var isScreenGone = false
+    /// The last definite (`.online` / `.offline`) network status `handleNetworkStatusChange` saw; nil until the first
+    /// one after monitoring starts or stops. The one holder that tells a network return from a repeated `.online`.
+    private var lastNetworkStatus: NetworkStatus?
+    /// Set when the network came back (offline -> online) while a CardsRelay read was in flight; that read, if it then
+    /// fails, is read again once. Cleared when a read starts and when the screen goes.
+    private var networkReturnedDuringCardsRelayRead = false
+    /// CardsRelay only; nil for the other providers. `.loading(previous: nil)` from init until the first read answers.
+    @Published private(set) var cardsRelayLoadState: CardsRelayLoadState? {
+        didSet {
+            cardsRelayLoadChanges += 1
+            announceCardsRelayOutcome(from: oldValue)
+        }
+    }
+    /// The last CardsRelay outcome for VoiceOver to announce, with a sequence that counts every announcement, so the
+    /// same outcome twice in a row is announced twice. Nil until the first one.
+    @Published private(set) var cardsRelayAnnouncement: CardsRelayAnnouncement?
+    /// Counts changes of `cardsRelayLoadState`; the screen watches it to prune its cart when the offer changes.
+    @Published private(set) var cardsRelayLoadChanges = 0
+    /// Counts CardsRelay reads; only the answer of the latest read is applied. `unsubscribeFromAll()` bumps it too.
+    private var cardsRelayGeneration = 0
+    /// The offer of the last successful CardsRelay read; cleared when a read fails, so nothing is priced from an offer
+    /// older than the failure.
+    private var lastCardsRelayOffer: CardsRelayOffer?
     @Published private(set) var isUserSignedIn = false
     
     let currencySymbol: String = {
@@ -167,6 +250,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     func updateTotalAmount(_ total: Decimal, quantities: [Decimal: Int]? = nil) {
         amount = total
         basketSavingsFraction = basketDiscountFraction(from: quantities)
+        refreshCardsRelaySavings()
         checkAmountForErrors()
     }
 
@@ -193,6 +277,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             }
             
             amount = typedAmount
+            refreshCardsRelaySavings()
             checkAmountForErrors()
         }
     }
@@ -216,17 +301,136 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #endif
     }
     
+    /// What the CardsRelay body shows instead of the list and the keyboard; nil when the list or input is shown, and
+    /// for CTX and PiggyCards. A re-read in flight gives the notice its previous offer would give.
+    var cardsRelayNotice: CardsRelayNotice? {
+        Self.notice(for: cardsRelayLoadState)
+    }
+
+    private static func notice(for state: CardsRelayLoadState?) -> CardsRelayNotice? {
+        switch state {
+        case nil: return nil
+        case .loading(let previous)?:
+            guard let previous else { return .loading }
+            return CardsRelayNotice(outcome: previous.outcome)
+        case .loaded(let offer)?: return CardsRelayNotice(outcome: offer.outcome)
+        case .failed?: return .couldNotLoad
+        }
+    }
+
+    /// Announces the notice the load state now shows when it is an outcome (could not load, unavailable, sold out)
+    /// that replaces another notice, the loading message or the form; the loading message itself is not announced.
+    /// Each load-state change is checked, so loading and an outcome set in one main-actor job still announce.
+    private func announceCardsRelayOutcome(from oldState: CardsRelayLoadState?) {
+        let notice = Self.notice(for: cardsRelayLoadState)
+        guard notice != Self.notice(for: oldState) else { return }
+        switch notice {
+        case .couldNotLoad?, .unavailable?, .soldOut?:
+            let sequence = (cardsRelayAnnouncement?.sequence ?? 0) + 1
+            cardsRelayAnnouncement = CardsRelayAnnouncement(message: notice?.message ?? "", sequence: sequence)
+        case .loading?, nil:
+            return
+        }
+    }
+
+    /// The cart the screen keeps once the latest offer is known: what the loaded offer still lets be chosen, all of it
+    /// while a re-read with a known offer is in flight, and unchanged while no offer is loaded (a failed read, or a
+    /// read in flight after one: the choice waits for the next loaded offer). A loaded offer that is not orderable
+    /// empties it. CTX and PiggyCards: unchanged.
+    func prunedCart(_ quantities: [Decimal: Int]) -> [Decimal: Int] {
+        switch cardsRelayLoadState {
+        case nil: return quantities
+        case .loading(previous: _?)?, .loading(previous: nil)?, .failed?: return quantities
+        case .loaded(let offer)?: return cardsRelayNotice == nil ? offer.keepingChoosable(quantities) : [:]
+        }
+    }
+
+    /// CardsRelay: returns the cart to keep once the latest offer is known (`prunedCart`). When that differs from
+    /// `quantities`, sets the amount, savings and amount errors to the kept cart's total (the fixed-amount content
+    /// is not mounted while a notice shows, so it cannot do it). CTX and PiggyCards: returns `quantities` and
+    /// changes nothing.
+    func applyPrunedCart(_ quantities: [Decimal: Int]) -> [Decimal: Int] {
+        guard cardsRelayLoadState != nil else { return quantities }
+        let kept = prunedCart(quantities)
+        guard kept != quantities else { return quantities }
+        let total = kept.reduce(Decimal(0)) { $0 + $1.key * Decimal($1.value) }
+        updateTotalAmount(total, quantities: kept)
+        return kept
+    }
+
+    /// The price the buyer pays for `amount`. CardsRelay: the loaded offer's price, nil until it is loaded or
+    /// when the amount cannot be chosen. CTX and PiggyCards: `amount` less the savings on screen.
+    var payablePrice: Decimal? { payablePrice(for: amount) }
+
+    /// `payablePrice` for a face value `faceValue`, which `beginPurchase` passes as the total it was given.
+    private func payablePrice(for faceValue: Decimal) -> Decimal? {
+        switch provider {
+        case .cardsRelay:
+            switch cardsRelayLoadState {
+            case .loaded(let offer)?, .loading(previous: let offer?)?: return offer.price(for: faceValue)
+            case .loading(previous: nil)?, .failed?, nil: return nil
+            }
+        case .ctx:
+            return faceValue * (1 - displaySavingsFraction)
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return faceValue * (1 - displaySavingsFraction)
+        #endif
+        }
+    }
+
+    /// Whether `savings` read as a premium on the cost line and the Confirm sheet: a negative CardsRelay saving. A
+    /// negative CTX or PiggyCards saving reads as a negative discount, as before CardsRelay (AC-17).
+    func readsAsPremium(_ savings: Decimal) -> Bool {
+        switch provider {
+        case .cardsRelay:
+            return savings < 0
+        case .ctx:
+            return false
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return false
+        #endif
+        }
+    }
+
+    /// The cost line: face value, `payablePrice` and the savings as a discount, or as a premium when
+    /// `readsAsPremium` says so.
     var costMessage: String {
         let originalPrice = fiatFormatter.string(for: amount) ?? "0.00"
-        let savingsToDisplay = displaySavingsFraction
-        let discountedPrice = amount * (1 - savingsToDisplay)
-        let formattedDiscountedPrice = fiatFormatter.string(for: discountedPrice) ?? "0.00"
+        let formattedPayablePrice = fiatFormatter.string(for: payablePrice ?? amount) ?? "0.00"
 
-        let discountPercent = NSDecimalNumber(decimal: savingsToDisplay * 100).doubleValue
-        let discountText = PercentageFormatter.format(percent: discountPercent, includePercent: false)
+        let savingsPercent = displaySavingsFraction * 100
+        let premium = readsAsPremium(displaySavingsFraction)
+        let sign = savingsPercent < 0 && !premium ? "-" : ""
+        let percentText = sign + PercentageFormatter.formatUpToTwoDecimals(percent: abs(savingsPercent))
 
-        return String(localized: "You are buying a \(originalPrice) gift card for \(formattedDiscountedPrice) (\(discountText)% discount)", comment: "DashSpend")
+        if premium {
+            return String(
+                localized: "You are buying a \(originalPrice) gift card for \(formattedPayablePrice) (\(percentText)% premium)",
+                comment: "DashSpend")
+        }
+        return String(localized: "You are buying a \(originalPrice) gift card for \(formattedPayablePrice) (\(percentText)% discount)", comment: "DashSpend")
     }
+    /// Whether Pay can be tapped for the amount on screen: no wallet check refuses it, and for CardsRelay the live
+    /// details are loaded and the amount can be chosen on the offer. CTX and PiggyCards also wait for their load.
+    var canPay: Bool { canPay(for: amount) }
+
+    private func canPay(for price: Decimal) -> Bool {
+        guard error == nil else { return false }
+        switch provider {
+        case .cardsRelay:
+            guard case .loaded(let offer)? = cardsRelayLoadState else { return false }
+            return offer.price(for: price) != nil
+        case .ctx:
+            return !isLoading
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return !isLoading
+        #endif
+        }
+    }
+
     var showCost: Bool {
         if error != nil { return false }
 
@@ -238,6 +442,21 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // For flexible amounts, show cost when within limits
         return amount >= minimumAmount && amount <= maximumAmount && hasValidLimits
     }
+
+    /// Whether a panel shows the cost line. The fixed panel passes its `cart`: shown when the cart is not empty and
+    /// there is no error. The single panels pass nil: `showCost`. CardsRelay on either also needs a `payablePrice`, so
+    /// the line never falls back to the face value.
+    func showsCostLine(cart: [Decimal: Int]?) -> Bool {
+        let shown = cart.map { !$0.isEmpty && error == nil } ?? showCost
+        guard shown else { return false }
+        switch provider {
+        case .cardsRelay: return payablePrice != nil
+        case .ctx: return true
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards: return true
+        #endif
+        }
+    }
     var showLimits: Bool { error == nil && !showCost && hasValidLimits }
     var hasValidLimits: Bool { minimumAmount > 0 || maximumAmount > 0 }
     var minimumLimitMessage: String { String(localized: "Min: \(fiatFormatter.string(for: minimumAmount) ?? "0.0")", comment: "DashSpend") }
@@ -245,6 +464,20 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// Always false: legacy DashSync mixing was removed with `CoinJoinService`
     /// (only the SDK sweep survives), so no mix is ever in progress here.
     var isMixing: Bool { false }
+
+    /// The most cards one order may hold: one for CardsRelay, no cap for CTX and PiggyCards.
+    var cartTotalCap: Int? {
+        switch provider {
+        case .cardsRelay:
+            return 1
+        case .ctx:
+            return nil
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return nil
+        #endif
+        }
+    }
 
     var supportsMultipleMode: Bool {
         #if PIGGYCARDS_ENABLED
@@ -300,8 +533,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             providerEntry = merchant.merchant?.entry(for: .piggyCards)
         #endif
         case .cardsRelay:
-            // TODO(MO-1187): CardsRelay ordering is not built; no entry is read, so the discount (and a range)
-            // come from the merchant and the card type is not fixed.
+            // Only the kept entry's card id is read; nothing is seeded from the explore data, the live details are
+            // the only source of CardsRelay's denominations, limits and savings.
+            self.sourceId = merchant.merchant?.entry(for: .cardsRelay)?.sourceId
+            providerSavingsFraction = 0
             providerEntry = nil
         }
 
@@ -317,7 +552,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // Store initial savingsFraction
         savingsFraction = providerSavingsFraction
         // Seed initial UI state from local merchant data while remote details are loading.
-        if let merchantData = merchant.merchant {
+        if let merchantData = Self.exploreSeed(of: merchant.merchant, for: provider) {
             let localDenominations = merchantData.denominations
             let localDenominationType = merchantData.denominationsType
 
@@ -329,6 +564,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             }
         }
         self.providerConfiguredIsFixed = providerIsFixed
+        self.cardsRelayLoadState = Self.initialLoadState(for: provider)
 
         super.init()
 
@@ -343,10 +579,39 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         }
     }
     
+    /// The explore data that seeds the screen while the live details load; none for CardsRelay.
+    private static func exploreSeed(of merchant: ExplorePointOfUse.Merchant?,
+                                    for provider: GiftCardProvider) -> ExplorePointOfUse.Merchant? {
+        switch provider {
+        case .cardsRelay:
+            return nil
+        case .ctx:
+            return merchant
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return merchant
+        #endif
+        }
+    }
+
+    private static func initialLoadState(for provider: GiftCardProvider) -> CardsRelayLoadState? {
+        switch provider {
+        case .cardsRelay:
+            return .loading(previous: nil)
+        case .ctx:
+            return nil
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return nil
+        #endif
+        }
+    }
+
     func subscribeToUpdates() {
         isScreenGone = false
 
-        // Start network monitoring
+        // Start network monitoring; the first status it reports is not a return.
+        lastNetworkStatus = nil
         startNetworkMonitoring()
         
         // Source from SwiftDashSDKWalletState. After M6 retired DashSync's
@@ -395,11 +660,14 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             }
             .store(in: &cancellableBag)
         
+        foregroundObserver = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .sink { [weak self] _ in self?.startCardsRelayReread() }
+
         self.refreshBalance()
         
         // Get updated merchant info from CTX API if user is signed in
         Task {
-            await updateMerchantInfo()
+            await refreshLiveDetails()
         }
     }
     
@@ -429,11 +697,23 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     ///
     /// Throws `GiftCardPaymentGuard.rateUnavailableError` when the wallet has no usable rate:
     /// the sheet could not show a Dash amount, and a provider's quote could not be compared.
+    ///
+    /// Throws `DashSpendError.merchantUnavailable` for CardsRelay unless Pay is on for `price` and `quantities`
+    /// hold no more cards than `cartTotalCap`.
     func beginPurchase(price: Decimal, quantities: [Decimal: Int] = [:]) throws {
+        if provider == .cardsRelay, !canPay(for: price) {
+            DWLogger.log("\(CardsRelayLog.prefix)purchase not opened: Pay is off")
+            throw DashSpendError.merchantUnavailable
+        }
+        if let cap = cartTotalCap, quantities.values.reduce(0, +) > cap {
+            DWLogger.log("\(CardsRelayLog.prefix)purchase not opened: more cards than one order holds")
+            throw DashSpendError.merchantUnavailable
+        }
         let discount = displaySavingsFraction
         let approval: GiftCardPaymentGuard.Approval
         do {
-            approval = try GiftCardPaymentGuard.approve(price: price, discount: discount, rate: exchangeRate(), now: now())
+            approval = try GiftCardPaymentGuard.approve(
+                payablePrice: payablePrice(for: price) ?? 0, rate: exchangeRate(), now: now())
         } catch {
             logger.error("Gift card purchase not opened: \(error)")
             throw error
@@ -472,6 +752,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     func purchaseSheetDidDismiss() {
         sheetDismissal?.resume()
         sheetDismissal = nil
+    }
+
+    /// Called by the screen when the Confirm sheet has closed: starts a CardsRelay read; CTX and PiggyCards: none.
+    func confirmSheetDidClose() {
+        startCardsRelayReread()
     }
 
     /// Compares a provider's quote with what the buyer confirmed, before anything is signed.
@@ -580,7 +865,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
         switch provider {
         case .cardsRelay:
-            // TODO(MO-1187): ordering from CardsRelay is not built; nothing is ordered or paid.
+            // TODO(MO-1189): ordering from CardsRelay is not built; nothing is ordered or paid.
             DWLogger.log("Gift card purchase refused: CardsRelay ordering is not supported yet")
             throw DashSpendError.customError(Self.cardsRelayUnsupportedMessage)
         case .ctx:
@@ -744,12 +1029,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     
     func unsubscribeFromAll() {
         cancellableBag.removeAll()
+        foregroundObserver = nil
         stopNetworkMonitoring()
+        lastNetworkStatus = nil
+        networkReturnedDuringCardsRelayRead = false
 
         // A price change waiting for the buyer's answer has nobody left to answer it, and a
         // quote that arrives from here on has no screen to go on from: `confirmQuote` ends
         // the purchase for both.
         isScreenGone = true
+        cardsRelayGeneration += 1
         resolvePriceChange(pay: false)
     }
     
@@ -821,8 +1110,21 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         SendAmountError(refusing: verdict, ceilingDuffs: nil)
     }
 
+    /// The Dash amount the balance check counts: CardsRelay's `payablePrice`, the face value for CTX and PiggyCards.
     private var requestedDashDuffs: UInt64 {
-        let dashAmount = (try? CurrencyExchanger.shared.convertToDash(amount: amount, currency: kDefaultCurrencyCode)) ?? 0
+        let fiat: Decimal
+        switch provider {
+        case .cardsRelay:
+            fiat = payablePrice ?? 0
+        case .ctx:
+            fiat = amount
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            fiat = amount
+        #endif
+        }
+        let dashAmount = (try? CurrencyExchanger.shared.convertToDash(amount: fiat,
+                                                                      currency: kDefaultCurrencyCode)) ?? 0
         return dashAmount.plainDashAmount
     }
     
@@ -830,7 +1132,162 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "DashSpend")
     }
 
+    // MARK: - CardsRelay live merchant details
+
+    /// Reads the live merchant details of the kept entry's card and applies the answer if no newer read started and
+    /// the screen is still there. A missing or refused card id is `.loaded(.noCardId)` without a read. Writes one
+    /// log line per load. Once the screen is gone (`unsubscribeFromAll()`), starts nothing, on every trigger, until
+    /// `subscribeToUpdates()` runs again.
+    private func loadCardsRelayOffer() async {
+        guard !isScreenGone else { return }
+        cardsRelayGeneration += 1
+        let generation = cardsRelayGeneration
+        guard let cardId = sourceId, CardsRelayAPI.isResourceId(cardId) else {
+            applyCardsRelayOffer(.noCardId, cardId: sourceId)
+            return
+        }
+        cardsRelayLoadState = .loading(previous: lastCardsRelayOffer)
+        networkReturnedDuringCardsRelayRead = false
+        refreshCardsRelaySavings()
+        do {
+            let merchant = try await dependencies.cardsRelayCatalogue.merchant(id: cardId)
+            guard generation == cardsRelayGeneration, !isScreenGone else { return }
+            applyCardsRelayOffer(CardsRelayOffer(merchant: merchant), cardId: cardId)
+        } catch {
+            guard generation == cardsRelayGeneration, !isScreenGone else { return }
+            let kind = (error as? CardsRelayError)?.kind ?? .temporary
+            lastCardsRelayOffer = nil
+            cardsRelayLoadState = .failed(kind)
+            refreshCardsRelaySavings()
+            DWLogger.log("\(CardsRelayLog.prefix)card=\(CardsRelayLog.clean(cardId)) outcome=failed "
+                + "kind=\(Self.logName(of: kind))")
+            // The network came back while this read was in flight: the return found it loading, so it is read again
+            // now that it failed (AC-10).
+            if networkReturnedDuringCardsRelayRead {
+                networkReturnedDuringCardsRelayRead = false
+                startCardsRelayReread()
+            }
+        }
+    }
+
+    /// Sets the load state to `.loaded(offer)`, maps the offer to what the screen reads, and writes the load line.
+    private func applyCardsRelayOffer(_ offer: CardsRelayOffer, cardId: String?) {
+        lastCardsRelayOffer = offer
+        cardsRelayLoadState = .loaded(offer)
+
+        let shown = offer.denominations.filter { $0.state != .leftOut }
+        let newDenominations = shown.compactMap { $0.amount.decimal.map { NSDecimalNumber(decimal: $0).intValue } }
+        var inventory: [Int: Int] = [:]
+        for denomination in shown where denomination.state == .soldOut {
+            if let value = denomination.amount.decimal { inventory[NSDecimalNumber(decimal: value).intValue] = 0 }
+        }
+
+        let isFixed = offer.logSummary.cardType == .fixed
+        // A change of card type drops the choice made for the other type (AC-11): a typed range amount is no choice
+        // of a fixed card. A fixed cart is pruned by the screen (`applyPrunedCart`); the typed amount is reset here.
+        let typeChanged = isFixed != isFixedDenomination
+        isFixedDenomination = isFixed
+        denominations = newDenominations
+        denominationInventory = inventory
+        minimumAmount = offer.rangeMinimum ?? 0
+        maximumAmount = offer.rangeMaximum ?? 0
+        if typeChanged, input != "0" {
+            input = "0"
+        }
+        refreshCardsRelaySavings()
+        checkAmountForErrors()
+        logCardsRelayLoad(offer, cardId: cardId)
+    }
+
+    /// Starts a CardsRelay read in a new task; CTX and PiggyCards start nothing.
+    private func startCardsRelayReread() {
+        switch provider {
+        case .cardsRelay:
+            Task { await loadCardsRelayOffer() }
+        case .ctx:
+            return
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return
+        #endif
+        }
+    }
+
+    /// Sets the savings for the amount on screen from the offer in play; 0 without a usable offer.
+    private func refreshCardsRelaySavings() {
+        guard provider == .cardsRelay else { return }
+        let offer: CardsRelayOffer?
+        switch cardsRelayLoadState {
+        case .loaded(let loaded)?: offer = loaded
+        case .loading(let previous)?: offer = previous
+        case .failed?, nil: offer = nil
+        }
+        switch offer?.outcome {
+        case .orderableFixed?, .orderableRange?:
+            savingsFraction = Decimal(offer?.savingsBasisPoints(for: amount) ?? 0) / 10000
+        case .unavailable?, .soldOut?, .unsupported?, nil:
+            savingsFraction = 0
+        }
+    }
+
+    private func logCardsRelayLoad(_ offer: CardsRelayOffer, cardId: String?) {
+        let summary = offer.logSummary
+        let type: String
+        switch summary.cardType {
+        case .fixed?: type = "fixed"
+        case .range?: type = "range"
+        case nil: type = "unknown"
+        }
+        let outcome = Self.logName(of: offer)
+        let card = cardId.map(CardsRelayLog.clean) ?? "none"
+        DWLogger.log("\(CardsRelayLog.prefix)card=\(card) type=\(type) listed=\(summary.listedCount) "
+            + "choosable=\(summary.choosableCount) soldOut=\(summary.soldOutCount) leftOut=\(summary.leftOutCount) "
+            + "bands=\(summary.bandCount) outcome=\(outcome)")
+    }
+
+    private static func logName(of offer: CardsRelayOffer) -> String {
+        switch offer.outcome {
+        case .orderableFixed, .orderableRange: return "loaded"
+        case .soldOut: return "soldOut"
+        case .unavailable:
+            switch offer.unavailableReason {
+            case .disabled?: return "unavailable reason=disabled"
+            case .noCardId?: return "unavailable reason=noCardId"
+            case nil: return "unavailable"
+            }
+        case .unsupported(let reason):
+            switch reason {
+            case .unknownCardType: return "unsupported reason=unknownCardType"
+            case .invalidRange: return "unsupported reason=invalidRange"
+            case .invalidSavings: return "unsupported reason=invalidSavings"
+            }
+        }
+    }
+
+    private static func logName(of kind: CardsRelayErrorKind) -> String {
+        switch kind {
+        case .signInAgain: return "signInAgain"
+        case .temporary: return "temporary"
+        case .wait: return "wait"
+        case .refusal: return "refusal"
+        }
+    }
+
     // MARK: - CTX Integration
+
+    /// Reads the provider's live details: CardsRelay's offer, or CTX's / PiggyCards' merchant info.
+    private func refreshLiveDetails() async {
+        switch provider {
+        case .cardsRelay:
+            await loadCardsRelayOffer()
+        case .ctx:
+            await updateMerchantInfo()
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            await updateMerchantInfo()
+        #endif
+        }
+    }
 
     private func updateMerchantInfo() async {
         guard !merchantId.isEmpty else { return }
@@ -854,8 +1311,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         do {
             switch provider {
             case .cardsRelay:
-                // TODO(MO-1187): CardsRelay merchant details are not read until ordering exists.
-                throw DashSpendError.customError(Self.cardsRelayUnsupportedMessage)
+                // Read by `loadCardsRelayOffer()`, which `refreshLiveDetails()` calls instead.
+                await MainActor.run { self.isLoading = false }
+                return
             case .ctx:
                 let merchantInfo = try await dependencies.ctx.getMerchant(merchantId: merchantId)
 
@@ -1073,8 +1531,30 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     }
     
     private func handleNetworkStatusChange(_ status: NetworkStatus) {
-        // Re-check errors when network status changes
+        let previous = lastNetworkStatus
+        switch status {
+        case .online, .offline:
+            lastNetworkStatus = status
+        case .unknown:
+            break
+        }
+
+        // Re-check errors on every status.
         checkAmountForErrors()
+
+        // CardsRelay re-reads only on a network return: an offline -> online transition seen while the last read
+        // failed and the screen is not gone. A repeated `.online`, or the first status after monitoring starts, is
+        // not one. A return seen while a read is in flight is kept, so that read is read again if it then fails.
+        if case .offline? = previous, case .online = status, !isScreenGone {
+            switch cardsRelayLoadState {
+            case .failed?:
+                startCardsRelayReread()
+            case .loading?:
+                networkReturnedDuringCardsRelayRead = true
+            case .loaded?, nil:
+                break
+            }
+        }
     }
 
     private func buildPiggyOrderLineItems(selectedQuantities: [Decimal: Int],

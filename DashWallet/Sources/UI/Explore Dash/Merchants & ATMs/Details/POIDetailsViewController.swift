@@ -543,7 +543,7 @@ extension POIDetailsViewController {
         }
     }
     
-    /// After the terms screen's sign-in: the merchant details stay for CardsRelay, the payment screen opens for the others.
+    /// After the terms screen's sign-in: the payment screen opens, or the merchant details stay when the view model says so.
     private func continueAfterSignIn(provider: GiftCardProvider) {
         switch detailsViewModel.destinationAfterSignIn(provider: provider) {
         case .merchantDetails:

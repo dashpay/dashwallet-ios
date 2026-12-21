@@ -18,6 +18,38 @@
 import SwiftUI
 import DashUIKit
 
+/// The panel's cart rule: per-row add limits and the warning under the list.
+struct DashSpendCartLimits {
+    let quantities: [Decimal: Int]
+    let inventoryLimits: [Decimal: Int]
+    /// The most cards the whole cart may hold; nil = no cap.
+    let totalCap: Int?
+
+    var capReached: Bool {
+        guard let totalCap else { return false }
+        return quantities.values.reduce(0, +) >= totalCap
+    }
+
+    /// The most cards the row of `denomination` may hold; nil = no limit. Once the cap is reached no row can grow:
+    /// its limit is what it holds now.
+    func addLimit(for denomination: Decimal) -> Int? {
+        capReached ? (quantities[denomination] ?? 0) : inventoryLimits[denomination]
+    }
+
+    /// «One card per order» when the cap is reached; without a cap, the stock message for a row at its stock; else nil.
+    var warning: String? {
+        if totalCap != nil {
+            return capReached ? String(localized: "One card per order", comment: "DashSpend") : nil
+        }
+        for (denomination, count) in quantities where count > 0 {
+            if let limit = inventoryLimits[denomination], count >= limit {
+                return String(localized: "Merchant has only \(limit) cards available", comment: "DashSpend")
+            }
+        }
+        return nil
+    }
+}
+
 struct DashSpendMultiplePanel: View {
     let denominations: [Decimal]
     @Binding var quantities: [Decimal: Int]
@@ -27,17 +59,15 @@ struct DashSpendMultiplePanel: View {
     let showCost: Bool
     let costMessage: String
     let inventoryLimits: [Decimal: Int]
+    var totalCap: Int?
     let onContinue: () -> Void
     let onReset: () -> Void
 
-    private var inventoryWarning: String? {
-        for (denomination, count) in quantities where count > 0 {
-            if let limit = inventoryLimits[denomination], count >= limit {
-                return String(localized: "Merchant has only \(limit) cards available", comment: "DashSpend")
-            }
-        }
-        return nil
+    private var limits: DashSpendCartLimits {
+        DashSpendCartLimits(quantities: quantities, inventoryLimits: inventoryLimits, totalCap: totalCap)
     }
+
+    private var inventoryWarning: String? { limits.warning }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +75,7 @@ struct DashSpendMultiplePanel: View {
                 DenominationCard(
                     denominations: denominations,
                     quantities: $quantities,
+                    totalCap: totalCap,
                     inventoryLimits: inventoryLimits,
                     onReset: onReset
                 )
@@ -97,6 +128,7 @@ struct DashSpendMultiplePanel: View {
 private struct DenominationCard: View {
     let denominations: [Decimal]
     @Binding var quantities: [Decimal: Int]
+    let totalCap: Int?
     let inventoryLimits: [Decimal: Int]
     let onReset: () -> Void
 
@@ -115,7 +147,8 @@ private struct DenominationCard: View {
                             }
                         }
                     ),
-                    inventoryLimit: inventoryLimits[denomination]
+                    inventoryLimit: DashSpendCartLimits(quantities: quantities, inventoryLimits: inventoryLimits,
+                                                        totalCap: totalCap).addLimit(for: denomination)
                 )
             }
 
@@ -139,26 +172,56 @@ private struct DenominationCard: View {
     }
 }
 
-#Preview {
-    DashSpendMultiplePanelPreview()
+#Preview("Default") {
+    DashSpendMultiplePanelPreview(denominations: [5, 10, 50, 100], inventoryLimits: [50: 3])
+}
+
+#Preview("Fixed, sold-out row") {
+    DashSpendMultiplePanelPreview(denominations: [10, 25, 50, 100], inventoryLimits: [50: 0], totalCap: 1)
+}
+
+#Preview("Fixed, one card, cap reached") {
+    DashSpendMultiplePanelPreview(
+        denominations: [10, 25, 50, 100], inventoryLimits: [50: 0], totalCap: 1, initial: [25: 1]
+    )
+}
+
+#Preview("CTX, no cap") {
+    DashSpendMultiplePanelPreview(denominations: [5, 10, 25], inventoryLimits: [:], initial: [10: 2])
 }
 
 private struct DashSpendMultiplePanelPreview: View {
-    @State private var quantities: [Decimal: Int] = [:]
+    let denominations: [Decimal]
+    let inventoryLimits: [Decimal: Int]
+    var totalCap: Int?
+    @State private var quantities: [Decimal: Int]
+
+    init(
+        denominations: [Decimal],
+        inventoryLimits: [Decimal: Int],
+        totalCap: Int? = nil,
+        initial: [Decimal: Int] = [:]
+    ) {
+        self.denominations = denominations
+        self.inventoryLimits = inventoryLimits
+        self.totalCap = totalCap
+        _quantities = State(initialValue: initial)
+    }
 
     var body: some View {
         ZStack {
             Color.dash.primaryBackground.ignoresSafeArea()
 
             DashSpendMultiplePanel(
-                denominations: [5, 10, 50, 100],
+                denominations: denominations,
                 quantities: $quantities,
                 actionEnabled: !quantities.isEmpty,
                 inProgress: false,
-                error: quantities.isEmpty ? DashSpendError.customError("You can buy up to $2,500 in gift cards per order") : nil,
+                error: nil,
                 showCost: !quantities.isEmpty,
-                costMessage: "You are buying a $150 gift cards for $135.00 (10% discount)",
-                inventoryLimits: [50: 3],
+                costMessage: "You are buying a $25 gift card for $23.75 (5% discount)",
+                inventoryLimits: inventoryLimits,
+                totalCap: totalCap,
                 onContinue: {},
                 onReset: { quantities.removeAll() }
             )

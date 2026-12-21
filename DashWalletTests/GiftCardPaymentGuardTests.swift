@@ -274,7 +274,7 @@ final class GiftCardPaymentGuardTests: XCTestCase {
 
     private func approve(price: String, discount: String,
                          rate: GiftCardPaymentGuard.ExchangeRate) throws -> GiftCardPaymentGuard.Approval {
-        try GiftCardPaymentGuard.approve(price: dash(price), discount: dash(discount), rate: rate, now: approvalTime)
+        try GiftCardPaymentGuard.approve(payablePrice: dash(price) * (1 - dash(discount)), rate: rate, now: approvalTime)
     }
 
     private func assertRateUnavailable(_ rate: GiftCardPaymentGuard.ExchangeRate,
@@ -283,6 +283,48 @@ final class GiftCardPaymentGuardTests: XCTestCase {
             XCTAssertEqual((error as? DashSpendError)?.errorDescription,
                            GiftCardPaymentGuard.rateUnavailableError.errorDescription,
                            "unexpected error: \(error)", file: file, line: line)
+        }
+    }
+
+    // MARK: - approve(payablePrice:rate:) (T7)
+
+    /// A $10 premium card at -1.5% is $10.15; at $40 per Dash that is 0.25375 Dash.
+    func testApproveTakesThePayablePriceAsGiven() throws {
+        let approval = try GiftCardPaymentGuard.approve(
+            payablePrice: dash("10.15"), rate: rate("40"), now: approvalTime)
+        XCTAssertEqual(approval.fiatAmount, dash("10.15"))
+        XCTAssertEqual(approval.amount, 25_375_000)
+        XCTAssertEqual(approval.rate, 40)
+    }
+
+    /// The price is not recomputed from a face value and a rounded discount: $24.13 stays $24.13.
+    func testApproveDoesNotRecomputeThePrice() throws {
+        let approval = try GiftCardPaymentGuard.approve(
+            payablePrice: dash("24.13"), rate: rate("40"), now: approvalTime)
+        XCTAssertEqual(approval.fiatAmount, dash("24.13"))
+        XCTAssertEqual(approval.amount, 60_325_000)
+    }
+
+    func testApproveRefusesAPayablePriceThatIsNotPositive() {
+        for price in ["0", "-1"] {
+            XCTAssertThrowsError(
+                try GiftCardPaymentGuard.approve(payablePrice: dash(price), rate: rate("40"), now: approvalTime)
+            ) { error in
+                XCTAssertEqual((error as? DashSpendError)?.errorDescription,
+                               DashSpendError.invalidAmount.errorDescription, price)
+            }
+        }
+    }
+
+    func testApproveWithAPayablePriceStillNeedsAFreshRate() {
+        let unusable = [rate(nil), rate("0"), rate("40", age: Int(kStaleRatesDuration) + 60)]
+        for rate in unusable {
+            XCTAssertThrowsError(
+                try GiftCardPaymentGuard.approve(payablePrice: dash("10.15"), rate: rate, now: approvalTime)
+            ) { error in
+                XCTAssertEqual((error as? DashSpendError)?.errorDescription,
+                               GiftCardPaymentGuard.rateUnavailableError.errorDescription)
+            }
         }
     }
 
@@ -511,11 +553,17 @@ final class DashSpendPayApprovalTests: XCTestCase {
         ]
 
         for provider in GiftCardProvider.allCases {
+            // CardsRelay refuses before the rate while its live details are not loaded; with an offer loaded, an
+            // unusable rate refuses as here (DashSpendPayViewModelCardsRelayTests).
+            let expected: DashSpendError
+            switch provider {
+            case .ctx, .piggyCards: expected = GiftCardPaymentGuard.rateUnavailableError
+            case .cardsRelay: expected = .merchantUnavailable
+            }
             for (name, rate) in unusable {
                 let viewModel = makeViewModel(provider: provider, rate: rate)
                 XCTAssertThrowsError(try viewModel.beginPurchase(price: 25)) { error in
-                    XCTAssertEqual((error as? DashSpendError)?.errorDescription,
-                                   GiftCardPaymentGuard.rateUnavailableError.errorDescription,
+                    XCTAssertEqual((error as? DashSpendError)?.errorDescription, expected.errorDescription,
                                    "\(provider.displayName), \(name) rate: \(error)")
                 }
                 XCTAssertNil(viewModel.purchaseSheet, "\(provider.displayName), \(name) rate")
@@ -530,7 +578,7 @@ final class DashSpendPayApprovalTests: XCTestCase {
         XCTAssertEqual(snapshot.approval.fiatAmount, 25 * (1 - snapshot.discount))
         XCTAssertEqual(snapshot.approval.rate, 40)
         XCTAssertEqual(snapshot.approval.amount, try GiftCardPaymentGuard.approve(
-            price: 25, discount: snapshot.discount, rate: usableRate).amount)
+            payablePrice: 25 * (1 - snapshot.discount), rate: usableRate).amount)
     }
 
     func testCancelOnTheConfirmSheetClosesIt() throws {
@@ -979,7 +1027,7 @@ final class DashSpendPurchaseSheetLayoutTests: XCTestCase {
     private func confirm(maxHeight: CGFloat?, quantities: [Decimal: Int]?) -> CGFloat {
         height(of: DashSpendConfirmationDialog(
             merchantName: "Merchant", merchantIconUrl: "", originalPrice: 200, discount: 0.0375,
-            dashAmount: 493_700_000, quantities: quantities, isWaiting: false, maxHeight: maxHeight,
+            youPay: 192.5, dashAmount: 493_700_000, quantities: quantities, isWaiting: false, maxHeight: maxHeight,
             onConfirm: {}, onCancel: {}))
     }
 

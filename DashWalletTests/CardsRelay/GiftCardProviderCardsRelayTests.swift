@@ -15,6 +15,14 @@ import XCTest
 
 // MARK: - Stubs
 
+/// A CardsRelay catalogue that fails the test when it is read.
+private final class UnreadCardsRelayCatalogue: CardsRelayCatalogueReading {
+    func merchant(id: String) async throws -> CardsRelayMerchant {
+        XCTFail("the CardsRelay catalogue was read")
+        throw CancellationError()
+    }
+}
+
 @MainActor
 private final class UnusedCTXRepository: CTXGiftCardOrdering {
     var isUserSignedIn = true
@@ -212,6 +220,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: UnusedCTXRepository(),
+            cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
             payments: payments, purchases: purchases)
         let viewModel = DashSpendPayViewModel(
             merchant: testnetCardsRelayMerchant, provider: .cardsRelay, exchangeRate: { rate }, dependencies: dependencies)
@@ -236,6 +245,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: cardsRelay,
+            cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
             payments: RecordingPayments(), purchases: RecordingPurchases())
         return DashSpendPayViewModel(merchant: testnetCardsRelayMerchant, provider: provider, exchangeRate: { rate },
                                      dependencies: dependencies)

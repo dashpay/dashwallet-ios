@@ -59,8 +59,7 @@ struct DashSpendFlexibleContent: View {
 
     private var multipleActionEnabled: Bool {
         !quantities.isEmpty &&
-        viewModel.error == nil &&
-        !viewModel.isLoading &&
+        viewModel.canPay &&
         !viewModel.isProcessingPayment &&
         multipleTotalAmount >= viewModel.minimumAmount &&
         multipleTotalAmount <= multipleMaxAmount
@@ -138,7 +137,7 @@ struct DashSpendFlexibleContent: View {
                 isFixedDenomination: false,
                 denominations: [],
                 selectedDenomination: nil,
-                actionEnabled: viewModel.error == nil && !viewModel.isLoading,
+                actionEnabled: viewModel.canPay,
                 inProgress: viewModel.isProcessingPayment,
                 input: $viewModel.input,
                 showLimits: viewModel.showLimits,
@@ -148,7 +147,7 @@ struct DashSpendFlexibleContent: View {
                 amount: viewModel.amount,
                 minimumAmount: viewModel.minimumAmount,
                 maximumAmount: viewModel.maximumAmount,
-                showCost: viewModel.showCost,
+                showCost: viewModel.showsCostLine(cart: nil),
                 costMessage: viewModel.costMessage,
                 onDenominationSelected: { _ in },
                 onAction: { onAction(.single) }
@@ -203,7 +202,7 @@ struct DashSpendFlexibleContent: View {
                     isFixedDenomination: false,
                     denominations: [],
                     selectedDenomination: nil,
-                    actionEnabled: viewModel.error == nil && !viewModel.isLoading,
+                    actionEnabled: viewModel.canPay,
                     inProgress: viewModel.isProcessingPayment,
                     input: $viewModel.input,
                     showLimits: viewModel.showLimits,
@@ -213,7 +212,7 @@ struct DashSpendFlexibleContent: View {
                     amount: viewModel.amount,
                     minimumAmount: viewModel.minimumAmount,
                     maximumAmount: viewModel.maximumAmount,
-                    showCost: viewModel.showCost,
+                    showCost: viewModel.showsCostLine(cart: nil),
                     costMessage: viewModel.costMessage,
                     onDenominationSelected: { _ in },
                     onAction: { onAction(.single) }
@@ -290,7 +289,7 @@ private class FlexiblePreviewViewModel: DashSpendPayViewModel {
             latitude: nil, longitude: nil, website: nil, phone: nil,
             logoLocation: nil, coverImage: nil, source: "ctx"
         )
-        super.init(merchant: merchant, provider: .ctx)
+        super.init(merchant: merchant, provider: .ctx, dependencies: .preview())
         merchantTitle = "Amazon"
         minimumAmount = 5
         maximumAmount = 100
