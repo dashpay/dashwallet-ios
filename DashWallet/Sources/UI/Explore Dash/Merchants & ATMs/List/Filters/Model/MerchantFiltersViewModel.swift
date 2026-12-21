@@ -51,7 +51,7 @@ class MerchantFiltersViewModel: ObservableObject {
     }
     #endif
 
-    /// The providers offered to this wallet user (build, network, region), in display order (ADR-0002).
+    /// The providers offered to this wallet user (build, network, region), in display order (ADR-0109).
     let providerOptions: [PointOfUseListFilters.SpendingOptions]
     private let offeredProviders: OfferedGiftCardProviders
     

@@ -27,12 +27,12 @@ final class MerchantQueryGoldenTests: XCTestCase {
     /// Today it still shows for the CTX + PiggyCards filter, which applies no provider restriction.
     static let ac02HiddenWhenDashAndCardsRelayUnchecked: Set<String> = ["cr-only"]
 
-    /// ADR-0002 «Filter»: the subset clause lists the checked options, so with CTX + PiggyCards checked, CardsRelay and
+    /// ADR-0109 «Filter»: the subset clause lists the checked options, so with CTX + PiggyCards checked, CardsRelay and
     /// «Pay with Dash» unchecked, a merchant that lists none of them (no provider row, an unknown provider text) is
     /// not shown either. Develop applied no provider restriction for that pair.
     static let adr0002HiddenWhenNoCheckedProviderListed: Set<String> = ["no-provider", "unknown-provider"]
 
-    /// ADR-0002 «Filter» (owner, 2026-12-19): where PiggyCards is restricted it has no filter option, so a filter
+    /// ADR-0109 «Filter» (owner, 2026-12-19): where PiggyCards is restricted it has no filter option, so a filter
     /// naming it reads as the same filter without it. Develop kept a hidden, always-checked PiggyCards option, so the
     /// recorded restricted lists are develop's for that state; where the new rule gives another list, the list is
     /// named here, keyed «network/segment/combination», and asserted instead of the recording.
@@ -44,7 +44,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
         "mainnet/all/ctx": ["ctx-only", "no-provider", "unknown-provider", "ctx-cr", "ctx-disabled", "ctx-piggy"],
     ]
 
-    /// ADR-0002 «Filter», AC-02: where PiggyCards is restricted, a filter naming it lists the merchants of the same
+    /// ADR-0109 «Filter», AC-02: where PiggyCards is restricted, a filter naming it lists the merchants of the same
     /// filter without it, and a filter left with no option lists those of «Pay with Dash». Literal, so the test does not
     /// read the rule from the code it checks.
     static let readsAsWhenRestricted: [String: String] = [
@@ -57,7 +57,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
         "dash+ctx+piggy+cr": "dash+ctx+cr",
     ]
 
-    /// AC-10 (ADR-0002 «Visibility»): mainnet hides a gift card merchant whose provider rows all name a known
+    /// AC-10 (ADR-0109 «Visibility»): mainnet hides a gift card merchant whose provider rows all name a known
     /// provider that is not offered. No provider row, an unknown provider text and a disabled entry stay as today.
     static let ac10HiddenOnMainnet: Set<String> = ["cr-only"]
 
@@ -262,7 +262,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
                     hiddenHere.formUnion(Self.adr0002HiddenWhenNoCheckedProviderListed)
                 }
                 if restricted, let named = Self.adr0002RestrictedOfferedOnly["\(network)/\(segment.rawValue)/\(name)"] {
-                    expectedHere[name] = named   // ADR-0002, offered options only
+                    expectedHere[name] = named   // ADR-0109, offered options only
                 } else {
                     expectedHere[name] = recorded.filter { !hiddenHere.contains($0) }
                 }
@@ -285,7 +285,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
             let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
             let readsAs = restricted ? Self.readsAsWhenRestricted[name] ?? name : name
             let ids = try XCTUnwrap(idsByName[readsAs], "testnet/\(key) reads as \(readsAs)")
-            // Restricted: CTX + CardsRelay is every option on testnet, so every gift card merchant (ADR-0002).
+            // Restricted: CTX + CardsRelay is every option on testnet, so every gift card merchant (ADR-0109).
             let matching = restricted && readsAs == "ctx+cr" ? Self.everyGiftCardMerchant : ids
             XCTAssertEqual(try merchantIds(segment: segment, filter: filter), everything.filter { matching.contains($0) },
                            "testnet/\(key) (reads as \(readsAs))")

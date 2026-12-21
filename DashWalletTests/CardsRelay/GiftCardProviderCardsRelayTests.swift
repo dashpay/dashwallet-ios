@@ -101,7 +101,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
     }
 
     /// The providers a wallet user on `network` is offered for a merchant listing the given provider ids:
-    /// the mapping is the same on every network, and the offered snapshot decides (MO-1185 ADR-0002).
+    /// the mapping is the same on every network, and the offered snapshot decides (ADR-0109).
     private func offeredProviders(_ providerIds: [String],
                                   on network: WalletEnvironment.NetworkKind) -> [GiftCardProvider] {
         let offered = OfferedGiftCardProviders(network: network, piggyCardsRestricted: false)

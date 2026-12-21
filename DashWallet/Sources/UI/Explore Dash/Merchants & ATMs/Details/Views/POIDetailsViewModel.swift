@@ -33,7 +33,7 @@ struct GiftCardProviderRowState: Equatable {
     let title: String
     /// «Fixed amounts», «Flexible amounts» or «Temporarily unavailable».
     let statusText: String
-    /// `nil` when nothing is shown: no savings, or a disabled CardsRelay entry.
+    /// `nil` when nothing is shown: no savings, or a disabled entry.
     let figure: GiftCardSavingsFigure?
     let isSelected: Bool
     /// `false` greys the row and refuses taps and VoiceOver activation.

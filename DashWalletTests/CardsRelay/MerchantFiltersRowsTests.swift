@@ -6,7 +6,7 @@
 import XCTest
 @testable import dashpay
 
-/// What the list filter's view draws, decided by the view model (AC-02, AC-10; SCR-02): the rows of «Spending
+/// What the list filter's view draws, decided by the view model (AC-02, AC-10): the rows of «Spending
 /// options» after «Dash» and whether «Gift card types» is offered.
 @MainActor
 final class MerchantFiltersRowsTests: XCTestCase {
@@ -50,7 +50,7 @@ final class MerchantFiltersRowsTests: XCTestCase {
         XCTAssertEqual(makeViewModel(network: .mainnet, restricted: true).providerRows.map(\.option), [.ctx])
     }
 
-    /// The filter the view applies holds exactly the rows the wallet user sees (ADR-0002, owner 2026-12-19).
+    /// The filter the view applies holds exactly the rows the wallet user sees (ADR-0109, owner 2026-12-19).
     func testRestrictedFilterHoldsOnlyTheVisibleOptions() {
         let viewModel = makeViewModel(restricted: true)
         XCTAssertEqual(viewModel.checkedProviders, [.ctx, .cardsRelay])

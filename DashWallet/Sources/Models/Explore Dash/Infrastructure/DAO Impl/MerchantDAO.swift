@@ -220,7 +220,7 @@ class MerchantDAO: PointOfUseDAO {
             }
 
             // The provider options checked in the filter, and all the options offered to this wallet user
-            // (build, network and region): a provider not offered has no option (ADR-0002).
+            // (build, network and region): a provider not offered has no option (ADR-0109).
             let providerOptions = offered.filterProviderOptions
             let checkedOptions = providerOptions.filter { methods.contains($0) }
 

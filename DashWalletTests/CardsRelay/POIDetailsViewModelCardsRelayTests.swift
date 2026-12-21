@@ -228,7 +228,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(cardsRelay.checkCalls, 0)
     }
 
-    /// The network comes from the opening's one offered snapshot (ADR-0002), not from a second read: a snapshot
+    /// The network comes from the opening's one offered snapshot (ADR-0109), not from a second read: a snapshot
     /// without CardsRelay means no check even while the wallet reads testnet.
     func testNoCheckWhenTheOpeningsSnapshotDoesNotOfferCardsRelay() async {
         use(.testnet)
@@ -1372,7 +1372,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertFalse(viewModel.dialogStillHolds(.signOutProblem))
     }
 
-    // MARK: - Choice, order, Buy and the duplicate line (T9: AC-03, AC-06, AC-07, AC-09, AC-10, AC-11, AC-12)
+    // MARK: - Choice, order, Buy and the duplicate line (AC-03, AC-06, AC-07, AC-09, AC-10, AC-11, AC-12)
 
     /// One provider entry of a merchant's explore data.
     private struct Entry {
@@ -1488,7 +1488,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedProvider, .ctx)
     }
 
-    /// One rule for every provider (owner, 2026-12-19): a CTX whose only entry is marked disabled cannot be chosen,
+    /// One rule for every provider: a CTX whose only entry is marked disabled cannot be chosen,
     /// as a disabled CardsRelay entry; the enabled CardsRelay row is chosen instead.
     func testACTXEntryWithAFalseMarkCannotBeChosen() async {
         let viewModel = await detailsViewModel(entries: [Entry(id: "ctx", isEnabled: false),

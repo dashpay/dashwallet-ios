@@ -176,7 +176,7 @@ struct PointOfUseListFilters: Equatable {
 extension OfferedGiftCardProviders {
     /// The filter's provider options: the providers offered to this wallet user (build, network and region), in
     /// display order. A provider not offered has no option at all, so the filter holds no state the wallet user
-    /// cannot see (ADR-0002, owner 2026-12-19).
+    /// cannot see (ADR-0109, owner 2026-12-19).
     var filterProviderOptions: [PointOfUseListFilters.SpendingOptions] {
         var options: [PointOfUseListFilters.SpendingOptions] = [.ctx]
         #if PIGGYCARDS_ENABLED
