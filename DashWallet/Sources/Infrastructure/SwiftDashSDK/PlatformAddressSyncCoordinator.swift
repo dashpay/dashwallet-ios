@@ -206,7 +206,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedMonitoringStartedAt = Date()
     private var lastFullShieldedSyncAt: Date?
     private var shieldedReconciliationTask: Task<Void, Never>?
-    private var latestObservedShieldedBalance: UInt64 = 0
 
     /// Long-lived resolver for the shielded sub-wallet bind in `performStart`.
     /// Stored (not local) because `MnemonicResolver` hands Rust an unretained
@@ -560,7 +559,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// later one was, a transient zero is held, or there is no balance to read; false when the read failed or the
     /// scope changed.
     @discardableResult
-    func readShieldedBalanceLocally(then: (@MainActor (Bool) -> Void)? = nil) -> UInt64 {
+    func readShieldedBalanceLocally(
+        acceptingZero: Bool = false, then: (@MainActor (Bool) -> Void)? = nil
+    ) -> UInt64 {
         issuedShieldedReads &+= 1
         let read = issuedShieldedReads
         guard let scope = shieldedBalances.scope else {
@@ -574,7 +575,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 then?(false)
                 return
             }
-            guard read > self.appliedShieldedRead, !(self.isShieldedBalanceReconciling && credits == 0) else {
+            guard read > self.appliedShieldedRead,
+                  acceptingZero || !(self.isShieldedBalanceReconciling && credits == 0) else {
                 then?(true)
                 return
             }
@@ -982,8 +984,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
             }
         }
-        // The restore read the store last: a local read issued before it and landing later is older.
-        appliedShieldedRead = issuedShieldedReads
+        // A local read issued before the restore may land after it with an older figure: a read issued now
+        // supersedes it.
+        readShieldedBalanceLocally()
         // The accounts are bound now, so ownership can answer: the restored balance's holds are read at once.
         evaluateShieldedHolds(trigger: "restore")
     }
@@ -1839,7 +1842,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             derivedAddresses = []
         }
         if !preservingShieldedBalance { shieldedBalances.clear() }
-        latestObservedShieldedBalance = shieldedBalance
         isShieldedBalanceReconciling = false
         checkpointHeight = 0
         chainTipHeight = 0
@@ -2314,7 +2316,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
            result.success,
            !result.skipped,
            !result.cooldownSkip {
-            latestObservedShieldedBalance = result.balance
             lastFullShieldedSyncAt = Date()
             readShieldedBalanceLocally()
         }
@@ -2413,8 +2414,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         case completedPass
     }
 
-    /// A pass of the coordinator's own wallet that scanned counts as completed; a failed one marks the balance
-    /// stale; a skipped pass, a cooldown skip, another wallet's or another manager's event is ignored.
     /// The events a pass raises after the subscription: `@Published` replays the event the manager already holds,
     /// which the seed above has read and which completed before now. Counted as a pass it would count down a spend's
     /// mark with no pass after the spend (a stop and start keeps the marks).
@@ -2423,6 +2422,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         events.dropFirst().eraseToAnyPublisher()
     }
 
+    /// A pass of the coordinator's own wallet that scanned counts as completed; a failed one marks the balance
+    /// stale; a skipped pass, a cooldown skip, another wallet's or another manager's event is ignored.
     static func routing(of facts: ShieldedSyncEventFacts) -> ShieldedSyncEventRouting {
         guard facts.isCurrent, let result = facts.result else { return .ignore }
         guard result.success else { return .failedPass }
@@ -2488,10 +2489,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         _ result: ShieldedWalletSyncResult,
         manager: PlatformWalletManager
     ) {
-        latestObservedShieldedBalance = result.balance
-
         if isShieldedBalanceReconciling {
-            guard result.balance > 0 else { return }
+            // A positive balance ends the transient zero; so does a zero after its window ended without a read.
+            guard result.balance > 0 || shieldedReconciliationTask == nil else { return }
             finishShieldedBalanceReconciliation()
             return
         }
@@ -2541,10 +2541,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         }
     }
 
-    /// Ends the transient-zero hold; the balance is read from the store again (`readShieldedBalanceLocally`).
+    /// Ends the transient-zero hold once the balance is read from the store again, a zero included: until then the
+    /// earlier balance stays held. A read that fails leaves the hold to the next pass.
     private func finishShieldedBalanceReconciliation() {
-        isShieldedBalanceReconciling = false
-        readShieldedBalanceLocally()
+        readShieldedBalanceLocally(acceptingZero: true) { [weak self] fresh in
+            guard let self, fresh else { return }
+            self.isShieldedBalanceReconciling = false
+        }
         shieldedReconciliationTask?.cancel()
         shieldedReconciliationTask = nil
     }
