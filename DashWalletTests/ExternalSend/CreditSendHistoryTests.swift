@@ -502,17 +502,20 @@ final class CreditSendHistoryTests: XCTestCase {
     }
 
     /// Each site settles a failure by its classifier: the top-up from Platform addresses reads a wallet removed before
-    /// the broadcast as not sent (`IdentityTopUpFromAddresses.outcome(of:)`); the others follow `SendOutcome(error:)`.
+    /// the broadcast (FFI 98, which Rust classes not sent) as not sent (`IdentityTopUpFromAddresses.outcome(of:)`); the
+    /// others follow `SendOutcome(error:)`. The same 98 without a class proves nothing: pending at every site.
     @MainActor
     func testEverySiteSettlesAFailureByItsClassifier() async throws {
-        let removedBeforeSend = PlatformWalletError.notFound("removed")
-        XCTAssertNotEqual(CreditSendLedger.settlement(for: SendOutcome(error: removedBeforeSend)), .removed,
-                          "the two classifiers differ on this error")
+        let removedBeforeSend = PlatformWalletError.notFound(
+            "removed", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        let unclassified = PlatformWalletError.notFound("removed")
         for site in sites {
             for (error, statuses) in [
                 (PlatformAddressSyncCoordinator.SendError.invalidDestination as Error, [CreditSendStatus]()),
                 (SDKError.stateTransitionResultUnconfirmed("test"), [.pending]),
-                (removedBeforeSend, site.name == "identity top-up" ? [] : [.pending]),
+                // Classed not sent, SendOutcome reads it as not sent too: no row at any site.
+                (removedBeforeSend, [CreditSendStatus]()),
+                (unclassified, [.pending]),
             ] {
                 let dao = try makeDAO()
                 let (context, _) = try siteContext(dao: dao)

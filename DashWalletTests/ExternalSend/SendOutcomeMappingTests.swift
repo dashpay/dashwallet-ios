@@ -131,19 +131,24 @@ final class SendOutcomeMappingTests: XCTestCase {
     }
 
     // Core network rejection: PlatformWalletResult.swift:633 "Core definitively rejected the transaction and its
-    // input reservation was released".
+    // input reservation was released". Rust classes it not sent; unclassified it proves nothing (in progress).
     func testCoreBroadcastRejectionIsNotSentRejected() {
-        guard case .rejected? = assertNotSent(PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText)) else {
+        guard case .rejected? = assertNotSent(
+            PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText, payment: Self.finalNotSent)) else {
             return XCTFail("expected reason .rejected")
         }
+        assertInFlight(PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText))
     }
 
     // The SDK documents a shielded broadcast failure as definitively not executed, notes released and retry safe
-    // (platform rs-platform-wallet-ffi/src/error.rs:137), so the result offers Retry.
+    // (platform rs-platform-wallet-ffi/src/error.rs:137): classed not sent, the result offers Retry; unclassified it
+    // proves nothing (in progress).
     func testShieldedBroadcastFailureIsNotSentFailed() {
-        guard case .failed? = assertNotSent(PlatformWalletError.shieldedBroadcastFailed(Self.rawSdkText)) else {
+        guard case .failed? = assertNotSent(
+            PlatformWalletError.shieldedBroadcastFailed(Self.rawSdkText, payment: Self.notSentClass)) else {
             return XCTFail("expected reason .failed")
         }
+        assertInFlight(PlatformWalletError.shieldedBroadcastFailed(Self.rawSdkText))
     }
 
     // Unclassified, the app keeps a nonce mismatch in progress, as the wallet classes it (maybe sent).
@@ -157,6 +162,7 @@ final class SendOutcomeMappingTests: XCTestCase {
     private static let heldLock = PlatformPaymentClass(
         delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
     private static let notSentClass = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+    private static let finalNotSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
 
     /// A case the app reads as not sent is in progress when the wallet classes it maybe sent: a resumed tracked lock
     /// refused for too many inputs, or any not-sent case the dispatch wrapper re-classes after the payment may have
@@ -277,52 +283,73 @@ final class SendOutcomeMappingTests: XCTestCase {
     }
 
     func testTransferFailedMapsTheWrappedErrorRecursively() {
-        let inner = PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText)
+        let inner = PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText, payment: Self.finalNotSent)
         let rejected = CoordinatorError.transferFailed(inner)
         guard case .rejected? = assertNotSent(rejected) else {
             return XCTFail("expected reason .rejected")
         }
+        assertInFlight(CoordinatorError.transferFailed(PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText)))
         assertInFlight(CoordinatorError.transferFailed(PlatformWalletError.addressNonceMismatch(Self.rawSdkText)))
     }
 
+    /// Classed not sent, a missing signing key gets its own words; unclassified it proves nothing (in progress).
     func testSigningKeyUnavailableIsNotSentSigningKeyUnavailable() {
-        let error = PlatformWalletError.signingKeyUnavailable(Self.rawSdkText)
+        let error = PlatformWalletError.signingKeyUnavailable(Self.rawSdkText, payment: Self.finalNotSent)
         guard case .signingKeyUnavailable? = assertNotSent(error) else {
             return XCTFail("expected reason .signingKeyUnavailable")
         }
+        assertInFlight(PlatformWalletError.signingKeyUnavailable(Self.rawSdkText))
     }
 
+    /// Refusals Rust classes not sent before the network are not sent; the same cases unclassified prove nothing.
     func testRefusedBeforeNetworkIsNotSent() {
-        XCTAssertNotNil(assertNotSent(PlatformWalletError.staleReservationToken(Self.rawSdkText)))
-        XCTAssertNotNil(assertNotSent(PlatformWalletError.coreInsufficientFunds(Self.rawSdkText)))
-        XCTAssertNotNil(assertNotSent(PlatformWalletError.shieldedNoRecordedAnchor(Self.rawSdkText)))
+        let refusals: [(PlatformPaymentClass?) -> PlatformWalletError] = [
+            { .staleReservationToken(Self.rawSdkText, payment: $0) },
+            { .coreInsufficientFunds(Self.rawSdkText, payment: $0) },
+            { .shieldedNoRecordedAnchor(Self.rawSdkText, payment: $0) },
+        ]
+        for make in refusals {
+            XCTAssertEqual(assertNotSent(make(Self.finalNotSent)), .failed, "\(make(Self.finalNotSent))")
+            assertInFlight(make(nil))
+        }
     }
 
     func testUnlistedPlatformWalletErrorIsInFlight() {
         assertInFlight(PlatformWalletError.walletOperation(Self.rawSdkText))
     }
 
+    /// Classed not sent, an identity Platform does not know gets its own words; unclassified it proves nothing.
     func testIdentityNotFoundIsNotSentIdentityNotFound() {
-        guard case .identityNotFound? = assertNotSent(PlatformWalletError.identityNotFound(Self.rawSdkText)) else {
+        guard case .identityNotFound? = assertNotSent(
+            PlatformWalletError.identityNotFound(Self.rawSdkText, payment: Self.finalNotSent)) else {
             return XCTFail("expected .identityNotFound")
         }
+        assertInFlight(PlatformWalletError.identityNotFound(Self.rawSdkText))
     }
 
     /// The address top-ups read the identity from Platform before signing (dashpay/platform#5860): a failed read
-    /// (80) sent nothing, so Send offers Retry instead of "Send in progress".
+    /// (80) Rust classes not sent sent nothing, so Send offers Retry instead of "Send in progress"; unclassified it
+    /// proves nothing.
     func testIdentityLookupFailedIsNotSentFailed() {
-        guard case .failed? = assertNotSent(PlatformWalletError.identityLookupFailed(Self.rawSdkText)) else {
+        guard case .failed? = assertNotSent(
+            PlatformWalletError.identityLookupFailed(Self.rawSdkText, payment: Self.finalNotSent)) else {
             return XCTFail("expected .failed for identityLookupFailed")
         }
+        assertInFlight(PlatformWalletError.identityLookupFailed(Self.rawSdkText))
     }
 
+    /// Classed not sent, these refusals are plain failures; unclassified they prove nothing.
     func testOtherRefusalsProvenBeforeSubmissionAreNotSentFailed() {
-        guard case .failed? = assertNotSent(PlatformWalletError.invalidNetwork(Self.rawSdkText)) else {
+        guard case .failed? = assertNotSent(
+            PlatformWalletError.invalidNetwork(Self.rawSdkText, payment: Self.finalNotSent)) else {
             return XCTFail("expected .failed for invalidNetwork")
         }
-        guard case .failed? = assertNotSent(PlatformWalletError.shieldedInsufficientBalance(Self.rawSdkText)) else {
+        guard case .failed? = assertNotSent(
+            PlatformWalletError.shieldedInsufficientBalance(Self.rawSdkText, payment: Self.finalNotSent)) else {
             return XCTFail("expected .failed for shieldedInsufficientBalance")
         }
+        assertInFlight(PlatformWalletError.invalidNetwork(Self.rawSdkText))
+        assertInFlight(PlatformWalletError.shieldedInsufficientBalance(Self.rawSdkText))
     }
 
     /// A Shielded spend plan's own refusal (`ShieldedSpendPlanRefused`, only a plan ran) is not sent with its reason;
@@ -470,16 +497,18 @@ final class SendOutcomeMappingTests: XCTestCase {
             Self.rawSdkText, payment: Self.notSentClass)), .failed)
     }
 
-    // `highestBalanceRow` (PlatformAddressSyncCoordinator.swift:742, called by `transfer` and `withdrawAllToCore`
-    // before the signer or the SDK call) and `withdrawToCore` (:863, before `addressWallet.withdraw`) throw
-    // `noFundedAddress` before anything is signed or submitted. `mnemonicUnavailable` and `keyDecodeFailed` are
-    // declared (:2011) but thrown nowhere in the app sources, so they stay `inFlight`.
+    // `PlatformAddressSyncCoordinator.SendError` is read by each case's own answer, `isRaisedBeforeItsSDKCall`:
+    // raised before its SDK call it is not sent (a plain failure), otherwise in progress. `noFundedAddress`
+    // (`highestBalanceRow`, `withdrawToCore`) and the signer's `mnemonicUnavailable` / `keyDecodeFailed` are all raised
+    // before anything is signed or submitted.
     func testNoFundedPlatformAddressIsNotSentFailed() {
-        guard case .failed? = assertNotSent(PlatformAddressSyncCoordinator.SendError.noFundedAddress) else {
-            return XCTFail("expected reason .failed")
+        let errors: [PlatformAddressSyncCoordinator.SendError] = [
+            .noFundedAddress, .mnemonicUnavailable, .keyDecodeFailed("x"),
+        ]
+        for error in errors {
+            XCTAssertTrue(error.isRaisedBeforeItsSDKCall, "\(error)")
+            XCTAssertEqual(assertNotSent(error), .failed, "\(error)")
         }
-        assertInFlight(PlatformAddressSyncCoordinator.SendError.mnemonicUnavailable)
-        assertInFlight(PlatformAddressSyncCoordinator.SendError.keyDecodeFailed("x"))
     }
 
     // `AssetLockInputLimit.requireFits` refuses before authorizing and before any lock
@@ -523,11 +552,11 @@ final class SendOutcomeMappingTests: XCTestCase {
     func testEveryNotSentReasonHasLocalizedTextWithoutRawSdkText() {
         let errors: [Error] = [
             walletSend(.offline), walletSend(.broadcastRejected),
-            PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText),
-            PlatformWalletError.signingKeyUnavailable(Self.rawSdkText),
+            PlatformWalletError.transactionBroadcastRejected(Self.rawSdkText, payment: Self.finalNotSent),
+            PlatformWalletError.signingKeyUnavailable(Self.rawSdkText, payment: Self.finalNotSent),
             CoordinatorError.shieldedSweepWaiting(1000),
-            PlatformWalletError.coreInsufficientFunds(Self.rawSdkText),
-            PlatformWalletError.identityNotFound(Self.rawSdkText),
+            PlatformWalletError.coreInsufficientFunds(Self.rawSdkText, payment: Self.finalNotSent),
+            PlatformWalletError.identityNotFound(Self.rawSdkText, payment: Self.finalNotSent),
         ]
         for error in errors {
             guard let reason = assertNotSent(error) else { continue }
