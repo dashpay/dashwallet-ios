@@ -52,4 +52,26 @@ enum PercentageFormatter {
         let percent = Double(basisPoints) / 100.0
         return format(percent: percent, includeSign: includeSign, includePercent: includePercent)
     }
+
+    /// Format a non-negative percentage with up to 2 decimals and no trailing zeros, without sign or "%"
+    /// (e.g. 4.75 → "4.75", 4.5 → "4.5", 5 → "5"). A 3rd decimal is cut off, never rounded up (4.756 → "4.75"),
+    /// so a discount is never shown higher than its figure. A figure that passed through `Double` (4.35 → 4.3499999…)
+    /// is first rounded to 6 decimals, so binary noise does not cost a hundredth.
+    static func formatUpToTwoDecimals(percent: Decimal) -> String {
+        var input = percent
+        var cleaned = Decimal()
+        NSDecimalRound(&cleaned, &input, 6, .plain)
+        return twoDecimalsFormatter.string(from: cleaned as NSDecimalNumber) ?? "\(cleaned)"
+    }
+
+    private static let twoDecimalsFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = 2
+        formatter.roundingMode = .down
+        return formatter
+    }()
 }
