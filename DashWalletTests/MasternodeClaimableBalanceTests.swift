@@ -3,6 +3,7 @@
 //  DashWalletTests
 //
 
+import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
@@ -50,29 +51,31 @@ final class MasternodeClaimableBalanceTests: XCTestCase {
 }
 
 final class OwnerWithdrawalRefusalTests: XCTestCase {
-    private func error(_ detail: String) -> Error {
-        NSError(domain: "test", code: 0, userInfo: [NSLocalizedDescriptionKey: detail])
-    }
+    private let differs = "Invalid identity data: Platform would pay a different script than the registered masternode payout"
 
     func testADifferentPayoutScriptSaysItDoesNotMatchTheRegistration() {
-        let message = OwnerWithdrawalRefusal.message(for: error(
-            "Invalid identity data: Platform would pay a different script than the registered masternode payout"))
+        let message = OwnerWithdrawalRefusal.message(for: PlatformWalletError.unknown(differs))
         XCTAssertEqual(message?.contains("doesn't match the node's registration"), true)
         XCTAssertEqual(message?.contains("Nothing was sent"), true)
     }
 
     func testAPayoutThatCannotBeVerifiedDoesNotClaimItChanged() {
-        for detail in [
-            "Invalid parameter: cannot verify an owner withdrawal without a single registered payout script",
-            "Invalid identity data: Platform has no usable payout key for this masternode",
+        for error in [
+            PlatformWalletError.invalidParameter(
+                "Invalid parameter: cannot verify an owner withdrawal without a single registered payout script"),
+            PlatformWalletError.unknown("Invalid identity data: Platform has no usable payout key for this masternode"),
         ] {
-            let message = OwnerWithdrawalRefusal.message(for: error(detail))
-            XCTAssertEqual(message?.contains("couldn't be verified"), true, detail)
-            XCTAssertEqual(message?.contains("Nothing was sent"), true, detail)
+            let message = OwnerWithdrawalRefusal.message(for: error)
+            XCTAssertEqual(message?.contains("couldn't be verified"), true, "\(error)")
+            XCTAssertEqual(message?.contains("Nothing was sent"), true, "\(error)")
         }
     }
 
+    func testAnUnconfirmedOutcomeNeverSaysNothingWasSent() {
+        XCTAssertNil(OwnerWithdrawalRefusal.message(for: PlatformWalletError.masternodeWithdrawalUnconfirmed(differs)))
+    }
+
     func testAnyOtherFailureKeepsItsOwnMessage() {
-        XCTAssertNil(OwnerWithdrawalRefusal.message(for: error("masternode withdrawal failed: timeout")))
+        XCTAssertNil(OwnerWithdrawalRefusal.message(for: PlatformWalletError.unknown("masternode withdrawal failed: timeout")))
     }
 }

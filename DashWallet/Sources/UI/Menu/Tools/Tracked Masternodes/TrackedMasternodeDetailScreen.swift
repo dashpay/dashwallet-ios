@@ -213,14 +213,21 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
     func submitWithdrawal() async -> Bool {
         guard let manager = SwiftDashSDKHost.shared.manager,
               let role = withdrawalRole,
-              let amount = withdrawAmountCredits else { return false }
+              let amount = withdrawAmountCredits else {
+            OwnerWithdrawalRefusal.logNotStarted("wallet or form not ready", screen: "tracked")
+            return false
+        }
         withdrawError = nil
 
         let outcome = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled)
-        guard outcome == .ok else { return false }
+        guard outcome == .ok else {
+            OwnerWithdrawalRefusal.logNotStarted("authentication \(outcome)", screen: "tracked")
+            return false
+        }
 
         guard let keyText = vault.key(for: record.proTxHash, role: role) else {
+            OwnerWithdrawalRefusal.logNotStarted("signing key missing", screen: "tracked")
             withdrawError = String(
                 localized: "The signing key is missing from the keychain — re-add it and try again.",
                 comment: "Tracked masternodes")
