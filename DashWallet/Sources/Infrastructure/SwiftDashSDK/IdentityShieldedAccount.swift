@@ -267,7 +267,6 @@ final class IdentityShieldedAccountStore: ObservableObject {
 final class SwiftDashSDKIdentityShieldedCalls: IdentityShieldedSDKCalling {
     enum CallError: Error {
         case managerChanged
-        case restoreIncomplete
         case noManager
     }
 

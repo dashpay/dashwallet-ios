@@ -315,6 +315,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 self?.shieldedInitializationError = startError ?? restoreError
             }
             .store(in: &balanceObservers)
+        #if DASHPAY
         // Registration confirmed, identity recovered, «Set as Main Identity» and
         // a balance refresh all end in this notification, which
         // `DWCurrentUserIdentityInfo` posts after it dropped its snapshot.
@@ -322,6 +323,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "identity-change") }
             .store(in: &balanceObservers)
+        #endif
         notificationCenter.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "wallet-change") }
@@ -365,10 +367,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             network: runningNetwork,
             isSelected: { [weak self] in self?.isSelectedWalletScope(walletId: $0, network: $1) ?? false },
             candidates: { [modelContainer] walletId, network in
+                #if DASHPAY
                 modelContainer.flatMap {
                     DWCurrentUserIdentityInfo.shared.identityShieldedCandidates(
                         walletId: walletId, network: network, container: $0)
                 }
+                #else
+                // Identities are a DashPay feature: without it the wallet has no identity scope.
+                nil
+                #endif
             })
     }
 

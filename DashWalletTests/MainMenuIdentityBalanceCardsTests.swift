@@ -1,5 +1,6 @@
 @testable import dashpay
 import DashUIKit
+import UIKit
 import XCTest
 
 @MainActor
@@ -30,8 +31,10 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
     private lazy var scopeB = makeScope(identity: 2, index: 1)
     /// What the identity credits read answers right now.
     private var creditsReading: IdentityCreditsReading?
+    /// The Autohide Balance setting the view model reads.
+    private var balanceHidden = false
     private lazy var viewModel = IdentityBalanceCardsViewModel(
-        store: store, credits: { [unowned self] in creditsReading })
+        store: store, credits: { [unowned self] in creditsReading }, isBalanceHidden: { [unowned self] in balanceHidden })
 
     private func makeScope(identity: UInt8, index: UInt32) -> IdentityShieldedScope {
         IdentityShieldedScope(walletId: Data(repeating: 7, count: 32), network: "testnet",
@@ -68,18 +71,18 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
 
     // MARK: AC-01
 
-    func testAvailableShowsBothAmountsInDuffs() async {
+    func testAvailableShowsBothAmountsInCredits() async {
         await makeAvailable(scopeA, credits: 635_860_000)
         creditsReading = reading(scopeA, credits: 2_934_567_000)
         XCTAssertEqual(viewModel.cards,
-                       IdentityBalanceCardsState(credits: .amount(duffs: 2_934_567),
-                                                 shielded: .amount(duffs: 635_860)))
+                       IdentityBalanceCardsState(credits: .amount(credits: 2_934_567_000),
+                                                 shielded: .amount(credits: 635_860_000)))
     }
 
     func testKnownZeroShieldedIsShownAsZero() async {
         await makeAvailable(scopeA, credits: 0)
         creditsReading = reading(scopeA, credits: 2_000)
-        XCTAssertEqual(viewModel.cards?.shielded, .amount(duffs: 0))
+        XCTAssertEqual(viewModel.cards?.shielded, .amount(credits: 0))
     }
 
     // MARK: AC-02
@@ -89,7 +92,7 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         creditsReading = reading(scopeA, credits: 2_000)
         XCTAssertEqual(store.state, .syncing)
         XCTAssertEqual(viewModel.cards?.shielded, .syncing)
-        XCTAssertEqual(viewModel.cards?.credits, .amount(duffs: 2))
+        XCTAssertEqual(viewModel.cards?.credits, .amount(credits: 2_000))
     }
 
     func testUnknownShowsUnknownAndNoAmount() async {
@@ -98,12 +101,12 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         await store.syncPassFinished()
         XCTAssertEqual(store.state, .unknown)
         XCTAssertEqual(viewModel.cards?.shielded, .unknown)
-        XCTAssertNotEqual(viewModel.cards?.shielded, .amount(duffs: 0))
+        XCTAssertNotEqual(viewModel.cards?.shielded, .amount(credits: 0))
     }
 
     func testUnknownAfterAnEarlierAvailableShowsNoOldAmount() async {
         await makeAvailable(scopeA, credits: 9_000_000)
-        XCTAssertEqual(viewModel.cards?.shielded, .amount(duffs: 9_000))
+        XCTAssertEqual(viewModel.cards?.shielded, .amount(credits: 9_000_000))
         sdk.readResults = [.failure(FakeFailure())]
         await store.syncPassFinished()
         XCTAssertEqual(store.state, .unknown)
@@ -115,7 +118,7 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
     func testStatusTextsAndTitles() {
         XCTAssertEqual(IdentityBalanceCardValue.syncing.statusText, "Syncing")
         XCTAssertEqual(IdentityBalanceCardValue.unknown.statusText, "Unknown")
-        XCTAssertNil(IdentityBalanceCardValue.amount(duffs: 0).statusText)
+        XCTAssertNil(IdentityBalanceCardValue.amount(credits: 0).statusText)
         XCTAssertEqual(IdentityBalanceCardsViewModel.creditsTitle, "Identity credits")
         XCTAssertEqual(IdentityBalanceCardsViewModel.shieldedTitle, "Identity Shielded")
     }
@@ -131,7 +134,7 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
     func testKnownZeroCreditsIsShownAsZero() async {
         await makeAvailable(scopeA, credits: 1_000)
         creditsReading = reading(scopeA, credits: 0)
-        XCTAssertEqual(viewModel.cards?.credits, .amount(duffs: 0))
+        XCTAssertEqual(viewModel.cards?.credits, .amount(credits: 0))
     }
 
     private func snapshot(cached: UInt64?, network: UInt64?) -> DWCurrentUserIdentityInfo.Snapshot {
@@ -223,10 +226,63 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
 
     func testABalanceRowShowsEveryDuff() {
         // 300 duffs is 0.000003 DASH: the design system's default of 5 decimals would show it as 0.
-        guard case .balance(let dash, _, _, let digits) = IdentityBalanceCardsView.accessory(for: .amount(duffs: 300))
+        guard case .balance(let dash, _, _, let digits) = IdentityBalanceCardsView.accessory(for: .amount(credits: 300_000))
         else { return XCTFail("an amount is a balance accessory") }
         XCTAssertEqual(dash, 300)
         XCTAssertEqual(digits, 8)
+    }
+
+    func testABalanceBelowOneDuffIsWrittenOutNotZero() {
+        guard case .text(let text) = IdentityBalanceCardsView.accessory(for: .amount(credits: 999))
+        else { return XCTFail("a part of a duff is written out at credit precision") }
+        XCTAssertEqual(text, PlatformCreditsFormatter.dashString(999))
+        XCTAssertNotEqual(text, PlatformCreditsFormatter.dashString(0))
+    }
+
+    func testABalanceWithAPartOfADuffKeepsIt() async {
+        await makeAvailable(scopeA, credits: 1_234_567)
+        creditsReading = reading(scopeA, credits: 999)
+        XCTAssertEqual(viewModel.cards,
+                       IdentityBalanceCardsState(credits: .amount(credits: 999), shielded: .amount(credits: 1_234_567)))
+        guard case .text = IdentityBalanceCardsView.accessory(for: .amount(credits: 1_234_567))
+        else { return XCTFail("1234.567 duffs is not drawn as 1234 duffs") }
+    }
+
+    // MARK: Autohide Balance
+
+    func testAutohideHidesBothAmounts() async {
+        await makeAvailable(scopeA, credits: 635_860_000)
+        creditsReading = reading(scopeA, credits: 2_934_567_000)
+        balanceHidden = true
+        XCTAssertEqual(viewModel.cards, IdentityBalanceCardsState(credits: .hidden, shielded: .hidden))
+        guard case .text(let text) = IdentityBalanceCardsView.accessory(for: .hidden)
+        else { return XCTFail("a hidden amount is text") }
+        XCTAssertFalse(text.contains(where: \.isNumber))
+    }
+
+    func testAutohideKeepsStatusesThatHoldNoAmount() {
+        store.setScope(scopeA)
+        creditsReading = nil
+        balanceHidden = true
+        XCTAssertEqual(viewModel.cards, IdentityBalanceCardsState(credits: .unknown, shielded: .syncing))
+    }
+
+    func testTurningAutohideOffShowsTheAmountsAgain() async {
+        await makeAvailable(scopeA, credits: 7_000_000)
+        creditsReading = reading(scopeA, credits: 8_000_000)
+        balanceHidden = true
+        XCTAssertEqual(viewModel.cards, IdentityBalanceCardsState(credits: .hidden, shielded: .hidden))
+        balanceHidden = false
+        XCTAssertEqual(viewModel.cards,
+                       IdentityBalanceCardsState(credits: .amount(credits: 8_000_000), shielded: .amount(credits: 7_000_000)))
+    }
+
+    func testReturningToTheForegroundRedrawsTheCards() {
+        var redraws = 0
+        let cancellable = viewModel.objectWillChange.sink { _ in redraws += 1 }
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        cancellable.cancel()
+        XCTAssertEqual(redraws, 1)
     }
 
     func testTheFirstReadOfAnUnchangedBalanceIsPostedOnce() async {
@@ -277,18 +333,18 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         await makeAvailable(scopeA, credits: 7_000_000)
         creditsReading = reading(scopeA, credits: 8_000_000)
         XCTAssertEqual(viewModel.cards,
-                       IdentityBalanceCardsState(credits: .amount(duffs: 8_000), shielded: .amount(duffs: 7_000)))
+                       IdentityBalanceCardsState(credits: .amount(credits: 8_000_000), shielded: .amount(credits: 7_000_000)))
 
         store.setScope(scopeB)
         // The credits read still answers for the previous identity: not shown for the new one.
         XCTAssertEqual(viewModel.cards, IdentityBalanceCardsState(credits: .unknown, shielded: .syncing))
 
         creditsReading = reading(scopeB, credits: 4_000_000)
-        XCTAssertEqual(viewModel.cards, IdentityBalanceCardsState(credits: .amount(duffs: 4_000), shielded: .syncing))
+        XCTAssertEqual(viewModel.cards, IdentityBalanceCardsState(credits: .amount(credits: 4_000_000), shielded: .syncing))
 
         sdk.readResults = [.success(.scannedThisSession(1_000_000))]
         await store.syncPassFinished()
         XCTAssertEqual(viewModel.cards,
-                       IdentityBalanceCardsState(credits: .amount(duffs: 4_000), shielded: .amount(duffs: 1_000)))
+                       IdentityBalanceCardsState(credits: .amount(credits: 4_000_000), shielded: .amount(credits: 1_000_000)))
     }
 }

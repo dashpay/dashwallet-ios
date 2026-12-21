@@ -10,8 +10,11 @@ struct IdentityCreditsReading: Equatable {
 }
 
 /// One card's value. `.unknown` and `.syncing` carry no amount: an unknown balance is never 0.
+/// `.hidden` is a known amount the user chose not to show (Autohide Balance).
 enum IdentityBalanceCardValue: Equatable {
-    case amount(duffs: UInt64)
+    /// The balance in credits, the SDK's own unit: a balance below one duff is not rounded to 0.
+    case amount(credits: UInt64)
+    case hidden
     case syncing
     case unknown
 
@@ -20,6 +23,9 @@ enum IdentityBalanceCardValue: Equatable {
         switch self {
         case .amount:
             return nil
+        case .hidden:
+            // The concealed amount Send and Home's other balance surfaces show.
+            return "***********"
         case .syncing:
             return String(localized: "Syncing (More identity row)", defaultValue: "Syncing",
                           comment: "More: an identity balance row whose balance is not read yet in this session")
@@ -49,12 +55,21 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
 
     private let store: IdentityShieldedAccountStore
     private let credits: @MainActor () -> IdentityCreditsReading?
+    /// Whether the user's Autohide Balance setting hides balances right now.
+    private let isBalanceHidden: @MainActor () -> Bool
     private var cancellableBag = Set<AnyCancellable>()
 
-    init(store: IdentityShieldedAccountStore, credits: @escaping @MainActor () -> IdentityCreditsReading?) {
+    init(store: IdentityShieldedAccountStore,
+         credits: @escaping @MainActor () -> IdentityCreditsReading?,
+         isBalanceHidden: @escaping @MainActor () -> Bool = { DWGlobalOptions.sharedInstance().balanceHidden }) {
         self.store = store
         self.credits = credits
+        self.isBalanceHidden = isBalanceHidden
         store.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellableBag)
+        // The setting can change while the app was away; More reads it again when it appears too.
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellableBag)
     }
@@ -70,15 +85,28 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
         case .unknown:
             shielded = .unknown
         case .available(let amount):
-            shielded = .amount(duffs: ShieldedActivityItem.duffs(fromCredits: amount))
+            shielded = .amount(credits: amount)
         }
-        return IdentityBalanceCardsState(credits: creditsValue(), shielded: shielded)
+        let hidden = isBalanceHidden()
+        return IdentityBalanceCardsState(credits: Self.concealed(creditsValue(), if: hidden),
+                                         shielded: Self.concealed(shielded, if: hidden))
+    }
+
+    /// Autohide Balance hides an amount; a status (Syncing, Unknown) holds no amount and stays.
+    private static func concealed(_ value: IdentityBalanceCardValue, if hidden: Bool) -> IdentityBalanceCardValue {
+        guard hidden else { return value }
+        switch value {
+        case .amount:
+            return .hidden
+        case .hidden, .syncing, .unknown:
+            return value
+        }
     }
 
     /// Only the active identity's own reading counts; any other is unknown.
     private func creditsValue() -> IdentityBalanceCardValue {
         guard let reading = credits(), reading.identityId == store.scope?.identityId else { return .unknown }
-        return .amount(duffs: ShieldedActivityItem.duffs(fromCredits: reading.credits))
+        return .amount(credits: reading.credits)
     }
 
     /// Re-renders after the credits read changed.
@@ -136,11 +164,17 @@ struct IdentityBalanceCardsView: View {
     /// balance as 0.
     static let dashFractionDigits = 8
 
+    /// A whole number of duffs is drawn as a balance; a balance with a part of a duff is written out at
+    /// credit precision, so a positive balance never reads as 0.
     static func accessory(for value: IdentityBalanceCardValue) -> DashUIKit.MenuItemAccessory {
         switch value {
-        case .amount(let duffs):
+        case .amount(let credits):
+            guard credits % PlatformCreditsFormatter.creditsPerDuff == 0 else {
+                return .text(PlatformCreditsFormatter.dashString(credits))
+            }
+            let duffs = credits / PlatformCreditsFormatter.creditsPerDuff
             return .balance(dash: Int64(clamping: duffs), maximumFractionDigits: dashFractionDigits)
-        case .syncing, .unknown:
+        case .hidden, .syncing, .unknown:
             return .text(value.statusText ?? "")
         }
     }
@@ -148,12 +182,22 @@ struct IdentityBalanceCardsView: View {
 
 #if DEBUG
 #Preview("Default") {
-    IdentityBalanceCardsView(cards: .init(credits: .amount(duffs: 2_934_567), shielded: .amount(duffs: 635_860)))
+    IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 2_934_567_000), shielded: .amount(credits: 635_860_000)))
+        .padding(20)
+}
+
+#Preview("Below one duff") {
+    IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 999), shielded: .amount(credits: 1_234_567)))
+        .padding(20)
+}
+
+#Preview("Hidden") {
+    IdentityBalanceCardsView(cards: .init(credits: .hidden, shielded: .syncing))
         .padding(20)
 }
 
 #Preview("Loading") {
-    IdentityBalanceCardsView(cards: .init(credits: .amount(duffs: 2_934_567), shielded: .syncing))
+    IdentityBalanceCardsView(cards: .init(credits: .amount(credits: 2_934_567_000), shielded: .syncing))
         .padding(20)
 }
 
