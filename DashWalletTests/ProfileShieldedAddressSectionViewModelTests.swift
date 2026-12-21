@@ -146,25 +146,73 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .published)
     }
 
-    func testCheckAgainDuringAnAutomaticReadMakesThatReadACheckAgainThatEndsTheMarkOnAnotherState() async {
+    /// An unconfirmed publish whose reopening read (automatic) is running, unanswered.
+    private func unconfirmedWithAnAutomaticReadRunning() async -> ProfileShieldedAddressSectionViewModel {
         storeReader.results = [reading(.none)]
         writer.error = PlatformWalletError.unknown("connection lost")
         let sut = await opened(reading(.none))
         sut.tapPublish()
         await settle()
         XCTAssertEqual(sut.display.kind, .unconfirmed)
-        // A reopening starts the opening's read, not a Check again; the mark keeps Check again on screen.
         sut.onDisappear()
         sut.onAppear()
         await settle()
-        let before = sectionReader.reads.count
         XCTAssertTrue(sut.display.isUsable(.checkAgain))
+        return sut
+    }
+
+    func testCheckAgainDuringAnAutomaticReadGetsOneReadSentAfterTheTapAndOnlyThatOneEndsTheMarkOnAnotherState() async {
+        let sut = await unconfirmedWithAnAutomaticReadRunning()
+        let before = sectionReader.reads.count
+        sut.checkAgain()
+        sut.checkAgain()
         sut.checkAgain()
         await settle()
-        XCTAssertEqual(sectionReader.reads.count, before, "the tap started a second read")
+        XCTAssertEqual(sectionReader.reads.count, before, "a tap started a read beside the running one")
+        // The automatic read's answer was sent before the tap: it never ends the mark on another state.
         sectionReader.answer(reading(.none))
         await settle()
-        XCTAssertEqual(sut.display.kind, .notPublished, "the user's Check again left the mark on another state")
+        XCTAssertEqual(sut.display.kind, .unconfirmed)
+        XCTAssertEqual(sectionReader.reads.count, before + 1, "the taps did not get exactly one read of their own")
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+    }
+
+    func testAQueuedCheckAgainNeedsNoReadOnceTheAutomaticReadShowsTheTarget() async {
+        let sut = await unconfirmedWithAnAutomaticReadRunning()
+        let before = sectionReader.reads.count
+        sut.checkAgain()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sectionReader.reads.count, before)
+    }
+
+    func testClosingDropsAQueuedCheckAgain() async {
+        let sut = await unconfirmedWithAnAutomaticReadRunning()
+        let before = sectionReader.reads.count
+        sut.checkAgain()
+        sut.onDisappear()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, before)
+        XCTAssertEqual(store.state(for: scope()), .unconfirmed(target: .own))
+    }
+
+    func testAScopeChangeDropsAQueuedCheckAgainAndItsAnswer() async {
+        let sut = await unconfirmedWithAnAutomaticReadRunning()
+        sut.checkAgain()
+        store.setScope(scope(identity: 6))
+        await settle()
+        let before = sectionReader.reads.count
+        // The older read's answer arrives first: dropped, and the queued tap with it.
+        sectionReader.answer(reading(.none))
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, before)
+        XCTAssertEqual(sut.display.kind, .notPublished)
     }
 
     func testCheckAgainReadsAnew() async {
@@ -785,6 +833,40 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sectionReader.reads.count, 2)
     }
 
+    func testDecideFollowsTheReadLifecycleMatrix() {
+        typealias Section = ProfileShieldedAddressSectionViewModel
+        let auto = Section.ReadPhase.reading(kind: .automatic, queuedTap: false)
+        let check = Section.ReadPhase.reading(kind: .checkAgain, queuedTap: false)
+        func decide(_ cause: Section.ReadCause, _ phase: Section.ReadPhase, _ budget: Section.SaveWaitBudget,
+                    saves: Bool = true, idle: Bool = true) -> Section.ReadDecision {
+            Section.decide(cause, phase: phase, budget: budget, saveHolds: saves, storeIdle: idle)
+        }
+        // Taps: a read of their own after any wait; queued on an automatic read; ignored on a Check again read.
+        XCTAssertEqual(decide(.checkAgain, .idle, .left(10)), .read(.checkAgain))
+        XCTAssertEqual(decide(.checkAgain, .waiting(id: 1), .left(10)), .read(.checkAgain))
+        XCTAssertEqual(decide(.checkAgain, auto, .spent), .queueTap)
+        XCTAssertEqual(decide(.checkAgain, check, .spent), .ignore)
+        // Automatic causes wait only with the store idle, a save holding the scope and budget left.
+        for cause in [Section.ReadCause.opening, .scopeChanged, .tick, .stale, .executionEnd] {
+            XCTAssertEqual(decide(cause, .idle, .unset), .wait(ProfileShieldedAddressReader.timeLimit), "\(cause)")
+            XCTAssertEqual(decide(cause, .idle, .left(7)), .wait(7), "\(cause)")
+            XCTAssertEqual(decide(cause, .idle, .spent), .read(.automatic), "\(cause)")
+            XCTAssertEqual(decide(cause, .idle, .left(7), saves: false), .read(.automatic), "\(cause)")
+            XCTAssertEqual(decide(cause, .idle, .left(7), idle: false), .read(.automatic), "\(cause)")
+        }
+        // A restart replaces what runs; the other automatic causes leave a wait or a read alone.
+        for phase in [Section.ReadPhase.waiting(id: 1), auto, check] {
+            XCTAssertEqual(decide(.scopeChanged, phase, .spent), .read(.automatic))
+            for cause in [Section.ReadCause.tick, .stale, .executionEnd] {
+                XCTAssertEqual(decide(cause, phase, .spent), .ignore, "\(cause) \(phase)")
+            }
+        }
+        // A save's end reads only for a live wait.
+        XCTAssertEqual(decide(.saveEnded, .waiting(id: 1), .left(3), saves: false), .read(.automatic))
+        XCTAssertEqual(decide(.saveEnded, .idle, .spent, saves: false), .ignore)
+        XCTAssertEqual(decide(.saveEnded, auto, .spent, saves: false), .ignore)
+    }
+
     // AC-13: a wait that times out before Identity Shielded is ready ends as not ready, which ranks above not known.
     func testAWaitThatTimesOutWithoutAScopeSaysNotReady() async {
         saves.send([Data(repeating: 5, count: 32)])
@@ -844,7 +926,8 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(clock.sleeps.last, 30, "a new opening gets its own 30 seconds")
     }
 
-    func testAScopeChangeAfterTheOpeningsLimitEndsAtOnceWithoutWaiting() async {
+    // Owner 2026-12-21: after the opening's spent limit every restart reads at once, as Check again does.
+    func testAScopeChangeAfterTheOpeningsLimitReadsAtOnceWithoutWaiting() async {
         saves.send([Data(repeating: 5, count: 32)])
         let sut = viewModel()
         sut.onAppear()
@@ -856,8 +939,34 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         store.setScope(scope())
         await settle()
         XCTAssertEqual(clock.sleeps, [30], "a new wait started after the opening's limit")
-        XCTAssertEqual(sut.display.kind, .notKnown)
-        XCTAssertTrue(sectionReader.reads.isEmpty, "the section read during the save")
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads, [scope()])
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    /// Another opening's change of the store that leaves it idle: the shown read is stale.
+    private func anotherOpeningChangedTheStore() {
+        store.setUnconfirmed(scope: scope(), target: .own)
+        store.endMark(scope: scope(), read: reading(.own), onCheckAgain: false)
+    }
+
+    func testAStaleReadAfterTheOpeningsLimitReadsAtOnceAndNeverShowsNotKnownWithoutARead() async {
+        let sut = await openedDuringASave()
+        clock.pass(30)
+        await settle()
+        sut.checkAgain()
+        await settle()
+        sectionReader.answer(reading(.own))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .published)
+
+        anotherOpeningChangedTheStore()
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking, "a stale read after the limit did not read at once")
+        XCTAssertEqual(sectionReader.reads.count, 2)
+        XCTAssertEqual(clock.sleeps, [30])
     }
 
     func testABackwardClockNeverStretchesTheWaitBeyondTheLimit() async {
