@@ -290,13 +290,14 @@ final class ContactPaymentCoordinatorTests: XCTestCase {
         XCTAssertTrue(f.coordinator.spendCalled, "the tip is marked as the attempt's SDK spend call")
     }
 
-    /// The gate's mark is the attempt's own: a tip the wallet classes not sent drops it, also when another pending
-    /// payment refused it (AC-15); an unclassified or maybe-sent tip keeps it.
-    func testATipRefusedForAnotherPendingPaymentReleasesItsOwnMark() async throws {
+    /// The one proof decides a tip's hold: a refusal the wallet classes not sent drops it, unless another payment
+    /// caused it (`shieldedTipPending`: that payment may be this same one, owner 2026-12-21); an unclassified or
+    /// maybe-sent tip keeps it.
+    func testATipsHoldIsDecidedByTheOneProof() async throws {
         let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
         let maybeSent = PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)
         let cases: [(PlatformWalletError, Bool)] = [
-            (.shieldedTipPending("pending", payment: notSent), true),
+            (.shieldedTipPending("pending", payment: notSent), false),
             (.shieldedTipPending("pending"), false),
             (.shieldedTipPending("pending", payment: maybeSent), false),
             (.shieldedTipRecipientChanged("changed", payment: notSent), true),

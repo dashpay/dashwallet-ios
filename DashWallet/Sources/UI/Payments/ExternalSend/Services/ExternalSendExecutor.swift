@@ -159,13 +159,13 @@ enum ShieldedSpendWaiting: Equatable {
 
     /// The earlier spends `route`'s plan or sweep is read against. The app's records read Shielded's own account
     /// (account 0); an Identity Shielded source is held by the holds gate instead (`refuseHeldSource`), so a spend
-    /// still pending on Shielded's account does not stop it.
+    /// still pending on Shielded's account does not stop it. Records that cannot be read stay unknown on every route.
     static func of(_ route: SendRoute, _ read: () async -> ShieldedSpendWaiting) async -> ShieldedSpendWaiting {
         switch route.source {
         case .shielded, .core, .platform, .identity:
             return await read()
         case .identityShielded:
-            return .clear
+            return await read() == .unknown ? .unknown : .clear
         }
     }
 }
