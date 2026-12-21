@@ -90,7 +90,7 @@ where they disagree, ADR-0001 wins.
 | [0107](0107-take-pending-from-the-sdks-reserved-spends.md) | Take pending from the SDK's reserved spends | payments | Proposed | |
 | [0108](0108-pair-own-transfer-rows-by-note-commitments-at-read-time.md) | Pair own-transfer rows by note commitments at read time | payments | Proposed | |
 | [0109](0109-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md) | Send Internal Transfer shielded spends through the coordinator with their source account | payments | Proposed | |
-| [0117](0117-read-the-own-profile-with-a-proved-document-query-that-reports-failure.md) | Read the own profile with a proved document query that reports failure | dashpay | Proposed | |
+| [0117](0117-read-the-own-profile-with-a-proved-document-query-that-reports-failure.md) | Read the own profile with a proved document query that reports failure | platform | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.
