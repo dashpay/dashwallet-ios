@@ -982,7 +982,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     @discardableResult
     func decideNoIdentityFromStoredIdentities(trigger: String) -> Bool {
         guard identityShielded.scope == nil, let local = localIdentityCandidates(self),
-              !local.contains(where: { $0.isRegistered && $0.isMain }) else { return false }
+              IdentityShieldedIdentityCandidate.active(in: local) == nil else { return false }
         updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil,
                                     trigger: trigger)
         return true
@@ -990,12 +990,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     /// The stored identities of the host's wallet, only while it is the selected wallet on the host's network.
     private func selectedHostWalletIdentityCandidates() -> [IdentityShieldedIdentityCandidate]? {
-        guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
-              let network = SwiftDashSDKHost.shared.runningNetwork,
-              isSelectedWalletScope(walletId: walletId, network: network),
-              let container = SwiftDashSDKHost.shared.modelContainer else { return nil }
-        return DWCurrentUserIdentityInfo.shared.identityShieldedCandidates(
-            walletId: walletId, network: network, container: container)
+        DWCurrentUserIdentityInfo.shared.hostWalletIdentityShieldedCandidates()
     }
 
     private func beginPlatformBalanceSession(
@@ -1169,6 +1164,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// Shared lifecycle guard: rejects an obsolete wallet/network after an
     /// await. Shielded binding/readiness is checked separately for its own loop.
     private func isSelectedWalletScope(walletId: Data, network: Network) -> Bool {
+        Self.isSelectedWalletScope(walletId: walletId, network: network)
+    }
+
+    /// Whether `walletId` on `network` is the wallet and network the user has selected now.
+    static func isSelectedWalletScope(walletId: Data, network: Network) -> Bool {
         guard WalletEnvironment.network == network else { return false }
         // The registry has a key per network kind, devnet included, so the
         // lookup goes through the shared mapping: reading devnet's wallet id

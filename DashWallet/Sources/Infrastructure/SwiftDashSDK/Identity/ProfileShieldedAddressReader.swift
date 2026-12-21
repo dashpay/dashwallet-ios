@@ -4,7 +4,7 @@
 //
 //  Reads what the active identity's DashPay profile says about its shielded
 //  address, from a proved document query that throws when it fails
-//  (ADR-0001). A failed or unreadable answer is a failed read, never «no
+//  (ADR-0117). A failed or unreadable answer is a failed read, never «no
 //  address».
 //
 
@@ -37,7 +37,7 @@ protocol ProfileShieldedAddressCalls: AnyObject {
     func isOwn(_ address: Data, scope: IdentityShieldedScope) throws -> Bool?
 }
 
-/// Sleeps for the read's time limit; tests bring their own.
+/// Sleeps for the read's time limit; tests bring their own. Only differences of `now` are meaningful.
 @MainActor
 protocol ProfileShieldedAddressClock: AnyObject {
     var now: Date { get }
@@ -47,7 +47,8 @@ protocol ProfileShieldedAddressClock: AnyObject {
 
 @MainActor
 final class SystemProfileShieldedAddressClock: ProfileShieldedAddressClock {
-    var now: Date { Date() }
+    /// A monotonic instant that keeps counting while the device sleeps; a change of the wall clock does not move it.
+    var now: Date { Date(timeIntervalSinceReferenceDate: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9) }
 
     func sleep(seconds: TimeInterval) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -81,7 +82,8 @@ final class ProfileShieldedAddressReader {
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
         let started = clock.now
         DWLogger.log("PROFILE-SHIELDED read started")
-        let outcome = await withinLimit { await self.readUnbounded(scope: scope) }
+        let deadline = started.addingTimeInterval(Self.timeLimit)
+        let outcome = await withinLimit(deadline: deadline) { await self.readUnbounded(scope: scope) }
         let elapsed = String(format: "%.1f", clock.now.timeIntervalSince(started))
         switch outcome {
         case .answered(let result):
@@ -101,24 +103,32 @@ final class ProfileShieldedAddressReader {
         case failed(String)
     }
 
-    /// Resumes once: with the work's outcome, or with `timedOut` when the limit passes first. The SDK call
-    /// cannot be cancelled; a late answer finds its task cancelled, stops at its next step and is dropped.
-    private func withinLimit(_ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
+    /// Resumes once: with the work's outcome when it completes before `deadline`, fixed when the read was asked
+    /// for; with `timedOut` when the deadline passes first or the outcome completes after it, however late the
+    /// timer or the completion got to run; with `cancelled` when the caller is cancelled. The SDK call cannot be
+    /// cancelled; a late answer finds its task cancelled, stops at its next step and is dropped.
+    private func withinLimit(deadline: Date, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
         let gate = OnceGate<Outcome>()
-        return await withCheckedContinuation { continuation in
-            gate.set(continuation)
-            let worker = Task { @MainActor in await work() }
-            let timer = Task { @MainActor [clock] in
-                await clock.sleep(seconds: Self.timeLimit)
-                guard !Task.isCancelled else { return }
-                worker.cancel()
-                gate.resume(.failed("timedOut"))
+        let worker = Task { @MainActor in await work() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                gate.set(continuation)
+                let timer = Task { @MainActor [clock] in
+                    let remaining = deadline.timeIntervalSince(clock.now)
+                    if remaining > 0 { await clock.sleep(seconds: remaining) }
+                    guard !Task.isCancelled else { return }
+                    worker.cancel()
+                    gate.resume(.failed("timedOut"))
+                }
+                Task { @MainActor [clock] in
+                    let outcome = await worker.value
+                    timer.cancel()
+                    gate.resume(clock.now < deadline ? outcome : .failed("timedOut"))
+                }
             }
-            Task { @MainActor in
-                let outcome = await worker.value
-                timer.cancel()
-                gate.resume(outcome)
-            }
+        } onCancel: {
+            worker.cancel()
+            gate.resume(.failed("cancelled"))
         }
     }
 
@@ -202,10 +212,11 @@ final class ProfileShieldedAddressReader {
         }
     }
 
-    /// The profile's fields other than the shielded address, as every DashPay contract version names them.
+    /// The profile's fields other than the shielded address, as every DashPay contract version names them (v4
+    /// adds `postQuantumPlatformPaymentAddress`, a property of its own in the document).
     nonisolated static let otherFieldNames = [
         "displayName", "publicMessage", "avatarUrl", "avatarHash", "avatarFingerprint", "corePaymentAddress",
-        "platformPaymentAddress",
+        "platformPaymentAddress", "postQuantumPlatformPaymentAddress",
     ]
     nonisolated static let shieldedFieldName = "shieldedAddress"
 
@@ -235,8 +246,9 @@ final class ProfileShieldedAddressReader {
             guard let decoded = Data(base64Encoded: text) else { return .failure(.malformedAnswer) }
             bytes = decoded
         case let numbers as [NSNumber]:
-            guard numbers.allSatisfy({ (0...255).contains($0.intValue) }) else { return .failure(.malformedAnswer) }
-            bytes = Data(numbers.map(\.uint8Value))
+            let values = numbers.map(byte(of:))
+            guard values.allSatisfy({ $0 != nil }) else { return .failure(.malformedAnswer) }
+            bytes = Data(values.compactMap { $0 })
         default:
             return .failure(.malformedAnswer)
         }
@@ -246,25 +258,53 @@ final class ProfileShieldedAddressReader {
         return .success(ProfileShieldedAddressDocument(shieldedAddress: address, profileExists: true,
                                                        hasOtherFields: hasOtherFields))
     }
+
+    /// A number of the answer as a byte: only a finite, exactly integral value in 0...255 that is not a boolean.
+    nonisolated static func byte(of number: NSNumber) -> UInt8? {
+        guard CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let value = number.doubleValue
+        guard value.isFinite, value.rounded(.towardZero) == value, (0...255).contains(value) else { return nil }
+        // A large 64-bit integer can round to an in-range double: the exact integer must agree.
+        guard number.int64Value == Int64(value) else { return nil }
+        return UInt8(value)
+    }
 }
 
-/// Resumes a continuation once; a later value is dropped.
+/// Resumes a continuation once; a later value is dropped. A value given before the continuation is set (a caller
+/// cancelled before it suspended) resumes it as soon as it is set.
 private final class OnceGate<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Value, Never>?
+    private var early: Value?
+    private var done = false
 
     func set(_ continuation: CheckedContinuation<Value, Never>) {
         lock.lock()
+        if let value = early {
+            early = nil
+            lock.unlock()
+            continuation.resume(returning: value)
+            return
+        }
         self.continuation = continuation
         lock.unlock()
     }
 
     func resume(_ value: Value) {
         lock.lock()
-        let waiting = continuation
+        guard !done else {
+            lock.unlock()
+            return
+        }
+        done = true
+        guard let waiting = continuation else {
+            early = value
+            lock.unlock()
+            return
+        }
         continuation = nil
         lock.unlock()
-        waiting?.resume(returning: value)
+        waiting.resume(returning: value)
     }
 }
 
