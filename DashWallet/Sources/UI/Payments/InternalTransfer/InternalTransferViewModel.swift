@@ -708,8 +708,6 @@ final class InternalTransferViewModel: ObservableObject {
     private var pairSlotKey: PairPlanKey?
     /// The pair as the last input left it; a change from it resets what no longer applies.
     private var lastPairContext: PairContext?
-    /// Whether the pair was held at the last input.
-    private var lastPairHeld = false
     /// The source balance last read for an identity scope and account: an unread spell that returns the same
     /// balance is the same plan.
     private var pairLastRead: (scope: IdentityShieldedScope, account: UInt32, credits: UInt64)?
@@ -3027,11 +3025,8 @@ final class InternalTransferViewModel: ObservableObject {
         let new = pairContext
         let old = lastPairContext
         lastPairContext = new
-        let wasPairHeld = lastPairHeld
-        lastPairHeld = isPairHeld
-        // A hold of either side: a Max planned before is a plan the hold changes; the amount stays as typed and is
-        // planned again when the hold ends (AC-17).
-        if isPairHeld, !wasPairHeld { isPairMax = false }
+        // A hold of either side keeps a pair Max: nothing is planned while held, and the sweep is asked again when the
+        // hold ends, so Max stays «all that can move» (owner, 2026-12-21).
         if let new, case .read(let credits) = new.source, let scope = new.scope, let account = new.account {
             pairLastRead = (scope, account, credits)
         }
