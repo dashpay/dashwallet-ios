@@ -50,8 +50,9 @@ final class SystemProfileShieldedAddressClock: ProfileShieldedAddressClock {
     /// A monotonic instant that keeps counting while the device sleeps; a change of the wall clock does not move it.
     var now: Date { Date(timeIntervalSinceReferenceDate: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1e9) }
 
+    /// Sleeps on the continuous clock, which counts while the device sleeps, as `now` does.
     func sleep(seconds: TimeInterval) async {
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        try? await Task.sleep(for: .seconds(seconds), clock: .continuous)
     }
 }
 
