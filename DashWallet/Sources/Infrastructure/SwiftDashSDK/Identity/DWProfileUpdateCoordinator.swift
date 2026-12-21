@@ -344,7 +344,8 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
 
         let taken = try reserveEditProfileSave()
         defer { release(taken) }
-        Self.logger.info("🪪 PROFILE-COORD :: identity resolved \(taken.target.identityId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…, awaiting auth")
+        let shortId = taken.target.identityId.prefix(4).map { String(format: "%02x", $0) }.joined()
+        DWLogger.log("PROFILE-COORD identity resolved \(shortId)…, awaiting auth")
 
         // Yield a beat before triggering the PIN/biometric prompt.
         // The caller's typical flow is:
