@@ -1153,9 +1153,11 @@ class CreateUsernameViewModel: ObservableObject {
                         logger.error("CreateUsername: registration refused over the asset-lock input limit")
                         continuation.resume(returning: .needsCoinConsolidation(check))
                     } else {
+                        let paidFromShielded = DWIdentityRegistrationCoordinator.shared.currentFundingSource == .shielded
                         continuation.resume(
                             returning: .failure(
-                                Self.registrationFailureMessage(error, username: submittedUsername)))
+                                Self.registrationFailureMessage(
+                                    error, username: submittedUsername, paidFromShielded: paidFromShielded)))
                     }
                 }
             }
@@ -1186,7 +1188,9 @@ class CreateUsernameViewModel: ObservableObject {
              .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress, .shieldedCreateUnconfirmed,
              .platformWriteUnconfirmed, .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
              .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
-             .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed:
+             .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed,
+             .shieldedRegistrationCharged, .shieldedRegistrationNotClassified, .usernameAvailabilityUnknown,
+             .contestFundUnavailable:
             return nil
         }
     }
@@ -1242,13 +1246,14 @@ class CreateUsernameViewModel: ObservableObject {
     /// Human wording for a failed registration — the shared mapping
     /// (`UsernameRegistrationFailureWording`) the Home / More row reports with
     /// too. The log gets the error's summary, never its text.
-    private static func registrationFailureMessage(
+    static func registrationFailureMessage(
         _ error: Error,
-        username: String
+        username: String,
+        paidFromShielded: Bool = false
     ) -> String {
-        let raw = error.localizedDescription
         logger.error("CreateUsername: registration failed: \(error)")
-        return UsernameRegistrationFailureWording.message(forRaw: raw, username: username)
+        return UsernameRegistrationFailureWording.message(
+            for: error, username: username, paidFromShielded: paidFromShielded)
     }
 
     private func registrationOutcome(for username: String) -> UsernameRegistrationOutcome {

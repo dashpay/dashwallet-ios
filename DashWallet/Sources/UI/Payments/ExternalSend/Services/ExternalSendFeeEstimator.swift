@@ -209,9 +209,11 @@ struct LiveSendFeeSources: SendFeeSourcing {
     }
 
     /// A refused amount has no fee (the SDK reports 0), so it is no answer.
+    /// The fee Confirm shows for this withdrawal (`ExternalSendExecutor`'s preflight): the transition fee and the Core
+    /// fee the coordinator's withdrawal carries on top (`WithdrawalCoreFee`, develop's #1606).
     func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64 {
-        let preflight = try await PlatformAddressSyncCoordinator.shared.preflightWithdrawal(amountCredits: amountCredits)
-        guard preflight.canWithdraw else { throw Unavailable() }
-        return preflight.estimatedFee
+        let check = try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
+        guard check.canWithdraw else { throw Unavailable() }
+        return check.estimatedFeeCredits
     }
 }

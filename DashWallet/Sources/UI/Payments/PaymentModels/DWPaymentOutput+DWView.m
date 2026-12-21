@@ -197,13 +197,19 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)generalInfoString {
     BOOL hasInfo = NO;
     NSString *info = @"";
+    if (self.notice.length > 0) {
+        // The app's own words (a repriced request: nothing was sent), so they come first and
+        // never under the issuer's "Unverified note" label.
+        info = self.notice;
+        hasInfo = YES;
+    }
     DWBIP70ConfirmationBox *request = [self merchantRequest];
     // A fetched request's note and its several addresses follow the rules every confirm screen
     // of a fetched request shares (BIP70InteractivePolicy).
     NSString *note = request ? [DWBIP70ConfirmationBox noteForMemo:self.memo isSecure:self.isSecure]
                              : (self.memo.length > 0 ? self.memo.spellingOutUnicodeNames : nil);
     if (note.length > 0) {
-        info = note;
+        info = info.length > 0 ? [NSString stringWithFormat:@"%@\n%@", info, note] : note;
         hasInfo = YES;
     }
 

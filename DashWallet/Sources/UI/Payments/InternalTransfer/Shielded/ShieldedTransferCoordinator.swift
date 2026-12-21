@@ -297,11 +297,31 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// read the error itself here rather than matching localized strings.
     /// Cleared when a transfer starts and on `reset()`.
     private(set) var lastFailure: Error?
+    /// Whether `lastFailure` proves this payment sent nothing
+    /// (`failureProvesNothingSent`). False while there is no failure.
+    private(set) var lastFailureSentNothing = false
+    /// Whether the payment may be sent again after `lastFailure`
+    /// (`failureAllowsSendingAgain`). False while there is no failure.
+    private(set) var lastFailureMaySendAgain = false
+    /// Set just before this attempt's SDK spend call (`beginLockCall` on the
+    /// asset-lock routes); cleared when an attempt begins.
+    private var spendCalled = false
+    /// Set while an asset lock built for this payment holds its coins: from
+    /// the start of a resume, and once a fresh build reported its lock.
+    /// Cleared when an attempt begins.
+    private var lockHeld = false
 
     /// The lock to re-check after combining coins when the current failure is
     /// the asset-lock input limit (`CoreCoinConsolidationSheet`); nil otherwise.
     var inputLimitCheck: AssetLockInputLimit.Check? {
         lastFailure.flatMap(AssetLockInputLimit.check(for:))
+    }
+
+    /// The miner fee the SDK reported when the current failure refused a lock
+    /// over its confirmed fee ceiling; nil otherwise.
+    var raisedAssetLockFeeDuffs: UInt64? {
+        guard case CoordinatorError.assetLockFeeRose(let feeDuffs)? = lastFailure else { return nil }
+        return feeDuffs
     }
 
     /// The input check for a Core → Shielded lock of `lockValueDuffs`.
@@ -396,9 +416,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
     private(set) var reachedLocking = false
 
     /// The one step every asset-lock call takes right before its SDK lock call (the Max drain, the Core to Shielded
-    /// and the Core to Platform lock): from here on a failure may have built a lock.
+    /// and the Core to Platform lock): from here on a failure may have built a lock (`reachedLocking`), and it proves
+    /// nothing sent only by the class Rust gave it (`spendCalled`, `failureProvesNothingSent`).
     func beginLockCall() {
         reachedLocking = true
+        spendCalled = true
         phase = .locking
     }
 
@@ -454,6 +476,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// The SDK's Platform-to-shielded capacity preflight threw before the
         /// proof was built: nothing was authorized or sent.
         case platformShieldPreflightFailed(Error)
+        /// The asset lock's build would pay a higher miner fee than the one
+        /// confirmed. Nothing was sent; the next confirmation shows this fee.
+        case assetLockFeeRose(feeDuffs: UInt64)
         case transferFailed(Error)
 
         var errorDescription: String? {
@@ -540,8 +565,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     comment: "InternalTransfer recovery: resume recipient differs from the recorded one")
             case .drainBalanceChanged:
                 return String(
-                    localized: "Your Transparent balance changed after you reviewed this transfer. Go back and tap Max again.",
+                    localized: "Your Core balance changed after you reviewed this transfer. Go back and tap Max again.",
                     comment: "Send: external Max drain, balance grew before confirm")
+            case .assetLockFeeRose(let feeDuffs):
+                let fee = feeDuffs.formattedDashAmountWithoutCurrencySymbol
+                return String(
+                    localized: "The network fee for this transfer is now \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
+                    comment: "Core-funded transfer: the asset lock's miner fee rose above the confirmed one")
             case .drainPreviewUnreadable(let underlying), .platformShieldPreflightFailed(let underlying),
                  .transferFailed(let underlying):
                 return underlying.localizedDescription
@@ -619,7 +649,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         ceilingCredits(of: sweepAvailability(feeKind: feeKind), feeKind: feeKind)
     }
 
-    /// The one-transition ceiling a sweep answer gives: the plan's payout, which
+    /// The one-transition ceiling a sweep answer gives, in what the recipient
+    /// receives (`recipientCredits(ofSpend:feeKind:)`): the plan's payout, which
     /// is by construction the best `ShieldedActionBudget` notes can do, never
     /// above `maximumSpendCredits`; 0 for a pool whose notes cannot pay their
     /// fee (no typed amount is fundable); nil while the notes cannot establish
@@ -630,7 +661,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> UInt64? {
         switch availability {
-        case .ready(let plan): return min(plan.amountCredits, maximumSpendCredits(feeKind: feeKind) ?? .max)
+        case .ready(let plan):
+            return min(recipientCredits(ofSpend: plan.amountCredits, feeKind: feeKind),
+                       maximumSpendCredits(feeKind: feeKind) ?? .max)
         case .insufficientForFee: return 0
         case .waitingForConfirmation, .unavailable: return nil
         }
@@ -658,8 +691,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendRange(feeKind: feeKind)?.upperBound
     }
 
-    /// Why `credits` cannot go in one Shielded spend of `feeKind` whatever the
-    /// notes: on a withdrawal to Core, outside Platform's withdrawal range
+    /// What the recipient of a spend of `amountCredits` from the pool
+    /// receives: a withdrawal pays the Core fee out of the amount
+    /// (`WithdrawalCoreFee`); every other kind delivers the amount.
+    nonisolated static func recipientCredits(
+        ofSpend amountCredits: UInt64,
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> UInt64 {
+        switch feeKind {
+        case .withdrawal:
+            return WithdrawalCoreFee.recipientCredits(fromGrossCredits: amountCredits)
+        case .transfer, .unshield, .shieldFromIdentity, .identityTopUpFromPool, .tokenPurchaseFromPool:
+            return amountCredits
+        }
+    }
+
+    /// Why `credits` (what the recipient receives) cannot go in one Shielded spend of `feeKind` whatever the
+    /// notes: on a withdrawal to Core, outside Platform's withdrawal range in recipient terms
     /// (`IdentityWithdrawViewModel.withdrawalCreditsRange`, below its minimum or
     /// above `maximumSpendCredits`); nil within it, for a kind with no range, or
     /// with no Shielded kind (the old screens pass nil for a route that spends
@@ -686,7 +734,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return true
     }
 
-    /// Fails closed when a non-sweep amount is outside the withdrawal range or
+    /// Fails closed when a non-sweep amount (what the recipient receives) is outside the withdrawal range or
     /// needs more notes than one transition can carry. The amount screens check this too, but the guard
     /// belongs here as well: it is the last point before authorization and
     /// proof generation, and it covers callers that never ran that check.
@@ -709,6 +757,20 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// The Core fee rate, in duffs per byte, of a shielded withdrawal the external send plans with the SDK: its plan
     /// is made at this rate and the withdrawal runs at the same one. 1 is the SDK's default rate.
     nonisolated static let withdrawalCoreFeePerByte: UInt32 = 1
+
+    /// What a spend of `feeKind` carries for its recipient to receive `recipientCredits`: a withdrawal adds the Core
+    /// fee (`WithdrawalCoreFee`); every other kind carries the amount. The inverse of `recipientCredits(ofSpend:)`.
+    nonisolated static func spendCredits(
+        forRecipientCredits recipientCredits: UInt64,
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> UInt64 {
+        switch feeKind {
+        case .withdrawal:
+            return WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits)
+        case .transfer, .unshield, .shieldFromIdentity, .identityTopUpFromPool, .tokenPurchaseFromPool:
+            return recipientCredits
+        }
+    }
 
     /// The credits a Shielded spend submits. With an SDK plan the SDK checks the plan against the notes when it
     /// spends, so the planned amount is submitted as is. A sweep (a Max) goes only while it is still the whole sweep
@@ -784,20 +846,22 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// The credits a Shielded spend submits: on a sweep, the plan re-priced against the notes as they stand now,
-    /// which must still pay `amountCredits` within the withdrawal range; otherwise `amountCredits` within the
-    /// one-transition ceiling. nil after the failure is reported, before authorization.
+    /// The credits a Shielded spend submits, `amountCredits` being what the recipient receives: on a sweep, the plan
+    /// re-priced against the notes as they stand now, whose recipient must still receive `amountCredits` within the
+    /// withdrawal range; otherwise `amountCredits` within the one-transition ceiling, carried with a withdrawal's Core
+    /// fee (`spendCredits(forRecipientCredits:feeKind:)`). nil after the failure is reported, before authorization.
     private func submittableAmount(
         _ amountCredits: UInt64,
         sweepAll: Bool,
         feeKind: PlatformWalletManager.ShieldedFeeKind
     ) -> UInt64? {
         guard sweepAll else {
-            return rejectIfAboveSpendCeiling(amountCredits, feeKind: feeKind) ? nil : amountCredits
+            return rejectIfAboveSpendCeiling(amountCredits, feeKind: feeKind)
+                ? nil : Self.spendCredits(forRecipientCredits: amountCredits, feeKind: feeKind)
         }
         switch Self.sweepAvailability(feeKind: feeKind) {
-        case .ready(let plan) where plan.amountCredits == amountCredits:
-            return rejectIfOutsideWithdrawalRange(plan.amountCredits, feeKind: feeKind) ? nil : plan.amountCredits
+        case .ready(let plan) where Self.recipientCredits(ofSpend: plan.amountCredits, feeKind: feeKind) == amountCredits:
+            return rejectIfOutsideWithdrawalRange(amountCredits, feeKind: feeKind) ? nil : plan.amountCredits
         case .waitingForConfirmation(let credits):
             handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
             return nil
@@ -888,7 +952,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         beginLockCall()
         let result = await env.manager.shieldedFundFromWalletDrain(
             walletId: env.walletId, operationId: operation.id,
-            recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient))
+            recipientRaw43: Self.drainRecipientRaw43(operation.recipient, ownAddress: env.shieldedRecipient),
+            minimumLockDuffs: confirmation.estimatedLockDuffs)
         if let outpoint = result.outpoint {
             lastAssetLockOutPoint = .init(txidWire: outpoint.txidWire, vout: outpoint.vout)
         }
@@ -910,7 +975,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         switch result.drainVerdict {
         case .notSent:
-            handleFailure(Self.drainNotSentFailure(result.error))
+            // The drain's own verdict proves nothing was sent, unless the wallet classes its error as a payment that
+            // may have left (a resumed lock): that one keeps its class.
+            let delivery = result.error.flatMap { (AssetLockInputLimit.innermost($0) as? PlatformWalletError)?.delivery }
+            let classedSent = delivery.map { $0 != .notSent } ?? false
+            handleFailure(
+                Self.drainNotSentFailure(result.error), sentNothing: !classedSent,
+                maySendAgain: result.error.map(Self.sdkAllowsRunningAgain) ?? true)
             return
         case .pending:
             phase = .submittedUnconfirmed
@@ -933,8 +1004,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// Amount the shielded recipient receives, coin-selected from the
         /// BIP44 spendable balance — the historical route behind the internal
         /// transfer and Send. The coordinator locks this plus the Type-18
-        /// pool fee on top.
-        case bip44(recipientAmountDuffs: UInt64)
+        /// pool fee on top. `maxFeeDuffs` is the lock's miner fee the user
+        /// confirmed: the SDK refuses a build that pays more, and `nil` fails
+        /// closed.
+        case bip44(recipientAmountDuffs: UInt64, maxFeeDuffs: UInt64?)
         /// Whole-balance drain of the CoinJoin account: every mixed-coin
         /// UTXO funds the lock directly (lock value = Σ inputs − L1 fee,
         /// computed SDK-side) — the post-migration "move mixed coins to
@@ -982,9 +1055,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// 43-byte payload. The recipient receives exactly `recipientAmountDuffs`:
     /// the coordinator inflates the lock by the Type-18 pool fee, which the
     /// SDK then subtracts back out (`shield_amount = lock − pool_fee`).
-    func performAssetLock(recipientAmountDuffs: UInt64, recipientRaw43 recipientOverride: Data? = nil) async {
+    func performAssetLock(
+        recipientAmountDuffs: UInt64, recipientRaw43 recipientOverride: Data? = nil, maxFeeDuffs: UInt64?
+    ) async {
         await performAssetLock(
-            funding: .bip44(recipientAmountDuffs: recipientAmountDuffs),
+            funding: .bip44(recipientAmountDuffs: recipientAmountDuffs, maxFeeDuffs: maxFeeDuffs),
             recipientRaw43: recipientOverride)
     }
 
@@ -1011,8 +1086,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // CoinJoin drain's lock value is computed SDK-side, which preflights
         // it against the pool fee before broadcasting.
         let bip44LockValueDuffs: UInt64?
-        if case .bip44(let recipientAmountDuffs) = funding {
+        let bip44MaxFeeDuffs: UInt64?
+        if case .bip44(let recipientAmountDuffs, let maxFeeDuffs) = funding {
             guard recipientAmountDuffs > 0,
+                  maxFeeDuffs != nil,
                   let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
                   let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
                       forAmountDuffs: recipientAmountDuffs,
@@ -1022,9 +1099,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return
             }
             bip44LockValueDuffs = lockDuffs
+            bip44MaxFeeDuffs = maxFeeDuffs
             Self.logger.info("🛡️ SHIELD-TX :: fee-on-top lock recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockDuffs, privacy: .private)")
         } else {
             bip44LockValueDuffs = nil
+            bip44MaxFeeDuffs = nil
         }
 
         let env: Environment
@@ -1086,7 +1165,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
                         fundingAccountIndex: 0,
                         amountDuffs: lockValueDuffs,
                         recipients: [recipient],
-                        onAssetLockBuilt: onAssetLockBuilt)
+                        onAssetLockBuilt: onAssetLockBuilt,
+                        maxFeeDuffs: bip44MaxFeeDuffs)
                 }
             case .coinJoinDrain:
                 try await env.manager.shieldedFundFromCoinJoinDrain(
@@ -1098,6 +1178,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // Records the built lock's outpoint, so "Try again" RESUMES the
             // lock instead of building a second one.
             finishNewAssetLock(newLock, armingRetryAfter: error)
+            if let lockDuffs = bip44LockValueDuffs, handleFeeAboveCeiling(error, lockDuffs: lockDuffs) { return }
             handleSpendError(error, manager: env.manager)
             return
         }
@@ -1529,6 +1610,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     func finishNewAssetLock(_ capture: NewAssetLockCapture, armingRetryAfter failure: Error? = nil) {
         stopAssetLockPolling()
         guard let key = capture.withLock({ $0 }) else { return }
+        // A built lock holds the payment's coins unless its broadcast was
+        // definitely rejected, which removes it again.
+        if failure.map(Self.keepsLockForRetry) ?? true { lockHeld = true }
         // A fresh build starts from `beginTransfer()`, which claims nothing,
         // and the terminal phase clears `inFlightOutPoint`, so another claim
         // here means the coordinator was reused while a funding call ran.
@@ -1620,6 +1704,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         let signer = KeychainSigner(
             modelContainer: env.modelContainer,
@@ -1644,8 +1729,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } catch {
             if Self.isShieldCapacityRefusal(error) {
-                handleFailure(CoordinatorError.platformShieldCapacityChanged(
-                    maxShieldableCredits: nil))
+                handleFailure(
+                    CoordinatorError.platformShieldCapacityChanged(maxShieldableCredits: nil),
+                    sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled),
+                    maySendAgain: Self.sdkAllowsRunningAgain(error))
                 // The rejection came from live Platform state while the
                 // preflight reads cache, so another immediate preflight would
                 // only repeat the stale maximum. Refresh the address cache and
@@ -1672,6 +1759,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// async call with no intermediate signals — `.proving` covers it until it
     /// returns. `amount` is in credits (1e11 / DASH), same scale as
     /// `shieldedShield`. No signer required.
+    ///
+    /// `amountCredits` is what the Core address receives: the spend carries
+    /// it plus the Core fee (`WithdrawalCoreFee`), which the withdrawal pays
+    /// out of what it carries. A sweep's `amountCredits` is the plan's
+    /// payout less that fee.
     ///
     /// `toCoreAddress` nil = the wallet's own receive address (the internal
     /// transfer); an external Send passes the recipient's address. The
@@ -1730,6 +1822,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         do {
             if let plan {
@@ -1838,6 +1931,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         do {
             if let plan {
@@ -1963,7 +2057,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `recipientAmountDuffs`. This coordinator executes the frozen value
     /// verbatim and never recomputes it, so the Total the user confirmed is
     /// exactly the lock executed.
-    func performFundPlatform(recipientAmountDuffs: UInt64, lockValueDuffs: UInt64?) async {
+    func performFundPlatform(recipientAmountDuffs: UInt64, lockValueDuffs: UInt64?, maxFeeDuffs: UInt64?) async {
         guard beginTransfer() else { return }
         lastAssetLockOutPoint = nil
 
@@ -1973,7 +2067,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // processing cost).
         guard recipientAmountDuffs > 0,
               let lockValueDuffs,
-              lockValueDuffs > recipientAmountDuffs
+              lockValueDuffs > recipientAmountDuffs,
+              let maxFeeDuffs
         else {
             handleFailure(CoordinatorError.addressFundingFeeUnavailable)
             return
@@ -2031,10 +2126,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 try await PlatformAddressSyncCoordinator.shared.fundFromCore(
                     recipientAmountDuffs: recipientAmountDuffs,
                     lockValueDuffs: lockValueDuffs,
+                    maxFeeDuffs: maxFeeDuffs,
                     onAssetLockBuilt: onAssetLockBuilt)
             }
         } catch {
             finishNewAssetLock(newLock)
+            // No outpoint is recorded for a fresh Core → Platform lock, but a
+            // definitely rejected broadcast removed it: nothing holds the coins.
+            if !Self.keepsLockForRetry(after: error) { lockHeld = false }
+            if handleFeeAboveCeiling(error, lockDuffs: lockValueDuffs) { return }
             handlePlatformSpendError(error)
             return
         }
@@ -2149,8 +2249,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Route 6: Platform address credits → Core L1 payout
     /// (`AddressCreditWithdrawalTransition`). Stages: `.signing →
     /// .broadcasting → .success` — a single opaque call, no proof and no
-    /// asset lock. Pays out exactly `amountCredits`; the SDK chooses the
-    /// paying addresses and reserves the fee. The L1 payout arrives
+    /// asset lock. `amountCredits` is what the Core address receives: the
+    /// withdrawal carries it plus the Core fee (`WithdrawalCoreFee`), which
+    /// it pays out of what it carries; the SDK chooses the paying addresses
+    /// and reserves the transition fee on top. The L1 payout arrives
     /// asynchronously once the chain processes the withdrawal; it shows as a
     /// regular incoming transaction.
     ///
@@ -2192,10 +2294,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .broadcasting
+        spendCalled = true
 
         do {
             try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
-                amountCredits: amountCredits,
+                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
                 address: coreAddress,
                 destinationOwner: destinationOwner)
         } catch {
@@ -2250,6 +2353,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         do {
             if let plan {
@@ -2296,6 +2400,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .broadcasting
+        spendCalled = true
 
         do {
             try await PlatformSendExecutor.shared.transfer(
@@ -2375,6 +2480,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastAssetLockOutPoint = nil
         lastAssetLockContext = nil
         lastFailure = nil
+        lastFailureSentNothing = false
+        lastFailureMaySendAgain = false
+        spendCalled = false
+        lockHeld = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .idle
@@ -2462,6 +2571,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return false
         }
         lastFailure = nil
+        lastFailureSentNothing = false
+        lastFailureMaySendAgain = false
+        spendCalled = false
+        lockHeld = false
         reachedLocking = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
@@ -2488,6 +2601,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // A running or finished attempt keeps its claim; the phase gate
         // refuses (and logs) this tap.
         guard phase == .idle else { return beginTransfer() }
+        // The lock was built by an earlier attempt and holds this payment's
+        // coins, so no failure of the resume proves that nothing was sent.
+        spendCalled = true
+        lockHeld = true
         reachedLocking = false
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
         switch ShieldedAssetLocksInFlight.shared.admitResume(outPoint, drainOperation: drainOperation) {
@@ -2511,6 +2628,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         // Idle was checked above with no suspension since, so this admits.
         _ = beginTransfer()
+        spendCalled = true
+        lockHeld = true
         inFlightOutPoint = outPoint
         return true
     }
@@ -2584,10 +2703,64 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    private func handleFailure(_ error: Error) {
+    /// `sentNothing` and `maySendAgain` override the proof only where the
+    /// failure replaced the SDK's own error, which carried its class.
+    private func handleFailure(_ error: Error, sentNothing: Bool? = nil, maySendAgain: Bool? = nil) {
         Self.logger.error("🛡️ SHIELD-TX :: failure \(error)")
         lastFailure = error
-        phase = .failed(Self.failureMessage(for: error))
+        lastFailureSentNothing = Self.failureProvesNothingSent(
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)
+        lastFailureMaySendAgain = Self.failureAllowsSendingAgain(
+            error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing, retryable: maySendAgain)
+        DWLogger.log("Shielded transfer: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
+            + "spend called: \(spendCalled), lock held: \(lockHeld), "
+            + "sent nothing: \(lastFailureSentNothing), may send again: \(lastFailureMaySendAgain)")
+        phase = .failed(Self.failureMessage(for: error, sentNothing: lastFailureSentNothing))
+    }
+
+    /// Whether a failure proves this payment sent nothing. Never while an
+    /// asset lock built for it holds its coins: Rust's `.notSent` is about
+    /// one call, and the lock may still pay. Otherwise `proven`, the route's
+    /// own proof where its failure replaced the SDK's error, or
+    /// `SpendFailureProof`. A Platform-address helper's own refusal
+    /// (`PlatformAddressSyncCoordinator.SendError`) proves it where its case
+    /// says it is thrown before the SDK call.
+    nonisolated static func failureProvesNothingSent(
+        _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?
+    ) -> Bool {
+        guard !lockHeld else { return false }
+        if let proven { return proven }
+        if let refusal = AssetLockInputLimit.innermost(error) as? PlatformAddressSyncCoordinator.SendError {
+            return refusal.isRaisedBeforeItsSDKCall
+        }
+        return SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+    }
+
+    /// Whether the payment may be sent again: only after a failure that
+    /// proves nothing was sent, and after the spend call only where Rust
+    /// allows running it again (`sdkAllowsRunningAgain`). `retryable` is the
+    /// route's answer where its failure replaced the SDK's error.
+    nonisolated static func failureAllowsSendingAgain(
+        _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?, retryable: Bool?
+    ) -> Bool {
+        guard failureProvesNothingSent(error, spendCalled: spendCalled, lockHeld: lockHeld, proven: proven)
+        else { return false }
+        if let retryable { return retryable }
+        return !spendCalled || sdkAllowsRunningAgain(error)
+    }
+
+    /// Whether Rust allows running the failed call again (`isRetryable`).
+    /// A Platform-address helper's refusal allows it where it came before
+    /// the SDK call.
+    nonisolated static func sdkAllowsRunningAgain(_ error: Error) -> Bool {
+        switch AssetLockInputLimit.innermost(error) {
+        case let refusal as PlatformWalletError:
+            return refusal.isRetryable
+        case let refusal as PlatformAddressSyncCoordinator.SendError:
+            return refusal.isRaisedBeforeItsSDKCall
+        default:
+            return false
+        }
     }
 
     /// Whether `error` refused a resume's recipient: the app's own check or
@@ -2603,10 +2776,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
     /// The text a `.failed` phase shows for `error`. The SDK's own text for a
     /// recipient mismatch names both Orchard addresses, so the app's message
-    /// replaces it wherever it surfaces.
-    static func failureMessage(for error: Error) -> String {
+    /// replaces it wherever it surfaces. The input limit's advice to combine
+    /// coins and try again needs `sentNothing`: a resumed lock over the cap
+    /// may have paid, and every screen reads this text.
+    static func failureMessage(for error: Error, sentNothing: Bool) -> String {
         if AssetLockInputLimit.isTooManyInputs(error) {
-            return AssetLockInputLimit.message
+            return sentNothing ? AssetLockInputLimit.message : PossibleSendText.message
         }
         if isRecipientMismatch(error) {
             return CoordinatorError.resumeRecipientMismatch.localizedDescription
@@ -2631,6 +2806,22 @@ final class ShieldedTransferCoordinator: ObservableObject {
         } else {
             handlePlatformSpendError(error)
         }
+    }
+
+    /// The SDK refused the lock because its build would pay a higher miner
+    /// fee than the confirmed one. Nothing was sent: keeps the reported fee
+    /// for the next confirmation and fails with it. False for any other error.
+    private func handleFeeAboveCeiling(_ error: Error, lockDuffs: UInt64) -> Bool {
+        guard let feeDuffs = AssetLockFeeQuote.refusedFeeDuffs(error) else { return false }
+        Self.logger.error("🛡️ SHIELD-TX :: asset lock refused — its fee is above the confirmed one")
+        AssetLockFeeQuote.recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs)
+        // Running the same call again would be refused the same way; sending
+        // again is a new confirmation at the reported fee.
+        let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+        handleFailure(
+            CoordinatorError.assetLockFeeRose(feeDuffs: feeDuffs),
+            sentNothing: sentNothing, maySendAgain: sentNothing)
+        return true
     }
 
     /// An ambiguous broadcast cannot prove the dispatch did not execute.

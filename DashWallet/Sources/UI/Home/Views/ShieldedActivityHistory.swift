@@ -206,7 +206,7 @@ struct ShieldedActivityItem: Identifiable {
             case .unshield:
                 return String(localized: "Shielded → Platform", comment: "Transfer of own funds from the private shielded balance to the Platform balance")
             case .withdrawal:
-                return String(localized: "Shielded → Transparent", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
+                return String(localized: "Shielded → Core", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
             default:
                 // A Sent row whose recipient couldn't be decoded.
                 return String(localized: "Shielded", comment: "The private shielded balance")
@@ -269,7 +269,7 @@ struct ShieldedActivityItem: Identifiable {
     var internalMoveRoute: (source: String, destination: String)? {
         let platform = String(localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
         let shielded = String(localized: "Your Shielded balance", comment: "Shielded activity: source/destination of an internal move")
-        let transparent = String(localized: "Your Transparent balance", comment: "Shielded activity: source/destination of an internal move")
+        let transparent = String(localized: "Your Core balance", comment: "Shielded activity: source/destination of an internal move")
         switch kind {
         case .shield: return (platform, shielded)
         case .shieldFromAssetLock: return (transparent, shielded)

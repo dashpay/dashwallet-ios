@@ -75,6 +75,9 @@ enum BIP70Error: Error, Equatable {
     /// whatever the error says. Carries the app-computed display-order tx hash and the underlying
     /// error's description. Never retry the same send on this error.
     case failedAfterAcknowledgement(txHashDisplay: Data, reason: String)
+    /// The built transaction costs more network fee than the user approved. Nothing was posted
+    /// or broadcast and the build was discarded; `builtFee` is the fee to put to the user.
+    case feeAboveConfirmed(builtFee: UInt64)
 }
 
 extension BIP70Error: LocalizedError {
@@ -135,6 +138,9 @@ extension BIP70Error: LocalizedError {
                                      comment: "BIP70 payment error")
         case .failedAfterAcknowledgement:
             return Self.acknowledgedPaymentMessage
+        case .feeAboveConfirmed:
+            return String(localized: "The network fee for this payment is higher than shown. Nothing was sent.",
+                                     comment: "BIP70 payment error")
         }
     }
 

@@ -92,6 +92,8 @@ enum SendOutcome {
         } else if error is AssetLockInputLimit.TooManyInputsError {
             // `AssetLockInputLimit.requireFits` refuses before authorizing and before any lock exists.
             self = .notSent(.failed)
+        } else if let topUp = error as? IdentityTopUpViewModel.TopUpError {
+            self = Self.outcome(for: topUp)
         } else if error is PlatformPaymentIdentityFundingPolicy.PlanningError {
             // The identity top-up from Platform credits plans its inputs before any credits move.
             self = .notSent(.failed)
@@ -131,7 +133,7 @@ enum SendOutcome {
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
              .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
-             .resumeRecipientMismatch, .transferFailed:
+             .resumeRecipientMismatch, .assetLockFeeRose, .transferFailed:
             return .notSent(.failed)
         }
     }
@@ -169,11 +171,26 @@ enum SendOutcome {
             return .notSent(.failed)
         case .shieldedSweepWaiting:
             return .notSent(.earlierPaymentPending)
+        // The asset lock's build would pay more miner fee than confirmed: refused before the lock was built.
+        case .assetLockFeeRose:
+            return .notSent(.failed)
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
         // A lock may exist or a drain may already be paying: recovery finishes it.
         case .assetLockInFlight, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
              .resumeRecipientMismatch:
+            return .inFlight
+        }
+    }
+
+    /// The identity top-up from credits (`IdentityCreditsTopUp`): the wallet that changed and the missing address are
+    /// raised before any SDK call; the shielded route's second leg moved the money to Platform first, so it is in
+    /// progress whatever follows.
+    private static func outcome(for error: IdentityTopUpViewModel.TopUpError) -> SendOutcome {
+        switch error {
+        case .walletChanged, .noPlatformReceiveAddress:
+            return .notSent(.failed)
+        case .movedToPlatform, .secondLegCancelled:
             return .inFlight
         }
     }
@@ -276,7 +293,7 @@ enum SendOutcome {
              .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
-             .consensusRejection:
+             .consensusRejection, .assetLockFeeAboveCeiling:
             return .other
         }
     }
@@ -292,7 +309,7 @@ enum SendOutcome {
             return .notSent(.failed)
         // Refusals of an asset lock's coin selection, for a fresh build: nothing was built or broadcast. (A resumed
         // tracked lock comes back classed maybe sent, which decides before this table.)
-        case .assetLockInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs:
+        case .assetLockInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs, .assetLockFeeAboveCeiling:
             return .notSent(.failed)
         // The external identity top-up throws it, before anything is signed, for an identity Platform does not know.
         case .identityNotFound:

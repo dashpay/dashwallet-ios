@@ -698,7 +698,7 @@ extension TxDetailModel {
                 title: String(localized: "Status", comment: "Transaction details"),
                 plainDetail: swapOrderPlaceholder.statusText)]
         }
-        let transparent = String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+        let transparent = String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         let shielded = String(localized: "Shielded balance", comment: "")
         if transaction.isShieldedTransfer {
             let source = transaction.isCoinJoinFundedTransfer

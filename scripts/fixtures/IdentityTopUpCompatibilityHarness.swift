@@ -6,21 +6,34 @@ enum PlatformWalletError: Error {
     case shieldedSpendUnconfirmed(String)
     case walletOperation(String)
     case assetLockTooManyInputs
+    case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64, payment: PlatformPaymentClass? = nil)
+    /// A refusal carrying the class Rust gave it.
+    case classified(PlatformPaymentClass)
 
-    /// The SDK's delivery class; these fixtures are unclassified, so the policy reads them by their case.
-    var delivery: PlatformPaymentDelivery? { nil }
+    var delivery: PlatformPaymentDelivery? {
+        switch self {
+        case .classified(let payment): return payment.delivery
+        case .assetLockFeeAboveCeiling(_, _, let payment): return payment?.delivery
+        case .transactionBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .walletOperation, .assetLockTooManyInputs:
+            return nil
+        }
+    }
 }
-enum PlatformPaymentDelivery { case notSent, maybeSent, lockHeld }
+enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
+struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
 enum TestBoundaryError: Error { case unusedRoute }
-struct ModelContainer {}
+final class ModelContainer {}
 struct TestAuthorizer { func authorize() async throws {} }
 extension UInt64 {
     var dashAmount: UInt64 { self }
     var formattedDashAmountWithoutCurrencySymbol: String { String(self) }
 }
 struct MnemonicResolver {}
-struct KeychainSigner { init(modelContainer: ModelContainer) {} }
+struct KeychainSigner {
+    let network: Network
+    init(modelContainer: ModelContainer, network: Network) { self.network = network }
+}
 enum SwiftDashSDKContactsService { enum ServiceError: Error { case noWallet } }
 enum AddressTransformer {
     static func parseBech32mAddress(_ address: String) -> Data? { Data(repeating: 1, count: 21) }
@@ -41,19 +54,23 @@ enum PlatformPaymentIdentityFundingPolicy {
     /// Identities this wallet manages; `managedIdentity` throws for any other.
     var managedIdentityIds: Set<Data> = [Data([2])]
     var topUpCalls = 0
+    /// The network of the signer each identity top-up was given.
+    var signerNetworks: [Network] = []
     var failure: Error?
     var afterTopUp: () -> Void = {}
     func managedIdentity(identityId: Data) throws -> Data {
         guard managedIdentityIds.contains(identityId) else { throw TestBoundaryError.unusedRoute }
         return identityId
     }
+    var fundingFailure: Error?
     func topUpIdentityWithFunding(identityId: Data, amountDuffs: UInt64, accountIndex: Int) async throws -> UInt64 {
-        throw TestBoundaryError.unusedRoute
+        throw fundingFailure ?? TestBoundaryError.unusedRoute
     }
     func topUpIdentityFromAddresses(
         identityId: Data, inputs: [IdentityAddressInput], addressSigner: KeychainSigner
     ) async throws -> UInt64 {
         topUpCalls += 1
+        signerNetworks.append(addressSigner.network)
         if let failure { throw failure }
         afterTopUp()
         return 97
@@ -80,9 +97,10 @@ enum PlatformPaymentIdentityFundingPolicy {
     var manager: NativeManager? = NativeManager()
     var modelContainer: ModelContainer? = ModelContainer()
     var runningNetwork: Network? = .testnet
+    // PRODUCTION_HOST_SIGNER
 }
 
-enum Network: Hashable { case testnet }
+enum Network: Hashable { case testnet, mainnet }
 
 @MainActor final class PlatformAddressSyncCoordinator {
     struct Address { let address: String }
@@ -99,8 +117,12 @@ enum Network: Hashable { case testnet }
     var isProcessing = false
     var submittedUnconfirmed = false
     var movedToPlatform = false
+    var failedAfterPossibleSend = false
     var errorMessage: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
+    var failureSentNothing = false
+    var spendCalled = false
+    var secondLegCalled = false
     let authorizer = TestAuthorizer()
     // PRODUCTION_TOP_UP
 }
@@ -113,7 +135,11 @@ enum DWIdentityRegistrationCoordinator {
     enum CoordinatorError: Error { case identityRegistration(Error), identityTopUp(Error), purchase(Error) }
 }
 enum DWLogger {
-    static func log(_ message: String, className: String) {}
+    static func log(_ message: String, className: String = "") {}
+}
+// The SDK prices a size at 100 duffs per byte, rounded up as its builder rounds.
+enum CoreTransactionBuilder {
+    static func defaultFee(forSizeBytes bytes: UInt64) -> UInt64 { (bytes * 100_000 + 999) / 1000 }
 }
 enum SwiftDashSDKTransactionSender {
     static let maxInputsPerSweep = 500
@@ -149,5 +175,7 @@ struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
 @MainActor final class InternalTransferRunner {
     var phase: Phase = .idle
     var notice: Notice?
+    var settlements: [Bool] = []
+    func settle(sentNothing: Bool) { settlements.append(sentNothing) }
     // PRODUCTION_RUNNER
 }

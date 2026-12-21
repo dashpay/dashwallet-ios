@@ -325,15 +325,16 @@ final class SendMaxPlannerTests: XCTestCase {
                        .unavailable(reason: "short"))
         XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.ready, credits: 999), insufficientFunds: "short"),
                        .unavailable(reason: "short"), "under one duff pays nothing")
-        guard case .planned(let tooMany) = LiveSendMaxPlanner.drainPlan(
-            quote: quote(.inputLimitMayBeExceeded, credits: 900_000_000), insufficientFunds: "short") else {
-            return XCTFail("a drain of too many inputs keeps its Max")
+        // Only a ready quote carries the lock value the drain holds its build to (#1576): a drain of too many inputs
+        // has no Max, with the input-limit notice, not insufficient funds, whether or not the quote has an amount.
+        let inputLimitNotice = CoreShieldedDrainMaxController.estimate(
+            from: quote(.inputLimitMayBeExceeded, credits: 900_000_000), insufficientFundsMessage: { "short" }).notice
+        XCTAssertNotEqual(inputLimitNotice, "short")
+        for credits in [900_000_000, nil] as [UInt64?] {
+            XCTAssertEqual(
+                LiveSendMaxPlanner.drainPlan(quote: quote(.inputLimitMayBeExceeded, credits: credits), insufficientFunds: "short"),
+                .unavailable(reason: inputLimitNotice), "credits \(String(describing: credits))")
         }
-        XCTAssertEqual(tooMany.duffs, 900_000)
-        XCTAssertNotNil(tooMany.notice)
-        // Above the SDK's input limit the quote carries no amount: the input-limit notice, not insufficient funds.
-        XCTAssertEqual(LiveSendMaxPlanner.drainPlan(quote: quote(.inputLimitMayBeExceeded, credits: nil), insufficientFunds: "short"),
-                       .unavailable(reason: tooMany.notice))
 
         XCTAssertEqual(LiveSendMaxPlanner.plan(0, zeroReason: "fee"), .unavailable(reason: "fee"), "a Core Max of 0")
         platformFunding.capacity = PlatformShieldCapacity(

@@ -2422,7 +2422,6 @@ final class SendAmountViewModelTests: XCTestCase {
     func testARefusalAtPreparationThatSendsReCheckAcceptsIsReady() async {
         let cases: [(SendSource, Destination, SendRoute)] = [
             (.platform, destination(.shieldedAddress, text: "shielded-" + coreText), .platformToShielded),
-            (.core, destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded),
         ]
         for (source, destination, route) in cases {
             let vm = await makeVM(destination, pinned: source)
@@ -2436,6 +2435,15 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertEqual(vm.state, .ready, "\(route): accepted on the re-check")
             XCTAssertTrue(vm.isContinueEnabled)
         }
+        // A typed Core to Shielded lock is refused by its own miner fee quote, which Send's estimate does not use: the
+        // refusal stays marked, Continue off, though Send's re-check would accept it.
+        let lock = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .core)
+        XCTAssertEqual(lock.route, .coreToShielded)
+        await lock.setAmountText("1")
+        planner.fundingCheck = .notChecked
+        await lock.confirmReportedNotEnough()
+        XCTAssertEqual(lock.state, .notEnough, "the lock's quote refused it")
+        XCTAssertFalse(lock.isContinueEnabled)
     }
 
     /// Picking the source already on screen is no change: the amount Confirm refused stays refused.

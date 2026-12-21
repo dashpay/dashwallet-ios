@@ -325,7 +325,7 @@ final class ExternalShieldedSendHistoryTests: XCTestCase {
     func testTheHomeRowOfAnOwnTransferShowsTheRoute() {
         withLock(resolved(lock(recipient: recipient), isOwn: true)) { tx in
             XCTAssertEqual(HomeTransactionRoute.details(of: tx),
-                           String(localized: "Transparent → Shielded", comment: ""))
+                           String(localized: "Core → Shielded", comment: ""))
             XCTAssertNotNil(HomeTransactionRoute.symbols(of: tx))
         }
     }
