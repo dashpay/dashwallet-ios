@@ -137,7 +137,14 @@ struct SDKIdentityProfileSheet: View {
             // One opening of My Profile is one opening of the shielded-address section, whether or not the
             // section is shown at the moment: hiding and showing it again restarts nothing.
             .onAppear { shieldedAddress.onAppear() }
-            .onDisappear { shieldedAddress.onDisappear() }
+            .onDisappear {
+                // A cover or a sheet shown over My Profile hides this view without closing My Profile, and SwiftUI
+                // does not run `onAppear` again when a full-screen cover closes: only closing My Profile ends it.
+                guard !Self.coversMyProfile(recovery: showingUsernameRecovery,
+                                            marketplace: showingUsernameMarketplace,
+                                            topUp: showingTopUp) else { return }
+                shieldedAddress.onDisappear()
+            }
             .onReceive(PlatformAddressSyncCoordinator.shared.identityShielded.$state) { state in
                 identityShieldedState = state
                 updateShieldedAddressVisibility()
@@ -234,6 +241,11 @@ struct SDKIdentityProfileSheet: View {
         pendingContestedName = snapshot.pendingContestedName
         pendingVotingEndTime = snapshot.pendingVotingEndTime
         avatarURL = snapshot.avatarURL
+    }
+
+    /// Whether one of My Profile's own covers or sheets is shown over it (My Profile stays open beneath).
+    static func coversMyProfile(recovery: Bool, marketplace: Bool, topUp: Bool) -> Bool {
+        recovery || marketplace || topUp
     }
 
     private func updateShieldedAddressVisibility() {
