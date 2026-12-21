@@ -3297,9 +3297,11 @@ final class InternalTransferViewModel: ObservableObject {
             switch notice {
             case .done, .stillConfirming:
                 // The transfer may have moved the amount: a form the host keeps never offers it again. The review no
-                // longer binds what the form asks for.
-                openReview = nil
-                openReviewKey = nil
+                // longer binds what the form asks for; a late outcome of a review already gone leaves the open one's.
+                if openReview === review {
+                    openReview = nil
+                    openReviewKey = nil
+                }
                 amountText = "0"
             case .failed, .busy:
                 break
