@@ -46,7 +46,7 @@ final class ShieldedBalanceController: ObservableObject {
     var scopeDidChange: (@MainActor (Scope?) -> Void)?
     private var owner: ObjectIdentifier?
     private var generation: UInt64 = 0
-    private var revision: UInt64 = 0
+    private(set) var revision: UInt64 = 0
     private var restoration: Task<Void, Never>?
 
     func restore(

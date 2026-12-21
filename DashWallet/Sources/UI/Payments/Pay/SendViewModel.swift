@@ -889,6 +889,12 @@ final class SendViewModel: ObservableObject {
         (pinnedSource ?? .core).balanceName
     }
 
+    /// The user accepted the From step's source, the preferred one included: it is theirs now. A hold's end or a
+    /// balance change no longer moves it; an amount it cannot fund stays blocked until they pick another source.
+    func commitSourceSelection() {
+        userPickedSource = true
+    }
+
     private func sourceDidChange() {
         endSendHandOff()
         if !isDerivingSource {

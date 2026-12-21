@@ -331,7 +331,8 @@ struct SendSourceScreen: View {
                 style: .filled,
                 stretch: true,
                 isEnabled: viewModel.route != nil && !viewModel.isBlockedBySync,
-                action: onContinue)
+                // Continue accepts the source on screen, the preferred one included: it is the user's from now on.
+                action: { viewModel.commitSourceSelection(); onContinue() })
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
         }

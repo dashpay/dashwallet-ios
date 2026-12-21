@@ -22,8 +22,8 @@ from check_identity_top_up_announced import matching  # noqa: E402
 from check_no_old_swift_lookup import code_lines  # noqa: E402
 
 SCANNED_DIR = os.path.join("DashWallet", "Sources")
-# Every public SwiftDashSDK method that spends shielded notes at the SDK pin (platform 92103b70d4,
-# packages/swift-sdk/Sources/SwiftDashSDK/PlatformWallet): the transfers out of the pool, the identity
+# Every public SwiftDashSDK method that spends shielded notes at the SDK pin (`.platform-ref`, checked at platform
+# e432ee2c33, packages/swift-sdk/Sources/SwiftDashSDK/PlatformWallet): the transfers out of the pool, the identity
 # funding from it, the shielded tip, the private contact requests and documents paid from it, and the
 # token pool spends.
 SPEND_CALL = re.compile(
