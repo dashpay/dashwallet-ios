@@ -547,25 +547,41 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// Local reads of Shielded's balance issued and the last one applied: a read applies only above the last.
     private var issuedShieldedReads: UInt64 = 0
     private var appliedShieldedRead: UInt64 = 0
+    /// Completed passes whose own balance read is on screen: a hold figure waits for these (`ShieldedHoldFigureBaseline`).
+    private var shieldedReadPassCount = 0
 
     /// Reads Shielded's (account 0) balance from the SDK's store, which leaves out the notes a running spend reserves,
     /// and applies it unless a later read was applied, the balance's scope changed, or a transient zero is held
     /// (`isShieldedBalanceReconciling`). Applying it releases the sent-nothing marks waiting for this read or an earlier
     /// one. The only way a balance from a pass reaches the screen: a pass's own figure may have been read while a
     /// spend held its notes. Returns the read's number.
+    ///
+    /// `then` hears whether the balance on screen is now at least as new as this read: true when it was applied, a
+    /// later one was, a transient zero is held, or there is no balance to read; false when the read failed or the
+    /// scope changed.
     @discardableResult
-    func readShieldedBalanceLocally() -> UInt64 {
+    func readShieldedBalanceLocally(then: (@MainActor (Bool) -> Void)? = nil) -> UInt64 {
         issuedShieldedReads &+= 1
         let read = issuedShieldedReads
-        guard let scope = shieldedBalances.scope else { return read }
+        guard let scope = shieldedBalances.scope else {
+            then?(true)
+            return read
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let credits = await self.shieldedLocalCredits(self, scope)
-            guard let credits, self.shieldedBalances.scope == scope, read > self.appliedShieldedRead else { return }
-            if self.isShieldedBalanceReconciling, credits == 0 { return }
+            guard let credits, self.shieldedBalances.scope == scope else {
+                then?(false)
+                return
+            }
+            guard read > self.appliedShieldedRead, !(self.isShieldedBalanceReconciling && credits == 0) else {
+                then?(true)
+                return
+            }
             self.appliedShieldedRead = read
             self.shieldedBalances.accept(credits: credits)
             self.releaseSentNothingMarks(readUpTo: read, scope: scope)
+            then?(true)
         }
         return read
     }
@@ -649,7 +665,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             shieldedHoldFigures = ShieldedHoldFigureBaseline()
         }
         shieldedHoldScope = readScope
-        let held = shieldedHoldFigures.publishing(read.held, passCount: shieldedPassCount)
+        let held = shieldedHoldFigures.publishing(read.held, passCount: shieldedReadPassCount)
         publishShieldedHolds(held: held)
     }
 
@@ -966,6 +982,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 }
             }
         }
+        // The restore read the store last: a local read issued before it and landing later is older.
+        appliedShieldedRead = issuedShieldedReads
         // The accounts are bound now, so ownership can answer: the restored balance's holds are read at once.
         evaluateShieldedHolds(trigger: "restore")
     }
@@ -2449,9 +2467,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // Counted before the hold is evaluated: History's ownership cache rechecks its held questions on this
         // count (`HomeViewModel.ownershipReloads`, delivered synchronously), so the hold reads their new answers.
         shieldedPassCount += 1
-        releaseShieldedSpendMarks(completedSecond: completedSecond)
-        readShieldedBalanceLocally()
-        evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true)
+        // The pass's own balance is read from the store first: it ends holds and counts marks only beside it. A read
+        // that fails leaves both to a later pass, and the balance on screen stays held.
+        readShieldedBalanceLocally { [weak self] fresh in
+            guard let self else { return }
+            guard fresh else {
+                self.evaluateShieldedHolds(trigger: "sync-pass-unread")
+                return
+            }
+            self.shieldedReadPassCount += 1
+            self.releaseShieldedSpendMarks(completedSecond: completedSecond)
+            self.evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true)
+        }
         Task { @MainActor in
             await self.identityShieldedSyncPassFinished(passCounted: true)
         }
