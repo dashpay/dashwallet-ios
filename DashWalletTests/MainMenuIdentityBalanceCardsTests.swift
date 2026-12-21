@@ -91,8 +91,17 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         sdk.readResults = [.success(.scannedThisSession(600_000_000))]
         store.setHeld(true, missingCredits: 30_000_000)
         await store.syncPassFinished()
-        XCTAssertEqual(viewModel.cards?.shielded, .syncingAmount(duffs: 630_000))
-        XCTAssertEqual(IdentityBalanceCardValue.syncingAmount(duffs: 630_000).statusText, "Syncing")
+        XCTAssertEqual(viewModel.cards?.shielded, .syncingAmount(credits: 630_000_000))
+        XCTAssertEqual(IdentityBalanceCardValue.syncingAmount(credits: 630_000_000).statusText, "Syncing")
+    }
+
+    func testAutohideHidesAHeldBalancesExpectedAmount() async {
+        await makeAvailable(scopeA, credits: 635_860_000)
+        sdk.readResults = [.success(.scannedThisSession(600_000_000))]
+        store.setHeld(true, missingCredits: 30_000_000)
+        await store.syncPassFinished()
+        balanceHidden = true
+        XCTAssertEqual(viewModel.cards?.shielded, .hidden)
     }
 
     // MARK: AC-02

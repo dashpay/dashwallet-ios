@@ -116,6 +116,26 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         XCTAssertEqual(held([payment], [spentNote(), change]), [:])
     }
 
+    // A spent note missing from the store is no proof that there was no change: the row's own outputs decide.
+    func testAPaymentWhoseSpentNoteIsNotInTheStoreHoldsUntilItsChangeIsFound() {
+        let payment = row(counterparty: otherAddress)
+        XCTAssertEqual(Set(held([payment], []).keys), [0], "its change is not found yet")
+        let change = note(account: 0, cmx: changeCmx, nullifier: 0xF2, value: 300)
+        XCTAssertEqual(held([payment], [change]), [:])
+    }
+
+    func testAnOwnTransferWhoseSpentNoteIsNotInTheStoreHoldsUntilBothOutputsAreFound() {
+        let transfer = row()
+        let change = note(account: 0, cmx: changeCmx, nullifier: 0xF2, value: 300)
+        XCTAssertEqual(Set(held([transfer], [change]).keys), [0, identityAccount], "the paid note is not found yet")
+        let paid = note(account: identityAccount, cmx: paidCmx, nullifier: 0xF1, value: amount)
+        XCTAssertEqual(held([transfer], [change, paid]), [:])
+    }
+
+    func testAMaxPaymentWhoseSpentNoteIsNotInTheStoreHoldsNothing() {
+        XCTAssertEqual(held([row(counterparty: otherAddress, cmxs: [paidCmx])], []), [:])
+    }
+
     func testMaxPaymentToSomeoneElseHoldsNothing() {
         let payment = row(counterparty: otherAddress, cmxs: [paidCmx])
         XCTAssertEqual(held([payment], [spentNote(value: amount + fee)]), [:])

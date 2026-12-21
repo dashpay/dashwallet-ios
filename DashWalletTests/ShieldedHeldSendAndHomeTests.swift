@@ -166,4 +166,19 @@ final class ShieldedHeldSendAndHomeTests: XCTestCase {
         model.applyShieldedHolds(.none)
         XCTAssertEqual(model.source, .core, "read empty once the hold ends: the funded source is derived again")
     }
+
+    // A source accepted on the From step is the user's: a hold ending after Continue does not move a private payment
+    // to an on-chain one.
+    func testTheHoldEndAfterContinueKeepsTheAcceptedSource() {
+        let address = SendViewModel.DestinationKind.shielded(raw43: Data(repeating: 7, count: 43))
+        let model = SendViewModel.makeForPreview(source: .core, shieldedCredits: 0, destination: address)
+        model.applyShieldedHolds(hold(.pending))
+        XCTAssertEqual(model.source, .shielded)
+
+        model.commitSourceSelection()
+        model.applyShieldedHolds(.none)
+
+        XCTAssertEqual(model.source, .shielded, "accepted on Continue: it stays")
+        XCTAssertFalse(model.canContinue, "an empty Shielded blocks the amount until another source is picked")
+    }
 }
