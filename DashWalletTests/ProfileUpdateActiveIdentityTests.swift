@@ -48,7 +48,7 @@ final class ProfileUpdateActiveIdentityTests: XCTestCase {
 
     // MARK: - Every consumer uses it
 
-    func testTheScopeAndEditProfileAgreeOnEveryWallet() {
+    func testTheScopeEditProfileAndTheSectionGateAgreeOnEveryWallet() {
         let walletId = Data(repeating: 7, count: 32)
         let manager = ObjectIdentifier(NSObject.self)
         let wallets: [[IdentityShieldedIdentityCandidate]] = [
@@ -62,7 +62,10 @@ final class ProfileUpdateActiveIdentityTests: XCTestCase {
             let scope = IdentityShieldedScopeResolver.scope(walletId: walletId, network: "1", candidates: wallet,
                                                             managerInstance: manager)
             XCTAssertEqual(scope?.identityId, active(wallet))
+            XCTAssertEqual(SDKIdentityProfileSheet.showsShieldedAddressSection(candidates: wallet),
+                           active(wallet) != nil)
         }
+        XCTAssertFalse(SDKIdentityProfileSheet.showsShieldedAddressSection(candidates: nil))
     }
 
     func testEditProfileSavesTheActiveIdentityAboveIndexZero() async throws {
