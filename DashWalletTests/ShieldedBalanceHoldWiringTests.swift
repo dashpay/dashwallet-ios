@@ -603,8 +603,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
         localCredits = nil
         coordinator.endShieldedSpend(ticket, sentNothing: true)
-        await waitUntil { self.localReads == 1 && coordinator.shieldedHolds.spending.isEmpty == false }
-        for _ in 0 ..< 20 { await Task.yield() }
+        await waitUntil { self.lines.contains { $0.contains("waits for a pass") } }
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "no read: the reserved balance may still be on screen")
         completedPass(coordinator)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
@@ -619,6 +618,33 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         for _ in 0 ..< 40 { await Task.yield() }
         XCTAssertEqual(coordinator.shieldedBalanceState.credits, 9_000)
         XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "left to the passes")
+        completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
+    // A pass running when the spend sent nothing may publish a balance read while the notes were reserved: the mark
+    // waits for the pass after it.
+    func testASpendThatSentNothingDuringARunningPassWaitsForThePassAfterIt() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        passRunning = true
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { self.lines.contains { $0.contains("waits for a pass") } }
+        completedPass(coordinator)
+        passRunning = false
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the running pass may carry the reserved balance")
+        completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
+    // Another end of the same spend handed the mark to the passes: the read that lands after it releases nothing.
+    func testALateSentNothingReadLeavesAMarkHandedToThePasses() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        coordinator.endShieldedSpend(ticket, sentNothing: false)
+        for _ in 0 ..< 40 { await Task.yield() }
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
         completedPass(coordinator)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
