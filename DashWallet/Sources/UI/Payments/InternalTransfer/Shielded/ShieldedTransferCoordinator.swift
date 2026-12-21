@@ -305,7 +305,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
     private(set) var lastFailureMaySendAgain = false
     /// Set just before this attempt's SDK spend call (`beginLockCall` on the
     /// asset-lock routes); cleared when an attempt begins.
-    private var spendCalled = false
+    private(set) var spendCalled = false
     /// Set while an asset lock built for this payment holds its coins: from
     /// the start of a resume, and once a fresh build reported its lock.
     /// Cleared when an attempt begins.
@@ -411,15 +411,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `reset()` and at the start of a fresh attempt. A fresh Core → Platform
     /// attempt never sets it.
     private(set) var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
-    /// Whether the transfer begun last reached its SDK lock call (`beginLockCall`): before it, nothing was built or
-    /// sent.
-    private(set) var reachedLocking = false
-
     /// The one step every asset-lock call takes right before its SDK lock call (the Max drain, the Core to Shielded
-    /// and the Core to Platform lock): from here on a failure may have built a lock (`reachedLocking`), and it proves
-    /// nothing sent only by the class Rust gave it (`spendCalled`, `failureProvesNothingSent`).
+    /// and the Core to Platform lock): from here on a failure may have built a lock, so it proves nothing sent only by
+    /// the class Rust gave it (`spendCalled`, `failureProvesNothingSent`).
     func beginLockCall() {
-        reachedLocking = true
         spendCalled = true
         phase = .locking
     }
@@ -443,8 +438,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case shieldedPoolFeeUnavailable
         case addressFundingFeeUnavailable
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
-        /// A sweep waits for an earlier spend to confirm: the credits still confirming, nil when the amount is not
-        /// known (the external send's Max at spend).
+        /// A spend waits for an earlier payment: a sweep's earlier spend still confirming (the credits, nil when not
+        /// known: the external send's Max at spend), or an SDK refusal another payment may have caused, raised before
+        /// this attempt's spend call (`handleFailure`). Nothing was sent; it may be sent again.
         case shieldedSweepWaiting(UInt64?)
         case shieldedSweepChanged
         case shieldedAmountExceedsBundle(UInt64)
@@ -975,12 +971,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         switch result.drainVerdict {
         case .notSent:
-            // The drain's own verdict proves nothing was sent, unless the wallet classes its error as a payment that
-            // may have left (a resumed lock): that one keeps its class.
-            let delivery = result.error.flatMap { (AssetLockInputLimit.innermost($0) as? PlatformWalletError)?.delivery }
-            let classedSent = delivery.map { $0 != .notSent } ?? false
             handleFailure(
-                Self.drainNotSentFailure(result.error), sentNothing: !classedSent,
+                Self.drainNotSentFailure(result.error), sentNothing: Self.drainNotSentProvesNothingSent(result.error),
                 maySendAgain: result.error.map(Self.sdkAllowsRunningAgain) ?? true)
             return
         case .pending:
@@ -1628,23 +1620,49 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
+    /// The failure a refusal another payment may have caused reads as when it came before this attempt's spend call
+    /// and no lock of it is held, on every route and screen (Roman, 2026-12-21): an earlier payment is still being
+    /// processed, nothing was sent, and it may be sent again (`shieldedSweepWaiting(nil)`, read as
+    /// `NotSentReason.earlierPaymentPending`); the Shielded recovery codes say a recovery is to finish
+    /// (`ShieldedSpendPlanRefused(.needsRecovery)`). nil for any other error: it stays as it came.
+    static func blockedBeforeSpend(_ error: Error, spendCalled: Bool, lockHeld: Bool) -> Error? {
+        guard !spendCalled, !lockHeld,
+              let refusal = AssetLockInputLimit.innermost(error) as? PlatformWalletError,
+              refusal.mayBeBlockedByAnotherPayment else { return nil }
+        // The blocking codes (`PlatformWalletError.isNamedBlockedByAnotherPayment`, the fold codes): only the two
+        // recovery codes read otherwise.
+        if case .shieldedRecoveryCorrupted = refusal { return ShieldedSpendPlanRefused(reason: .needsRecovery) }
+        if case .shieldedRecoveryKeysRequired = refusal { return ShieldedSpendPlanRefused(reason: .needsRecovery) }
+        return CoordinatorError.shieldedSweepWaiting(nil)
+    }
+
+    /// Whether a drain the wallet reports not sent proved it: its own verdict does, unless the wallet classes its error
+    /// as a payment that may have left (a resumed lock), or another payment may have caused the refusal; those prove
+    /// nothing, as everywhere (`SpendFailureProof`).
+    nonisolated static func drainNotSentProvesNothingSent(_ error: Error?) -> Bool {
+        guard let refusal = error.flatMap({ AssetLockInputLimit.innermost($0) as? PlatformWalletError }) else { return true }
+        let classedSent = refusal.delivery.map { $0 != .notSent } ?? false
+        return !classedSent && !refusal.mayBeBlockedByAnotherPayment
+    }
+
     /// The failure a drain the wallet reports not sent ends with. More final
     /// coins than one lock may spend: the preview warns of it, and the shared
     /// sheet offers to combine them, unless the wallet classes the refusal as
-    /// a payment that may have left (it keeps its class for the outcome).
+    /// a payment that may have left (it keeps its class for the outcome). The
+    /// drain's own verdict proves nothing was sent, so an unclassified refusal
+    /// is the input limit here.
     nonisolated static func drainNotSentFailure(_ error: Error?) -> Error {
         guard let error else { return CoreShieldedDrainService.ServiceError.unavailable }
-        guard AssetLockInputLimit.isTooManyInputs(error) else { return error }
-        return AssetLockInputLimit.TooManyInputsError(
-            check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget))
-    }
-
-    /// A Platform to Shielded capacity refusal, unless the wallet classes it as a payment that may have left: that one
-    /// keeps its class for the outcome (`SendOutcome`).
-    nonisolated static func isShieldCapacityRefusal(_ error: Error) -> Bool {
-        guard case PlatformWalletError.shieldedInsufficientBalance = error, let refusal = error as? PlatformWalletError
-        else { return false }
-        return AssetLockInputLimit.isReadByItsCase(refusal)
+        guard case PlatformWalletError.assetLockTooManyInputs = AssetLockInputLimit.innermost(error),
+              let refusal = AssetLockInputLimit.innermost(error) as? PlatformWalletError
+        else { return error }
+        switch refusal.delivery {
+        case .notSent?, nil:
+            return AssetLockInputLimit.TooManyInputsError(
+                check: .drain(inputBudget: AssetLockInputPolicy.platformInputBudget), delivery: refusal.delivery)
+        case .maybeSent?, .lockHeld?:
+            return error
+        }
     }
 
     /// Whether a fresh build's lock is still there after `failure`: every
@@ -1728,7 +1746,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     addressSigner: signer)
             }
         } catch {
-            if Self.isShieldCapacityRefusal(error) {
+            if case PlatformWalletError.shieldedInsufficientBalance = error {
                 handleFailure(
                     CoordinatorError.platformShieldCapacityChanged(maxShieldableCredits: nil),
                     sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled),
@@ -2010,6 +2028,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         phase = .proving
+        spendCalled = true
 
         do {
             if let plan {
@@ -2575,7 +2594,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastFailureMaySendAgain = false
         spendCalled = false
         lockHeld = false
-        reachedLocking = false
         lastResumeRecipientSource = nil
         lastResumeReport = nil
         phase = .signing
@@ -2605,7 +2623,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // coins, so no failure of the resume proves that nothing was sent.
         spendCalled = true
         lockHeld = true
-        reachedLocking = false
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
         switch ShieldedAssetLocksInFlight.shared.admitResume(outPoint, drainOperation: drainOperation) {
         case .walletReloading:
@@ -2707,6 +2724,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// failure replaced the SDK's own error, which carried its class.
     private func handleFailure(_ error: Error, sentNothing: Bool? = nil, maySendAgain: Bool? = nil) {
         Self.logger.error("🛡️ SHIELD-TX :: failure \(error)")
+        // Before this attempt's spend call, a refusal another payment may have caused sent nothing: an earlier payment
+        // is still being processed, and this one may be sent again (Roman, 2026-12-21). Every screen reads it so.
+        if let blocked = Self.blockedBeforeSpend(error, spendCalled: spendCalled, lockHeld: lockHeld) {
+            DWLogger.log("Shielded transfer: refused before the spend call (\(type(of: blocked))), another payment may block it")
+            lastFailure = blocked
+            lastFailureSentNothing = true
+            // An earlier payment settles and the send may go again; a recovery to finish is not lifted by a Retry.
+            lastFailureMaySendAgain = blocked is CoordinatorError
+            phase = .failed(Self.failureMessage(for: blocked, sentNothing: true))
+            return
+        }
         lastFailure = error
         lastFailureSentNothing = Self.failureProvesNothingSent(
             error, spendCalled: spendCalled, lockHeld: lockHeld, proven: sentNothing)

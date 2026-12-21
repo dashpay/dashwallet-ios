@@ -889,7 +889,8 @@ final class BIP70PaymentServiceTests: XCTestCase {
 
     /// Without a payment_url nothing was POSTed, so a refused broadcast is still provably unsent.
     func testBroadcastErrorWithoutPaymentURLKeepsItsNotSentMapping() async throws {
-        let w = FakeWallet(); w.broadcastError = PlatformWalletError.staleReservationToken("stale")
+        let w = FakeWallet(); w.broadcastError = PlatformWalletError.staleReservationToken(
+            "stale", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
         let svc = service(FakeTransport(unsigned(paymentURL: nil)), w)
         let confirmation = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
 

@@ -110,6 +110,11 @@ extension Notification.Name {
 }
 @MainActor
 final class ShieldedTransferCoordinator {
+    /// Not copied (it reads the block reading, which names every SDK case): these fixtures carry no refusal another
+    /// payment causes.
+    /// What the production reading returns, set by a test; nil by default.
+    nonisolated(unsafe) static var blockedReading: Error?
+    static func blockedBeforeSpend(_ error: Error, spendCalled: Bool, lockHeld: Bool) -> Error? { blockedReading }
     enum CoordinatorError: Error {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, assetLockRowMissing, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
@@ -191,8 +196,6 @@ final class ShieldedTransferCoordinator {
     var lastFailureMaySendAgain = false
     var spendCalled = false
     var lockHeld = false
-    /// Reset by the copied `beginTransfer`; the `perform*` calls that set it are not copied.
-    var reachedLocking = false
     var lastAssetLockContext: CoreShieldedDrainContext?
     var lastAssetLockOutPoint: ShieldedAssetLocksInFlight.OutPoint?
     let environment: Environment
