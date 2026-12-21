@@ -138,6 +138,15 @@ public final class DWCurrentUserIdentityInfo: NSObject {
             creatingIdentityIndex: creating)
     }
 
+    /// The host's open wallet on the network it runs: the identities Edit Profile and My Profile's shielded-address
+    /// section resolve the active identity from. Nil without a wallet, a running network or a model container.
+    func hostWalletIdentityShieldedCandidates() -> [IdentityShieldedIdentityCandidate]? {
+        let host = SwiftDashSDKHost.shared
+        guard let walletId = host.wallet?.walletId, let network = host.runningNetwork,
+              let container = host.modelContainer else { return nil }
+        return identityShieldedCandidates(walletId: walletId, network: network, container: container)
+    }
+
     /// Every identity is registered except the one in the slot an attempt is creating an identity in; a name
     /// registration, a top-up or a name purchase for an existing identity creates none.
     static func identityShieldedCandidates(
