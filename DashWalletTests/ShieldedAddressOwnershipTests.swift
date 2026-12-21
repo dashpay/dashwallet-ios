@@ -387,13 +387,13 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
     private func insert(
         _ context: ModelContext, wallet: Data? = nil, id: UInt8, account: UInt32, kind: ShieldedActivityItem.Kind,
         status: ShieldedActivityItem.Status = .confirmed, cmxs: [UInt8] = [], counterparty: Data = Data(),
-        hasFee: Bool = true
+        hasFee: Bool = true, amount: UInt64 = 1_000_000_000, createdAtMs: UInt64 = 1_800_000_000_000
     ) {
         context.insert(PersistentShieldedActivity(
             walletId: wallet ?? walletId, accountIndex: account, entryId: cmx(id),
             kindTag: kind.rawValue, direction: kind == .received ? 0 : 1, status: status.rawValue,
-            amount: 1_000_000_000, fee: hasFee ? 114_140_000 : 0, hasFee: hasFee,
-            blockHeight: 0, hasBlockHeight: false, createdAtMs: 1_800_000_000_000,
+            amount: amount, fee: hasFee ? 114_140_000 : 0, hasFee: hasFee,
+            blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs,
             identityId: Data(), counterparty: counterparty, memo: Data(),
             noteCmxs: cmxs.reduce(into: Data()) { $0.append(cmx($1)) },
             spentNullifiers: Data()))
@@ -458,6 +458,32 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         XCTAssertTrue(kindIs(try read(seed, owns: { _, _ in false }).first, .sent))
         let own = try read(seed, owns: { account, address in account == 0x4000_0000 && address == self.addressA })
         XCTAssertTrue(isOwnTransfer(own.first, from: shielded, to: identity, fee: .notKnown))
+    }
+
+    // A row a sync rebuilt (createdAtMs 0) may hold several payments: the ownership of its first recipient alone does
+    // not make it an own transfer, and its received rows pair it only for its whole amount.
+    func testARebuiltSentRowPairsOnlyThroughReceivedRowsForItsWholeAmount() throws {
+        let owns: (UInt32, Data) -> Bool? = { _, _ in true }
+        let alone = try read({
+            self.insert($0, id: 0x21, account: self.shielded, kind: .sent, counterparty: self.addressA,
+                        hasFee: false, createdAtMs: 0)
+        }, owns: owns)
+        XCTAssertTrue(kindIs(alone.first, .sent), "no ownership fallback for a rebuilt row")
+
+        let mixed = try read({
+            self.insert($0, id: 0x22, account: self.shielded, kind: .sent, cmxs: [0xB1, 0xB2], counterparty: self.addressA,
+                        hasFee: false, amount: 3_000_000_000, createdAtMs: 0)
+            self.insert($0, id: 0x23, account: self.identity, kind: .received, cmxs: [0xB1], createdAtMs: 0)
+        }, owns: owns)
+        XCTAssertEqual(mixed.count, 2, "it also paid someone else: both rows stay")
+
+        let whole = try read({
+            self.insert($0, id: 0x24, account: self.shielded, kind: .sent, cmxs: [0xC1], counterparty: self.addressA,
+                        hasFee: false, createdAtMs: 0)
+            self.insert($0, id: 0x25, account: self.identity, kind: .received, cmxs: [0xC1], createdAtMs: 0)
+        })
+        XCTAssertEqual(whole.count, 1)
+        XCTAssertTrue(isOwnTransfer(whole.first, from: shielded, to: identity, fee: .notKnown))
     }
 
     func testAnotherIdentityOfTheWalletIsAskedAndItsOwnTransferIsOneRow() throws {

@@ -426,6 +426,27 @@ final class ShieldedOwnTransferPairingTests: XCTestCase {
         XCTAssertTrue(isPlainReceived(result.first { $0.entryId == cmx(2) }), "the own leg stays listed")
     }
 
+    func testTwoOwnTransfersASyncFoldedIntoOneSentRowPairWithBothReceivedRows() {
+        let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2, 3], counterparty: identityAddress,
+                       amount: 3_000_000_000, scanDerived: true)
+        let first = row(id: 2, account: identity, kind: .received, cmxs: [1], amount: 1_000_000_000, scanDerived: true)
+        let second = row(id: 3, account: identity, kind: .received, cmxs: [2], amount: 2_000_000_000, scanDerived: true)
+        let result = pair([sent, first, second])
+        XCTAssertEqual(result.count, 1, "both received rows fold into the one own transfer")
+        XCTAssertEqual(ownTransfer(result.first)?.amount, 3_000_000_000)
+    }
+
+    func testASentRowFoldedOverTwoIdentitiesIsNotOneOwnTransfer() {
+        let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2], counterparty: identityAddress,
+                       amount: 3_000_000_000, scanDerived: true)
+        let first = row(id: 2, account: identity, kind: .received, cmxs: [1], amount: 1_000_000_000, scanDerived: true)
+        let second = row(id: 3, account: otherIdentity, kind: .received, cmxs: [2], amount: 2_000_000_000,
+                         scanDerived: true)
+        let result = pair([sent, first, second])
+        XCTAssertEqual(result.count, 3, "one row cannot name two destinations: all stay listed")
+        XCTAssertTrue(isPlainSent(result.first { $0.entryId == cmx(1) }))
+    }
+
     func testARebuiltSentRowWithAnOwnedFirstRecipientIsNotAnOwnTransferByOwnershipAlone() {
         let sent = row(id: 1, account: shielded, kind: .sent, cmxs: [1, 2], counterparty: identityAddress,
                        amount: 3_000_000_000, scanDerived: true)

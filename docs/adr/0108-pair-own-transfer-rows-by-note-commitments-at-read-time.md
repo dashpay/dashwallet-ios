@@ -101,11 +101,15 @@ Re-review 2026-12-03 (R3, R7):
   can share an entry id, and only the rows that paired are folded.
 - The SDK can fold several payments of one sync chunk into one Sent row rebuilt by a sync (its
   `createdAtMs` is 0), with the sum of the payments as its amount and the first recipient as its
-  counterparty. So a Sent row pairs with a Received row only when the Received row's amount is the
-  Sent row's whole amount; otherwise both stay listed. A rebuilt Sent row is not asked the ownership
-  questions: an owned first recipient does not make its amount an own transfer. It stays a plain row
-  until its received half is scanned and pairs. A row the SDK recorded when it was sent holds one
-  payment and keeps the fallback.
+  counterparty. So a Sent row pairs only when the Received rows whose notes it holds add up to its
+  whole amount, and then with all of them (two own transfers folded into one row pair with both
+  received rows); otherwise all stay listed. A rebuilt Sent row is not asked the ownership questions:
+  an owned first recipient does not make its amount an own transfer. It stays a plain row until its
+  received halves are scanned and pair. A row the SDK recorded when it was sent holds one payment and
+  keeps the fallback. This replaces, for rebuilt rows, the 2026-12-04 amendment's «every unpaired Sent
+  row asks the same ownership questions» and its merge by the ownership answer while the received half
+  is not scanned, and narrows the Positive consequence «works for rows rebuilt from a sync» to rows
+  whose received halves are scanned.
 - The amount the pairing compares and the own-transfer row shows is the one History shows for the
   row: the stored amount, or the sum of its notes when the SDK stored 0.
 

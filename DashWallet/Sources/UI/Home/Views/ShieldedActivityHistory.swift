@@ -745,9 +745,9 @@ enum ShieldedOwnTransferPairing {
     }
 
     /// Pairing by commitments: a received row whose notes all belong to one non-failed Sent row of another
-    /// account, with exactly one of the two accounts Shielded, and whose amount is the Sent row's whole amount
-    /// (ADR-0108). A Sent row that paid more than the received row holds also paid someone else (the SDK folds
-    /// several payments of one sync chunk into one row): it stays a Sent row and the received row stays listed.
+    /// account, with exactly one of the two accounts Shielded, when the received rows of that Sent row add up to
+    /// its whole amount (ADR-0108). A Sent row that paid more than its received rows hold also paid someone else
+    /// (the SDK folds several payments of one sync chunk into one row): it stays a Sent row and they stay listed.
     /// Sent rows are indexed by commitment once, so a received row is checked only against the Sent rows that
     /// hold its first note.
     private static func commitmentPairs(
@@ -761,19 +761,29 @@ enum ShieldedOwnTransferPairing {
         for (index, sent) in sentRows.enumerated() {
             for cmx in Set(sent.noteCmxs) { sentByCmx[cmx, default: []].append(index) }
         }
+        // Each received row's Sent row: one of another account, exactly one of the two Shielded, holding all its notes.
+        var receivedBySent: [Int: [ShieldedPairingRow]] = [:]
         for received in rows where received.kind == .received {
             guard let first = received.noteCmxs.first else { continue }
             let notes = Set(received.noteCmxs)
             let match = (sentByCmx[first] ?? []).first {
                 (sentRows[$0].accountIndex == shieldedAccount) != (received.accountIndex == shieldedAccount)
                     && notes.isSubset(of: sentNotes[$0])
-                    && sentRows[$0].amount == received.amount
             }
-            if let match {
-                let sent = RowKey(sentRows[match])
-                pairedSent[sent] = pairedSent[sent] ?? received.accountIndex
-                hiddenReceived.insert(RowKey(received))
+            if let match { receivedBySent[match, default: []].append(received) }
+        }
+        // A Sent row pairs when its received rows account for its whole amount: several own transfers a sync folded
+        // into one Sent row pair with all their received rows; a Sent row that also paid someone else does not.
+        for (index, received) in receivedBySent {
+            let (total, overflow) = received.reduce((UInt64(0), false)) { partial, row in
+                let next = partial.0.addingReportingOverflow(row.amount)
+                return (next.partialValue, partial.1 || next.overflow)
             }
+            // One own transfer row names one destination: received rows of two accounts stay listed.
+            guard !overflow, total == sentRows[index].amount, let first = received.first,
+                  received.allSatisfy({ $0.accountIndex == first.accountIndex }) else { continue }
+            pairedSent[RowKey(sentRows[index])] = first.accountIndex
+            received.forEach { hiddenReceived.insert(RowKey($0)) }
         }
         return (pairedSent, hiddenReceived)
     }
