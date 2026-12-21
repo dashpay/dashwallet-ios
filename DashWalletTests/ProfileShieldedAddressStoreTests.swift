@@ -689,14 +689,29 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         }
     }
 
-    func testTheWalletsOwnCreditsCheckIsTheCreditsRefusalAndAConsensusCodeWinsOverTheClass() async {
+    func testTheWalletsOwnCreditsCheckIsTheCreditsRefusalAndAMaybeSentClassWinsOverAConsensusCode() async {
         let a = scope()
-        let cases: [(Error, ProfileShieldedAddressOutcome)] = [
+        let lock = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 5, count: 36))
+        func coded(_ code: UInt32, _ payment: PlatformPaymentClass?) -> Error {
+            PlatformWalletError.consensusRejection(PlatformConsensusError(code: code, kind: .state), "reworded",
+                                                   payment: payment)
+        }
+        let maybe = PlatformPaymentClass(delivery: .maybeSent, isRetryable: false)
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        var cases: [(Error, ProfileShieldedAddressOutcome)] = [
             (PlatformWalletError.insufficientIdentityCredits(
-                identityId: "id", required: 10, available: 1,
-                payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)), .refusedCredits),
+                identityId: "id", required: 10, available: 1, payment: notSent), .refusedCredits),
             (rejection(PlatformConsensusCode.duplicateUniqueIndex), .refused),
+            (coded(PlatformConsensusCode.duplicateUniqueIndex, notSent), .refused),
+            (coded(PlatformConsensusCode.identityInsufficientBalance, notSent), .refusedCredits),
+            // A change Rust says may have been sent is never shown as refused, whatever code it carries.
+            (coded(PlatformConsensusCode.duplicateUniqueIndex, maybe), .unconfirmed),
+            (coded(PlatformConsensusCode.identityInsufficientBalance, maybe), .unconfirmed),
         ]
+        if let lock {
+            cases.append((coded(PlatformConsensusCode.duplicateUniqueIndex,
+                                PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)), .unconfirmed))
+        }
         for (error, expected) in cases {
             store.setScope(nil)
             store.setScope(a)
