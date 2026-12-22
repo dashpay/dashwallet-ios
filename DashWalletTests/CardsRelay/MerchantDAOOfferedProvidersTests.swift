@@ -79,36 +79,44 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
 
     // MARK: Visibility (AC-10, AC-01)
 
-    func testMainnetHidesCardsRelayOnlyMerchant() throws {
+    func testMainnetListsCardsRelayOnlyMerchant() throws {
         try addMerchant("cr-only")
         try add("cr-only", "CardsRelay", savings: 400)
 
-        XCTAssertNil(try merchants(dao(.mainnet))["cr-only"])
+        let merchant = try XCTUnwrap(try merchants(dao(.mainnet))["cr-only"])
+        XCTAssertEqual(providerIds(merchant), ["CardsRelay"])
     }
 
-    func testMainnetWithPiggyCardsAllowedKeepsPiggyCardsAndCardsRelayMerchantWithPiggyCardsEntryOnly() throws {
+    func testDevnetHidesCardsRelayOnlyMerchant() throws {
+        try addMerchant("cr-only")
+        try add("cr-only", "CardsRelay", savings: 400)
+
+        XCTAssertNil(try merchants(dao(.devnet))["cr-only"])
+    }
+
+    func testDevnetWithPiggyCardsAllowedKeepsPiggyCardsAndCardsRelayMerchantWithPiggyCardsEntryOnly() throws {
         try addMerchant("piggy-cr")
         try add("piggy-cr", "PiggyCards", savings: 300)
         try add("piggy-cr", "CardsRelay", savings: 400)
 
-        let merchant = try XCTUnwrap(try merchants(dao(.mainnet))["piggy-cr"])
+        let merchant = try XCTUnwrap(try merchants(dao(.devnet))["piggy-cr"])
         XCTAssertEqual(providerIds(merchant), ["PiggyCards"])
     }
 
-    func testMainnetWithPiggyCardsRestrictedHidesPiggyCardsAndCardsRelayMerchant() throws {
+    func testDevnetWithPiggyCardsRestrictedHidesPiggyCardsAndCardsRelayMerchant() throws {
         try addMerchant("piggy-cr")
         try add("piggy-cr", "PiggyCards", savings: 300)
         try add("piggy-cr", "CardsRelay", savings: 400)
 
-        XCTAssertNil(try merchants(dao(.mainnet, restricted: true))["piggy-cr"])
+        XCTAssertNil(try merchants(dao(.devnet, restricted: true))["piggy-cr"])
     }
 
-    func testMainnetKeepsCTXAndCardsRelayMerchantWithCTXEntryOnly() throws {
+    func testDevnetKeepsCTXAndCardsRelayMerchantWithCTXEntryOnly() throws {
         try addMerchant("ctx-cr")
         try add("ctx-cr", "CTX", savings: 500)
         try add("ctx-cr", "CardsRelay", savings: 400)
 
-        let merchant = try XCTUnwrap(try merchants(dao(.mainnet))["ctx-cr"])
+        let merchant = try XCTUnwrap(try merchants(dao(.devnet))["ctx-cr"])
         XCTAssertEqual(providerIds(merchant), ["CTX"])
     }
 
@@ -372,12 +380,12 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(try listed([.ctx], type: .flexible).map { $0.merchantId }, [])
     }
 
-    func testSearchFindsACardsRelayOnlyMerchantByNameOnTestnetOnly() throws {
+    func testSearchFindsACardsRelayOnlyMerchantByNameWhereCardsRelayIsOffered() throws {
         try addMerchant("Relay Coffee")
         try add("Relay Coffee", "CardsRelay", savings: 400)
 
         XCTAssertNotNil(try merchants(dao(.testnet), query: "Coffee")["Relay Coffee"])
-        XCTAssertNil(try merchants(dao(.mainnet), query: "Coffee")["Relay Coffee"])
+        XCTAssertNil(try merchants(dao(.devnet), query: "Coffee")["Relay Coffee"])
     }
 
     func testMerchantWithNoProviderRowsIsListedOnBothNetworks() throws {
@@ -404,7 +412,7 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("ctx-unknown", "SomeoneElse", savings: 100)
         try add("ctx-unknown", "CTX", savings: 500)
 
-        let merchant = try XCTUnwrap(try merchants(dao(.mainnet))["ctx-unknown"])
+        let merchant = try XCTUnwrap(try merchants(dao(.devnet))["ctx-unknown"])
         XCTAssertEqual(providerIds(merchant), ["CTX"])
     }
 
@@ -450,7 +458,7 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("ordered", "PiggyCards", savings: 300)
         try add("ordered", "CTX", savings: 500)
 
-        let merchant = try XCTUnwrap(try merchants(dao(.mainnet))["ordered"])
+        let merchant = try XCTUnwrap(try merchants(dao(.devnet))["ordered"])
         XCTAssertEqual(providerIds(merchant), ["PiggyCards", "CTX"])
     }
 

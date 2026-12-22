@@ -139,20 +139,20 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         }
     }
 
-    func testCardsRelayIsNotOfferedOnMainnet() {
-        XCTAssertFalse(OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false).contains(.cardsRelay))
+    func testCardsRelayIsOfferedOnMainnet() {
+        XCTAssertTrue(OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false).contains(.cardsRelay))
     }
 
     func testCardsRelayIsNotOfferedOnDevnet() {
         XCTAssertFalse(OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: false).contains(.cardsRelay))
     }
 
-    func testMainnetMerchantListingCardsRelayAndCTXOffersOnlyCTX() {
-        XCTAssertEqual(offeredProviders(["cardsrelay", "ctx"], on: .mainnet), [.ctx])
+    func testDevnetMerchantListingCardsRelayAndCTXOffersOnlyCTX() {
+        XCTAssertEqual(offeredProviders(["cardsrelay", "ctx"], on: .devnet), [.ctx])
     }
 
-    func testMainnetMerchantListingOnlyCardsRelayOffersNoProvider() {
-        XCTAssertEqual(offeredProviders(["cardsrelay"], on: .mainnet), [])
+    func testDevnetMerchantListingOnlyCardsRelayOffersNoProvider() {
+        XCTAssertEqual(offeredProviders(["cardsrelay"], on: .devnet), [])
     }
 
     func testTestnetMerchantListingCardsRelayAndCTXMapsBoth() {

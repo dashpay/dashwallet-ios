@@ -469,7 +469,8 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
     }
 
     /// Renews the CardsRelay session when the CardsRelay row is shown and can be chosen: shown means the opening's
-    /// offered snapshot has CardsRelay (testnet only), so no other network read is needed. The repository answers
+    /// offered snapshot has CardsRelay (testnet and mainnet), so no other network read is needed. The repository
+    /// answers
     /// from the stored session. Only a session that ended shows the session-expired dialog, and not when a sign-out started
     /// during the check; the other outcomes keep the session and show nothing.
     func checkCardsRelaySession() async {
@@ -591,7 +592,7 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         var providerList: [(provider: GiftCardProvider, isFixed: Bool, discount: Int)] = []
 
         for provider in GiftCardProvider.allCases {
-            // Drop providers not offered here (CardsRelay off testnet, PiggyCards in a restricted region).
+            // Drop providers not offered here (CardsRelay on devnet, PiggyCards in a restricted region).
             guard dependencies.offered.contains(provider), let providerInfo = m.entry(for: provider) else { continue }
 
             let isFixed = providerInfo.denominationsType == DenominationType.Fixed.rawValue
