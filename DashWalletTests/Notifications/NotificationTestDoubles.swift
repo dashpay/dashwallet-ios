@@ -114,10 +114,15 @@ final class InMemoryNotifiedEventStore: NotifiedEventStoring {
         return !suppressed
     }
 
-    func consume(id: String, topic: NotificationTopic) async {
+    var failingConsumptionID: String?
+
+    @discardableResult
+    func consume(id: String, topic: NotificationTopic) async -> Bool {
+        if id == failingConsumptionID { return false }
         if events[id] == nil {
             events[id] = Event(topic: topic, seen: true)
         }
+        return true
     }
 
     var markerReadError: Error?

@@ -129,11 +129,20 @@ final class TransactionNotificationProducer {
         private var entries: [PendingKey: (stamp: Date, cutoff: Date)] = [:]
 
         func remember(_ key: PendingKey, stamp: Date, cutoff: Date) {
-            if entries[key] == nil { entries[key] = (stamp, cutoff) }
+            if let existing = entries[key], existing.cutoff <= cutoff { return }
+            entries[key] = (stamp, cutoff)
         }
 
         func finish(_ key: PendingKey) {
             entries.removeValue(forKey: key)
+        }
+
+        // A narrower scan can miss a retry added after its snapshot.
+        // Only discard a stale row if we checked the full retry window.
+        func finishStale(_ key: PendingKey, checkedSince cutoff: Date) -> Bool {
+            if let entry = entries[key], entry.cutoff < cutoff { return false }
+            finish(key)
+            return true
         }
 
         func outstanding(since floor: Date) -> [PendingKey: Date] {
@@ -308,7 +317,11 @@ final class TransactionNotificationProducer {
                     await pending.remember(pendingKey, stamp: stamp, cutoff: floor)
                 }
             } else if let pendingKey {
-                await pending.finish(pendingKey)
+                if outcome == .notFresh {
+                    if !(await pending.finishStale(pendingKey, checkedSince: floor)) { coreCovered = false }
+                } else {
+                    await pending.finish(pendingKey)
+                }
             }
         }
 
@@ -323,7 +336,9 @@ final class TransactionNotificationProducer {
                     let key = PendingKey(wallet: wallet, network: row.network, txid: row.txid)
                     seen.insert(key)
                     if row.wrapped.isAwaitingAccounting {
-                        if foreground { await rememberForegroundObservation(row, since: earliest) }
+                        if foreground, !(await rememberForegroundObservation(row, since: earliest)) {
+                            coreCovered = false
+                        }
                         if let stamp = Self.freshnessStamp(for: row), stamp >= cutoff {
                             await pending.remember(key, stamp: stamp, cutoff: cutoff)
                             coreCovered = false
@@ -371,7 +386,7 @@ final class TransactionNotificationProducer {
                     continue
                 }
                 guard !row.wrapped.isAwaitingAccounting else {
-                    if appState.isApplicationActive { await rememberForegroundObservation(row, since: earliest) }
+                    if appState.isApplicationActive { _ = await rememberForegroundObservation(row, since: earliest) }
                     coreCovered = false
                     continue
                 }
@@ -390,13 +405,13 @@ final class TransactionNotificationProducer {
                 .joined(separator: ", ")
             DWLogger.log("TransactionNotificationProducer: scanned \(scanned) recent row(s) — \(tally)")
         }
+        if appState.isApplicationActive, !(await consumeShownRows()) {
+            coreCovered = false
+        }
         if !coreCovered || !platformCovered {
             DWLogger.log("TransactionNotificationProducer: window not exhausted; the catch-up boundary must stay put")
         }
 
-        if appState.isApplicationActive {
-            await consumeShownRows()
-        }
         return coreCovered && platformCovered
     }
 
@@ -429,19 +444,21 @@ final class TransactionNotificationProducer {
     /// Bounded by the row source's `scanFetchLimit` like every scan, so a
     /// day holding more received rows than that leaves the excess
     /// unconsumed.
-    private func consumeShownRows() async {
+    private func consumeShownRows() async -> Bool {
         let cutoff = Self.catchUpCutoff(now: now(), boundary: catchUpBoundary())
-        guard let rows = rowSource(Self.firstSeenFloor(for: cutoff), 0) else { return }
+        guard let rows = rowSource(Self.firstSeenFloor(for: cutoff), 0) else { return false }
+        var covered = true
         for row in rows {
             if row.wrapped.isAwaitingAccounting {
-                await rememberForegroundObservation(row, since: cutoff)
+                if !(await rememberForegroundObservation(row, since: cutoff)) { covered = false }
                 continue
             }
             guard row.wrapped.direction == .received,
                   !isShieldedWithdrawalPayout(row),
                   row.wrapped.dashAmount > 0 else { continue }
-            _ = await consumeForegroundReceipt(row)
+            if !(await consumeForegroundReceipt(row)) { covered = false }
         }
+        return covered
     }
 
     /// A different wallet can have a provisional claim on the same txid.
@@ -451,11 +468,10 @@ final class TransactionNotificationProducer {
         let wallet = tx.wrapped.snapshotWalletId
         guard isCurrentWallet(wallet, tx.network) else { return false }
         if let marker = Self.foregroundMarker(for: tx) {
-            await store.consume(id: marker, topic: .transactions)
-            guard isCurrentWallet(wallet, tx.network) else { return false }
+            guard await store.consume(id: marker, topic: .transactions),
+                  isCurrentWallet(wallet, tx.network) else { return false }
         }
-        await store.consume(id: Self.notificationId(for: tx), topic: .transactions)
-        return true
+        return await store.consume(id: Self.notificationId(for: tx), topic: .transactions)
     }
 
     // A shared transaction may be a send for this wallet and a receipt for
@@ -466,10 +482,11 @@ final class TransactionNotificationProducer {
         return "foreground-core.\(wallet.base64EncodedString()).\(tx.txidHexDisplay)"
     }
 
-    private func rememberForegroundObservation(_ tx: ObservedTransaction, since cutoff: Date) async {
+    private func rememberForegroundObservation(_ tx: ObservedTransaction, since cutoff: Date) async -> Bool {
         guard let stamp = Self.freshnessStamp(for: tx), stamp >= cutoff,
-              let marker = Self.foregroundMarker(for: tx) else { return }
-        await store.consume(id: marker, topic: .transactions)
+              let marker = Self.foregroundMarker(for: tx) else { return true }
+        guard isCurrentWallet(tx.wrapped.snapshotWalletId, tx.network) else { return false }
+        return await store.consume(id: marker, topic: .transactions)
     }
 
     /// The Platform half of a scan: incoming payments recorded against the

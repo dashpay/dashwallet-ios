@@ -365,6 +365,60 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertFalse(brokenAgain)
     }
 
+    func testConsumeRecoversFallbackWithOriginalBadgeAndTimestampAcrossRestart() async throws {
+        typealias S = NotifiedEventSchema
+        let db = try Connection(.inMemory)
+        let clock = Clock()
+        let created = Int64(clock.now.timeIntervalSince1970)
+        let recovering = NotifiedEventStore(connection: db, now: { clock.now })
+        for id in ["swap.unseen", "tx.seen"] {
+            let admitted = await recovering.markIfNew(id: id, topic: id == "tx.seen" ? .transactions : .swap)
+            XCTAssertTrue(admitted)
+        }
+        clock.advance(days: 1)
+        await recovering.markAllSeen(topic: .transactions)
+        let failed = await recovering.consume(id: "swap.unseen", topic: .swap)
+        XCTAssertFalse(failed)
+
+        try AddNotifiedEventsTable().migrateDatabase(db)
+        for id in ["swap.unseen", "tx.seen"] {
+            let recorded = await recovering.consume(id: id, topic: .transactions)
+            XCTAssertTrue(recorded)
+            let row = try XCTUnwrap(db.pluck(S.table.filter(S.colId == id)))
+            XCTAssertEqual(row[S.colCreatedAt], created)
+            XCTAssertEqual(row[S.colSeenAt] == nil, id == "swap.unseen")
+        }
+        let reopened = NotifiedEventStore(connection: db, now: { clock.now })
+        let duplicate = await reopened.markIfNew(id: "swap.unseen", topic: .swap)
+        XCTAssertFalse(duplicate)
+        let count = await reopened.unseenCount()
+        XCTAssertEqual(count, 1)
+        await reopened.markAllSeen(topic: .swap)
+        let cleared = await reopened.unseenCount()
+        XCTAssertEqual(cleared, 0)
+    }
+
+    func testFailedForegroundWritesAreRetriedBeforeLookupAndGuardedClaim() async throws {
+        let db = try Connection(.inMemory)
+        let recovering = NotifiedEventStore(connection: db)
+        for marker in ["early", "late"] {
+            let recorded = await recovering.consume(id: marker, topic: .transactions)
+            XCTAssertFalse(recorded)
+        }
+        try AddNotifiedEventsTable().migrateDatabase(db)
+        let observed = try await recovering.contains(id: "early")
+        XCTAssertTrue(observed)
+        let post = try await recovering.markIfNew(id: "tx.1", topic: .transactions, suppressedBy: "late")
+        XCTAssertFalse(post)
+        let reopened = NotifiedEventStore(connection: db)
+        for id in ["early", "late", "tx.1"] {
+            let present = try await reopened.contains(id: id)
+            XCTAssertTrue(present)
+        }
+        let unseen = await reopened.unseenCount()
+        XCTAssertEqual(unseen, 0)
+    }
+
     func testFallbackBadgeRespectsRollbackAndGlobalSeenBeforeRecovery() async throws {
         let db = try Connection(.inMemory)
         let recovering = NotifiedEventStore(connection: db)

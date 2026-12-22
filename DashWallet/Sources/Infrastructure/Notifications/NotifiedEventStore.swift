@@ -35,7 +35,9 @@ protocol NotifiedEventStoring: AnyObject {
     /// an event whose content the user was watching in the app when it
     /// occurred, so a later scan cannot notify it and the badge never counts
     /// it. An id that is already recorded is left untouched.
-    func consume(id: String, topic: NotificationTopic) async
+    /// Returns true only after a successful write or an existing record.
+    @discardableResult
+    func consume(id: String, topic: NotificationTopic) async -> Bool
     /// Reads an existing dedup marker without claiming the id or changing the badge.
     func contains(id: String) async throws -> Bool
     /// Deletes the record for `id`, so a later `markIfNew` succeeds again —
@@ -119,6 +121,9 @@ actor NotifiedEventStore: NotifiedEventStoring {
         var needsWrite = true
     }
     private var fallbackAdmissions: [String: FallbackAdmission] = [:]
+    /// Keep a failed foreground observation until it can be persisted.
+    /// Unlike a fallback post, it must never overwrite an existing badge.
+    private var pendingConsumptions: [String: (topic: NotificationTopic, stamp: Int64)] = [:]
     /// The notification center rejected these submissions, but deleting
     /// the provisional claims failed. They cannot count as delivered.
     private var failedRollbacks: Set<String> = []
@@ -150,7 +155,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
             return try claim(id: id, topic: topic, marker: nil)
         } catch {
             logger.error("NotifiedEventStore: markIfNew(\(id, privacy: .public)) failed: \(error)")
-            guard fallbackAdmissions[id] == nil else { return false }
+            guard fallbackAdmissions[id] == nil, pendingConsumptions[id] == nil else { return false }
             fallbackAdmissions[id] = FallbackAdmission(topic: topic, createdAt: epochSeconds(now()))
             failedRollbacks.remove(id)
             return true
@@ -162,19 +167,29 @@ actor NotifiedEventStore: NotifiedEventStoring {
         try claim(id: id, topic: topic, marker: marker)
     }
 
+    /// Reconcile an earlier fail-open post without changing its badge.
+    private func recoverAdmission(id: String) throws -> Bool {
+        typealias S = NotifiedEventSchema
+        guard let admission = fallbackAdmissions[id] else { return false }
+        if admission.needsWrite {
+            try connection.run(S.table.insert(or: .replace,
+                S.colId <- id,
+                S.colTopic <- admission.topic.rawValue,
+                S.colCreatedAt <- admission.createdAt,
+                S.colSeenAt <- admission.seenAt))
+            fallbackAdmissions[id]?.needsWrite = false
+        }
+        return true
+    }
+
     private func claim(id: String, topic: NotificationTopic, marker: String?) throws -> Bool {
         typealias S = NotifiedEventSchema
-        if let admission = fallbackAdmissions[id] {
-            // Recover the missing record without re-admitting the banner.
-            // A failed refresh may have left a seen row under the same id.
-            if admission.needsWrite {
-                try connection.run(S.table.insert(or: .replace,
-                    S.colId <- id,
-                    S.colTopic <- admission.topic.rawValue,
-                    S.colCreatedAt <- admission.createdAt,
-                    S.colSeenAt <- admission.seenAt))
-                fallbackAdmissions[id]?.needsWrite = false
-            }
+        if try recoverAdmission(id: id) { return false }
+        // A foreground write may have failed during the permission check.
+        // Retry before deciding whether either id is absent.
+        if let marker { try flushConsumption(id: marker) }
+        if pendingConsumptions[id] != nil {
+            try flushConsumption(id: id)
             return false
         }
         // Existence check, then a plain insert, inside one transaction.
@@ -229,32 +244,39 @@ actor NotifiedEventStore: NotifiedEventStoring {
         return shouldPost
     }
 
-    func consume(id: String, topic: NotificationTopic) async {
-        typealias S = NotifiedEventSchema
+    @discardableResult
+    func consume(id: String, topic: NotificationTopic) async -> Bool {
         do {
-            // An admitted fallback is already posted, even without a row.
-            if fallbackAdmissions[id] != nil { return }
-            // `seen_at` is set up front — the event was on screen when it
-            // happened. `insert(or: .ignore)` leaves an id that was posted
-            // earlier untouched; its seen state is the lifecycle's to manage.
-            let stamp = epochSeconds(now())
-            // A failed submission is not a posted event. A subsequent
-            // foreground observation settles that claim as seen.
-            try connection.run(S.table.insert(
-                or: failedRollbacks.contains(id) ? .replace : .ignore,
-                S.colId <- id,
-                S.colTopic <- topic.rawValue,
-                S.colCreatedAt <- stamp,
-                S.colSeenAt <- stamp))
-            failedRollbacks.remove(id)
+            if try recoverAdmission(id: id) { return true }
+            if pendingConsumptions[id] == nil {
+                pendingConsumptions[id] = (topic, epochSeconds(now()))
+            }
+            try flushConsumption(id: id)
+            return true
         } catch {
             logger.error("NotifiedEventStore: consume failed: \(error)")
+            return false
         }
+    }
+
+    private func flushConsumption(id: String) throws {
+        typealias S = NotifiedEventSchema
+        guard let observation = pendingConsumptions[id] else { return }
+        // Preserve posted events, but settle failed submissions as seen.
+        try connection.run(S.table.insert(
+            or: failedRollbacks.contains(id) ? .replace : .ignore,
+            S.colId <- id,
+            S.colTopic <- observation.topic.rawValue,
+            S.colCreatedAt <- observation.stamp,
+            S.colSeenAt <- observation.stamp))
+        failedRollbacks.remove(id)
+        pendingConsumptions.removeValue(forKey: id)
     }
 
     func contains(id: String) async throws -> Bool {
         typealias S = NotifiedEventSchema
         if fallbackAdmissions[id] != nil { return true }
+        try flushConsumption(id: id)
         if failedRollbacks.contains(id) { return false }
         return try connection.scalar(S.table.filter(S.colId == id).count) > 0
     }
@@ -266,6 +288,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
         // to post the same id again would see every later post refused as
         // a duplicate.
         fallbackAdmissions.removeValue(forKey: id)
+        pendingConsumptions.removeValue(forKey: id)
         do {
             try connection.run(S.table.filter(S.colId == id).delete())
             failedRollbacks.remove(id)
@@ -339,6 +362,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
     private func pruneExpired() {
         typealias S = NotifiedEventSchema
         let cutoff = epochSeconds(now().addingTimeInterval(-Self.retentionInterval))
+        pendingConsumptions = pendingConsumptions.filter { $0.value.stamp >= cutoff }
         fallbackAdmissions = fallbackAdmissions.filter { $0.value.createdAt >= cutoff }
         do {
             try connection.run(S.table.filter(S.colCreatedAt < cutoff).delete())

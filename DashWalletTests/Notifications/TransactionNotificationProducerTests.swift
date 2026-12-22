@@ -252,6 +252,68 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(watchBodies.count, 1)
     }
 
+    func testFailedMarkerWriteStopsBeforeConsumingSharedReceipt() async {
+        let wallet = Data(repeating: 2, count: 32)
+        let receipt = candidate(12, direction: 0, wallet: wallet)
+        let marker = "foreground-core.\(wallet.base64EncodedString()).\(receipt.txidHexDisplay)"
+        let id = expectedId(txidByte: 12)
+        rows = [receipt]
+        appState.isApplicationActive = true
+        store.failingConsumptionID = marker
+        let failed = await producer.scanAndNotify()
+        XCTAssertFalse(failed)
+        XCTAssertNil(store.events[marker])
+        XCTAssertNil(store.events[id])
+
+        store.failingConsumptionID = id
+        let partial = await producer.scanAndNotify()
+        XCTAssertFalse(partial)
+        XCTAssertEqual(store.events[marker]?.seen, true)
+        XCTAssertNil(store.events[id])
+
+        store.failingConsumptionID = nil
+        appState.isApplicationActive = false
+        let recovered = await producer.scanAndNotify()
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(store.events[id]?.seen, true)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+    }
+
+    func testNarrowScanDoesNotDiscardRetryAddedDuringPlatformScan() async {
+        let wallet = Data(repeating: 1, count: 32)
+        let receipt = candidate(13, direction: 0, wallet: wallet)
+        let now = Self.referenceNow.addingTimeInterval(TransactionNotificationProducer.freshnessWindow + 0.5)
+        let record = PlatformAddressActivityRecord(
+            id: 42, walletId: wallet, networkRaw: 0, address: "tdash1platformtest",
+            amountDuffs: 70_000, balanceAfterDuffs: 70_000, observedAt: now)
+        var overlap = true
+        producer = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store,
+            rowSource: { [weak self] _, _ in self?.rows ?? [] },
+            deferredRows: { _ in .init(walletId: wallet, rows: [receipt.txid: receipt]) },
+            isCurrentWallet: { _, _ in true },
+            platformActivitySource: { _, _ in overlap ? [record] : [] },
+            appState: appState, watchBridge: { _ in },
+            fiatFormatter: { [weak self] _ in
+                guard let self, overlap else { return "" }
+                overlap = false
+                // The outer scan already took its snapshot. A wider sweep
+                // now remembers the row before accounting becomes available.
+                self.rows = [self.candidate(13, direction: nil, wallet: wallet)]
+                await self.producer.scanAndNotify(since: Self.referenceNow)
+                self.rows = [receipt]
+                return ""
+            }, now: { now })
+        let covered = await producer.scanAndNotify()
+        XCTAssertFalse(covered)
+        let id = expectedId(txidByte: 13)
+        XCTAssertNil(store.events[id])
+        rows = []
+        let recovered = await producer.scanAndNotify()
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(client.addedRequests.filter { $0.identifier == id }.count, 1)
+    }
+
     func testOtherWalletRollbackPreservesForegroundReceiptOnBothScanPaths() async {
         let wallet = Data(repeating: 2, count: 32)
         let boundary = Self.referenceNow.addingTimeInterval(-3600)
