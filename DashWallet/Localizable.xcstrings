@@ -488008,6 +488008,9 @@
     "Show the card number to the cashier" : {
       "comment" : "DashSpend"
     },
+    "Shows or shortens the whole recipient" : {
+      "comment" : "External send: the To row's hint"
+    },
     "Sign in required" : {
       "comment" : "Alert title",
       "localizations" : {

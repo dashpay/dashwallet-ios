@@ -772,9 +772,9 @@ final class ExecutorContactPrepareTests: XCTestCase {
 
     // MARK: - Confirm's To row with the changed-address caution (AC-12)
 
-    /// The caution asks the payer to check the new address: the expanded To row shows the address the payment pays,
-    /// encoded for the active network, on a line of its own, and VoiceOver reads it, expanded or not. Without the
-    /// caution the row stays the contact's name and username.
+    /// The caution asks the payer to check the new address: the To row shows the whole address the payment pays,
+    /// encoded for the active network, on a line of its own, collapsed or expanded, and VoiceOver reads what the row
+    /// shows. Without the caution the row stays the contact's name and username.
     func testTheChangedAddressCautionShowsTheAddressThePaymentPays() async throws {
         let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
                                         isMax: false, isOwnIdentityDestination: false)
@@ -790,10 +790,15 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(changed.cautionAddress, address)
         let target = try XCTUnwrap(ContactTarget(contact: contact))
         let title = SendAmountViewModel.contactTitle(of: target)
-        XCTAssertEqual(changed.toText, title + "\n" + target.shownUsername, "collapsed: the contact only")
+        let shown = title + "\n" + target.shownUsername + "\n" + address
+        XCTAssertEqual(changed.toText, shown, "collapsed: the address shows before the caution can be acknowledged")
         XCTAssertEqual(changed.toAccessibilityValue, title + ", " + target.shownUsername + ", " + address)
+        XCTAssertFalse(changed.isRecipientExpandable, "a contact's row shows all it has")
         changed.toggleRecipient()
-        XCTAssertEqual(changed.toText, title + "\n" + target.shownUsername + "\n" + address)
+        XCTAssertEqual(changed.toText, shown)
+        XCTAssertFalse(changed.isConfirmEnabled)
+        changed.acknowledgeAddressCaution()
+        XCTAssertTrue(changed.isConfirmEnabled)
 
         reader.answer = .payable(review)
         let unchanged = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
@@ -803,6 +808,28 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertNil(unchanged.cautionAddress)
         XCTAssertFalse(unchanged.toText.contains(address))
         XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
+    }
+
+    /// A caution is never shown without the address it asks to check: a changed recipient whose address cannot be
+    /// shown is not offered on Confirm. Nothing is sent; Send's next Continue reads and plans again.
+    func testAChangedAddressThatCannotBeShownIsNotOffered() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let unshowable = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                              address: Data(repeating: 0xD4, count: 42))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: unshowable, change: .changed(previous: review.recipient), unresolved: false))
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        confirm.onBackToSend = { back.append($0) }
+        await confirm.start()
+        XCTAssertEqual(back, [.contactRefused(.couldNotBeChecked)])
+        XCTAssertEqual(confirm.state, .preparing)
+        XCTAssertFalse(confirm.hasAddressCaution)
+        XCTAssertFalse(confirm.isConfirmEnabled)
+        await confirm.confirm()
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
     }
 
     // MARK: - The record History names the payment by
