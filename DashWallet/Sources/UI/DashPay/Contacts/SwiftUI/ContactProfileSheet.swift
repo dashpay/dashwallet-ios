@@ -966,6 +966,8 @@ struct PayContactSheet: View {
 
 // MARK: - Previews
 
+#if DEBUG
+
 private func previewProfileContact(
     _ relationship: ContactRelationship, channelBroken: Bool = false, name: String = "Alice Cooper"
 ) -> ContactItem {
@@ -1049,6 +1051,8 @@ private func previewCorePayment(_ txid: String, _ direction: DashPayPaymentDirec
         amountText: InternalTransferViewModel.formatTyped(Decimal(5) / 10, fractionDigits: 8),
         contactRecipient: contact))
 }
+
+#endif
 
 // MARK: - ContactProfileShieldedRow
 
@@ -1168,6 +1172,7 @@ struct ContactProfileIdentitySyncingRow: View {
     }
 }
 
+#if DEBUG
 #Preview("Identity Shielded syncing row") {
     ContactProfileIdentitySyncingRow()
         .padding(16)
@@ -1216,3 +1221,4 @@ private func previewShieldedItem(
 #Preview("Shielded details") {
     ScrollView { ShieldedActivityDetailsView(item: previewShieldedItem(.confirmed)) }
 }
+#endif
