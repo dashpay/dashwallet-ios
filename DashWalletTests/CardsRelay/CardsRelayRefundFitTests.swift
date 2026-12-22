@@ -41,8 +41,15 @@ final class CardsRelayRefundFitTests: XCTestCase {
         XCTAssertEqual(fit([incoming()]), Data(repeating: 1, count: 32))
     }
 
-    func testASmallerAmountAndAnotherOutputAddressStillFit() {
-        XCTAssertEqual(fit([incoming(amount: 1, addresses: ["yChange", address])]), Data(repeating: 1, count: 32))
+    func testThePaymentLessTheNetworkFeeAndAnotherOutputAddressStillFit() {
+        let refund = paid - CardsRelayRefundFit.maxRefundFee
+        XCTAssertEqual(fit([incoming(amount: refund, addresses: ["yChange", address])]), Data(repeating: 1, count: 32))
+    }
+
+    /// The refund address is not reserved for the order, so another payment to it must not be named a refund.
+    func testAnUnrelatedSmallerPaymentIsNotNamed() {
+        XCTAssertNil(fit([incoming(amount: paid - CardsRelayRefundFit.maxRefundFee - 1)]))
+        XCTAssertNil(fit([incoming(amount: 1)]))
     }
 
     func testTwoPaymentsThatFitNameNone() {
