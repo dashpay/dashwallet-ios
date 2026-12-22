@@ -379,13 +379,15 @@ class MerchantFiltersViewModel: ObservableObject {
             paymentMethods.append(.dash)
         }
         paymentMethods += providerOptions.filter { checkedProviders.contains($0) }
-        if !paymentMethods.isEmpty {
+        if showPaymentTypes && !paymentMethods.isEmpty {
             filters.merchantPaymentTypes = paymentMethods
             hasAnyFilters = true
         }
         
         // Denomination Type
-        if denominationFixed && denominationFlexible {
+        if !showGiftCardTypes {
+            // The screen has no card type group.
+        } else if denominationFixed && denominationFlexible {
             filters.denominationType = .both
             hasAnyFilters = true
         } else if denominationFixed {

@@ -71,6 +71,20 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertTrue(viewModel.denominationFlexible)
     }
 
+    /// A screen without those groups (ATMs) writes neither, so the applied-filters line never names them.
+    func testScreenWithoutPaymentOrCardTypeGroupsWritesNeither() {
+        let viewModel = MerchantFiltersViewModel(
+            filters: PointOfUseListFilters(sortBy: .distance),
+            filterGroups: [.sortBy],
+            offeredProviders: OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: false))
+
+        for _ in 0..<2 {
+            XCTAssertNil(viewModel.buildFilters()?.merchantPaymentTypes)
+            XCTAssertNil(viewModel.buildFilters()?.denominationType)
+            viewModel.resetFilters()
+        }
+    }
+
     func testResetChecksCardsRelayAgain() {
         let viewModel = makeViewModel()
         viewModel.togglePaymentMethod(.cardsRelay)

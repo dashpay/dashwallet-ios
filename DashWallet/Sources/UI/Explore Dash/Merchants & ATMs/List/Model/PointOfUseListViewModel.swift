@@ -143,7 +143,7 @@ final class PointOfUseListViewModel: ObservableObject {
         // would otherwise run unfiltered and could land after the filtered one.
         let appliesDefaults = model.filters(for: segment) == nil
         if appliesDefaults {
-            model.setFilters(.defaults(sortBy: defaultSortBy(for: segment)), for: segment)
+            model.setFilters(defaultFilters(for: segment), for: segment)
         }
 
         // The previous segment's area may have another radius, or be unset.
@@ -185,13 +185,20 @@ final class PointOfUseListViewModel: ObservableObject {
     /// this segment offers.
     var filtersForEditing: PointOfUseListFilters {
         let segment = model.currentSegment
-        var filters = model.filters ?? PointOfUseListFilters()
+        var filters = model.filters ?? defaultFilters(for: segment)
 
         if let sortBy = filters.sortBy, segment.sortOptions.contains(sortBy) {
             return filters
         }
         filters.sortBy = defaultSortBy(for: segment)
         return filters
+    }
+
+    /// The filters the current segment starts with and resets to.
+    var defaultFilters: PointOfUseListFilters { defaultFilters(for: model.currentSegment) }
+
+    private func defaultFilters(for segment: PointOfUseListSegment) -> PointOfUseListFilters {
+        .defaults(sortBy: defaultSortBy(for: segment), groups: segment.filterGroups)
     }
 
     /// Applies filters and searches `bounds`, the map area the new radius

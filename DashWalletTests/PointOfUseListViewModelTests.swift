@@ -201,10 +201,20 @@ final class PointOfUseListViewModelTests: XCTestCase {
         XCTAssertEqual(editing.radius, .five)
     }
 
-    func testFilterScreenWithoutFiltersStartsWithOnlyTheSegmentSort() {
+    func testFilterScreenWithoutFiltersStartsWithTheSegmentDefaults() {
         let viewModel = makeViewModel(segments: [segment(tag: MerchantsListSegment.nearby.rawValue)])
 
-        XCTAssertEqual(viewModel.filtersForEditing, PointOfUseListFilters(sortBy: .distance))
+        XCTAssertEqual(viewModel.filtersForEditing, .defaults(sortBy: .distance))
+        XCTAssertEqual(viewModel.defaultFilters, .defaults(sortBy: .distance))
+    }
+
+    func testDefaultsOfASegmentWithoutPaymentOrCardTypeGroupsNameNeither() {
+        let viewModel = makeViewModel(segments: [segment(tag: 0, groups: [.sortBy]), segment(tag: 2, groups: [.sortBy])])
+        _ = viewModel.selectSegment(at: 1, searchBounds: { _ in self.bounds })
+
+        XCTAssertNil(viewModel.filters?.merchantPaymentTypes)
+        XCTAssertNil(viewModel.filters?.denominationType)
+        XCTAssertNil(viewModel.defaultFilters.merchantPaymentTypes)
     }
 
     // MARK: - Results count
@@ -427,14 +437,15 @@ final class PointOfUseListViewModelTests: XCTestCase {
                          showReversedLocation: Bool = false,
                          sortOptions: [PointOfUseListFilters.SortBy] = [.name, .distance],
                          items: [ExplorePointOfUse] = [],
-                         provider: StubDataProvider? = nil) -> PointOfUseListSegment {
+                         provider: StubDataProvider? = nil,
+                         groups: [PointOfUseListFiltersGroup] = [.paymentType, .denominationType]) -> PointOfUseListSegment {
         PointOfUseListSegment(tag: tag,
                               title: "Segment \(tag)",
                               showMap: showMap,
                               showLocationServiceSettings: false,
                               showReversedLocation: showReversedLocation,
                               dataProvider: provider ?? StubDataProvider(items: items),
-                              filterGroups: [],
+                              filterGroups: groups,
                               territoriesDataSource: nil,
                               sortOptions: sortOptions)
     }

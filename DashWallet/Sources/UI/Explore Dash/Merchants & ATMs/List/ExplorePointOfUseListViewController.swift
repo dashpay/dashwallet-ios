@@ -358,7 +358,8 @@ extension ExplorePointOfUseListViewController {
 
             emptyResultsView = PointOfUseListEmptyResultsView()
             emptyResultsView.resetHandler = { [weak self] in
-                self?.apply(filters: nil)
+                guard let self else { return }
+                self.apply(filters: self.viewModel.defaultFilters)
             }
             emptyResultsView.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 60)
             tableView.tableFooterView = emptyResultsView
