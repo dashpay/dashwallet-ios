@@ -20,6 +20,10 @@ import Foundation
 
 /// Which incoming payment may be named a refund when CardsRelay gives no transaction id (AC-14).
 enum CardsRelayRefundFit {
+    /// The most a refund may fall short of the payment, in duffs. CardsRelay returns what it received less only the
+    /// network fee (API guide, 10 December 2026).
+    static let maxRefundFee: UInt64 = 100_000
+
     struct IncomingPayment: Equatable {
         /// Wire order.
         let txId: Data
@@ -40,7 +44,7 @@ enum CardsRelayRefundFit {
         guard let refundAddress, !refundAddress.isEmpty else { return nil }
         let fits = incoming.filter {
             $0.addresses.contains(refundAddress) && $0.date > paidAt && $0.amount <= paidAmount
-                && !taken.contains($0.txId)
+                && paidAmount - $0.amount <= maxRefundFee && !taken.contains($0.txId)
         }
         return fits.count == 1 ? fits[0].txId : nil
     }
