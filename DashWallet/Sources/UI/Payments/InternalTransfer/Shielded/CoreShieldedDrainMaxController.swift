@@ -82,7 +82,11 @@ final class CoreShieldedDrainMaxController: ObservableObject {
 
     var actionTitle: String? {
         guard isActive, !isLoading else { return nil }
-        if isCompleted { return String(localized: "New transfer", comment: "Start a separate transfer") }
+        if isCompleted {
+            // A separate transfer is a new drain: none where the wallet does not offer one.
+            guard CoreShieldedDrainService.isNewDrainOfferedNow else { return nil }
+            return String(localized: "New transfer", comment: "Start a separate transfer")
+        }
         if isPending {
             return hasOutpoint
                 ? String(localized: "Resume transfer", comment: "Resume the same asset lock")
@@ -214,6 +218,13 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     self.isPending = false
                     self.hasOutpoint = false
                 }
+                // No pending operation is left: a new drain, only where the wallet offers one. Where it is not,
+                // the tap is no Max: the selection ends, so the typed amount shows and is what the keypad edits.
+                guard CoreShieldedDrainService.isNewDrainOfferedNow else {
+                    self.clear()
+                    self.notice = CoreShieldedDrainService.ServiceError.startNotOffered.localizedDescription
+                    return
+                }
                 let manager = try service.manager(for: context)
                 let quote = try await manager.shieldedWalletDrainPreview(walletId: context.walletId)
                 guard !Task.isCancelled, generation == self.generation else { return }
@@ -223,11 +234,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     from: quote, insufficientFundsMessage: self.dependencies.insufficientFundsMessage)
                 self.notice = estimate.notice
                 guard estimate.isConfirmable else { return }
-                self.confirmation = CoreShieldedDrainConfirmation(
-                    context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
-                    estimatedRecipientCredits: quote.estimatedRecipientCredits,
-                    estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
-                    estimatedLockDuffs: quote.estimatedLockDuffs)
+                self.confirmation = CoreShieldedDrainConfirmation(context: context, quote: quote)
                 self.dependencies.applyEstimate(estimate.amountDuffs)
             } catch {
                 guard !Task.isCancelled, generation == self.generation else { return }

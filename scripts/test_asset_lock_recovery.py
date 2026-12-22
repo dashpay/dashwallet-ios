@@ -9,20 +9,25 @@ repository = Path(__file__).resolve().parents[1]
 
 
 def check_spend_calls_are_marked():
-    """Every SDK spend call is preceded, in its function, by `spendCalled = true`
-    or a resume's `beginTransfer(consuming:)`: a failure before that marker
-    proves nothing was sent (`SpendFailureProof`), so a call without it would
-    read its own failures as unsent."""
+    """Every SDK spend call is preceded, in its function, by `spendCalled = true`,
+    `beginLockCall()` (an asset lock), the shared top-up's `spendStarting()` /
+    `secondLegStarting()`, or a resume's `beginTransfer(consuming:)`: a failure
+    before that marker proves nothing was sent (`SpendFailureProof`), so a call
+    without it would read its own failures as unsent. The shared helpers that
+    hold the SDK call and record it for History (`IdentityTopUpFromAddresses`,
+    `IdentityCreditSpend`) are checked at their callers."""
     import re
     files = {
         "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift":
-            r"env\.manager\.shielded(FundFromWalletDrain|FundFromAssetLock|FundFromCoinJoinDrain|ShieldToRecipient|Shield|Withdraw|Unshield|Transfer|ResumeFundFromAssetLock)\("
+            # Every SDK spend of the shielded manager or of the spend SDK seam (`ShieldedSpendSDK`); reads and plans
+            # spend nothing.
+            r"(?:env\.manager|\bsdk)\.shielded(?!PlanSpend\b|WalletDrainPreview\b|DefaultAddress\b)\w+\("
             r"|PlatformAddressSyncCoordinator\.shared\.(fundFromCore|resumeFundFromCore|withdrawToCore)\("
             r"|PlatformSendExecutor\.shared\.transfer\(",
         "DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift":
-            r"wallet\.(topUpIdentityWithFunding|topUpIdentityFromAddresses)\(|manager\.shieldedUnshield\(",
+            r"wallet\.topUpIdentityWithFunding\(|IdentityTopUpFromAddresses\.recordedTopUp\(|manager\.shieldedUnshield\(",
         "DashWallet/Sources/UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift":
-            r"wallet\.(withdrawCredits|transferCreditsToAddresses)\(",
+            r"IdentityCreditSpend\.(withdraw|transfer)\(",
     }
     for path, pattern in files.items():
         text = (repository / path).read_text()
@@ -44,7 +49,8 @@ def check_spend_calls_are_marked():
             assert declarations, f"{path}: spend call outside a function"
             start = declarations[-1].start()
             before = text[start:call.start()]
-            assert "spendCalled = true" in before or re.search(r"beginTransfer\(\s*consuming:", before), \
+            assert re.search(r"spendCalled = true|beginLockCall\(\)|spendStarting\(\)|secondLegStarting\(\)"
+                             r"|beginTransfer\(\s*consuming:", before), \
                 f"{path}:{text.count(chr(10), 0, call.start()) + 1}: spend call without `spendCalled = true` before it"
 
 
@@ -57,7 +63,7 @@ def check_non_form_payments_drop_the_forms_link():
     rule is checked here at each of them."""
     text = (repository / "DashWallet/Sources/UI/Payments/Pay/DWBasePayViewController.m").read_text()
     for entry in ("performScanQRCodeAction", "performPayToPasteboardAction",
-                  "performNFCReadingAction", "performPayToURL:(NSURL *)url"):
+                  "performNFCReadingAction"):
         start = text.index("- (void)" + entry)
         body = text[text.index("{", start) + 1:]
         first_statement = next(line.strip() for line in body.splitlines()

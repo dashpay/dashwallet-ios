@@ -125,7 +125,7 @@ class IdentityTopUpAnnouncedGuardTest(unittest.TestCase):
         body = ("private func executeTopUp() async -> UInt64? {\n"
                 "    return try await wallet.topUpIdentityWithFunding(identityId: id)\n"
                 "}\n"
-                "private func topUpFromShielded() async throws -> UInt64 {\n"
+                "func fromShielded() async throws -> UInt64 {\n"
                 "    try await wallet.topUpIdentityFromAddresses(identityId: id)\n"
                 "}\n"
                 "func other() async throws {\n"
@@ -140,6 +140,18 @@ class IdentityTopUpAnnouncedGuardTest(unittest.TestCase):
         self.assertNotIn("SDKIdentityProfileSheet.swift:5:", res.stdout)
         self.assertIn("Elsewhere.swift:2:", res.stdout)
         self.assertIn("Elsewhere.swift:5:", res.stdout)
+
+    def test_a_call_of_the_apps_top_up_wrappers_must_be_announced(self):
+        self.write("DashWallet/Sources/F.swift",
+                   "_ = try await IdentityCreditsTopUp().fromPlatform(identityId: id)\n"
+                   "_ = try await IdentityCreditsTopUp().fromShielded(identityId: id)\n"
+                   "_ = try await IdentityTopUpDidComplete.announcing(walletId: w, network: n, identityId: id,\n"
+                   "    suppliedCredits: c) { try await IdentityCreditsTopUp().fromPlatform(identityId: id) }\n")
+        res = self.run_guard()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("F.swift:1: fromPlatform outside", res.stdout)
+        self.assertIn("F.swift:2: fromShielded outside", res.stdout)
+        self.assertNotIn("F.swift:4:", res.stdout)
 
     def test_comments_and_strings_do_not_count(self):
         self.write("DashWallet/Sources/E.swift",

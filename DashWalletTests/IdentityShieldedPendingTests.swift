@@ -48,6 +48,33 @@ private final class PendingFakeSDK: ShieldedSpendSDK {
         transfers.append((account, plan.digest))
         if let transferError { throw transferError }
     }
+
+    /// The external send's plan-bound spends are not exercised by these tests: each refuses, sending nothing.
+    func shieldedPlanSpend(
+        account: UInt32, kind: ShieldedSpendKind, amount: ShieldedSpendAmount, coreFeePerByte: UInt32?
+    ) async throws -> ShieldedSpendPlan {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedWithdraw(
+        account: UInt32, toCoreAddress: String, amount: UInt64, coreFeePerByte: UInt32, plan: ShieldedSpendPlan
+    ) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedUnshield(account: UInt32, toPlatformAddress: String, amount: UInt64, plan: ShieldedSpendPlan) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedTransfer(account: UInt32, recipientRaw43: Data, amount: UInt64, plan: ShieldedSpendPlan) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedIdentityTopUpFromPool(
+        account: UInt32, identityId: Data, amount: UInt64, plan: ShieldedSpendPlan?
+    ) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
 }
 
 @MainActor
