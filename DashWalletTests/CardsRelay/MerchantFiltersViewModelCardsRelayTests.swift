@@ -62,6 +62,15 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(checked(makeViewModel(network: .mainnet)), [.dash, .ctx, .piggyCards])
     }
 
+    /// The empty result's «Reset Filters» drops the filter altogether, and the screen then opens on a filter
+    /// that names no payment option and no card type.
+    func testFilterNamingNoOptionReadsAsEveryOptionChecked() {
+        let viewModel = makeViewModel(filters: PointOfUseListFilters())
+        XCTAssertEqual(checked(viewModel), [.dash, .ctx, .piggyCards, .cardsRelay])
+        XCTAssertTrue(viewModel.denominationFixed)
+        XCTAssertTrue(viewModel.denominationFlexible)
+    }
+
     func testResetChecksCardsRelayAgain() {
         let viewModel = makeViewModel()
         viewModel.togglePaymentMethod(.cardsRelay)

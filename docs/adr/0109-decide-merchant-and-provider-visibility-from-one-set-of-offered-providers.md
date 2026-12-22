@@ -20,7 +20,7 @@ and AC-02 needs a third provider option.
 - MO-1185 AC-10, AC-07: a merchant with no provider offered to this wallet user is absent from list and search; a
   provider not offered is never a row.
 - MO-1185 AC-02: «CardsRelay gift card» as a third option; a subset of options shows merchants with at least one chosen
-  provider; a disabled CardsRelay entry still matches.
+  provider; a disabled CardsRelay entry still matches (replaced by «Revision: MO-1183»).
 - MO-1185 AC-11: every existing CTX/PiggyCards filter combination returns the same merchants
   for the same data, apart from the differences MO-1185 AC-11 names.
 - Merchant list and search speed: a page within 110% of develop's median.
@@ -86,7 +86,8 @@ still matches» and change what AC-11 allows for CTX and PiggyCards.
 3. A provider subset narrows the list with «Pay with Dash» checked too.
 4. The list's discount label and the «Discount» sort use the shown entries of the providers in the filter (the
    checked ones, or all offered when none is checked), falling back to the merchant's own value when it has none.
-5. «Flexible» / «Fixed» read the card type of those same entries, with the same fallback.
+5. «Flexible» / «Fixed» read the card type of those same entries, with the same fallback. `min-max-major` is
+   flexible, as the details and pay screens read it.
 
 The shown entry is one active row with savings and card type per merchant and provider: the row
 `CardsRelayEntryPicker` keeps for CardsRelay, the highest savings (then the first) for the others. SQL selects it
@@ -106,7 +107,7 @@ on merchants that also have an active provider. It returns with the next explore
 - AC-10's PiggyCards + CardsRelay case falls out of the visibility clause; the list label on mainnet stops seeing
   CardsRelay.
 - A simulation over the testnet database without CardsRelay rows found all 14 CTX/PiggyCards filter
-  combinations (restricted on and off) identical to develop under this design.
+  combinations (restricted on and off) identical to develop under this design, before «Revision: MO-1183».
 
 **Negative**
 - Today's CTX/PiggyCards SQL lines are rewritten, and no test covers `merchantQueryFilter` today, so AC-11 needs a new

@@ -233,9 +233,10 @@ class MerchantDAO: PointOfUseDAO {
 
     /// Dash merchants, and gift card merchants with a shown entry of `providers` of this card type. A merchant
     /// with no such entry at all (no provider row, unknown provider text) is read by its merchant-level type.
-    private static func denominationFilter(_ type: String, providers: Set<GiftCardProvider>) -> Expression<Bool> {
+    private static func denominationFilter(_ types: [String], providers: Set<GiftCardProvider>) -> Expression<Bool> {
+        let list = sqlList(types)
         let shown = "SELECT merchantId FROM gift_card_providers WHERE rowid IN (\(shownEntryRowIds(of: providers)))"
-        return Expression<Bool>(literal: "(paymentMethod = 'dash' OR merchantId IN (\(shown) AND denominationsType = '\(type)') OR (merchantId NOT IN (\(shown)) AND denominationsType = '\(type)'))")
+        return Expression<Bool>(literal: "(paymentMethod = 'dash' OR merchantId IN (\(shown) AND denominationsType IN (\(list))) OR (merchantId NOT IN (\(shown)) AND denominationsType IN (\(list))))")
     }
 
     /// Builds the shared WHERE clause for merchant queries: name search, merchant types,
@@ -311,9 +312,10 @@ class MerchantDAO: PointOfUseDAO {
             let filterProviders = Self.providersInFilter(paymentMethods, offered: offered)
             switch denominationType {
             case .fixed:
-                queryFilter = queryFilter && Self.denominationFilter("fixed", providers: filterProviders)
+                queryFilter = queryFilter && Self.denominationFilter(["fixed"], providers: filterProviders)
             case .flexible:
-                queryFilter = queryFilter && Self.denominationFilter("min-max", providers: filterProviders)
+                // The details and pay screens read `min-max-major` as flexible too.
+                queryFilter = queryFilter && Self.denominationFilter(["min-max", "min-max-major"], providers: filterProviders)
             case .both:
                 // No additional filter needed - include all
                 break

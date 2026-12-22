@@ -237,6 +237,14 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(try listed(nil, type: .flexible).map { $0.merchantId }, ["mixed"])
     }
 
+    func testMajorRangeEntryIsFlexible() throws {
+        try addMerchant("major")
+        try add("major", "CTX", denominations: "min-max-major")
+
+        XCTAssertEqual(try listed([.ctx], type: .flexible).map { $0.merchantId }, ["major"])
+        XCTAssertEqual(try listed([.ctx], type: .fixed).map { $0.merchantId }, [])
+    }
+
     func testDiscountSortAndListLabelFollowTheProvidersInTheFilter() throws {
         try addMerchant("a")
         try add("a", "CTX", savings: 100)

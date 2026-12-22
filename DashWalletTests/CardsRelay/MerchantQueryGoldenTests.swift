@@ -61,7 +61,8 @@ final class MerchantQueryGoldenTests: XCTestCase {
     ]
 
     /// AC-10 (ADR-0109 «Visibility»): mainnet hides a gift card merchant whose provider rows all name a known
-    /// provider that is not offered. No provider row, an unknown provider text and a disabled entry stay as today.
+    /// provider that is not offered. No provider row and an unknown provider text stay as today; a disabled entry is
+    /// `mo1183HiddenWithoutAnActiveEntry`.
     static let ac10HiddenOnMainnet: Set<String> = ["cr-only"]
 
     /// AC-10 with PiggyCards restricted: PiggyCards is not offered either, so PiggyCards + CardsRelay is hidden too

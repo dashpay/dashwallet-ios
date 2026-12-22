@@ -209,13 +209,16 @@ class MerchantFiltersViewModel: ObservableObject {
             self.initialSortByDiscount = filters.sortBy == .discount
             
             let paymentTypes = filters.merchantPaymentTypes.map(offeredProviders.offeredPaymentTypes)
-            self.initialPayWithDash = paymentTypes?.contains(.dash) ?? false
-            self.initialCheckedProviders = Set(providerOptions).intersection(paymentTypes ?? [])
+            // A filter that names no payment option or card type narrows nothing: every one of them reads as checked.
+            self.initialPayWithDash = paymentTypes?.contains(.dash) ?? true
+            let allProviders = Set(providerOptions)
+            self.initialCheckedProviders = paymentTypes.map(allProviders.intersection) ?? allProviders
             
             // With no provider checked the gift card types read as both, the same as unchecking the last provider.
             let noProvider = initialCheckedProviders.isEmpty
-            self.initialDenominationFixed = noProvider || filters.denominationType == .fixed || filters.denominationType == .both
-            self.initialDenominationFlexible = noProvider || filters.denominationType == .flexible || filters.denominationType == .both
+            let denominationType = filters.denominationType ?? .both
+            self.initialDenominationFixed = noProvider || denominationType == .fixed || denominationType == .both
+            self.initialDenominationFlexible = noProvider || denominationType == .flexible || denominationType == .both
             
             // Convert PointOfUseListFilters.Radius to RadiusOption
             if let filtersRadius = filters.radius {
