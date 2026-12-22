@@ -1573,23 +1573,38 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.finishes.all.count, 1, "the flow ended once")
     }
 
-    /// The host left while Confirm's Send asked for the PIN (the send counts as running from the tap): a check the
-    /// payer did not give sent nothing by their choice, so the flow ends closed, with nothing to show (AC-11).
-    func testACheckNotGivenAfterItsHostLeftClosesTheFlow() async throws {
-        let harness = makeHarness()
-        harness.executor.holdsAuthorize = true
-        harness.executor.authorizes = false
-        let confirm = try await openConfirm(harness)
-        let confirming = Task { await confirm.confirm() }
-        for _ in 0 ..< 200 where !harness.executor.isHoldingAuthorize { await Task.yield() }
-        XCTAssertTrue(harness.flow.isSending, "the host detaches the flow while the PIN is asked")
-        harness.flow.detach()
+    /// A contact payment starts only while its Confirm is on screen: while Confirm's Send asks for the PIN nothing is
+    /// sending, so the host's dismissal (a link, a scan, DashConnect) ends the flow closed and voids the check, and a
+    /// PIN given afterwards sends nothing. With Confirm still on screen a given check sends as before.
+    func testADismissalWhileConfirmsCheckIsAskedSendsNothing() async throws {
+        for dismissed in [true, false] {
+            let harness = makeHarness()
+            harness.executor.holdsAuthorize = true
+            let confirm = try await openConfirm(harness)
+            let confirming = Task { await confirm.confirm() }
+            for _ in 0 ..< 200 where !harness.executor.isHoldingAuthorize { await Task.yield() }
+            XCTAssertTrue(confirm.isAuthorizing)
+            XCTAssertFalse(harness.flow.isSending, "nothing is sending while the check is asked")
+            XCTAssertFalse(confirm.isDismissLocked)
+            XCTAssertFalse(confirm.isConfirmEnabled, "no second tap while the check is asked")
+            if dismissed {
+                // What the host does when it leaves with no send running (`viewDidDisappear`).
+                harness.flow.detach()
+                harness.flow.close()
+            }
 
-        harness.executor.releaseAuthorize()
-        await confirming.value
+            harness.executor.releaseAuthorize()
+            await confirming.value
 
-        XCTAssertEqual(harness.finishes.all, [.closed])
-        XCTAssertEqual(harness.executor.sendCount, 0)
+            XCTAssertEqual(harness.executor.sendCount, dismissed ? 0 : 1, "dismissed=\(dismissed)")
+            if dismissed {
+                XCTAssertEqual(harness.finishes.all, [.closed])
+            } else {
+                guard case .success = harness.finishes.all.first else {
+                    return XCTFail("expected success, got \(harness.finishes.all)")
+                }
+            }
+        }
     }
 
     /// A lock held while the host was gone: no sheet opens for it; a Toast says to finish it from the transaction

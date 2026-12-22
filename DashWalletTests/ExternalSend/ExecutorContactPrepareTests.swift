@@ -726,6 +726,26 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertTrue(outcomes.isEmpty)
     }
 
+    /// A contact payment starts only while its Confirm is on screen: Confirm closed while its check is asked (the
+    /// host dismissed, Cancel) sends nothing, even when the check is then given.
+    func testConfirmClosedWhileItsCheckIsAskedSendsNothing() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        var outcomes: [SendOutcome] = []
+        confirm.onBackToSend = { back.append($0) }
+        confirm.onOutcome = { outcomes.append($0) }
+        await confirm.start()
+        prompt.whileAsked = { MainActor.assumeIsolated { confirm.cancel() } }
+        await confirm.confirm()
+        XCTAssertEqual(prompt.calls, 1)
+        XCTAssertEqual(back, [.cancelled])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertTrue(payments.reviews.isEmpty)
+        XCTAssertTrue(paidRecipients.records.isEmpty)
+    }
+
     /// A payment its own checks already refuse asks nothing on Confirm's Send: the send reports the refusal.
     func testARefusedPaymentAsksNoCheckOnConfirmsSend() async throws {
         struct Refusal {

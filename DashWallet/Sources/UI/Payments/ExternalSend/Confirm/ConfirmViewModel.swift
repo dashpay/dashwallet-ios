@@ -76,6 +76,10 @@ final class ConfirmViewModel: ObservableObject {
     }
 
     @Published private(set) var state: State = .preparing
+    /// Confirm's Send is asking for the PIN or biometrics (a contact payment, ADR-0093). Nothing is sending yet: the
+    /// sheet can still be dismissed, and a dismissal (`cancel`) voids the check, so nothing goes out without Confirm on
+    /// screen. Confirm cannot be tapped again meanwhile.
+    @Published private(set) var isAuthorizing = false
     /// A Core asset-lock send is still waiting for the network's proof of its lock: the sheet explains the wait and
     /// offers Close, which hands the flow `inFlight` while the send finishes.
     @Published private(set) var isWaitingForNetwork = false
@@ -267,7 +271,9 @@ final class ConfirmViewModel: ObservableObject {
         }
     }
 
-    var isConfirmEnabled: Bool { state == .ready && (!hasAddressCaution || isCautionAcknowledged) }
+    var isConfirmEnabled: Bool {
+        state == .ready && !isAuthorizing && (!hasAddressCaution || isCautionAcknowledged)
+    }
     var isCancelVisible: Bool { state != .sending }
     var isDismissLocked: Bool { state == .sending }
 
@@ -298,16 +304,26 @@ final class ConfirmViewModel: ObservableObject {
 
     func confirm() async {
         guard isConfirmEnabled, let prepared else { return }
-        state = .sending
-        // A contact payment asks for the PIN or biometrics here, for the whole debit this sheet shows (ADR-0093). Not
-        // given: nothing is sent, the plan is dropped and the payer is back on Send, where Continue reads the
+        // A contact payment asks for the PIN or biometrics here, for the whole debit this sheet shows (ADR-0093), while
+        // the sheet is not sending yet: a dismissal meanwhile cancels the send.
+        isAuthorizing = true
+        let isAuthorized = await executor.authorizeSend(prepared)
+        isAuthorizing = false
+        // The sheet was closed while the check was asked (the host dismissed, Cancel): `cancel` discarded the send, and
+        // nothing goes out without Confirm on screen, whatever the check answered.
+        guard !isClosed, self.prepared === prepared else {
+            DWLogger.log("External send: Confirm closed while its check was asked, nothing sent")
+            return
+        }
+        // Not given: nothing is sent, the plan is dropped and the payer is back on Send, where Continue reads the
         // recipient and plans again (AC-11).
-        guard await executor.authorizeSend(prepared) else {
+        guard isAuthorized else {
             self.prepared = nil
             executor.discard(prepared)
             backToSend(.authenticationNotCompleted)
             return
         }
+        state = .sending
         self.prepared = nil
         prepared.onSlowNetwork = { [weak self] in
             guard let self, !self.isSendFinished else { return }
@@ -340,7 +356,8 @@ final class ConfirmViewModel: ObservableObject {
         onOutcome?(.inFlight)
     }
 
-    /// Discards the prepared send and returns to Send; does nothing while sending or once the sheet went back.
+    /// Discards the prepared send and returns to Send; does nothing while sending or once the sheet went back. While
+    /// Confirm's check is asked it voids that check: nothing is sent whatever it answers.
     func cancel() {
         guard state != .sending, !isClosed else { return }
         preparation?.cancel()
