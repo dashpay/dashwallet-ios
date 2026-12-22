@@ -415,21 +415,37 @@ class HomeViewModel: ObservableObject {
         return answerable.merge(with: passEnded).eraseToAnyPublisher()
     }
 
-    /// One reload request each time the store's scope changes or its balance turns available.
+    /// The identity verdict History's pass reads (`historyIdentityAccounts`): the scope, whether it is decided,
+    /// and the wallet a "no identity" verdict was decided for.
+    private struct IdentityVerdict: Equatable {
+        let scope: IdentityShieldedScope?
+        let isResolved: Bool
+        let noIdentityWalletId: Data?
+
+        @MainActor
+        init(_ store: IdentityShieldedAccountStore) {
+            scope = store.scope
+            isResolved = store.isResolved
+            noIdentityWalletId = store.noIdentityWalletId
+        }
+    }
+
+    /// One reload request each time the identity verdict the contacts' profiles read changes (an identity's scope,
+    /// no identity for a wallet, not decided), or the store's balance turns available.
     @MainActor
     static func historyReloads(for store: IdentityShieldedAccountStore) -> AnyPublisher<Void, Never> {
-        var lastScope = store.scope
+        var lastVerdict = IdentityVerdict(store)
         var wasAvailable = false
         return store.$state
             .compactMap { state -> Void? in
-                let scope = store.scope
+                let verdict = IdentityVerdict(store)
                 let isAvailable: Bool
                 switch state {
                 case .available, .held(expected: .some): isAvailable = true
                 case .unresolved, .noIdentity, .syncing, .unknown, .held(expected: .none): isAvailable = false
                 }
-                let shouldReload = scope != lastScope || (isAvailable && !wasAvailable)
-                lastScope = scope
+                let shouldReload = verdict != lastVerdict || (isAvailable && !wasAvailable)
+                lastVerdict = verdict
                 wasAvailable = isAvailable
                 return shouldReload ? () : nil
             }
@@ -2392,10 +2408,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
         let identity: ShieldedContactPayments.PassIdentity
         if let active {
             identity = .decided(account: active)
-        } else if store.isResolved, store.scope == nil {
+        } else if store.isResolved, store.scope == nil, store.noIdentityWalletId == walletId {
             identity = .noIdentity
         } else {
-            // Not decided yet, or decided only for another wallet.
+            // Not decided yet, or decided (an identity, or none) only for another wallet.
             identity = .syncing
         }
         return (active, coordinator.identityShieldedAccounts(ofWallet: walletId), identity)

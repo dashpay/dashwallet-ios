@@ -115,8 +115,15 @@ final class ContactProfilePayViewModel: ObservableObject {
 
     /// The Activity list: `syncingRow` first while the identity is not decided, then `ordered` (History's order).
     /// The syncing row has no date, and the identity's payments it stands for may be the newest, so it leads.
-    func activityList<Entry>(_ ordered: [Entry], syncingRow: Entry) -> [Entry] {
-        showsIdentitySyncing ? [syncingRow] + ordered : ordered
+    /// Only an established contact can have been paid privately by the identity: on any other profile there is no
+    /// syncing row (AC-09). `relationship` is the profile's current one.
+    func activityList<Entry>(_ ordered: [Entry], syncingRow: Entry, relationship: ContactRelationship) -> [Entry] {
+        let mayHaveIdentityPayments: Bool
+        switch relationship {
+        case .established: mayHaveIdentityPayments = true
+        case .incoming, .outgoing: mayHaveIdentityPayments = false
+        }
+        return showsIdentitySyncing && mayHaveIdentityPayments ? [syncingRow] + ordered : ordered
     }
 
     /// `entries` in History's order (`HistoryOrderKey`).

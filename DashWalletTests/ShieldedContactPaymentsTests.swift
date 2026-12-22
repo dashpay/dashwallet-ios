@@ -183,10 +183,10 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         XCTAssertEqual(store.droppedPasses, 1)
     }
 
-    /// The identity going unresolved and then to none touches nothing in the store: the rows stay as the last pass
-    /// left them. The identity then decided is a scope change History reloads at, and that pass, which reads the
-    /// identity's account, adds its rows.
-    func testAnIdentityChangeReachesTheRowsOnlyThroughHistorysNextPass() {
+    /// Every change of the identity verdict the profiles read starts exactly one History pass: not decided to no
+    /// identity and back included, though the scope is `nil` both times, so the syncing row follows it. A pass leaves
+    /// the rows as they were (no clear); the identity then decided adds its account's rows (owner, 2026-12-22).
+    func testEveryIdentityVerdictChangeStartsOneHistoryPass() {
         final class NoSDK: IdentityShieldedSDKCalling {
             func prepare(scope: IdentityShieldedScope) async throws {}
             func readBalance(scope: IdentityShieldedScope) async throws -> IdentityShieldedBalanceReading { .unbound }
@@ -195,27 +195,50 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         }
         let identityStore = IdentityShieldedAccountStore(sdk: NoSDK())
         let store = makeStore()
+        let wallet = identityA.walletId
+        let otherWallet = Data(repeating: 0xEE, count: 32)
         let items = [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1)]
         var reloads = 0
+        // The pass reads the identity as `historyIdentityAccounts` does for `wallet`.
         let pass = HomeViewModel.historyReloads(for: identityStore).sink {
             reloads += 1
-            let identity: ShieldedContactPayments.PassIdentity = identityStore.accountIndex
-                .map { .decided(account: $0) } ?? (identityStore.isResolved ? .noIdentity : .syncing)
+            let identity: ShieldedContactPayments.PassIdentity
+            if let account = identityStore.accountIndex, identityStore.scope?.walletId == wallet {
+                identity = .decided(account: account)
+            } else if identityStore.isResolved, identityStore.scope == nil, identityStore.noIdentityWalletId == wallet {
+                identity = .noIdentity
+            } else {
+                identity = .syncing
+            }
             store.replace(with: items, identity: identity, generation: store.generation)
         }
-        store.replace(with: items, identity: .noIdentity, generation: store.generation)
+        store.replace(with: items, identity: .syncing, generation: store.generation)
+        XCTAssertTrue(store.showsIdentitySyncing)
         let generation = store.generation
 
-        identityStore.markUnresolved()
-        identityStore.setScope(nil)
-        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id], "unresolved, then none, leaves the rows")
-        XCTAssertEqual(store.generation, generation)
+        identityStore.setScope(nil, noIdentityWallet: wallet)
+        XCTAssertEqual(reloads, 1, "not decided to no identity starts one pass")
+        XCTAssertFalse(store.showsIdentitySyncing)
+        identityStore.setScope(nil, noIdentityWallet: wallet)
+        XCTAssertEqual(reloads, 1, "the same verdict again starts none")
 
         identityStore.markUnresolved()
+        XCTAssertEqual(reloads, 2, "no identity to not decided starts one pass")
+        XCTAssertTrue(store.showsIdentitySyncing)
+
+        identityStore.setScope(nil, noIdentityWallet: wallet)
+        XCTAssertEqual(reloads, 3)
+        identityStore.setScope(nil, noIdentityWallet: otherWallet)
+        XCTAssertEqual(reloads, 4, "no identity decided for another wallet starts one pass")
+        XCTAssertTrue(store.showsIdentitySyncing, "another wallet's verdict is syncing for this one")
+
+        identityStore.markUnresolved()
+        XCTAssertEqual(reloads, 5)
         identityStore.setScope(identityA)
-        XCTAssertEqual(reloads, 1, "the decided identity reloads History")
+        XCTAssertEqual(reloads, 6, "the decided identity starts one pass")
+        XCTAssertFalse(store.showsIdentitySyncing)
         XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[1].id], "the pass added A's rows")
-        XCTAssertEqual(store.generation, generation)
+        XCTAssertEqual(store.generation, generation, "no pass cleared the rows")
         pass.cancel()
     }
 

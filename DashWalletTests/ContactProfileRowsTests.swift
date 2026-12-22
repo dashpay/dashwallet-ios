@@ -210,27 +210,45 @@ final class ContactProfileRowsTests: XCTestCase {
     func testTheActivityListHasTheSyncingRowExactlyWhileSyncing() {
         let viewModel = makeViewModel()
         let ordered = ["shielded-1", "request-1"]
-        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing"), ordered, "no pass yet")
+        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing", relationship: .established), ordered, "no pass yet")
 
         store.replace(with: [shielded(1, contact: alice.contactIdentityId, at: 100)],
                       identity: .syncing, generation: store.generation)
         XCTAssertTrue(viewModel.showsIdentitySyncing)
-        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing"), ["syncing"] + ordered)
+        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing", relationship: .established), ["syncing"] + ordered)
         let noRows: [String] = []
-        XCTAssertEqual(viewModel.activityList(noRows, syncingRow: "syncing"), ["syncing"],
+        XCTAssertEqual(viewModel.activityList(noRows, syncingRow: "syncing", relationship: .established), ["syncing"],
                        "with no rows the syncing row is the list, not «No payments»")
         XCTAssertEqual(viewModel.shieldedRows.count, 1, "the Shielded row stays listed")
 
         store.replace(with: [], identity: .decided(account: IdentityShieldedAccountStore.accountBase),
                       generation: store.generation)
-        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing"), ordered)
+        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing", relationship: .established), ordered)
 
         store.replace(with: [], identity: .noIdentity, generation: store.generation)
-        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing"), ordered)
+        XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing", relationship: .established), ordered)
 
         store.replace(with: [], identity: .syncing, generation: store.generation)
         store.clear()
         XCTAssertFalse(viewModel.showsIdentitySyncing, "a scope change takes it away until the next pass")
+    }
+
+    /// AC-09's Given: only an established contact can have been paid privately by the identity. On the profile of
+    /// an incoming or outgoing request there is no syncing row while syncing, and an empty list stays empty
+    /// («No payments with this contact yet»); an established contact keeps it.
+    func testTheSyncingRowShowsOnlyOnAnEstablishedContactsProfile() {
+        let viewModel = makeViewModel()
+        store.replace(with: [], identity: .syncing, generation: store.generation)
+        XCTAssertTrue(viewModel.showsIdentitySyncing)
+        let ordered = ["request-1"]
+        let empty: [String] = []
+        for relationship in [ContactRelationship.incoming, .outgoing] {
+            XCTAssertEqual(viewModel.activityList(ordered, syncingRow: "syncing", relationship: relationship),
+                           ordered, "\(relationship)")
+            XCTAssertEqual(viewModel.activityList(empty, syncingRow: "syncing", relationship: relationship), [],
+                           "\(relationship): the list is empty, so the profile shows «No payments with this contact yet»")
+        }
+        XCTAssertEqual(viewModel.activityList(empty, syncingRow: "syncing", relationship: .established), ["syncing"])
     }
 
     /// VoiceOver reads the syncing row as one element: «Identity Shielded, Syncing…».

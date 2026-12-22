@@ -685,7 +685,7 @@ struct ContactProfileSheet: View {
         }
         let ordered = ContactProfilePayViewModel.historyOrdered(
             paymentEntries + requestEvents.map { ActivityEntry.request($0) }, key: \.historyOrderKey)
-        return payViewModel.activityList(ordered, syncingRow: .identitySyncing)
+        return payViewModel.activityList(ordered, syncingRow: .identitySyncing, relationship: contact.relationship)
     }
 
     /// Wording matches the notifications screen key-for-key so the same event
@@ -1022,6 +1022,10 @@ private func previewCorePayment(_ txid: String, _ direction: DashPayPaymentDirec
         shielded: [previewShieldedItem(.confirmed, id: 1),
                    previewShieldedItem(.pending, account: IdentityShieldedAccountStore.accountBase, id: 2)],
         identity: .decided(account: IdentityShieldedAccountStore.accountBase))
+}
+
+#Preview("Identity Shielded syncing — incoming request, no syncing row") {
+    previewProfile(previewProfileContact(.incoming), identity: .syncing)
 }
 
 #Preview("No identity — Shielded rows, no syncing row") {
