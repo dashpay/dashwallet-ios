@@ -542,6 +542,7 @@ class HomeViewModel: ObservableObject {
     /// entries or real status upgrades, never on steady-state passes.
     private static let feedRowEntityNames: Set<String> = [
         "PersistentTransaction",
+        "PersistentTransactionAccounting",
         "PersistentTxo",
         "PersistentShieldedActivity",
     ]
@@ -2113,7 +2114,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         var descriptor = FetchDescriptor<PersistentTransaction>(
             predicate: #Predicate { txids.contains($0.txid) },
             sortBy: [SortDescriptor(\.firstSeen, order: .reverse)])
-        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs]
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         let rows = (try? context.fetch(descriptor)) ?? []
         let transactions = rows
             .filter { isWalletMember($0, walletId: walletId) }
@@ -2689,7 +2690,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// classification (cached — see `cachedIsCoinJoinMixingTx`).
     private static func wrap(_ row: PersistentTransaction, walletId: Data) -> Transaction {
         let tx = Transaction(persistentTransaction: row, walletId: walletId)
-        tx.sdkCoinJoinMixing = cachedIsCoinJoinMixingTx(row)
+        tx.sdkCoinJoinMixing = cachedIsCoinJoinMixingTx(row, walletId: walletId)
         return tx
     }
 
@@ -2752,7 +2753,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             },
             sortBy: [SortDescriptor(\.firstSeen, order: .reverse)])
         if let limit { descriptor.fetchLimit = limit }
-        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs]
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         return try context.fetch(descriptor)
     }
 
@@ -3026,7 +3027,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         // Prefetch what the wrap reads (`SDKSnapshot` walks `outputs` +
         // `inputs`) — without this every wrapped row costs two more store
         // round-trips.
-        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs]
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         let rows: [PersistentTransaction]
         do {
             rows = try context.fetch(descriptor)
@@ -3040,7 +3041,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             tx.sdkCoinJoinMixing = isMixing
             // Seed the per-row cache so subsequent scoped fetches skip the
             // relationship traversal for rows this pass already classified.
-            storeMixingClassification(txid: row.txid, stamp: row.lastUpdated, isMixing: isMixing)
+            storeMixingClassification(walletId: walletId, txid: row.txid, stamp: row.lastUpdated, isMixing: isMixing)
             return tx
         }
     }
@@ -3056,16 +3057,20 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// thread fetched the row). Capacity-bounded: population tracks wallet
     /// size, and blowing the bound just resets to a cold cache.
     private static let mixingCacheLock = NSLock()
-    private static var mixingCache: [Data: (stamp: Date, isMixing: Bool)] = [:]
+    private struct MixingKey: Hashable {
+        let walletId: Data
+        let txid: Data
+    }
+    private static var mixingCache: [MixingKey: (stamp: Date, isMixing: Bool)] = [:]
     private static let mixingCacheCapacity = 20_000
 
-    private static func storeMixingClassification(txid: Data, stamp: Date, isMixing: Bool) {
+    private static func storeMixingClassification(walletId: Data, txid: Data, stamp: Date, isMixing: Bool) {
         mixingCacheLock.lock()
         defer { mixingCacheLock.unlock() }
-        if mixingCache.count >= mixingCacheCapacity, mixingCache[txid] == nil {
+        if mixingCache.count >= mixingCacheCapacity, mixingCache[MixingKey(walletId: walletId, txid: txid)] == nil {
             mixingCache.removeAll(keepingCapacity: true)
         }
-        mixingCache[txid] = (stamp, isMixing)
+        mixingCache[MixingKey(walletId: walletId, txid: txid)] = (stamp, isMixing)
     }
 
     /// Cached front for `isCoinJoinMixingTx` on the scoped fetch paths: a
@@ -3073,15 +3078,15 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// seeds. Must run on the row's fetch thread (the compute path traverses
     /// relationships). The full-wallet pass doesn't call this — it derives
     /// every classification from its single TXO scan and seeds the cache.
-    private static func cachedIsCoinJoinMixingTx(_ row: PersistentTransaction) -> Bool {
+    private static func cachedIsCoinJoinMixingTx(_ row: PersistentTransaction, walletId: Data) -> Bool {
         let txid = row.txid
         let stamp = row.lastUpdated
         mixingCacheLock.lock()
-        let hit = mixingCache[txid]
+        let hit = mixingCache[MixingKey(walletId: walletId, txid: txid)]
         mixingCacheLock.unlock()
         if let hit, hit.stamp == stamp { return hit.isMixing }
-        let isMixing = isCoinJoinMixingTx(row)
-        storeMixingClassification(txid: txid, stamp: stamp, isMixing: isMixing)
+        let isMixing = isCoinJoinMixingTx(row, walletId: walletId)
+        storeMixingClassification(walletId: walletId, txid: txid, stamp: stamp, isMixing: isMixing)
         return isMixing
     }
 
@@ -3106,14 +3111,14 @@ class SwiftDashSDKWalletSource: TransactionSource {
     ///      collateral spend (the tiny "Sent 0.0001" txs). A Standard output
     ///      marks the CoinJoin→BIP44 sweep or an internal transfer out, which
     ///      must stay an individual row — matching DashSync's "Send" exclusion.
-    private static func isCoinJoinMixingTx(_ p: PersistentTransaction) -> Bool {
+    private static func isCoinJoinMixingTx(_ p: PersistentTransaction, walletId: Data) -> Bool {
         if p.typedKind == .coinJoin { return true }
-        if p.outputs.contains(where: { ownerAccountType($0) == coinJoinAccountType }) {
+        if p.outputs.contains(where: { $0.walletId == walletId && ownerAccountType($0) == coinJoinAccountType }) {
             return true
         }
-        let spendsCoinJoin = p.inputs.contains { ownerAccountType($0) == coinJoinAccountType }
+        let spendsCoinJoin = p.inputs.contains { $0.walletId == walletId && ownerAccountType($0) == coinJoinAccountType }
         guard spendsCoinJoin else { return false }
-        let depositsToStandard = p.outputs.contains { ownerAccountType($0) == PersistentAccount.standardAccountType }
+        let depositsToStandard = p.outputs.contains { $0.walletId == walletId && ownerAccountType($0) == PersistentAccount.standardAccountType }
         return !depositsToStandard
     }
 }
