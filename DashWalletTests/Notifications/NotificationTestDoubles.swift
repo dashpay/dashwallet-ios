@@ -110,8 +110,11 @@ final class InMemoryNotifiedEventStore: NotifiedEventStoring {
         }
     }
 
-    func contains(id: String) async -> Bool {
-        events[id] != nil
+    var markerReadError: Error?
+
+    func contains(id: String) async throws -> Bool {
+        if let markerReadError { throw markerReadError }
+        return events[id] != nil
     }
 
     func unmark(id: String) async {

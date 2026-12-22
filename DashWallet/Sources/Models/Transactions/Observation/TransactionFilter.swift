@@ -88,6 +88,7 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
     struct Session {
         let filter: ReceivedAtAddressTransactionFilter
         private var order: [Data] = []
+        private var emitted: Set<Data> = []
         private var walletId: Data?
 
         init(filter: ReceivedAtAddressTransactionFilter) {
@@ -99,9 +100,16 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
             deferredRows: ([Data: Set<Data>]) -> TransactionObserver.DeferredLookup? = TransactionObserver.fetchDeferred
         ) -> [ObservedTransaction] {
             var candidates: [Data: ObservedTransaction] = [:]
+            var matches: [ObservedTransaction] = []
             var known = Set(order)
             for tx in rows.reversed() {
                 if let walletId, tx.wrapped.snapshotWalletId != walletId { continue }
+                // Only new receipts compete for the first slot. A newer
+                // pending row cannot delay an earlier receipt's confirmations.
+                if emitted.contains(tx.txid) {
+                    if filter.matches(tx) { matches.append(tx) }
+                    continue
+                }
                 if !known.contains(tx.txid) {
                     guard isCandidate(tx) else { continue }
                     walletId = tx.wrapped.snapshotWalletId
@@ -123,7 +131,6 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
                 }
             }
 
-            var matches: [ObservedTransaction] = []
             var blocked: [Data] = []
             for id in order {
                 guard let tx = candidates[id] else {
@@ -132,6 +139,7 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
                 }
                 guard isCandidate(tx) else { continue }
                 if blocked.isEmpty && filter.matches(tx) {
+                    emitted.insert(id)
                     matches.append(tx)
                 } else {
                     blocked.append(id)

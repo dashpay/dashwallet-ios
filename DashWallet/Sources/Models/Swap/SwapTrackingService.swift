@@ -594,35 +594,37 @@ final class SwapTrackingService {
             || newActualAmount != nil
         guard changed else { return }
 
-        // Write onto the row as it is NOW, not the snapshot this poll started from: the
-        // network round-trips above are long, and a whole-row write of an old snapshot would
-        // erase whatever landed in between. A row deleted meanwhile stays deleted.
-        guard var updated = await dao.get(byId: order.id) else { return }
-        // …and a row that is no longer the one this poll decided about is left alone: its
-        // status was moved on by another write, or its id (the deposit address) now belongs
-        // to a newer order. The next cycle decides afresh.
-        guard updated.status == order.status, updated.timestamp == order.timestamp else { return }
-        updated.status = finalStatus
-        if depositOnRecordNow, updated.depositSeenAt == nil { updated.depositSeenAt = nowSeconds }
-        if providerDeniedDeposit, updated.providerDeniedAt == nil { updated.providerDeniedAt = nowSeconds }
-        if let newOutHash {
-            updated.outboundTxHash = newOutHash
+        // Home can record wallet evidence while a poll is in flight. Read,
+        // validate and amend the current row in one DAO actor turn so a
+        // provider update cannot overwrite a newly remembered arrival.
+        let timestamp = order.timestamp
+        let status = order.status
+        let named = SwapOrder.dashTxId(from: answer.firstOutHash)
+        do {
+            let saved = try await dao.amend(id: order.id) { updated in
+                // A deposit address can be reused, or another write may
+                // already have moved the order on. Decide afresh next cycle.
+                guard updated.timestamp == timestamp, updated.status == status else { return false }
+                updated.status = finalStatus
+                if depositOnRecordNow, updated.depositSeenAt == nil { updated.depositSeenAt = nowSeconds }
+                if providerDeniedDeposit, updated.providerDeniedAt == nil { updated.providerDeniedAt = nowSeconds }
+                if let newOutHash { updated.outboundTxHash = newOutHash }
+                // A provider confirmation can establish an older record's existing hash.
+                if updated.isBuy, updated.payoutNamedAt == nil,
+                   let named, named == updated.dashShapedOutHash {
+                    updated.payoutNamedAt = nowSeconds
+                }
+                if let newActualAmount { updated.actualToAmount = newActualAmount }
+                updated.lastChecked = nowSeconds
+                if finalStatus.isTerminal { updated.finalisedAt = nowSeconds }
+                return true
+            }
+            guard saved else { return }
+            if finalStatus.isTerminal { forgetPacing(for: order.id) }
+            DWLogger.log("SwapTrackingService: order \(order.id) → \(finalStatus.rawValue)")
+        } catch {
+            logger.error("SwapTrackingService: order \(order.id, privacy: .public) poll result not saved: \(error)")
         }
-        // For a Buy order the answer's hash is the Dash payout: the provider's Dash leg, or
-        // the wallet's transaction — also when an older record held that hash already.
-        if updated.isBuy, updated.payoutNamedAt == nil,
-           let named = SwapOrder.dashTxId(from: answer.firstOutHash), named == updated.dashShapedOutHash {
-            updated.payoutNamedAt = nowSeconds
-        }
-        if let newActualAmount { updated.actualToAmount = newActualAmount }
-        updated.lastChecked = nowSeconds
-        if finalStatus.isTerminal {
-            updated.finalisedAt = nowSeconds
-            forgetPacing(for: order.id)
-        }
-
-        DWLogger.log("SwapTrackingService: order \(order.id) → \(finalStatus.rawValue)")
-        await dao.update(dto: updated)
     }
 
     /// A second look at the wallet for an order about to be let go, with everything the

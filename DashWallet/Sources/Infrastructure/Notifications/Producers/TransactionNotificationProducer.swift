@@ -338,7 +338,13 @@ final class TransactionNotificationProducer {
         var byWallet: [Data: Set<Data>] = [:]
         for key in missing { byWallet[key.wallet, default: []].insert(key.txid) }
         if !missing.isEmpty, let lookup = deferredRows(byWallet) {
-            for key in missing where key.wallet == lookup.walletId {
+            for key in missing {
+                // The catch-up boundary is shared. A lookup can settle only
+                // the active wallet's entries, even if its own page is empty.
+                guard key.wallet == lookup.walletId else {
+                    coreCovered = false
+                    continue
+                }
                 guard let original = retries[key] else { continue }
                 if lookup.undecodable.contains(key.txid) {
                     coreCovered = false
@@ -547,7 +553,10 @@ final class TransactionNotificationProducer {
         // arrive.
         var foreground = appState.isApplicationActive
         if !foreground, let marker = Self.foregroundMarker(for: tx) {
-            foreground = await store.contains(id: marker)
+            // A failed read cannot establish that the phone may show the
+            // amount. Leave both the pending key and sweep boundary intact.
+            guard let observed = try? await store.contains(id: marker) else { return .retryable }
+            foreground = observed
         }
         if foreground {
             await store.consume(id: notification.id, topic: notification.topic)

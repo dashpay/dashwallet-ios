@@ -119,7 +119,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
 
     // MARK: Posting and classification
 
-    private func candidate(_ byte: UInt8, direction: UInt32?,
+    private func candidate(_ byte: UInt8, direction: UInt32?, context: UInt32 = 0,
                            wallet: Data = Data(repeating: 1, count: 32)) -> ObservedTransaction {
         let txid = Data(repeating: byte, count: 32)
         let row = PersistentTransaction(txid: txid, transactionData: Data())
@@ -134,7 +134,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
         return ObservedTransaction(txid: txid, txidHexDisplay: row.txidHex,
                                    outputs: [.init(address: "receive", amount: 100)],
                                    timestamp: Self.referenceNow, blockHeight: 0, minedAt: nil,
-                                   ownOutputAddresses: ["receive"], context: 0,
+                                   ownOutputAddresses: ["receive"], context: context,
                                    wrapped: Transaction(persistentTransaction: row, walletId: wallet))
     }
 
@@ -148,6 +148,23 @@ final class TransactionNotificationProducerTests: XCTestCase {
         let first = candidate(1, direction: 0)
         XCTAssertEqual(session.matches(newestFirst: [later, first]).first?.txid, first.txid)
         XCTAssertEqual(outgoing.matches(newestFirst: [later, candidate(1, direction: 1)]).first?.txid, later.txid)
+    }
+
+    func testAttendedReceiptConfirmationsBypassLaterPendingPayments() {
+        var session = ReceivedAtAddressTransactionFilter.Session(filter: .init(address: "receive"))
+        let first = candidate(1, direction: 0)
+        let pending = candidate(2, direction: nil)
+        let later = candidate(3, direction: 0)
+        XCTAssertEqual(session.matches(newestFirst: [first]).map(\.txid), [first.txid])
+        _ = session.matches(newestFirst: [pending, first])
+        for context in [UInt32(1), 2, 3] {
+            let confirmed = candidate(1, direction: 0, context: context)
+            let updates = session.matches(newestFirst: [later, pending, confirmed])
+            XCTAssertEqual(updates.map(\.txid), [first.txid])
+            XCTAssertEqual(updates.first?.context, context)
+        }
+        let released = session.matches(newestFirst: [later, candidate(2, direction: 1)])
+        XCTAssertEqual(released.map(\.txid), [later.txid])
     }
 
     func testAttendedReceiptKeepsItsPlaceOutsideTheNewestPage() {
@@ -202,7 +219,14 @@ final class TransactionNotificationProducerTests: XCTestCase {
             platformActivitySource: { _, _ in [] }, appState: appState,
             watchBridge: { [weak self] in self?.watchBodies.append($0) },
             fiatFormatter: { _ in "" }, now: { Self.referenceNow })
-        await restarted.scanAndNotify()
+        store.markerReadError = NSError(domain: "test.marker", code: 1)
+        let failed = await restarted.scanAndNotify()
+        XCTAssertFalse(failed)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertNil(store.events[expectedId(txidByte: 3)])
+        store.markerReadError = nil
+        let recovered = await restarted.scanAndNotify()
+        XCTAssertTrue(recovered)
         XCTAssertTrue(client.addedRequests.isEmpty)
         XCTAssertEqual(store.events[expectedId(txidByte: 3)]?.seen, true)
         XCTAssertEqual(watchBodies.count, 1)
@@ -295,11 +319,20 @@ final class TransactionNotificationProducerTests: XCTestCase {
         let undecodable = await subject.scanAndNotify()
         XCTAssertFalse(undecodable)
         retry = .init(walletId: other, rows: [row.txid: observed(other)])
-        let foreign = await subject.scanAndNotify()
-        XCTAssertTrue(foreign)
+        let foreign = await subject.scanAndNotify(since: clock)
+        XCTAssertFalse(foreign)
         XCTAssertTrue(client.addedRequests.isEmpty)
         current = observed(wallet)
         retry = .init(walletId: wallet, rows: [row.txid: current])
+
+        // A failed suppression lookup must neither post nor drop a deferred
+        // payment, even when the marker ultimately turns out to be absent.
+        store.markerReadError = NSError(domain: "test.marker", code: 1)
+        let markerFailed = await subject.scanAndNotify()
+        XCTAssertFalse(markerFailed)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertNil(store.events[expectedId(txidByte: 7)])
+        store.markerReadError = nil
 
         // A wide catch-up sees the resolved row directly. A failed
         // submission must not advance its boundary or forget the key.

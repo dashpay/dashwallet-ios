@@ -34,7 +34,7 @@ protocol NotifiedEventStoring: AnyObject {
     /// it. An id that is already recorded is left untouched.
     func consume(id: String, topic: NotificationTopic) async
     /// Reads an existing dedup marker without claiming the id or changing the badge.
-    func contains(id: String) async -> Bool
+    func contains(id: String) async throws -> Bool
     /// Deletes the record for `id`, so a later `markIfNew` succeeds again —
     /// the dispatcher's rollback when handing the request to the
     /// notification center failed after the mark. An absent id is a no-op.
@@ -197,14 +197,9 @@ actor NotifiedEventStore: NotifiedEventStoring {
         }
     }
 
-    func contains(id: String) async -> Bool {
+    func contains(id: String) async throws -> Bool {
         typealias S = NotifiedEventSchema
-        do {
-            return try connection.scalar(S.table.filter(S.colId == id).count) > 0
-        } catch {
-            logger.error("NotifiedEventStore: marker lookup failed: \(error)")
-            return false
-        }
+        return try connection.scalar(S.table.filter(S.colId == id).count) > 0
     }
 
     func unmark(id: String) async {

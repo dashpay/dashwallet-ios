@@ -42,14 +42,24 @@ final class NotifiedEventStoreTests: XCTestCase {
         store = try NotifiedEventStore.inMemory(now: { clock.now })
     }
 
-    func testReadingForegroundMarkerDoesNotClaimAnEventOrChangeTheBadge() async {
-        let absent = await store.contains(id: "marker")
+    func testReadingForegroundMarkerDoesNotClaimAnEventOrChangeTheBadge() async throws {
+        let absent = try await store.contains(id: "marker")
         XCTAssertFalse(absent)
         await store.consume(id: "marker", topic: .transactions)
-        let present = await store.contains(id: "marker")
+        let present = try await store.contains(id: "marker")
         let count = await store.unseenCount()
         XCTAssertTrue(present)
         XCTAssertEqual(count, 0)
+    }
+
+    func testMissingTableIsNotAnAbsentForegroundMarker() async throws {
+        let broken = NotifiedEventStore(connection: try Connection(.inMemory))
+        do {
+            _ = try await broken.contains(id: "marker")
+            XCTFail("An unavailable store must report a read failure")
+        } catch {
+            // The producer retries this case instead of revealing a payment.
+        }
     }
 
     func testMarkIfNewIsTrueOnceThenFalse() async {
