@@ -205,6 +205,26 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertTrue(marked)
     }
 
+    func testCancelledClaimStaysRetryableAcrossStoreRestartWhenDeleteFails() async throws {
+        let db = try Connection(.inMemory)
+        try AddNotifiedEventsTable().migrateDatabase(db)
+        let original = NotifiedEventStore(connection: db)
+        _ = try await original.markIfNew(id: "tx.cancelled", topic: .transactions, suppressedBy: "marker")
+        try db.execute("""
+            CREATE TRIGGER reject_delete BEFORE DELETE ON notified_events
+            BEGIN SELECT RAISE(ABORT, 'delete failed'); END;
+            """)
+        await original.unmark(id: "tx.cancelled")
+
+        let restarted = NotifiedEventStore(connection: db)
+        let recorded = try await restarted.contains(id: "tx.cancelled")
+        let unseen = await restarted.unseenCount()
+        let retry = try await restarted.markIfNew(id: "tx.cancelled", topic: .transactions, suppressedBy: "marker")
+        XCTAssertFalse(recorded)
+        XCTAssertEqual(unseen, 0)
+        XCTAssertTrue(retry)
+    }
+
     func testFailedRollbackDoesNotCountOrSuppressTheRetry() async throws {
         let db = try Connection(.inMemory)
         try AddNotifiedEventsTable().migrateDatabase(db)
@@ -214,6 +234,8 @@ final class NotifiedEventStoreTests: XCTestCase {
         try db.execute("""
             CREATE TRIGGER reject_delete BEFORE DELETE ON notified_events
             BEGIN SELECT RAISE(ABORT, 'delete failed'); END;
+            CREATE TRIGGER reject_rename BEFORE UPDATE OF id ON notified_events
+            BEGIN SELECT RAISE(ABORT, 'rename failed'); END;
             """)
         await recovering.unmark(id: "tx.failed")
         let count = await recovering.unseenCount()
@@ -243,6 +265,8 @@ final class NotifiedEventStoreTests: XCTestCase {
         try db.execute("""
             CREATE TRIGGER reject_delete BEFORE DELETE ON notified_events
             BEGIN SELECT RAISE(ABORT, 'delete failed'); END;
+            CREATE TRIGGER reject_rename BEFORE UPDATE OF id ON notified_events
+            BEGIN SELECT RAISE(ABORT, 'rename failed'); END;
             """)
         await recovering.unmark(id: "tx.failed")
         await recovering.markAllSeen()
@@ -255,9 +279,10 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertEqual(count, 1)
         XCTAssertFalse(duplicate)
 
-        // Even the in-place refresh can fail. The fail-open admission then
-        // reuses the outstanding claim and must count exactly once.
+        // The outstanding claim is seen before its refresh fails. An
+        // admitted retry still needs its own unseen contribution.
         await recovering.unmark(id: "tx.failed")
+        await recovering.markAllSeen()
         try db.execute("""
             CREATE TRIGGER reject_update BEFORE UPDATE ON notified_events
             BEGIN SELECT RAISE(ABORT, 'update failed'); END;
@@ -265,11 +290,22 @@ final class NotifiedEventStoreTests: XCTestCase {
         let fallback = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
         let exists = try await recovering.contains(id: "tx.failed")
         let afterFallback = await recovering.unseenCount()
+        await recovering.markAllSeen(topic: .swap)
+        let otherTopic = await recovering.unseenCount()
+        await recovering.markAllSeen(topic: .transactions)
+        let seen = await recovering.unseenCount()
+        try db.execute("DROP TRIGGER reject_update")
+        try db.execute("DROP TRIGGER reject_delete")
         let repeated = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        let reopened = NotifiedEventStore(connection: db)
+        let afterRecovery = await reopened.unseenCount()
         XCTAssertTrue(fallback)
         XCTAssertTrue(exists)
         XCTAssertEqual(afterFallback, 1)
+        XCTAssertEqual(otherTopic, 1)
+        XCTAssertEqual(seen, 0)
         XCTAssertFalse(repeated)
+        XCTAssertEqual(afterRecovery, 0)
     }
 
     func testUnmarkOfAbsentIdIsNoOp() async {
@@ -322,6 +358,32 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertFalse(afterRecovery)
         XCTAssertFalse(afterRecord)
         XCTAssertTrue(fresh)
+
+        // A second outage must not re-admit the same banner.
+        try db.execute("DROP TABLE notified_events")
+        let brokenAgain = await recovering.markIfNew(id: "tx.abc", topic: .transactions)
+        XCTAssertFalse(brokenAgain)
+    }
+
+    func testFallbackBadgeRespectsRollbackAndGlobalSeenBeforeRecovery() async throws {
+        let db = try Connection(.inMemory)
+        let recovering = NotifiedEventStore(connection: db)
+        _ = await recovering.markIfNew(id: "tx.admitted", topic: .transactions)
+        _ = await recovering.markIfNew(id: "swap.cancelled", topic: .swap)
+        let admitted = await recovering.unseenCount()
+        await recovering.unmark(id: "swap.cancelled")
+        let rolledBack = await recovering.unseenCount()
+        await recovering.markAllSeen()
+        let cleared = await recovering.unseenCount()
+        try AddNotifiedEventsTable().migrateDatabase(db)
+        let duplicate = await recovering.markIfNew(id: "tx.admitted", topic: .transactions)
+        let reopened = NotifiedEventStore(connection: db)
+        let afterRecovery = await reopened.unseenCount()
+        XCTAssertEqual(admitted, 2)
+        XCTAssertEqual(rolledBack, 1)
+        XCTAssertEqual(cleared, 0)
+        XCTAssertFalse(duplicate)
+        XCTAssertEqual(afterRecovery, 0)
     }
 
     /// `unmark` re-arms an id on BOTH paths, so a recovered database does not

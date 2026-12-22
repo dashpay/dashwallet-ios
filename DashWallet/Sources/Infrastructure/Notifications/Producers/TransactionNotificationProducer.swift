@@ -440,9 +440,22 @@ final class TransactionNotificationProducer {
             guard row.wrapped.direction == .received,
                   !isShieldedWithdrawalPayout(row),
                   row.wrapped.dashAmount > 0 else { continue }
-            await store.consume(id: Self.notificationId(for: row),
-                                topic: .transactions)
+            _ = await consumeForegroundReceipt(row)
         }
+    }
+
+    /// A different wallet can have a provisional claim on the same txid.
+    /// Its rollback can delete the global id, but must leave this wallet's
+    /// foreground observation intact.
+    private func consumeForegroundReceipt(_ tx: ObservedTransaction) async -> Bool {
+        let wallet = tx.wrapped.snapshotWalletId
+        guard isCurrentWallet(wallet, tx.network) else { return false }
+        if let marker = Self.foregroundMarker(for: tx) {
+            await store.consume(id: marker, topic: .transactions)
+            guard isCurrentWallet(wallet, tx.network) else { return false }
+        }
+        await store.consume(id: Self.notificationId(for: tx), topic: .transactions)
+        return true
     }
 
     // A shared transaction may be a send for this wallet and a receipt for
@@ -583,9 +596,7 @@ final class TransactionNotificationProducer {
             foreground = observed
         }
         if foreground {
-            guard isCurrent() else { return .retryable }
-            await store.consume(id: notification.id, topic: notification.topic)
-            return .appActive
+            return await consumeForegroundReceipt(tx) ? .appActive : .retryable
         }
 
         // The early check consumes a watched receipt even with notifications

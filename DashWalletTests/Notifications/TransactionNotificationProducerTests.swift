@@ -252,6 +252,40 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(watchBodies.count, 1)
     }
 
+    func testOtherWalletRollbackPreservesForegroundReceiptOnBothScanPaths() async {
+        let wallet = Data(repeating: 2, count: 32)
+        let boundary = Self.referenceNow.addingTimeInterval(-3600)
+        for byte in [UInt8(10), UInt8(11)] {
+            let row = candidate(byte, direction: 0, wallet: wallet)
+            let id = expectedId(txidByte: byte)
+            let marker = "foreground-core.\(wallet.base64EncodedString()).\(row.txidHexDisplay)"
+            // The first wallet claimed the shared txid before the switch.
+            store.seed(id: id, topic: .transactions)
+            appState.isApplicationActive = true
+            let subject = TransactionNotificationProducer(
+                dispatcher: dispatcher, store: store,
+                rowSource: { floor, _ in
+                    // Isolate normal processing from the wider consumeShownRows pass.
+                    let wide = floor == Self.epoch(3600)
+                    return wide == (byte == 11) ? [row] : []
+                },
+                isCurrentWallet: { id, _ in id == wallet },
+                platformActivitySource: { _, _ in [] }, appState: appState,
+                watchBridge: { _ in }, fiatFormatter: { _ in "" },
+                catchUpBoundary: { boundary }, now: { Self.referenceNow })
+            await subject.scanAndNotify()
+            XCTAssertEqual(store.events[marker]?.seen, true)
+            XCTAssertEqual(store.events[id]?.seen, false)
+
+            // Wallet A cancels after B finished observing the receipt.
+            await store.unmark(id: id)
+            appState.isApplicationActive = false
+            await subject.scanAndNotify(since: byte == 11 ? boundary : nil)
+            XCTAssertTrue(client.addedRequests.isEmpty)
+            XCTAssertEqual(store.events[id]?.seen, true)
+        }
+    }
+
     func testForegroundMarkerArrivingDuringPermissionCheckSuppressesThePhone() async {
         let wallet = Data(repeating: 1, count: 32)
         let row = candidate(5, direction: 0, wallet: wallet)
