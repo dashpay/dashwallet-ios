@@ -35,12 +35,8 @@ final class ContactProfileRowsTests: XCTestCase {
     private let alice = ContactItem.fixture(idByte: 0xC1, relationship: .established, alias: "Alex",
                                             createdAt: Date(timeIntervalSince1970: 1))
     private let alex = Data(repeating: 0xC2, count: 32)
-    /// Rows are read in an identity of the rows' wallet; the rows are paid from its Shielded account.
-    private let store: ShieldedContactPayments = {
-        let store = ShieldedContactPayments()
-        store.identityDidChange(to: .resolved(ShieldedContactPayments.testScope(identityByte: 0xD1, index: 1)))
-        return store
-    }()
+    /// The rows are paid from the wallet's Shielded account.
+    private let store = ShieldedContactPayments()
 
     private func shielded(_ id: UInt8, contact: Data, status: ShieldedActivityItem.Status = .pending,
                           at seconds: UInt64?, notePosition: UInt64? = nil) -> ShieldedActivityItem {
@@ -73,7 +69,7 @@ final class ContactProfileRowsTests: XCTestCase {
     func testOnlyThisIdentitysRowsAreListedEvenUnderTheSameName() {
         store.replace(with: [
             shielded(1, contact: alice.contactIdentityId, at: 100), shielded(2, contact: alex, at: 200),
-        ], generation: store.generation)
+        ], activeIdentityAccount: nil, generation: store.generation)
         let viewModel = makeViewModel()
         XCTAssertEqual(viewModel.shieldedRows.map(\.entryId), [Data(repeating: 1, count: 32)])
     }
@@ -90,7 +86,7 @@ final class ContactProfileRowsTests: XCTestCase {
         store.replace(with: [
             shielded(1, contact: alice.contactIdentityId, at: nil, notePosition: 5),
             shielded(2, contact: alice.contactIdentityId, at: 300),
-        ], generation: store.generation)
+        ], activeIdentityAccount: nil, generation: store.generation)
         let viewModel = makeViewModel()
         let rows = viewModel.paymentRows(core: [core("aa", at: 100), core("bb", at: 400)])
         XCTAssertEqual(ids(rows), ["core-bb", "shielded-\(shieldedId(2))", "core-aa", "shielded-\(shieldedId(1))"])
@@ -105,7 +101,7 @@ final class ContactProfileRowsTests: XCTestCase {
             shielded(4, contact: alice.contactIdentityId, at: nil, notePosition: 9),
             shielded(6, contact: alice.contactIdentityId, at: 300),
             shielded(7, contact: alice.contactIdentityId, at: 300),
-        ], generation: store.generation)
+        ], activeIdentityAccount: nil, generation: store.generation)
         let rows = makeViewModel().paymentRows(core: [])
         XCTAssertEqual(ids(rows), [UInt8]([7, 6, 4, 1, 3]).map { "shielded-\(shieldedId($0))" })
     }
@@ -120,7 +116,7 @@ final class ContactProfileRowsTests: XCTestCase {
             shielded(7, contact: alice.contactIdentityId, at: 300),
             shielded(8, contact: alice.contactIdentityId, at: 200, notePosition: 2),
         ]
-        store.replace(with: items, generation: store.generation)
+        store.replace(with: items, activeIdentityAccount: nil, generation: store.generation)
         var history = items.map { TransactionListDataItem.shieldedActivity($0) }
         history.sortInHistoryOrder()
         XCTAssertEqual(ids(makeViewModel().paymentRows(core: [])), history.map { "shielded-\($0.id)" })
@@ -167,23 +163,25 @@ final class ContactProfileRowsTests: XCTestCase {
 
     func testAPassMovingARowToSentUpdatesTheOpenProfile() {
         store.replace(with: [shielded(1, contact: alice.contactIdentityId, status: .pending, at: 100)],
-                      generation: store.generation)
+                      activeIdentityAccount: nil, generation: store.generation)
         let viewModel = makeViewModel()
         store.replace(with: [shielded(1, contact: alice.contactIdentityId, status: .confirmed, at: 100)],
-                      generation: store.generation)
+                      activeIdentityAccount: nil, generation: store.generation)
         XCTAssertEqual(viewModel.shieldedRows.map(\.status), [.confirmed])
     }
 
     func testANewPendingRowFromAnotherEntryAppears() {
         let viewModel = makeViewModel()
         XCTAssertTrue(viewModel.shieldedRows.isEmpty)
-        store.replace(with: [shielded(4, contact: alice.contactIdentityId, at: 500)], generation: store.generation)
+        store.replace(with: [shielded(4, contact: alice.contactIdentityId, at: 500)],
+                      activeIdentityAccount: nil, generation: store.generation)
 
         XCTAssertEqual(viewModel.shieldedRows.count, 1)
     }
 
     func testAScopeChangeEmptiesTheProfilesShieldedRows() {
-        store.replace(with: [shielded(1, contact: alice.contactIdentityId, at: 100)], generation: store.generation)
+        store.replace(with: [shielded(1, contact: alice.contactIdentityId, at: 100)],
+                      activeIdentityAccount: nil, generation: store.generation)
 
         let viewModel = makeViewModel()
         store.clear()
@@ -196,7 +194,8 @@ final class ContactProfileRowsTests: XCTestCase {
         let viewModel = makeViewModel()
         _ = viewModel.tapPay()
         let host = try XCTUnwrap(viewModel.chooseShielded())
-        store.replace(with: [shielded(5, contact: alice.contactIdentityId, at: 600)], generation: store.generation)
+        store.replace(with: [shielded(5, contact: alice.contactIdentityId, at: 600)],
+                      activeIdentityAccount: nil, generation: store.generation)
         XCTAssertEqual(viewModel.shieldedRows.count, 1, "listed while the flow is up")
 
         _ = viewModel.sendEnded(.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host: host)

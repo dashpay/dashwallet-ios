@@ -367,9 +367,6 @@ class HomeViewModel: ObservableObject {
                 liveScope: SwiftDashSDKWalletSource.liveOwnershipScope(walletId:))
                 .sink { [weak self] in self?.txReloadRequests.send() }
                 .store(in: &cancellableBag)
-            Self.activeIdentity(of: PlatformAddressSyncCoordinator.shared.identityShielded)
-                .sink { [weak self] in self?.contactPayments.identityDidChange(to: $0) }
-                .store(in: &cancellableBag)
         }
         // The host stopped (a network switch or Core start that failed, a stop): the rows were read from a wallet no
         // longer bound, and a pass that read it before the stop is stale. A switch that succeeds clears again once
@@ -384,19 +381,6 @@ class HomeViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.txReloadRequests.send() }
             .store(in: &cancellableBag)
-    }
-
-    /// The active identity as the Identity Shielded store reports it, at subscription and at each change of its state
-    /// (`ShieldedContactPayments.identityDidChange(to:)` decides which reports change the rows' identity).
-    @MainActor
-    static func activeIdentity(
-        of store: IdentityShieldedAccountStore
-    ) -> AnyPublisher<ShieldedContactPayments.ActiveIdentity, Never> {
-        // `$state` publishes before the new state is stored; the scope and `isResolved` are set by then.
-        store.$state
-            .map { _ in ShieldedContactPayments.ActiveIdentity(store) }
-            .removeDuplicates()
-            .eraseToAnyPublisher()
     }
 
     /// The coordinator's events History's ownership answers follow: completed sync passes, shielded wallet binds and
@@ -499,12 +483,16 @@ class HomeViewModel: ObservableObject {
             .store(in: &cancellableBag)
     }
 
-    /// Hands this pass's shielded rows to the contacts' profiles (`ShieldedContactPayments`); only a live wallet's,
-    /// and only while the scope is still the one the pass started in (`generation`).
-    private func publishContactPayments(_ shieldedItems: [ShieldedActivityItem], generation: Int) {
+    /// Hands this pass's shielded rows, with the active identity's account the same read used, to the contacts'
+    /// profiles (`ShieldedContactPayments`); only a live wallet's, and only while the scope is still the one the pass
+    /// started in (`generation`).
+    private func publishContactPayments(_ pass: SwiftDashSDKWalletSource.ShieldedActivityPass, generation: Int) {
         guard transactionSource.isLiveWalletSource else { return }
         let contactPayments = contactPayments
-        DispatchQueue.main.async { contactPayments.replace(with: shieldedItems, generation: generation) }
+        DispatchQueue.main.async {
+            contactPayments.replace(with: pass.items, activeIdentityAccount: pass.activeIdentityAccount,
+                                    generation: generation)
+        }
     }
 
     /// Clears all cached transaction data when switching networks
@@ -1017,9 +1005,10 @@ class HomeViewModel: ObservableObject {
         // so the only candidate a rendered item can miss is a receipt up to
         // an hour before it across the window's bottom midnight — a pending
         // row that resolves once that day is paged in.
-        let shieldedItems = SwiftDashSDKWalletSource.fetchShieldedActivity(
+        let shieldedPass = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
             coreTransactions: transactions)
-        publishContactPayments(shieldedItems, generation: contactPaymentsGeneration)
+        let shieldedItems = shieldedPass.items
+        publishContactPayments(shieldedPass, generation: contactPaymentsGeneration)
         let creditSendItems = SwiftDashSDKWalletSource.fetchCreditSendActivity()
         self.coinJoinTxSets = [:]
         self.coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet()
@@ -2329,21 +2318,46 @@ class SwiftDashSDKWalletSource: TransactionSource {
     static func fetchShieldedActivity(
         coreTransactions: [Transaction] = []
     ) -> [ShieldedActivityItem] {
-        guard let (container, walletId) = hostHandles() else { return [] }
+        fetchShieldedActivityPass(coreTransactions: coreTransactions).items
+    }
+
+    /// One History read of the host's wallet: its shielded rows and the active identity's Identity Shielded account
+    /// the read paired them with (`nil` while no identity is decided, the wallet has none, or the identity is
+    /// another wallet's).
+    struct ShieldedActivityPass {
+        let items: [ShieldedActivityItem]
+        let activeIdentityAccount: UInt32?
+    }
+
+    /// `fetchShieldedActivity(coreTransactions:)` of the host's wallet, with the active identity's account it read.
+    static func fetchShieldedActivityPass(coreTransactions: [Transaction] = []) -> ShieldedActivityPass {
+        guard let (container, walletId) = hostHandles() else {
+            return ShieldedActivityPass(items: [], activeIdentityAccount: nil)
+        }
+        return fetchShieldedActivityPass(container: container, walletId: walletId, coreTransactions: coreTransactions)
+    }
+
+    /// As above, of `walletId` in `container`; the identity accounts are read once, from `coordinator`.
+    static func fetchShieldedActivityPass(
+        container: ModelContainer, walletId: Data, coreTransactions: [Transaction] = [],
+        coordinator: @autoclosure @MainActor () -> PlatformAddressSyncCoordinator = .shared
+    ) -> ShieldedActivityPass {
         let ownShieldedRaw43: Data? = onMain {
             guard let manager = SwiftDashSDKHost.shared.manager else { return nil }
             return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
         }
-        let accounts = onMain { historyIdentityAccounts(walletId: walletId) }
+        let accounts = onMain { historyIdentityAccounts(walletId: walletId, coordinator: coordinator()) }
         let contacts = onMain {
-            historyContacts(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts)
+            historyContacts(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts,
+                            coordinator: coordinator())
         }
-        return fetchShieldedActivity(container: container, walletId: walletId,
-                                     coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
-                                     activeIdentityAccount: accounts.active,
-                                     walletIdentityAccounts: accounts.wallet,
-                                     contactsByAddress: contacts,
-                                     answering: ownershipAnswering(walletId: walletId))
+        let items = fetchShieldedActivity(container: container, walletId: walletId,
+                                          coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
+                                          activeIdentityAccount: accounts.active,
+                                          walletIdentityAccounts: accounts.wallet,
+                                          contactsByAddress: contacts,
+                                          answering: ownershipAnswering(walletId: walletId))
+        return ShieldedActivityPass(items: items, activeIdentityAccount: accounts.active)
     }
 
     /// The contacts History's shielded rows of `walletId` are named for, by address: the contact list's, and each

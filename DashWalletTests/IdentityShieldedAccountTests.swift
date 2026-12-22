@@ -1757,23 +1757,6 @@ final class IdentityShieldedAccountTests: XCTestCase {
         subscription.cancel()
     }
 
-    /// History reports the active identity to the profiles' rows (pay-contact-from-profile ADR-0001) at each change
-    /// of it, decided or not, and not when only the balance changed.
-    func testHistoryReportsTheActiveIdentityAtEachChangeOnly() async {
-        let sdk = FakeSDK()
-        let store = makeStore(sdk)
-        var reports: [ShieldedContactPayments.ActiveIdentity] = []
-        let subscription = HomeViewModel.activeIdentity(of: store).sink { reports.append($0) }
-        store.setScope(scopeA)
-        sdk.readResults = [.success(.scannedThisSession(1))]
-        await store.syncPassFinished()
-        store.markUnresolved()
-        store.setScope(scopeA)
-        store.setScope(nil)
-        subscription.cancel()
-        XCTAssertEqual(reports, [.unresolved, .resolved(scopeA), .unresolved, .resolved(scopeA), .resolved(nil)])
-    }
-
     func testHistoryPairsWithTheActiveAndTheWalletsIdentityAccountsOfItsOwnWallet() {
         let store = makeStore(FakeSDK())
         let coordinator = makeCoordinator(store)
@@ -1789,6 +1772,50 @@ final class IdentityShieldedAccountTests: XCTestCase {
             walletId: Data(repeating: 8, count: 32), coordinator: coordinator)
         XCTAssertEqual(other.wallet, [])
         XCTAssertNil(other.active, "another wallet's read never asks this wallet's active identity")
+    }
+
+    /// While the identity is not decided (launch, a stop, a network switch), History pairs with no active account.
+    func testHistoryPairsWithNoActiveAccountWhileTheIdentityIsUnresolved() {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet", candidates: [candidate(2, index: 1, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        store.markUnresolved()
+        XCTAssertNil(
+            SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: walletId, coordinator: coordinator).active)
+    }
+
+    /// History's pass hands the contacts' profiles its rows with the active account the same read paired them with
+    /// (pay-contact-from-profile AC-09): the active identity's account, and none once it is not decided.
+    func testHistorysPassReturnsItsRowsWithTheActiveAccountItRead() throws {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet", candidates: [candidate(2, index: 1, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        let base = IdentityShieldedAccountStore.accountBase
+        let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
+        let context = ModelContext(container)
+        context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: base + 1, entryId: Data(repeating: 1, count: 32),
+            kindTag: ShieldedActivityItem.Kind.sent.rawValue, direction: 1,
+            status: ShieldedActivityItem.Status.pending.rawValue, amount: 1_000_000_000, fee: 114_140_000,
+            hasFee: true, blockHeight: 0, hasBlockHeight: false, createdAtMs: 1_800_000_000_000, identityId: Data(),
+            counterparty: Data(repeating: 0x17, count: 43), memo: Data(), noteCmxs: Data(repeating: 1, count: 32),
+            spentNullifiers: Data()))
+        try context.save()
+
+        let pass = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
+            container: container, walletId: walletId, coordinator: coordinator)
+        XCTAssertEqual(pass.activeIdentityAccount, base + 1)
+        XCTAssertEqual(pass.items.map(\.entryId), [Data(repeating: 1, count: 32)])
+
+        store.markUnresolved()
+        let unresolved = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
+            container: container, walletId: walletId, coordinator: coordinator)
+        XCTAssertNil(unresolved.activeIdentityAccount)
+        XCTAssertEqual(unresolved.items.map(\.entryId), [Data(repeating: 1, count: 32)])
     }
 
     // AC-13: History reads again at each event that can answer an ownership question it could not answer, and a

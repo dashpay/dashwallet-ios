@@ -968,16 +968,13 @@ private func previewProfileContact(
         incomingCreatedAt: nil, outgoingCreatedAt: nil)
 }
 
-/// A profile on fixed rows: a store of its own, decided for the rows' wallet (Shielded account rows), and the Core
-/// payments given, no SDK service.
+/// A profile on fixed rows: a store of its own holding the Shielded account rows given, and the Core payments given,
+/// no SDK service.
 @MainActor
 private func previewProfile(_ contact: ContactItem, shielded: [ShieldedActivityItem] = [],
                             core: [SwiftDashSDKContactsService.ContactPayment] = []) -> ContactProfileSheet {
     let store = ShieldedContactPayments()
-    store.identityDidChange(to: .resolved(IdentityShieldedScope(
-        walletId: Data(repeating: 0x71, count: 32), network: "testnet", identityId: Data(repeating: 0xA0, count: 32),
-        identityIndex: 0, managerInstance: ObjectIdentifier(ShieldedContactPayments.self))))
-    store.replace(with: shielded, generation: store.generation)
+    store.replace(with: shielded, activeIdentityAccount: nil, generation: store.generation)
     return ContactProfileSheet(contact: contact, contactPayments: store, fixedPayments: core)
 }
 
