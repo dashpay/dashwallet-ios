@@ -200,6 +200,20 @@ class TxDetailModel: NSObject {
         txTaxCategory = Taxes.shared.taxCategory(for: transaction)
     }
 
+    /// A shared txid alone cannot identify the wallet whose details are open.
+    @discardableResult
+    func applyAccounting(_ refreshed: Transaction) -> Bool {
+        guard swapOrderPlaceholder == nil, transaction.sdkNetAmount == nil,
+              let walletId = transaction.snapshotWalletId, refreshed.snapshotWalletId == walletId,
+              refreshed.txHashData == transaction.txHashData, refreshed.sdkNetAmount != nil else { return false }
+        transaction = refreshed
+        didComputeRawFee = false
+        rawFeeCache = nil
+        contactParty = ContactParty(payment: refreshed.dashPayPayment ?? recentContactPayment)
+        txTaxCategory = Taxes.shared.taxCategory(for: refreshed)
+        return true
+    }
+
     /// The standard screen for a Buy swap order that has no Dash transaction yet.
     init(swapOrder item: BuySwapOrderItem) {
         transaction = Self.placeholderTransaction(for: item)
@@ -460,7 +474,7 @@ class TxDetailModel: NSObject {
 
 extension TxDetailModel {
     func dashAmountString(with font: UIFont) -> NSAttributedString {
-        if swapOrderPlaceholder != nil {
+        if swapOrderPlaceholder != nil || transaction.isAwaitingAccounting {
             return NSAttributedString(string: Self.missingValue, attributes: [.font: font])
         }
         return NSAttributedString.dashAttributedString(for: transaction.formattedDashAmountWithDirectionalSymbol,
@@ -1008,7 +1022,7 @@ extension TxDetailModel {
 
     func fee(with font: UIFont, tintColor: UIColor) -> DWTitleDetailItem {
         let title = String(localized: "Network fee", comment: "")
-        if swapOrderPlaceholder != nil {
+        if swapOrderPlaceholder != nil || transaction.isAwaitingAccounting {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
         }
         let feeValue = localFeeDuffs ?? explorerFeeDuffs

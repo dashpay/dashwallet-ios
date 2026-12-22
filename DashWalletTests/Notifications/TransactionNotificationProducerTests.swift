@@ -17,6 +17,7 @@
 
 import XCTest
 import UserNotifications
+@testable import SwiftDashSDK
 @testable import dashpay
 
 /// Drives the producer through its injected row source with synthetic
@@ -117,6 +118,44 @@ final class TransactionNotificationProducerTests: XCTestCase {
     }
 
     // MARK: Posting and classification
+
+    func testDeferredReceiptRetriesOnlyForOriginalWalletAfterFreshnessWindow() async {
+        let start = Self.referenceNow
+        var clock = start
+        let wallet = Data(repeating: 1, count: 32)
+        let other = Data(repeating: 2, count: 32)
+        let row = PersistentTransaction(txid: Data(repeating: 7, count: 32), transactionData: Data(),
+                                        firstSeen: UInt64(start.timeIntervalSince1970))
+        func observed(_ id: Data) -> ObservedTransaction {
+            ObservedTransaction(txid: row.txid, txidHexDisplay: row.txidHex, outputs: [],
+                                timestamp: start, blockHeight: 0, minedAt: nil,
+                                ownOutputAddresses: [], context: 1,
+                                wrapped: Transaction(persistentTransaction: row, walletId: id))
+        }
+        let initial = observed(wallet)
+        var retry: [ObservedTransaction] = []
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store,
+            rowSource: { floor, _ in floor <= row.firstSeen ? [initial] : [] },
+            deferredRows: { ids in ids.contains(row.txid) ? retry : [] },
+            platformActivitySource: { _, _ in [] }, appState: appState,
+            watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
+        let covered = await subject.scanAndNotify(since: start)
+        XCTAssertFalse(covered)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        clock = start.addingTimeInterval(TransactionNotificationProducer.freshnessWindow + 1)
+        row.walletAccounting = [wallet, other].map {
+            PersistentTransactionAccounting(walletId: $0, txid: row.txid, netAmount: 100,
+                                            direction: 0, fee: nil, transaction: row)
+        }
+        retry = [observed(other)]
+        await subject.scanAndNotify()
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        retry = [observed(wallet)]
+        await subject.scanAndNotify()
+        await subject.scanAndNotify()
+        XCTAssertEqual(client.addedRequests.count, 1)
+    }
 
     func testReceivedRowPostsWithTransactionIdentityAndCopy() async {
         rows = [makeRow(txidByte: 0xab, netAmount: 150_000)]

@@ -46,10 +46,17 @@ class Transaction: TransactionDataItem, Identifiable {
         case blockchainIdentityRegistration
     }
 
+    /// Migrated TXOs can lack the denormalized wallet id until their next sync.
+    static func owns(_ txo: PersistentTxo, walletId: Data) -> Bool {
+        if !txo.walletId.isEmpty { return txo.walletId == walletId }
+        return (txo.coreAddress?.account ?? txo.account)?.wallet.walletId == walletId
+    }
+
     /// Frozen copy of the `PersistentTransaction` fields the UI reads, captured
     /// once at wrap time. Holding values (not the SwiftData model) is what keeps
     /// a `Transaction` valid after the model's context is reset/rebuilt.
     private struct SDKSnapshot {
+        let walletId: Data?
         let txid: Data
         /// FFI direction encoding: 0=incoming, 1=outgoing, 2=internal, 3=coinjoin.
         let direction: UInt32?
@@ -85,6 +92,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// fetch thread) — reads `p`'s relationships (`outputs`/`inputs`),
         /// which are bound to that context.
         init(_ p: PersistentTransaction, walletId: Data) {
+            self.walletId = walletId
             txid = p.txid
             let view = WalletTransaction(record: p, walletId: walletId)
             direction = view?.direction
@@ -93,8 +101,8 @@ class Transaction: TransactionDataItem, Identifiable {
             context = p.context
             blockHeight = p.blockHeight
             typeKind = p.transactionTypeKind
-            let ownedInputs = p.inputs.filter { $0.walletId == walletId }
-            let ownedOutputs = p.outputs.filter { $0.walletId == walletId }
+            let ownedInputs = p.inputs.filter { Transaction.owns($0, walletId: walletId) }
+            let ownedOutputs = p.outputs.filter { Transaction.owns($0, walletId: walletId) }
             outputAddresses = Array(Set(ownedOutputs.map { $0.address }.filter { !$0.isEmpty }))
             inputAddresses = Array(Set(ownedInputs.map { $0.address }.filter { !$0.isEmpty }))
             inputCount = ownedInputs.count
@@ -109,6 +117,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// persisted.
         init(syntheticTxid: Data, direction: UInt32, netAmount: Int64,
              fee: UInt64?, context: UInt32, externalSentAddresses: [String]) {
+            walletId = nil
             txid = syntheticTxid
             self.direction = direction
             self.netAmount = netAmount
@@ -135,6 +144,9 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     private let snapshot: SDKSnapshot
+    var snapshotWalletId: Data? { snapshot.walletId }
+    /// Available even before accounting establishes the direction.
+    var ownedOutputAddresses: [String] { snapshot.outputAddresses }
 
     /// Number of inputs (UTXOs consumed) in this transaction. For a CoinJoin
     /// sweep this is the count of mixed coins the tx moved. Raw count — not

@@ -34,8 +34,8 @@ extension Transaction: SwapPayoutCandidate {}
 struct PayoutResolution<T> {
     /// Order id → the transaction that pays it out.
     var assigned: [String: T] = [:]
-    /// Ids of the orders that fit a transaction another order fits as well, and were given
-    /// none for that reason.
+    /// Unassigned orders competing for a transaction, plus (on strict reads)
+    /// those whose possible payout still lacks wallet accounting.
     var contested: Set<String> = []
     /// The completed ones of `contested` for which the wallet holds at least as many
     /// transactions they fit as there are completed orders fitting those: each can have
@@ -180,7 +180,27 @@ enum SwapBuyTransactionMatcher {
                   ? SwiftDashSDKWalletSource.fetchRecentOrFail(firstSeenSince: cutoff)
                   : SwiftDashSDKWalletSource.fetchRecent(firstSeenSince: cutoff),
               snapshot.walletId.hexEncodedString() == walletId else { return nil }
-        return payoutResolution(among: claimants, in: snapshot.transactions)
+        var result = payoutResolution(among: claimants, in: snapshot.transactions)
+        if strict {
+            // Missing accounting cannot prove absence. Hold only affected orders
+            // out of expiry, using the same address and time bounds as a receipt.
+            result.contested.formUnion(pendingPayouts(among: claimants, in: snapshot.transactions)
+                .subtracting(result.assigned.keys))
+        }
+        return result
+    }
+
+    static func pendingPayouts(among orders: [SwapOrder], in transactions: [Transaction]) -> Set<String> {
+        let pending = transactions.filter { $0.sdkNetAmount == nil }
+        guard !pending.isEmpty else { return [] }
+        return Set(orders.compactMap { order -> String? in
+            guard order.mayStillBePaidOut, let window = receiveWindow(for: order) else { return nil }
+            return pending.contains { tx in
+                tx.date.timeIntervalSince1970 >= window.minimumTimestamp - timestampSlack
+                    && tx.ownedOutputAddresses.contains(window.address)
+                    && (!order.namesItsPayout || order.dashShapedOutHash == tx.txHashHexString.lowercased())
+            } ? order.id : nil
+        })
     }
 
     /// Every transaction that could be `order`'s payout: received at its address, not before

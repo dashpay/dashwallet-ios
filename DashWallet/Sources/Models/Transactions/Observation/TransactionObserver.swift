@@ -16,6 +16,7 @@
 //
 
 import Combine
+import CoreData
 import Foundation
 import SwiftData
 import SwiftDashSDK
@@ -50,7 +51,7 @@ extension ObservedTransaction {
         txidHexDisplay = row.txidHex
         outputs = decoded.outputs.map { Output(address: $0.address, amount: $0.valueDuffs) }
         // The row is shared. Only this wallet's outputs can match a receipt.
-        let ownAddresses = Set(row.outputs.filter { $0.walletId == walletId }.map(\.address))
+        let ownAddresses = Set(row.outputs.filter { Transaction.owns($0, walletId: walletId) }.map(\.address))
         ownOutputAddresses = decoded.outputs.compactMap { $0.address }.filter { ownAddresses.contains($0) }
         context = row.context
         // firstSeen first (device-clock stamp at first observation — the
@@ -107,6 +108,13 @@ public final class TransactionObserver {
         let network: Network
     }
 
+    static func saveTouchesAccounting(_ notification: Notification) -> Bool {
+        [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey].contains { key in
+            guard let objects = notification.userInfo?[key] as? Set<NSManagedObject> else { return false }
+            return objects.contains { $0.entity.name == "PersistentTransactionAccounting" }
+        }
+    }
+
     // MARK: Shared row scanner
 
     /// Persisted rows decoded to `ObservedTransaction`, newest-first
@@ -133,6 +141,19 @@ public final class TransactionObserver {
             fetchLimit: fetchLimit,
             fetchOffset: fetchOffset,
             firstSeenAtOrAfter: firstSeenAtOrAfter)
+    }
+
+    /// Revisit only previously fresh payments, even after they leave the
+    /// ordinary scan window. Recheck membership against the current wallet.
+    static func fetchDeferred(_ txids: Set<Data>) -> [ObservedTransaction] {
+        guard !txids.isEmpty, let host = resolveHostHandles() else { return [] }
+        let context = ModelContext(host.container)
+        let descriptor = FetchDescriptor<PersistentTransaction>(
+            predicate: #Predicate { txids.contains($0.txid) })
+        return ((try? context.fetch(descriptor)) ?? []).compactMap { row in
+            guard SwiftDashSDKWalletSource.isWalletMember(row, walletId: host.walletId) else { return nil }
+            return ObservedTransaction(row: row, walletId: host.walletId, network: host.network)
+        }
     }
 
     /// Active-wallet transaction IDs without consensus decoding. Receive

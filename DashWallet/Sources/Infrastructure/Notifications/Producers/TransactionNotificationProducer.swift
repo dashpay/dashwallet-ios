@@ -116,6 +116,32 @@ final class TransactionNotificationProducer {
     /// for a pathological window rather than for ordinary load.
     static let maxCatchUpFetches = 20
 
+    /// Retain only identities and original freshness cutoffs. The normal scan
+    /// remains bounded even if backfill takes longer than its ten-minute window.
+    private struct PendingKey: Hashable {
+        let wallet: Data
+        let txid: Data
+    }
+
+    private actor PendingAccounting {
+        private var entries: [PendingKey: (stamp: Date, cutoff: Date)] = [:]
+
+        func remember(_ key: PendingKey, stamp: Date, cutoff: Date) {
+            if entries[key] == nil { entries[key] = (stamp, cutoff) }
+        }
+
+        func take(_ key: PendingKey) -> Date? {
+            entries.removeValue(forKey: key)?.cutoff
+        }
+
+        func outstanding(since floor: Date) -> Set<PendingKey> {
+            entries = entries.filter { $0.value.stamp >= floor }
+            return Set(entries.keys)
+        }
+    }
+
+    private let pending = PendingAccounting()
+    private let deferredRows: (Set<Data>) -> [ObservedTransaction]
     private let dispatcher: NotificationDispatcher
     private let store: NotifiedEventStoring
     /// Recent rows, given a `firstSeen` floor (epoch seconds) and a row
@@ -144,6 +170,7 @@ final class TransactionNotificationProducer {
     init(dispatcher: NotificationDispatcher,
          store: NotifiedEventStoring,
          rowSource: @escaping (UInt64, Int) -> [ObservedTransaction] = TransactionNotificationProducer.defaultRowSource,
+         deferredRows: @escaping (Set<Data>) -> [ObservedTransaction] = TransactionObserver.fetchDeferred,
          platformActivitySource: @escaping (Date, Int) -> [PlatformAddressActivityRecord] =
              TransactionNotificationProducer.defaultPlatformActivitySource,
          appState: AppStateProvider = UIApplicationStateProvider(),
@@ -155,6 +182,7 @@ final class TransactionNotificationProducer {
         self.dispatcher = dispatcher
         self.store = store
         self.rowSource = rowSource
+        self.deferredRows = deferredRows
         self.platformActivitySource = platformActivitySource
         self.appState = appState
         self.watchBridge = watchBridge
@@ -232,7 +260,11 @@ final class TransactionNotificationProducer {
     /// `consumeShownRows`.
     @discardableResult
     func scanAndNotify(since boundary: Date? = nil) async -> Bool {
-        let cutoff = Self.catchUpCutoff(now: now(), boundary: boundary)
+        let instant = now()
+        let cutoff = Self.catchUpCutoff(now: instant, boundary: boundary)
+        let earliest = instant.addingTimeInterval(-Self.maxCatchUpWindow)
+        let retries = await pending.outstanding(since: earliest)
+        var seen = Set<PendingKey>()
         // Only the catch-up sweep pages. A signal-driven scan reads ONE
         // fetch: it fires on every persistence signal (a restore burst fires
         // hundreds), the next signal re-reads the window anyway, and it moves
@@ -259,7 +291,22 @@ final class TransactionNotificationProducer {
         while true {
             let rows = rowSource(floor, offset)
             for row in rows {
-                outcomes[await process(row, cutoff: cutoff), default: 0] += 1
+                if let wallet = row.wrapped.snapshotWalletId {
+                    let key = PendingKey(wallet: wallet, txid: row.txid)
+                    seen.insert(key)
+                    if row.wrapped.isAwaitingAccounting {
+                        if let stamp = Self.freshnessStamp(for: row), stamp >= cutoff {
+                            await pending.remember(key, stamp: stamp, cutoff: cutoff)
+                            coreCovered = false
+                        }
+                        continue
+                    }
+                    let prior = retries.contains(key) ? await pending.take(key) : nil
+                    let effective = max(earliest, min(cutoff, prior ?? cutoff))
+                    outcomes[await process(row, cutoff: effective), default: 0] += 1
+                } else {
+                    outcomes[await process(row, cutoff: cutoff), default: 0] += 1
+                }
             }
             scanned += rows.count
             fetches += 1
@@ -268,6 +315,26 @@ final class TransactionNotificationProducer {
             guard paging else { coreCovered = false; break }
             guard fetches < Self.maxCatchUpFetches else { coreCovered = false; break }
             offset += rows.count
+        }
+
+        let missing = retries.subtracting(seen)
+        if !missing.isEmpty {
+            for row in deferredRows(Set(missing.map(\.txid))) {
+                guard let wallet = row.wrapped.snapshotWalletId else { continue }
+                let key = PendingKey(wallet: wallet, txid: row.txid)
+                guard missing.contains(key) else { continue }
+                guard let stamp = Self.freshnessStamp(for: row), stamp >= earliest else {
+                    _ = await pending.take(key)
+                    continue
+                }
+                guard !row.wrapped.isAwaitingAccounting else {
+                    coreCovered = false
+                    continue
+                }
+                guard let original = await pending.take(key) else { continue }
+                outcomes[await process(row, cutoff: max(earliest, original)), default: 0] += 1
+                scanned += 1
+            }
         }
 
         if scanned > 0 {
@@ -510,16 +577,12 @@ final class TransactionNotificationProducer {
         DWGlobalOptions.sharedInstance().notificationCatchUpDate
     }
 
-    /// Whether a SwiftData save inserted transaction or accounting rows — only
-    /// inserts can carry a not-yet-notified transaction. Fails open on a
-    /// save whose payload cannot be inspected (a redundant bounded scan is
-    /// cheap and the store dedups), mirroring `HomeViewModel`'s save filter.
+    /// Accounting can also arrive as an update to an existing child row.
     static func saveInsertsTransactionRows(_ notification: Notification) -> Bool {
         guard let userInfo = notification.userInfo else { return true }
+        if TransactionObserver.saveTouchesAccounting(notification) { return true }
         guard let inserted = userInfo[NSInsertedObjectsKey] as? Set<NSManagedObject> else { return false }
-        return inserted.contains {
-            $0.entity.name == "PersistentTransaction" || $0.entity.name == "PersistentTransactionAccounting"
-        }
+        return inserted.contains { $0.entity.name == "PersistentTransaction" }
     }
 
     /// Production rows: `TransactionObserver`'s bounded SwiftData scan,

@@ -53,16 +53,16 @@ enum TaxReportGenerator {
     static func generateCSVReport(completionHandler: @escaping (_ fileName: String, _ file: URL) -> Void,
                                   errorHandler: @escaping (_ error: Error) -> Void) {
         guard SyncingActivityMonitor.shared.state == .syncDone else {
-            let error = NSError(domain: "DashWallet",
-                                code: 500,
-                                userInfo: [NSLocalizedDescriptionKey: String(localized: "Please wait until the wallet is fully synced before exporting your transaction history",
-                                                                                        comment: "")])
-            errorHandler(error)
+            errorHandler(syncError)
             return
         }
 
         DispatchQueue.global(qos: .default).async {
             let transactions = transactions
+            guard !transactions.contains(where: { $0.isAwaitingAccounting }) else {
+                DispatchQueue.main.async { errorHandler(syncError) }
+                return
+            }
             let userInfosArray = TransactionMetadataDAOImpl().all()
             let userInfos = userInfosArray.reduce(into: [Data: TransactionMetadata]()) { partialResult, dto in
                 partialResult[dto.txHash] = dto
@@ -96,6 +96,12 @@ enum TaxReportGenerator {
                 errorHandler(error)
             }
         }
+    }
+
+    private static var syncError: NSError {
+        let message = String(localized: "Please wait until the wallet is fully synced before exporting your transaction history",
+                             comment: "")
+        return NSError(domain: "DashWallet", code: 500, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     /// Chronological history rows for the CSV, from the SDK's persisted

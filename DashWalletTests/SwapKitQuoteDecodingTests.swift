@@ -1498,6 +1498,27 @@ final class BuySwapOrderTests: XCTestCase {
         XCTAssertFalse(withdrawn(nil))
     }
 
+    func testPendingPayoutOnlyHoldsOrdersForTheOwnedAddressAndTime() {
+        let order = buyOrder(status: .pending)
+        let wallet = Data(repeating: 1, count: 32)
+        let row = PersistentTransaction(txid: Data(repeating: 4, count: 32), transactionData: Data(),
+                                        firstSeen: UInt64(now.timeIntervalSince1970))
+        let output = PersistentTxo(transaction: row, vout: 0, amount: 100, address: order.toAddress)
+        output.walletId = wallet
+        row.outputs = [output]
+        func pending() -> Set<String> {
+            SwapBuyTransactionMatcher.pendingPayouts(among: [order], in: [
+                Transaction(persistentTransaction: row, walletId: wallet)
+            ])
+        }
+        XCTAssertEqual(pending(), [order.id])
+        output.walletId = Data(repeating: 2, count: 32)
+        XCTAssertTrue(pending().isEmpty)
+        output.walletId = wallet
+        row.firstSeen = 1
+        XCTAssertTrue(pending().isEmpty)
+    }
+
     func testTheStoresTimeIsTheRowsCreationTime() {
         let row = PersistentTransaction(
             txid: Data(repeating: 7, count: 32), transactionData: Data(), firstSeen: 1_700_000_000)

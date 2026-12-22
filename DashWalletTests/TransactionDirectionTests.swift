@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import UIKit
 import XCTest
 @testable import SwiftDashSDK
 @testable import dashpay
@@ -27,6 +28,9 @@ final class TransactionDirectionTests: XCTestCase {
         let pending = Transaction(persistentTransaction: row, walletId: sender)
         XCTAssertNil(pending.sdkNetAmount)
         XCTAssertEqual(pending.direction, .notAccountFunds)
+        let detail = TxDetailModel(transaction: pending)
+        XCTAssertEqual(detail.dashAmountString(with: .systemFont(ofSize: 16)).string, TxDetailModel.missingValue)
+        XCTAssertFalse(detail.applyAccounting(Transaction(persistentTransaction: row, walletId: recipient)))
         for order in [[sent, received], [received, sent]] {
             row.walletAccounting = order
             let a = Transaction(persistentTransaction: row, walletId: sender)
@@ -39,6 +43,28 @@ final class TransactionDirectionTests: XCTestCase {
             XCTAssertEqual(b.feeUsed, 0)
         }
         XCTAssertNil(pending.sdkNetAmount)
+        XCTAssertTrue(detail.applyAccounting(Transaction(persistentTransaction: row, walletId: sender)))
+        XCTAssertEqual(detail.transaction.signedDashAmount, -100)
+        XCTAssertNotEqual(detail.dashAmountString(with: .systemFont(ofSize: 16)).string, TxDetailModel.missingValue)
+    }
+
+    func testSharedMixingRoundUsesWalletRolesIncludingMigratedOutputs() {
+        let mixer = PersistentWallet(walletId: Data(repeating: 1, count: 32))
+        let receiver = PersistentWallet(walletId: Data(repeating: 2, count: 32))
+        let row = PersistentTransaction(txid: Data(repeating: 4, count: 32), transactionData: Data())
+        row.transactionTypeKind = TransactionTypeKind.coinJoin.rawValue
+        let mixed = PersistentTxo(transaction: row, vout: 0, amount: 1, address: "mix")
+        mixed.account = PersistentAccount(wallet: mixer, accountType: 1, accountIndex: 0, accountTypeName: "CoinJoin")
+        let standard = PersistentTxo(transaction: row, vout: 1, amount: 1, address: "receive")
+        standard.account = PersistentAccount(wallet: receiver, accountType: PersistentAccount.standardAccountType,
+                                             accountIndex: 0, accountTypeName: "Standard")
+        row.outputs = [mixed, standard]
+        XCTAssertTrue(SwiftDashSDKWalletSource.isCoinJoinMixingTx(row, walletId: mixer.walletId))
+        XCTAssertFalse(SwiftDashSDKWalletSource.isCoinJoinMixingTx(row, walletId: receiver.walletId))
+        let tx = Transaction(persistentTransaction: row, walletId: receiver.walletId)
+        XCTAssertEqual(tx.ownedOutputAddresses, ["receive"])
+        standard.walletId = mixer.walletId
+        XCTAssertFalse(Transaction.owns(standard, walletId: receiver.walletId))
     }
 
     func testFFIDirectionMapping() {
