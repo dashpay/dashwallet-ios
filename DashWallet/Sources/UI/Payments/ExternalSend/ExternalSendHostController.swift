@@ -48,57 +48,67 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     /// the end the host started has dismissed it, or the host left the screen without one (a screen below it
     /// dismissed, reported as nil); the opener may present over what the host returned to. `settled` once the result
     /// that end shows (a Toast) has left the screen too; the opener may close then.
-    struct EndReport {
+    /// The host's own ends report from their completions. Appearance callbacks never reach a covered or intermediate
+    /// controller, so whatever is still unreported when the last holder releases the reporter (the host, and a
+    /// success screen it presents) is reported then: nothing of the host is on the screen any more.
+    /// Every report is posted on the next main-queue turn.
+    final class EndReport {
         enum Event: Equatable {
             case ended(ExternalSendFlow.Finish?)
             case settled
         }
 
+        var onEnd: ((ExternalSendFlow.Finish?) -> Void)?
+        var onSettled: (() -> Void)?
         private var finish: ExternalSendFlow.Finish?
         private var hasLeft = false
         private(set) var isEnded = false
         private(set) var isSettled = false
 
         /// The flow finished and the host started its end: reported when that end has dismissed the host.
-        mutating func finished(_ finish: ExternalSendFlow.Finish) {
+        func finished(_ finish: ExternalSendFlow.Finish) {
             guard !hasLeft, !isEnded else { return }
             self.finish = finish
         }
 
-        /// The host left the screen for good; reported here, ended and settled, only when no end of its own is under
-        /// way: nothing of the host stays on the screen.
-        mutating func left(_ report: (Event) -> Void) {
-            guard !hasLeft else { return }
+        /// The host left the screen for good: a finish after this is not the host's end. Reports nothing; an end
+        /// with no completion of its own is reported at the release.
+        func left() {
             hasLeft = true
-            guard finish == nil else { return }
-            end(report)
-            settle(report)
         }
 
         /// The end the host started has dismissed it; the result it shows, if any, is still on the screen.
-        mutating func landed(_ report: (Event) -> Void) {
+        func landed() {
             guard finish != nil else { return }
-            end(report)
+            end()
         }
 
-        /// The end the host started is over, its result included. The transaction details' Close dismisses the host
-        /// while it is covered, so the host does not see itself leave and this alone reports both.
-        mutating func settled(_ report: (Event) -> Void) {
+        /// The end the host started is over, its result included.
+        func settled() {
             guard finish != nil else { return }
-            end(report)
-            settle(report)
+            end()
+            settle()
         }
 
-        private mutating func end(_ report: (Event) -> Void) {
+        private func end() {
             guard !isEnded else { return }
             isEnded = true
-            report(.ended(finish))
+            let (onEnd, finish) = (onEnd, finish)
+            DispatchQueue.main.async { onEnd?(finish) }
         }
 
-        private mutating func settle(_ report: (Event) -> Void) {
+        private func settle() {
             guard !isSettled else { return }
             isSettled = true
-            report(.settled)
+            let onSettled = onSettled
+            DispatchQueue.main.async { onSettled?() }
+        }
+
+        deinit {
+            guard !isEnded || !isSettled else { return }
+            DWLogger.log("External send: the host's end is reported at its release (ended: \(isEnded))")
+            end()
+            settle()
         }
     }
 
@@ -108,12 +118,19 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     /// is gone.
     private let progressNotice = ProgressNotice()
     let origin: Origin
-    private var endReport = EndReport()
+    private let endReport = EndReport()
     /// Called once, when the payer is back on the opener (`EndReport`), with the finish that ended the flow (nil
-    /// without one).
-    var onEnd: ((ExternalSendFlow.Finish?) -> Void)?
+    /// without one). An end the host did not start is reported when the host is released, so an opener must not hold
+    /// the host strongly, nor capture it in this closure or `onSettled`.
+    var onEnd: ((ExternalSendFlow.Finish?) -> Void)? {
+        get { endReport.onEnd }
+        set { endReport.onEnd = newValue }
+    }
     /// Called once, after `onEnd`, when the result the end showed (a Toast) has left the screen too.
-    var onSettled: (() -> Void)?
+    var onSettled: (() -> Void)? {
+        get { endReport.onSettled }
+        set { endReport.onSettled = newValue }
+    }
     /// Shows a result's Toast on the controller the end landed on and calls the last argument once it left the
     /// screen: the Dash UI Toast, or a held one in a test. Returns the Toast's controller, which a superseded "in
     /// progress" Toast is taken off with (nil when a test holds it).
@@ -164,13 +181,13 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
 
     /// A swipe, a pop, or a dismissal of the screens below it: the flow ends with the host, so a scan or link
     /// it was opening no longer holds the next one. A finish that caused the dismissal already ended the flow; a
-    /// detached send ends on its own.
+    /// detached send ends on its own. The end is reported by its own completion or at the host's release.
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         guard isLeavingForGood else { return }
         // A send that started after `viewWillDisappear`, or a dismissal that skipped it, is detached here.
         detachRunningSend()
-        defer { endReport.left(report) }
+        endReport.left()
         guard !isDetached else { return }
         flow.onRequestFailed = nil
         // A host that left the screen handles no finish (it would dismiss screens that are no longer its own): a
@@ -180,26 +197,14 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
         postHeldLockNotice()
     }
 
-    /// On the next main-queue turn: a dismissal from below calls `viewDidDisappear` before its completion runs.
-    private func report(_ event: EndReport.Event) {
-        switch event {
-        case .ended(let finish):
-            let onEnd = onEnd
-            DispatchQueue.main.async { onEnd?(finish) }
-        case .settled:
-            let onSettled = onSettled
-            DispatchQueue.main.async { onSettled?() }
-        }
-    }
-
     /// The end the host started has dismissed it: the payer is on the opener.
     private func land() {
-        endReport.landed(report)
+        endReport.landed()
     }
 
     /// The end the host started is over, its result included.
     private func settle() {
-        endReport.settled(report)
+        endReport.settled()
     }
 
     /// The "in progress" Toast of this host's send, overtaken by the send's definite outcome: not shown once that
@@ -534,9 +539,9 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             guard let self else { return }
             let controller = makeController()
             Self.presentsTransactionDetails(controller)
-            // A success screen taken off the screen without its Close (a screen below dismissed everything: a link, a
-            // wallet switch) still ends the host's end: the host under it sees no disappearance of its own.
-            LeftForGoodObserver.attach(to: controller) { [weak self] in self?.settle() }
+            // The success screen holds the end report too: a screen below that dismisses everything (a link, a wallet
+            // switch) reports the end once the host and this screen are both released, never while either shows.
+            objc_setAssociatedObject(controller, &Self.endReportKey, self.endReport, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             self.present(controller, animated: true)
         }
         if let presented = presentedViewController {
@@ -545,6 +550,8 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             showDetails()
         }
     }
+
+    private static var endReportKey: UInt8 = 0
 
     /// Full screen, as `MainTabbarController.presentTxDetails` shows them: a sheet could be swiped away without its
     /// Close, which is what ends the flow's screens (`dismissAll`).
@@ -958,29 +965,3 @@ enum DetachedSendOutcomes {
     }
     #endif
 }
-
-/// Calls `onLeft` once when the controller it is attached to leaves the screen for good: it is no longer presented
-/// (its own Close, or a dismissal of the screens below it). A screen it presents over itself (a share sheet) is not
-/// a leave.
-final class LeftForGoodObserver: UIViewController {
-    private var onLeft: (() -> Void)?
-
-    static func attach(to controller: UIViewController, onLeft: @escaping () -> Void) {
-        let observer = LeftForGoodObserver()
-        observer.onLeft = onLeft
-        controller.addChild(observer)
-        observer.view.isHidden = true
-        observer.view.isUserInteractionEnabled = false
-        controller.view.addSubview(observer.view)
-        observer.didMove(toParent: controller)
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        guard let parent, parent.presentingViewController == nil || parent.isBeingDismissed else { return }
-        let onLeft = onLeft
-        self.onLeft = nil
-        onLeft?()
-    }
-}
-
