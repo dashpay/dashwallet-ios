@@ -36,6 +36,9 @@ struct BIP70URI {
     /// `?amount=` parsed from decimal DASH to duffs. Authoritative amount for a BIP70 send still
     /// comes from the signed `PaymentDetails`; this is for the plain-send fallback / UI hints.
     let amount: UInt64?
+    /// The decoded value of every `amount`/`req-amount` the link names, in any letter case, unparsed; a caller that
+    /// must not guess which one counts reads this instead of `amount`.
+    let amountTexts: [String]
     let label: String?
     let message: String?
     /// `?r=` BIP72 payment-request URL — the BIP70 trigger. For `.bip73URL` it's the input itself.
@@ -92,6 +95,7 @@ struct BIP70URI {
 
         // Parse the query string.
         var amount: UInt64?
+        var amountTexts: [String] = []
         var label: String?
         var message: String?
         var r: URL?
@@ -109,6 +113,8 @@ struct BIP70URI {
 
             if key.hasPrefix("req-") { requiredFields.insert(String(key.dropFirst(4))) }
 
+            if ["amount", "req-amount"].contains(key.lowercased()) { amountTexts.append(value) }
+
             switch key {
             case "amount", "req-amount": amount = Self.duffs(fromDecimalDash: value)
             case "label", "req-label": label = value
@@ -124,6 +130,7 @@ struct BIP70URI {
         }
 
         self.amount = amount
+        self.amountTexts = amountTexts
         self.label = label
         self.message = message
         self.r = r
@@ -164,6 +171,7 @@ struct BIP70URI {
         scheme = "dash"
         address = bareAddressCandidate
         amount = nil
+        amountTexts = []
         label = nil
         message = nil
         r = nil
@@ -179,6 +187,7 @@ struct BIP70URI {
         self.scheme = scheme
         address = nil
         amount = nil
+        amountTexts = []
         label = nil
         message = nil
         r = url

@@ -37,6 +37,7 @@ struct CardsRelayPayableOrder: Equatable {
         case twoAmounts
         case noRefundAddress
         case otherRefundAddress
+        case unusableId
     }
 
     /// - Parameters:
@@ -44,6 +45,8 @@ struct CardsRelayPayableOrder: Equatable {
     ///   - network: the network the order was placed for.
     static func check(_ order: CardsRelayOrder, sentRefundAddress: String,
                       network: WalletEnvironment.NetworkKind) -> Result<CardsRelayPayableOrder, Refusal> {
+        // The order is saved and read back by its id.
+        guard CardsRelayAPI.isResourceId(order.id) else { return .failure(.unusableId) }
         switch order.status {
         case .unpaid: break
         case .paid, .fulfilled, .rejected, .unrecognised: return .failure(.notAwaitingPayment)
@@ -63,8 +66,10 @@ struct CardsRelayPayableOrder: Equatable {
               let amount = GiftCardPaymentGuard.duffs(fromDashAmount: dash) else {
             return .failure(.noPositiveAmount)
         }
-        // `BIP70URI` reads an amount it cannot parse as none; only a link that names no amount at all may have none.
-        guard uri.amount == amount || (uri.amount == nil && !link.lowercased().contains("amount=")) else {
+        // The link may name no amount; an amount it names is the only one and reads like the quote, to the duff.
+        guard uri.amountTexts.count <= 1, uri.amountTexts.allSatisfy({
+            GiftCardPaymentGuard.dashAmount(fromQuotedString: $0).flatMap(GiftCardPaymentGuard.duffs) == amount
+        }) else {
             return .failure(.twoAmounts)
         }
 

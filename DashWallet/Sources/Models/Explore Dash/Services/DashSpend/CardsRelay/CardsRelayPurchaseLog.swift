@@ -163,7 +163,9 @@ enum CardsRelayPurchaseLog {
     }
 
     private static func tokens(_ prices: Prices) -> String {
-        ["quotedUSD=\(CardsRelayLog.clean(prices.quotedFiat.text))", "shownUSD=\(prices.shownFiat)",
+        let quotedUSD = prices.quotedFiat.decimal == nil ? CardsRelayLog.unreadable
+            : CardsRelayLog.clean(prices.quotedFiat.text)
+        return ["quotedUSD=\(quotedUSD)", "shownUSD=\(prices.shownFiat)",
          "quotedDuffs=\(prices.quotedDuffs.map(String.init) ?? "unknown")", "shownDuffs=\(prices.shownDuffs)"]
             .joined(separator: " ")
     }

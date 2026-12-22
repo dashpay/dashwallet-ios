@@ -150,6 +150,18 @@ enum CardsRelayOrderAmount: Equatable {
     case denomination(CardsRelayAmount)
     /// A range card, sent as `fiatAmount` with at most 2 decimals.
     case range(CardsRelayAmount)
+
+    /// The same kind and value, however the value is spelled (`25`, `25.00`).
+    func asksFor(_ other: CardsRelayOrderAmount) -> Bool {
+        switch self {
+        case .denomination(let amount):
+            guard case .denomination(let others) = other else { return false }
+            return amount.decimal == others.decimal
+        case .range(let amount):
+            guard case .range(let others) = other else { return false }
+            return amount.decimal == others.decimal
+        }
+    }
 }
 
 struct CardsRelayOrderRequest: Equatable {
@@ -307,9 +319,9 @@ struct CardsRelayRefund: Equatable {
 }
 
 extension CardsRelayRefund: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    var description: String { "CardsRelayRefund(txId: \(CardsRelayLog.clean(txId)), address hidden)" }
+    var description: String { "CardsRelayRefund(txId: \(CardsRelayLog.cleanTxId(txId)), address hidden)" }
     var debugDescription: String { description }
-    var customMirror: Mirror { Mirror(self, children: ["txId": CardsRelayLog.clean(txId)]) }
+    var customMirror: Mirror { Mirror(self, children: ["txId": CardsRelayLog.cleanTxId(txId)]) }
 }
 
 struct CardsRelayPartialRefund: Equatable {

@@ -158,7 +158,7 @@ extension CardsRelayError {
     }()
 
     /// CardsRelay's stable code for this error, for the log and a support draft; `nil` for a failure no code of
-    /// CardsRelay stands for. A code the client does not know is passed through `CardsRelayLog.clean`.
+    /// CardsRelay stands for. A code the client does not know is passed through `CardsRelayLog.cleanCode`.
     /// One arm per case, no wildcard: a new error must name its code.
     var wireCode: String? {
         switch self {
@@ -189,7 +189,7 @@ extension CardsRelayError {
         case .methodNotAllowed: return "METHOD_NOT_ALLOWED"
         case .payloadTooLarge: return "PAYLOAD_TOO_LARGE"
         case .regionNotAllowed: return "REGION_NOT_ALLOWED"
-        case .unrecognised(let code, _, _): return CardsRelayLog.clean(code)
+        case .unrecognised(let code, _, _): return CardsRelayLog.cleanCode(code)
         case .orderMayExist(let after): return after.wireCode
         case .noSession, .renewalAbandoned, .connectionFailed, .sessionStoreFailed, .notAvailableOnNetwork,
              .unexpectedResponse:
