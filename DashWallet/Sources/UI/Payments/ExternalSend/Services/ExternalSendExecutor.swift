@@ -34,7 +34,7 @@ enum ExternalSendError: Error, Equatable {
     case amountRefused(ShieldedRefusal)
 }
 
-/// The Core standard send: authenticates, then builds and signs without broadcasting.
+/// The Core standard send: builds and signs without broadcasting, then authenticates for the whole debit.
 protocol CoreStandardSending {
     func prepareStandardSend(address: String, amount: UInt64) async throws -> PreparedStandardSend
 }
@@ -871,7 +871,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         destination: Destination, amount: UInt64, isMax: Bool
     ) async throws -> PreparedExternalSend {
         let transaction: PreparedStandardSend
-        // The standard send authenticates first thing.
+        // The standard send builds, then authenticates for the whole debit (`LiveCoreStandardSend`).
         try Self.requireNotAbandoned()
         do {
             transaction = try await standardSend.prepareStandardSend(address: destination.text, amount: amount)
@@ -1426,10 +1426,30 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
 // MARK: - Live conformances
 
-/// `WalletSendService` authenticates inside `prepareStandardSendForConfirmation`.
+/// Builds and signs the send, then authenticates for what it debits: the amount plus the fee of the transaction
+/// built, so the biometric spending limit covers the whole debit. `prepareStandardSendForConfirmation` asks for no
+/// PIN since develop's #1614 (the old confirm screen asks before its broadcast); the new Send keeps its prompt
+/// before Confirm until its Send asks (TODO(new-send-pin-on-confirm): dashwallet-ios#1616). Nothing is broadcast
+/// before the prompt; a refused prompt drops the build, which releases its inputs.
 struct LiveCoreStandardSend: CoreStandardSending {
+    private let prepare: (_ address: String, _ amount: UInt64) async throws -> PreparedStandardSend
+    private let authorize: @MainActor (_ spendAmount: UInt64) async throws -> Void
+
+    init(prepare: @escaping (_ address: String, _ amount: UInt64) async throws -> PreparedStandardSend = {
+             try await WalletSendService.shared.prepareStandardSendForConfirmation(address: $0, amount: $1)
+         },
+         authorize: @escaping @MainActor (_ spendAmount: UInt64) async throws -> Void = {
+             try await SendAuthorizer().authorizeSend(spendAmount: $0)
+         }) {
+        self.prepare = prepare
+        self.authorize = authorize
+    }
+
     func prepareStandardSend(address: String, amount: UInt64) async throws -> PreparedStandardSend {
-        try await WalletSendService.shared.prepareStandardSendForConfirmation(address: address, amount: amount)
+        let prepared = try await prepare(address, amount)
+        try ExternalSendExecutor.requireNotAbandoned()
+        try await authorize(prepared.debit)
+        return prepared
     }
 }
 
@@ -1437,7 +1457,8 @@ struct LiveCoreStandardSend: CoreStandardSending {
 /// the send debits: the request's amount plus the fee of the transaction built, so the biometric spending limit covers
 /// the whole debit (the old confirm screen gives its prompt the amount and the fee too). Nothing is broadcast before
 /// the prompt; a refused prompt releases the request. The Payment POST and the broadcast run only in the prepared
-/// send's action, then the send is recorded as the interactive BIP70 coordinator records it.
+/// send's action, holding the one send slot (`SendInFlight`), then the send is recorded as the interactive BIP70
+/// coordinator records it.
 struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
     private let makeService: @MainActor () -> BIP70PaymentService
     private let authorize: @MainActor (_ spendAmount: UInt64) async throws -> Void
@@ -1476,6 +1497,16 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
         return PreparedPaymentRequestSend(
             txidWire: Data(built.prepared.txHashDisplay.reversed()), fee: built.prepared.fee,
             sendAction: {
+                // The one send slot, as develop's interactive BIP70 send holds it: a runtime stop waits for the POST and
+                // the broadcast. A refusal (another send, a stopping wallet) comes before either and gives the
+                // request's claim back, so Retry can build it again.
+                do {
+                    try SendInFlight.begin()
+                } catch {
+                    confirmation.sendGuard.reset()
+                    throw error
+                }
+                defer { SendInFlight.end() }
                 let result = try await service.postAndBroadcast(built)
                 WalletSendService.shared.recentSends.record(
                     txidWire: Data(result.txHashDisplay.reversed()), address: result.primaryAddress,

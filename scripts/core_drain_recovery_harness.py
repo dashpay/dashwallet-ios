@@ -78,7 +78,8 @@ extension CoreShieldedDrainConfirmation {
         self.init(
             context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
             estimatedRecipientCredits: quote.estimatedRecipientCredits,
-            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits)
+            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
+            estimatedLockDuffs: quote.estimatedLockDuffs)
     }
 }
 @MainActor struct CoreShieldedDrainService {

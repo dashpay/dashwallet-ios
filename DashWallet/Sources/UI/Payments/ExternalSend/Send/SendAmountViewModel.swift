@@ -100,7 +100,8 @@ final class SendAmountViewModel: ObservableObject {
         /// The amount is above the balance less the fee or more than the route's funding step can pay, or the source
         /// holds nothing.
         case notEnough
-        /// Below the smallest amount the send path takes on the route (`minimumDuffs`): a Core top-up of an Identity
+        /// Below the smallest amount the send path takes on the route (`minimumDuffs`): a Core payment below the Core
+        /// output minimum, a Core top-up of an Identity
         /// below the SDK's minimum (`DWIdentityRegistrationCoordinator`), or a Shielded or Identity withdrawal to Core
         /// below Platform's minimum withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`).
         case belowMinimum
@@ -928,9 +929,11 @@ final class SendAmountViewModel: ObservableObject {
         return parts.count < 2 || parts[1].count <= (unit == .dash ? 8 : 2)
     }
 
-    /// The smallest amount the send path takes on `route`, in duffs: a Core top-up's floor, Platform's minimum
+    /// The smallest amount the send path takes on `route`, in duffs: a Core output's minimum (the build refuses one
+    /// below it, `SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum`), a Core top-up's floor, Platform's minimum
     /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
     private static func minimumDuffs(_ route: SendRoute) -> UInt64? {
+        if route == .coreToCore { return CoreTxConstants.minOutputAmount }
         if route == .coreToIdentity { return ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() }
         return ExternalSendExecutor.minimumWithdrawalCredits(route).map(PlatformWithdrawalAmountPolicy.minimumDuffs)
     }

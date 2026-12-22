@@ -4190,6 +4190,23 @@ extension ExternalSendExecutorTests {
 /// prompt releases the request for the next attempt.
 @MainActor
 final class LiveCorePaymentRequestSendTests: XCTestCase {
+    /// The send holds the one send slot the host app shares: a runtime stop it runs at launch keeps the slot closed
+    /// for a while (as `SendInFlightTests` waits for it). Wait for it, with a bound.
+    override func setUp() async throws {
+        try await super.setUp()
+        let deadline = Date().addingTimeInterval(60)
+        while SendInFlight.currentRefusal != nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertNil(SendInFlight.currentRefusal, "the host app kept the send slot closed")
+    }
+
+    override func tearDown() async throws {
+        // A failed test must not leave the slot held for the next one.
+        if SendInFlight.isActive { SendInFlight.end() }
+        try await super.tearDown()
+    }
+
     private final class Wallet: WalletSending {
         var fee: UInt64 = 1_234
         var builds = 0
@@ -4255,6 +4272,31 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
             } catch BIP70Error.alreadySent {}
         }
         XCTAssertEqual(wallet.builds, 1, "only the first preparation built")
+    }
+
+    /// The send runs holding the one send slot: while another send holds it, nothing is POSTed or broadcast, the
+    /// refusal is the slot's (not sent), and the request is given back.
+    func testTheSendHoldsTheOneSendSlot() async throws {
+        let wallet = Wallet()
+        let request = BIP70ConfirmationBox.fixture(address: address, amount: 100_000)
+        let prepared = try await send(wallet) { _ in }.preparePaymentRequestSend(request)
+
+        try SendInFlight.begin()
+        do {
+            _ = try await prepared.send()
+            XCTFail("a send ran while another held the slot")
+        } catch {
+            XCTAssertTrue(SendInFlight.isRefusal(error as NSError), "\(error)")
+        }
+        SendInFlight.end()
+        XCTAssertEqual(wallet.broadcasts, 0)
+
+        // The refusal gave the request back: Retry builds it again and sends.
+        let again = try await send(wallet) { _ in }.preparePaymentRequestSend(request)
+        _ = try await again.send()
+        XCTAssertEqual(wallet.builds, 2)
+        XCTAssertEqual(wallet.broadcasts, 1)
+        XCTAssertFalse(SendInFlight.isActive, "the slot is released once the send returns")
     }
 
     func testARefusedPromptReleasesTheRequestAndBroadcastsNothing() async throws {
@@ -4325,5 +4367,59 @@ extension ExternalSendExecutor {
         try await prepare(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits,
             destinationOwner: .unknownToSite)
+    }
+}
+
+/// The new Send's standard Core send asks for the PIN before Confirm, for the whole debit of the transaction built:
+/// develop's #1614 took the prompt out of `prepareStandardSendForConfirmation` (the old confirm screen asks before its
+/// broadcast), so `LiveCoreStandardSend` asks it itself until Confirm's Send does (dashwallet-ios#1616).
+@MainActor
+final class LiveCoreStandardSendTests: XCTestCase {
+    private struct Refused: Error {}
+
+    private var broadcasts = 0
+
+    private func prepared(amount: UInt64, fee: UInt64) -> PreparedStandardSend {
+        PreparedStandardSend(
+            txData: Data([0x01]), txHash: Data(repeating: 0xa1, count: 32), fee: fee,
+            address: "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW", amount: amount,
+            ensureOnlineAction: {},
+            broadcastAction: { [unowned self] in
+                broadcasts += 1
+                return .accepted(txid: String(repeating: "a1", count: 32))
+            })
+    }
+
+    func testThePromptIsGivenTheAmountPlusTheBuiltFee() async throws {
+        var order: [String] = []
+        var authorized: [UInt64] = []
+        let live = LiveCoreStandardSend(
+            prepare: { _, amount in
+                order.append("prepare")
+                return self.prepared(amount: amount, fee: 226)
+            },
+            authorize: {
+                order.append("authorize")
+                authorized.append($0)
+            })
+
+        let send = try await live.prepareStandardSend(address: "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW", amount: 100_000)
+
+        XCTAssertEqual(order, ["prepare", "authorize"])
+        XCTAssertEqual(authorized, [100_226])
+        XCTAssertEqual(send.debit, 100_226)
+        XCTAssertEqual(broadcasts, 0, "nothing is broadcast before Confirm's Send")
+    }
+
+    func testARefusedPromptReturnsNoSendAndBroadcastsNothing() async throws {
+        let live = LiveCoreStandardSend(
+            prepare: { _, amount in self.prepared(amount: amount, fee: 226) },
+            authorize: { _ in throw Refused() })
+
+        do {
+            _ = try await live.prepareStandardSend(address: "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW", amount: 100_000)
+            XCTFail("a refused prompt returned a send")
+        } catch is Refused {}
+        XCTAssertEqual(broadcasts, 0)
     }
 }

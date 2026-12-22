@@ -36,11 +36,15 @@ final class SendOutcomeMappingTests: XCTestCase {
         case authenticationFailed = 2
         case coinJoinSweepUnavailable = 4
         case alreadyBroadcast = 5
+        case dashPayPaymentUnavailable = 6
         case initialRestoreSync = 7
         case offline = 8
         case broadcastRejected = 9
         case broadcastUnknown = 10
         case invalidSwapMemo = 11
+        case coinJoinSweepPartial = 12
+        case sendInFlight = 13
+        case walletStopping = 14
     }
 
     private static let rawSdkText = "RAW-SDK-TEXT-7f3a"
@@ -87,6 +91,20 @@ final class SendOutcomeMappingTests: XCTestCase {
         guard case .inFlight = outcome(walletSend(.alreadyBroadcast)) else {
             return XCTFail("an already broadcast send stays in flight")
         }
+    }
+
+    /// The one send slot refuses before the send runs (`SendInFlight.isRefusal`): nothing was sent. Another send
+    /// holding it reads as an earlier payment; a stopping wallet as a plain failure.
+    func testSendSlotRefusalsAreNotSent() {
+        guard case .earlierPaymentPending? = assertNotSent(walletSend(.sendInFlight)) else {
+            return XCTFail("expected reason .earlierPaymentPending")
+        }
+        for code in [WalletSendCode.walletStopping, .dashPayPaymentUnavailable] {
+            guard case .failed? = assertNotSent(walletSend(code)) else {
+                return XCTFail("expected reason .failed for \(code)")
+            }
+        }
+        assertInFlight(walletSend(.coinJoinSweepPartial))
     }
 
     func testBroadcastRejectedIsNotSentRejected() {

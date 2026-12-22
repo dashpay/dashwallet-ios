@@ -364,9 +364,16 @@ enum SendOutcome {
             return .notSent(.failed)
         // Thrown before any transaction is built: the restored wallet's initial sync, an empty CoinJoin balance, a
         // swap memo the builder refuses.
-        case .initialRestoreSync, .coinJoinSweepUnavailable, .invalidSwapMemo:
+        case .initialRestoreSync, .coinJoinSweepUnavailable, .invalidSwapMemo, .dashPayPaymentUnavailable:
             return .notSent(.failed)
-        default:
+        // Refused by the one send slot before the send ran (`SendInFlight.isRefusal`): another send holds it, or the
+        // wallet is stopping. Nothing was sent; another send still running reads as an earlier payment.
+        case .sendInFlight:
+            return .notSent(.earlierPaymentPending)
+        case .walletStopping:
+            return .notSent(.failed)
+        // The transaction may have left: broadcast before, or its outcome unknown.
+        case .alreadyBroadcast, .broadcastUnknown, .coinJoinSweepPartial, nil:
             return .inFlight
         }
     }

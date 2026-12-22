@@ -740,6 +740,26 @@ final class SendAmountViewModelTests: XCTestCase {
         }
     }
 
+    /// A Core to Core amount below the Core output minimum is refused on Send with that minimum, typed or Max, instead
+    /// of reaching the build, which refuses it (`refuseOutputsBelowMinimum`) and Confirm would read as a fee failure.
+    func testACoreToCoreAmountBelowTheOutputMinimumIsBelowMinimumOnSend() async {
+        let minimum = CoreTxConstants.minOutputAmount
+        let vm = await makeVM()
+        XCTAssertEqual(vm.route, .coreToCore)
+        await vm.setAmountText(typed(minimum - 1))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(minimum.formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(minimum))
+        XCTAssertEqual(vm.state, .ready, "the minimum itself")
+
+        planner.table[.coreToCore] = minimum - 1
+        let max = await makeVM()
+        await max.tapMax()
+        XCTAssertEqual(max.state, .belowMinimum, "Max")
+        XCTAssertFalse(max.isContinueEnabled)
+    }
+
     func testTheTopUpMinimumAppliesOnlyToCoreToIdentity() async {
         let core = await makeVM()
         await core.setAmountText(typed(topUpMinimum - 1))
