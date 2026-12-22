@@ -274,6 +274,7 @@ private func previewScreen(
 
 #Preview("Amount empty") { previewScreen() }
 
+#if DASHPAY
 /// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
 private func previewContact(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     let contact = ContactItem(
@@ -325,6 +326,7 @@ private func previewContact(name: String? = "Alice Smith", username: String = "a
     previewScreen(previewContact(name: "Alexandria Montgomery-Wellington", username: "alexandria-montgomery"),
                   source: .shielded, balance: 300_000_000)
 }
+#endif
 
 #Preview("Ready") { previewScreen(text: "1.5", duffs: 150_000_000) }
 

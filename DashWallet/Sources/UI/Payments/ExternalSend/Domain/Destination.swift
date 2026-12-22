@@ -107,6 +107,7 @@ struct ContactTarget: Equatable {
     /// SCR-07).
     var shownUsername: String { hasOwnName ? "@" + username.withoutDashSuffix : username.withoutDashSuffix }
 
+    #if DASHPAY
     /// The target of a payment to `contact`; nil when no username is held for the contact, since the recipient is
     /// read under its username.
     init?(contact: ContactItem) {
@@ -127,6 +128,7 @@ struct ContactTarget: Equatable {
         if text.hasSuffix(".dash") { text.removeLast(".dash".count) }
         return text
     }
+    #endif
 }
 
 enum DestinationParseError: Error, Equatable {

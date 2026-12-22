@@ -385,6 +385,7 @@ private let identityDestination = Destination(type: .identityID, text: previewId
 
 #Preview("Ready, exact fee") { previewSheet() }
 
+#if DASHPAY
 /// A contact payment (pay-contact-shielded SCR-07).
 private func previewContactDestination(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     let contact = ContactItem(
@@ -439,6 +440,7 @@ private let contactPrivacyLine = previewWarning(0, .info, "This contact won't se
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
                  fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_000))
 }
+#endif
 
 /// "~" before fee and total, "about" for VoiceOver, no note under the fee.
 #Preview("Ready, estimated fee") { previewSheet(route: .platformToCore) }

@@ -17,6 +17,7 @@
 
 import Foundation
 
+#if DASHPAY
 /// Whether a contact is an established contact of the active identity: the one place the pay choice, Continue and
 /// the send ask it (ADR of pay-contact-shielded, OD-15). Decided from the contact list the app holds for the active
 /// identity, which a change of the identity, wallet or network clears and reloads. A relationship ended on another
@@ -48,3 +49,18 @@ struct LiveEstablishedContacts: EstablishedContactChecking {
         heldContacts().first { $0.contactIdentityId == contactIdentityId && $0.relationship == .established }
     }
 }
+#else
+/// Whether a contact is an established contact of the active identity. A wallet without DashPay holds no contacts,
+/// so none is.
+@MainActor
+protocol EstablishedContactChecking {
+    func isEstablished(contactIdentityId: Data) -> Bool
+}
+
+@MainActor
+struct LiveEstablishedContacts: EstablishedContactChecking {
+    nonisolated init() {}
+
+    func isEstablished(contactIdentityId: Data) -> Bool { false }
+}
+#endif
