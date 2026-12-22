@@ -47,6 +47,17 @@ enum CardsRelayRedeemType: Equatable {
     case number, pin, barcode, url
     case unrecognised(String)
 
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .number: return "number"
+        case .pin: return "pin"
+        case .barcode: return "barcode"
+        case .url: return "url"
+        case .unrecognised(let text): return text
+        }
+    }
+
     init(wire text: String) {
         switch text {
         case "number": self = .number
@@ -189,6 +200,17 @@ enum CardsRelayOrderStatus: Equatable {
     case unpaid, paid, fulfilled, rejected
     case unrecognised(String)
 
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .unpaid: return "unpaid"
+        case .paid: return "paid"
+        case .fulfilled: return "fulfilled"
+        case .rejected: return "rejected"
+        case .unrecognised(let text): return text
+        }
+    }
+
     init(wire text: String) {
         switch text {
         case "unpaid": self = .unpaid
@@ -213,6 +235,19 @@ enum CardsRelayOrderReason: Equatable {
     /// Retired by CardsRelay, still read as known.
     case fulfilmentFailed
     case unrecognised(String)
+
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .quoteExpired: return "QUOTE_EXPIRED"
+        case .underpaid: return "UNDERPAID"
+        case .cancelled: return "CANCELLED"
+        case .refundPending: return "REFUND_PENDING"
+        case .refunded: return "REFUNDED"
+        case .fulfilmentFailed: return "FULFILMENT_FAILED"
+        case .unrecognised(let text): return text
+        }
+    }
 
     init(wire text: String) {
         switch text {
@@ -244,6 +279,21 @@ enum CardsRelayPartialRefundStatus: Equatable {
 enum CardsRelayBarcodeFormat: Equatable {
     case code128, code128a, itf, code39, pdf417, ean13, upca, qr
     case unrecognised(String)
+
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .code128: return "code128"
+        case .code128a: return "code128a"
+        case .itf: return "itf"
+        case .code39: return "code39"
+        case .pdf417: return "pdf417"
+        case .ean13: return "ean13"
+        case .upca: return "upca"
+        case .qr: return "qr"
+        case .unrecognised(let text): return text
+        }
+    }
 
     init(wire text: String) {
         switch text {
@@ -354,6 +404,11 @@ struct CardsRelayOrder: Equatable {
     let cards: [CardsRelayCard]?
     let refund: CardsRelayRefund?
     let partialRefund: CardsRelayPartialRefund?
+    /// The refund's transaction id as CardsRelay sent it, also when the rest of the refund is missing or unreadable.
+    var refundTxId: String?
+
+    /// The one refund transaction id CardsRelay gave: the whole refund's, else the id alone.
+    var givenRefundTxId: String? { refund?.txId ?? refundTxId }
 
     var progress: CardsRelayOrderProgress {
         switch status {
@@ -425,6 +480,17 @@ extension CardsRelayOrder: Decodable {
         let address: String?
         let sentAt: String?
 
+        private enum CodingKeys: String, CodingKey { case txId, cryptoAmount, address, sentAt }
+
+        /// Each field on its own: one of the wrong type is missing, and the others are kept.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            txId = (try? container.decodeIfPresent(String.self, forKey: .txId)).flatMap { $0 }
+            cryptoAmount = (try? container.decodeIfPresent(String.self, forKey: .cryptoAmount)).flatMap { $0 }
+            address = (try? container.decodeIfPresent(String.self, forKey: .address)).flatMap { $0 }
+            sentAt = (try? container.decodeIfPresent(String.self, forKey: .sentAt)).flatMap { $0 }
+        }
+
         var refund: CardsRelayRefund? {
             guard let txId, let cryptoAmount, let address, let sentAt,
                   let date = CardsRelayOrder.parseDate(sentAt) else { return nil }
@@ -480,7 +546,9 @@ extension CardsRelayOrder: Decodable {
 
         refundAddress = try container.decodeIfPresent(String.self, forKey: .refundAddress)
         cards = try container.decodeIfPresent([CardsRelayCard].self, forKey: .cards)
-        refund = try container.decodeIfPresent(RefundDetails.self, forKey: .refund)?.refund
+        let refundDetails = (try? container.decodeIfPresent(RefundDetails.self, forKey: .refund)).flatMap { $0 }
+        refund = refundDetails?.refund
+        refundTxId = refundDetails?.txId
 
         if let wire = try container.decodeIfPresent(PartialRefundWire.self, forKey: .partialRefund),
            let count = wire.cardsRefunded, let statusText = wire.status {

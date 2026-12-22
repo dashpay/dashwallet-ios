@@ -1087,6 +1087,17 @@ struct GiftCardDetailsSheet: View {
             }
         }
         .background(Color.dash.primaryBackground)
+        .accessibilityHidden(viewModel.uiState.showsSupportAddress)
+        .overlay {
+            if viewModel.uiState.showsSupportAddress {
+                CardsRelaySupportAddressDialog(
+                    onCopy: {
+                        viewModel.showsSupportAddress = false
+                        CardsRelaySupportAddressDialog.copyAddress()
+                    },
+                    onClose: { viewModel.showsSupportAddress = false })
+            }
+        }
         .onAppear {
             viewModel.startObserving()
             showBackButton = shouldShowBackButton
@@ -1130,9 +1141,9 @@ struct GiftCardDetailsSheet: View {
     }
 
     /// The card whose details are shown; `nil` while the list of cards or the sheet of a card being prepared is.
-    /// A CardsRelay purchase with no card yet has its details at once: they hold the card value.
+    /// A CardsRelay purchase has its details at once: one card per order, or the order's state until it comes.
     private var shownCardIndex: Int? {
-        selectedCardIndex ?? (viewModel.uiState.isOnItsWay ? 0 : nil)
+        selectedCardIndex ?? (viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil ? 0 : nil)
     }
 
     private var shouldShowBackButton: Bool {
