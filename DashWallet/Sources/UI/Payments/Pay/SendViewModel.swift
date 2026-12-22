@@ -59,6 +59,14 @@ final class SendViewModel: ObservableObject {
     /// so the outcome lands on the screen the send ran from.
     @Published private(set) var isSendWaitingForNetwork = SendInFlight.isActive
 
+    /// A contact payment in flight, or any confirmed send waiting for the network.
+    var isSendBusy: Bool {
+        #if DASHPAY
+        if isContactPaymentInFlight { return true }
+        #endif
+        return isSendWaitingForNetwork
+    }
+
     #if DASHPAY
     /// The DashPay contact this send pays, when the flow was opened from the
     /// contact picker instead of the address field.
@@ -1509,6 +1517,60 @@ final class SendViewModel: ObservableObject {
 
     var fiatCurrencyCode: String {
         App.fiatCurrency
+    }
+
+    // MARK: - Paste
+
+    /// Reads the pasteboard for `pasteAmountFromClipboard`; a test replaces it.
+    var readPasteboard: () -> String? = { UIPasteboard.general.string }
+
+    /// The most fraction digits a pasted amount keeps in the selected unit.
+    private var amountFractionDigits: Int { unit == .dash ? 8 : 2 }
+
+    /// No new amount, typed or pasted, while a send is busy or a Max estimate loads.
+    var isAmountEntryLocked: Bool { isSendBusy || isCoreDrainLoading }
+
+    /// The text `amountText` takes for a pasted amount, or `nil` to refuse it.
+    ///
+    /// Only a bare number is accepted: a currency sign, a code or any other text around it is
+    /// refused. The result does not depend on the device locale. Fraction digits past
+    /// `maxFractionDigits` are cut, not rounded, so a paste never enters more than was copied.
+    static func pastedAmountText(from text: String, maxFractionDigits: Int) -> String? {
+        let number = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\u{066B}", with: ".") // Arabic decimal mark
+            .replacingOccurrences(of: "\u{066C}", with: "'") // Arabic thousands mark
+        // A bare number starts and ends with a digit or a mark, and its numerals are all decimal
+        // digits: no superscript, no character for ten thousand.
+        guard let first = number.first, let last = number.last,
+              [first, last].allSatisfy({ $0.wholeNumberValue != nil || $0 == "." || $0 == "," }),
+              number.allSatisfy({ $0.wholeNumberValue == nil || $0.unicodeScalars.first?.properties.numericType == .decimal }),
+              let parsed = PastedAmountParser.parse(number, locale: Locale(identifier: "en_US_POSIX"))
+        else { return nil }
+
+        let parts = parsed.normalizedString.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let whole = parts[0].drop(while: { $0 == "0" })
+        let fraction = parts.count > 1 ? parts[1].prefix(maxFractionDigits) : ""
+        // More than 20 whole digits is too large to send.
+        guard whole.count <= 20, (whole + fraction).contains(where: { $0 != "0" }) else { return nil }
+
+        let wholeText = whole.isEmpty ? "0" : String(whole)
+        return fraction.isEmpty ? wholeText : "\(wholeText).\(fraction)"
+    }
+
+    /// Enters a pasted amount in the selected unit, as typing it would. Text that is not a bare
+    /// number changes nothing.
+    func pasteAmount(_ text: String) {
+        guard !isAmountEntryLocked,
+              let amount = Self.pastedAmountText(from: text, maxFractionDigits: amountFractionDigits)
+        else { return }
+        amountText = amount
+    }
+
+    /// Pastes the clipboard's amount. The clipboard is not read while the entry is locked;
+    /// `pasteAmount` checks again, because iOS can hold the read on its own permission question.
+    func pasteAmountFromClipboard() {
+        guard !isAmountEntryLocked, let text = readPasteboard() else { return }
+        pasteAmount(text)
     }
 
     // MARK: - Balance cards
