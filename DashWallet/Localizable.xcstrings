@@ -68744,10 +68744,10 @@
         }
       }
     },
-    "An earlier payment is still being processed. Try again in a moment." : {
+    "An earlier payment from this wallet is still being sent. Check History before paying again." : {
       "comment" : "External send"
     },
-    "An earlier payment to this contact may still arrive. Check History before paying again." : {
+    "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "External send"
     },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {

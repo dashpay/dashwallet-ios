@@ -176,7 +176,7 @@ final class ContactPaymentOutcomeTests: XCTestCase {
         XCTAssertEqual(NotSentReason.notActiveOnNetwork.localizedMessage,
                        "Private payments to contacts aren't available on this network. Trying again won't help.")
         XCTAssertEqual(NotSentReason.earlierPaymentMayArrive.localizedMessage,
-                       "An earlier payment to this contact may still arrive. Check History before paying again.")
+                       "An earlier payment from this wallet is still being sent. Check History before paying again.")
     }
 
     /// #1358's reasons keep their Retry.
