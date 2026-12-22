@@ -101,8 +101,7 @@ struct SwapOrder: RowDecodable, Equatable {
     var ownerNetwork: String?    // Buy: network that wallet was on (nil = unknown)
     var payoutNamedAt: Int64?    // Buy: unix s — when `outboundTxHash` was established as the
                                  // Dash payout: named by the provider, or found in the wallet
-    var payoutCandidates: String? // Space-separated Buy candidate ids. A leading "?"
-                                 // marks arrival evidence still awaiting accounting.
+    var payoutCandidates: String? // Space-separated Buy candidate ids, grouped by accounting state.
 
     // MARK: - SQLite schema
 
@@ -319,46 +318,64 @@ extension SwapOrder {
     /// How many transactions `payoutCandidates` keeps.
     static let maximumPayoutCandidates = 8
 
-    // Existing records contain bare hashes. Keep treating those as resolved
-    // so a speculative arrival can never evict a previously known match.
-    private var candidateTokens: [String] {
-        (payoutCandidates ?? "").split(separator: " ").map(String.init)
-    }
+    // Two spaces separate the resolved and pending groups. Older builds
+    // split on spaces and ignore empty fields, so every id remains usable.
+    // A list rewritten by such a build has one group, all treated as resolved.
+    private static let candidateBoundary = "  "
 
-    private var pendingPayoutTokens: [String] {
-        candidateTokens.filter { $0.hasPrefix("?") }.map { String($0.dropFirst()) }
+    private var candidateGroups: (resolved: [String], pending: [String]) {
+        let groups = (payoutCandidates ?? "").components(separatedBy: Self.candidateBoundary)
+        var resolved: [String] = []
+        var pending: [String] = []
+        for (index, group) in groups.enumerated() {
+            for token in group.split(separator: " ") {
+                // Also read provisional ids saved by earlier PV16 builds.
+                if token.hasPrefix("?") {
+                    pending.append(String(token.dropFirst()))
+                } else if index == 0 {
+                    resolved.append(String(token))
+                } else {
+                    pending.append(String(token))
+                }
+            }
+        }
+        return (resolved, pending)
     }
 
     var pendingPayoutIds: Set<String> {
-        Set(pendingPayoutTokens)
+        Set(candidateGroups.pending)
     }
 
     /// Arrival survives mining or a restore. The matcher still checks direction
     /// and amount once the selected wallet's accounting is available.
     var inTimePayoutIds: Set<String> {
-        Set(candidateTokens.map { $0.hasPrefix("?") ? String($0.dropFirst()) : $0 })
+        let groups = candidateGroups
+        return Set(groups.resolved + groups.pending)
     }
 
     /// Keep older matches first within each class. Promote a backfilled id
     /// without duplicating it, even when the list is already full.
     func payoutCandidates(adding txIds: [String], pending: [String] = []) -> String? {
         guard !txIds.isEmpty || !pending.isEmpty else { return nil }
-        let tokens = candidateTokens
-        var kept = tokens.filter { !$0.hasPrefix("?") }
+        let groups = candidateGroups
+        var kept = groups.resolved
         // Promote existing arrivals before admitting newly seen matches.
         // A restored row may sort last because its timestamp changed.
-        let previous = pendingPayoutTokens
         let resolved = Set(txIds)
-        kept.append(contentsOf: previous.filter { resolved.contains($0) })
-        for id in txIds {
+        for id in groups.pending.filter({ resolved.contains($0) }) + txIds {
             guard kept.count < Self.maximumPayoutCandidates else { break }
             if !kept.contains(id) { kept.append(id) }
         }
-        for id in previous + pending {
-            guard kept.count < Self.maximumPayoutCandidates else { break }
-            if !kept.contains(id) && !kept.contains("?" + id) { kept.append("?" + id) }
+        var waiting: [String] = []
+        for id in groups.pending + pending {
+            guard kept.count + waiting.count < Self.maximumPayoutCandidates else { break }
+            if !kept.contains(id) && !waiting.contains(id) { waiting.append(id) }
         }
-        return kept == tokens ? nil : kept.joined(separator: " ")
+        var encoded = kept.joined(separator: " ")
+        if !waiting.isEmpty {
+            encoded += Self.candidateBoundary + waiting.joined(separator: " ")
+        }
+        return encoded == payoutCandidates ? nil : encoded
     }
 
     /// How long past its deadline an unpaid order is still given before it is let go: a

@@ -52,6 +52,30 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    func testGuardedClaimConsumesLateForegroundMarkerWithoutBadging() async throws {
+        let earlier = try await store.contains(id: "foreground")
+        XCTAssertFalse(earlier)
+        await store.consume(id: "foreground", topic: .transactions)
+        let post = try await store.markIfNew(id: "tx.1", topic: .transactions, suppressedBy: "foreground")
+        let duplicate = await store.markIfNew(id: "tx.1", topic: .transactions)
+        let unseen = await store.unseenCount()
+        XCTAssertFalse(post)
+        XCTAssertFalse(duplicate)
+        XCTAssertEqual(unseen, 0)
+        let other = try await store.markIfNew(id: "tx.2", topic: .transactions, suppressedBy: "other")
+        XCTAssertTrue(other)
+    }
+
+    func testGuardedClaimDoesNotFallBackToPostingIfTheDatabaseIsUnavailable() async throws {
+        let broken = NotifiedEventStore(connection: try Connection(.inMemory))
+        do {
+            _ = try await broken.markIfNew(id: "tx.1", topic: .transactions, suppressedBy: "marker")
+            XCTFail("An unavailable store must defer a guarded notification")
+        } catch {
+            // Retry after the database recovers.
+        }
+    }
+
     func testMissingTableIsNotAnAbsentForegroundMarker() async throws {
         let broken = NotifiedEventStore(connection: try Connection(.inMemory))
         do {

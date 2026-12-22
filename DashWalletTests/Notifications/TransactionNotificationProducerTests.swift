@@ -232,6 +232,40 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(watchBodies.count, 1)
     }
 
+    func testForegroundMarkerArrivingDuringPermissionCheckSuppressesThePhone() async {
+        let wallet = Data(repeating: 1, count: 32)
+        let row = candidate(5, direction: 0, wallet: wallet)
+        rows = [row]
+        // The producer has already seen an absent marker when the dispatcher
+        // asks for permission. Complete a foreground write before its claim.
+        let marker = "foreground-core.\(wallet.base64EncodedString()).\(row.txidHexDisplay)"
+        client.onAuthorizationStatus = { [weak self] in
+            self?.store.seed(id: marker, topic: .transactions, seen: true)
+        }
+        let covered = await producer.scanAndNotify()
+        XCTAssertTrue(covered)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertEqual(store.events[expectedId(txidByte: 5)]?.seen, true)
+        XCTAssertEqual(watchBodies.count, 1)
+    }
+
+    func testFailedMarkerRecheckKeepsThePaymentRetryable() async {
+        rows = [candidate(6, direction: 0)]
+        client.onAuthorizationStatus = { [weak self] in
+            self?.store.markerReadError = NSError(domain: "test.claim", code: 1)
+        }
+        let failed = await producer.scanAndNotify()
+        XCTAssertFalse(failed)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertNil(store.events[expectedId(txidByte: 6)])
+
+        client.onAuthorizationStatus = nil
+        store.markerReadError = nil
+        let covered = await producer.scanAndNotify()
+        XCTAssertTrue(covered)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), [expectedId(txidByte: 6)])
+    }
+
     func testForegroundPendingSenderDoesNotSuppressAnotherWalletReceipt() async {
         appState.isApplicationActive = true
         rows = [candidate(4, direction: nil)]

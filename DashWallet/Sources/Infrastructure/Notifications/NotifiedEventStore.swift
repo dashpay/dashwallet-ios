@@ -28,6 +28,9 @@ protocol NotifiedEventStoring: AnyObject {
     /// Records the event as notified. `false` means it was already recorded
     /// and the caller must not notify again.
     func markIfNew(id: String, topic: NotificationTopic) async -> Bool
+    /// Atomically checks the wallet's foreground marker and claims the event.
+    /// A suppressed event is recorded as seen. A database failure must be retried.
+    func markIfNew(id: String, topic: NotificationTopic, suppressedBy marker: String) async throws -> Bool
     /// Records the event as notified AND already seen, without a post — for
     /// an event whose content the user was watching in the app when it
     /// occurred, so a later scan cannot notify it and the badge never counts
@@ -138,45 +141,64 @@ actor NotifiedEventStore: NotifiedEventStoring {
     // MARK: NotifiedEventStoring
 
     func markIfNew(id: String, topic: NotificationTopic) async -> Bool {
-        typealias S = NotifiedEventSchema
         do {
-            // Existence check, then a plain insert, inside one transaction.
-            // NOT `insert(or: .ignore)` + `connection.changes`: `changes` is
-            // `sqlite3_changes` on the app-wide shared connection, read
-            // after `run` has released the connection queue, so any other
-            // DAO's statement landing in between replaces the count — a
-            // real insert could read as a duplicate (event suppressed for
-            // good) and a duplicate as a real insert (posted twice). The
-            // transaction holds the connection queue for both statements,
-            // and this actor is the table's only writer, so the check
-            // cannot go stale before the insert.
-            var inserted = false
-            try connection.transaction {
-                let exists = try connection.scalar(S.table.filter(S.colId == id).count) > 0
-                guard !exists else { return }
-                // `seen_at` is left at its NULL default — the event is unseen.
-                try connection.run(S.table.insert(
-                    S.colId <- id,
-                    S.colTopic <- topic.rawValue,
-                    S.colCreatedAt <- epochSeconds(now())))
-                inserted = true
-            }
-            // A failing database earlier in this process may have admitted
-            // this id with no row behind it. The insert just made is that
-            // missing record, not a new event — the banner already went out,
-            // so the id leaves the fallback set and the caller is told
-            // "duplicate". Only a successful write clears it: while the
-            // database keeps failing the set stays the sole guard.
-            if inserted, admittedWithoutRecord.remove(id) != nil {
-                return false
-            }
-            return inserted
+            return try claim(id: id, topic: topic, marker: nil)
         } catch {
             logger.error("NotifiedEventStore: markIfNew(\(id, privacy: .public)) failed: \(error)")
             // Nothing was recorded. Admit the id once per process (see
             // `admittedWithoutRecord`); a repeat is a duplicate, not a new event.
             return admittedWithoutRecord.insert(id).inserted
         }
+    }
+
+    func markIfNew(id: String, topic: NotificationTopic, suppressedBy marker: String) async throws -> Bool {
+        // Never use the unguarded fallback if suppression could not be checked.
+        try claim(id: id, topic: topic, marker: marker)
+    }
+
+    private func claim(id: String, topic: NotificationTopic, marker: String?) throws -> Bool {
+        typealias S = NotifiedEventSchema
+        // Existence check, then a plain insert, inside one transaction.
+        // NOT `insert(or: .ignore)` + `connection.changes`: `changes` is
+        // `sqlite3_changes` on the app-wide shared connection, read
+        // after `run` has released the connection queue, so any other
+        // DAO's statement landing in between replaces the count — a
+        // real insert could read as a duplicate (event suppressed for
+        // good) and a duplicate as a real insert (posted twice). The
+        // transaction holds the connection queue for both statements,
+        // and this actor is the table's only writer, so the check
+        // cannot go stale before the insert.
+        var shouldPost = false
+        try connection.transaction {
+            let exists = try connection.scalar(S.table.filter(S.colId == id).count) > 0
+            guard !exists else { return }
+            // A foreground scan may have recorded the marker while the
+            // dispatcher awaited permission. Read it under the same lock.
+            let suppressed: Bool
+            if let marker {
+                suppressed = try connection.scalar(S.table.filter(S.colId == marker).count) > 0
+            } else {
+                suppressed = false
+            }
+            let stamp = epochSeconds(now())
+            let seenAt: Int64? = suppressed ? stamp : nil
+            try connection.run(S.table.insert(
+                S.colId <- id,
+                S.colTopic <- topic.rawValue,
+                S.colCreatedAt <- stamp,
+                S.colSeenAt <- seenAt))
+            shouldPost = !suppressed
+        }
+        // A failing database earlier in this process may have admitted
+        // this id with no row behind it. The insert just made is that
+        // missing record, not a new event — the banner already went out,
+        // so the id leaves the fallback set and the caller is told
+        // "duplicate". Only a successful write clears it: while the
+        // database keeps failing the set stays the sole guard.
+        if shouldPost, admittedWithoutRecord.remove(id) != nil {
+            return false
+        }
+        return shouldPost
     }
 
     func consume(id: String, topic: NotificationTopic) async {

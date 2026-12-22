@@ -1198,6 +1198,25 @@ final class BuySwapOrderTests: XCTestCase {
         XCTAssertNil(full.payoutCandidates(adding: ["zz"]))
     }
 
+    func testPendingArrivalsRemainReadableByThePreviousMatcher() throws {
+        var order = buyOrder(status: .completed, finalisedSecondsAgo: 30)
+        let hash = String(repeating: "a", count: 64)
+        let other = String(repeating: "b", count: 64)
+        for resolved in [[String](), [other]] {
+            order.payoutCandidates = nil
+            let encoded = try XCTUnwrap(order.payoutCandidates(adding: resolved, pending: [hash]))
+            // Older versions compare these tokens directly with bare hashes.
+            XCTAssertEqual(encoded.split(separator: " ").map(String.init), resolved + [hash])
+            order.payoutCandidates = encoded
+            XCTAssertEqual(order.pendingPayoutIds, [hash])
+            XCTAssertEqual(order.inTimePayoutIds, Set(resolved + [hash]))
+            XCTAssertNil(order.payoutCandidates(adding: resolved, pending: [hash]))
+        }
+        order.payoutCandidates = other + " ?" + hash
+        XCTAssertEqual(order.pendingPayoutIds, [hash])
+        XCTAssertEqual(order.payoutCandidates(adding: [hash]), other + " " + hash)
+    }
+
     func testResolvedPayoutsDisplacePendingCandidatesAcrossWalletReads() {
         var order = buyOrder(status: .completed, finalisedSecondsAgo: 30)
         let pending = (0..<SwapOrder.maximumPayoutCandidates).map { "p\($0)" }

@@ -551,8 +551,9 @@ final class TransactionNotificationProducer {
         // is still consumed in the store, so a later scan (relaunch,
         // background refresh) cannot post a payment the user watched
         // arrive.
+        let marker = Self.foregroundMarker(for: tx)
         var foreground = appState.isApplicationActive
-        if !foreground, let marker = Self.foregroundMarker(for: tx) {
+        if !foreground, let marker {
             // A failed read cannot establish that the phone may show the
             // amount. Leave both the pending key and sweep boundary intact.
             guard let observed = try? await store.contains(id: marker) else { return .retryable }
@@ -563,7 +564,9 @@ final class TransactionNotificationProducer {
             return .appActive
         }
 
-        switch await dispatcher.postResult(notification) {
+        // The early check consumes a watched receipt even with notifications
+        // disabled. Recheck at claim time in case a foreground scan raced us.
+        switch await dispatcher.postResult(notification, suppressedBy: marker) {
         case .posted: return .posted
         case .duplicate: return .duplicate
         case .retryable: return .retryable

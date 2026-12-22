@@ -95,7 +95,7 @@ final class NotificationDispatcher {
 
     /// A duplicate is settled. Permission and submission failures leave
     /// the event eligible for a later scan.
-    func postResult(_ notification: AppNotification) async -> PostResult {
+    func postResult(_ notification: AppNotification, suppressedBy marker: String? = nil) async -> PostResult {
         let state = await permissions.effectiveState()
         guard state == .on else {
             // Dropped before the dedup mark on purpose: for
@@ -110,8 +110,20 @@ final class NotificationDispatcher {
         // request that carries that count must not interleave with another
         // post's, or the badge lands out of order (see `submissions`).
         return await submissions.run { [store, client] in
-            guard await store.markIfNew(id: notification.id, topic: notification.topic) else {
-                DWLogger.log("NotificationDispatcher: dropped \(notification.id) — already notified")
+            let claimed: Bool
+            if let marker {
+                do {
+                    claimed = try await store.markIfNew(
+                        id: notification.id, topic: notification.topic, suppressedBy: marker)
+                } catch {
+                    logger.warning("NotificationDispatcher: could not check foreground suppression: \(error)")
+                    return .retryable
+                }
+            } else {
+                claimed = await store.markIfNew(id: notification.id, topic: notification.topic)
+            }
+            guard claimed else {
+                DWLogger.log("NotificationDispatcher: dropped \(notification.id) (duplicate or suppressed)")
                 return .duplicate
             }
             // The just-marked event is unseen, so the count includes it.

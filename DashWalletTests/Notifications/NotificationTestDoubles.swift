@@ -37,6 +37,7 @@ final class FakeUserNotificationCenterClient: UserNotificationCenterClient {
 
     var onSetBadgeCount: ((Int) -> Void)?
     var onAdd: ((UNNotificationRequest) -> Void)?
+    var onAuthorizationStatus: (() -> Void)?
     var onRemovePendingIdentifiers: (([String]) -> Void)?
 
     func add(_ request: UNNotificationRequest) async throws {
@@ -66,7 +67,8 @@ final class FakeUserNotificationCenterClient: UserNotificationCenterClient {
     }
 
     func authorizationStatus() async -> UNAuthorizationStatus {
-        authorizationStatusValue
+        onAuthorizationStatus?()
+        return authorizationStatusValue
     }
 
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
@@ -102,6 +104,14 @@ final class InMemoryNotifiedEventStore: NotifiedEventStoring {
         }
         events[id] = Event(topic: topic, seen: false)
         return true
+    }
+
+    func markIfNew(id: String, topic: NotificationTopic, suppressedBy marker: String) async throws -> Bool {
+        if events[id] != nil { return false }
+        if let markerReadError { throw markerReadError }
+        let suppressed = events[marker] != nil
+        events[id] = Event(topic: topic, seen: suppressed)
+        return !suppressed
     }
 
     func consume(id: String, topic: NotificationTopic) async {
