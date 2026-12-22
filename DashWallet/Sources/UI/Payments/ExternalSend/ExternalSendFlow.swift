@@ -118,7 +118,7 @@ final class ExternalSendFlow: ObservableObject {
     private let proverWarmUp: ShieldedProverWarmUp
     private let contactPlanChecks: ContactSourcePlanChecking
     private let contactSmallestFee: @MainActor () -> UInt64?
-    private let sourceBecameReadable: AnyPublisher<SendSource, Never>?
+    private let sourceReadability: AnyPublisher<SourceReadability, Never>?
     private let router = SendOutcomeRouter()
     private var pinned: SendSource?
     /// A scan or link is being opened, from `open(_:)` until it reached a screen the holder can act on or the flow
@@ -179,7 +179,7 @@ final class ExternalSendFlow: ObservableObject {
         proverWarmUp: ShieldedProverWarmUp? = nil,
         contactPlanChecks: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
         contactSmallestFee: @escaping @MainActor () -> UInt64? = { IdentityShieldedTransferPlanner.liveSmallestFee() },
-        sourceBecameReadable: AnyPublisher<SendSource, Never>? = nil
+        sourceReadability: AnyPublisher<SourceReadability, Never>? = nil
     ) {
         self.network = network
         self.identityLookup = identityLookup
@@ -197,7 +197,7 @@ final class ExternalSendFlow: ObservableObject {
         self.proverWarmUp = proverWarmUp ?? .shared
         self.contactPlanChecks = contactPlanChecks
         self.contactSmallestFee = contactSmallestFee
-        self.sourceBecameReadable = sourceBecameReadable
+        self.sourceReadability = sourceReadability
     }
 
     // MARK: - Entry points
@@ -496,7 +496,7 @@ final class ExternalSendFlow: ObservableObject {
             feeEstimator: feeEstimator, maxPlanner: maxPlanner, converter: converter, currentIdentity: currentIdentity,
             initialRestoreSync: initialRestoreSync, initialRestoreSyncNow: initialRestoreSyncNow,
             contactSmallestFee: contactSmallestFee, contactPlanChecks: contactPlanChecks,
-            sourceBecameReadable: sourceBecameReadable)
+            sourceReadability: sourceReadability)
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
         // A Send this one replaces (a Retry's request fetched again) stops its reads and plans.
         sendViewModel?.close()
