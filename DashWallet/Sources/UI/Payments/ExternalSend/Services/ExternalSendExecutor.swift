@@ -1152,7 +1152,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .notSent(let reason):
             switch reason {
             case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound,
-                 .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged:
+                 .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged,
+                 .contactAddressChanged, .anotherPaymentSending, .contactUsernameMoved, .contactNameGone,
+                 .contactNotEstablished, .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork,
+                 .contactNoAddress, .contactScopeChanged:
                 return .refused(reason)
             case .failed:
                 return .feeUnavailable
