@@ -1525,9 +1525,10 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
                               prepared: unapproved.prepared)
             try ExternalSendExecutor.requireNotAbandoned()
             // The send's own refusals come before the prompt, as develop's sends check them: another send in the one
-            // send slot, a stopping wallet, offline.
+            // send slot, a stopping wallet, offline, another wallet or network active.
             try SendInFlight.refuseIfActive()
             try WalletSendService.ensureOnline()
+            try service.refuseIfSignerChanged(built)
             try await authorize(debit)
         } catch {
             confirmation.sendGuard.reset()

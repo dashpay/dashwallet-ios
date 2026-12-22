@@ -38,6 +38,9 @@ protocol WalletSending {
     func buildSignedTransaction(recipients: [(address: String, amountDuffs: UInt64)]) async throws -> PreparedSend
     /// Broadcast a previously-prepared tx; returns the display-order txid hex.
     func broadcast(_ prepared: PreparedSend) async throws -> String
+    /// Throws if the wallet or network that signed `prepared` is no longer the active one: before the merchant or the
+    /// network sees the bytes, and before the PIN is asked for them.
+    func refuseIfSignerChanged(_ prepared: PreparedSend) throws
 }
 
 /// The wallet's own next receive address, for `Payment.refund_to`. nil ⇒ send empty refund_to.
@@ -347,6 +350,11 @@ final class BIP70PaymentService {
         return BuiltSend(confirmation: confirmation, prepared: prepared)
     }
 
+    /// Throws if the wallet or network that signed `built` is no longer the active one.
+    func refuseIfSignerChanged(_ built: BuiltSend) throws {
+        try wallet.refuseIfSignerChanged(built.prepared)
+    }
+
     /// The second half of the send: POST the Payment, then broadcast. Spends the claim `buildForSend` took.
     /// Re-checks expiry first: Confirm builds when it opens and this runs at the tap, so the request may have
     /// expired in between. An expired request releases the claim with nothing POSTed or broadcast. Checks it again
@@ -371,6 +379,15 @@ final class BIP70PaymentService {
             confirmation.sendGuard.reset()
             logger.info("BIP70: built fee \(prepared.fee, privacy: .private) above the approved \(confirmation.estimatedFee, privacy: .private); refused before sending")
             throw BIP70Error.feeAboveConfirmed(builtFee: prepared.fee)
+        }
+
+        // The signing wallet and network are still the active ones, before the merchant sees the bytes: the merchant
+        // can broadcast them, so a refusal at the broadcast would come too late.
+        do {
+            try wallet.refuseIfSignerChanged(prepared)
+        } catch {
+            confirmation.sendGuard.reset()
+            throw error
         }
 
         // 5. Merchant round-trip BEFORE broadcast, if there's a payment_url. A decoded ACK is

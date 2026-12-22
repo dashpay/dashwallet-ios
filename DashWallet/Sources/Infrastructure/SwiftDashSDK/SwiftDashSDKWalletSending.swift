@@ -38,12 +38,21 @@ final class SwiftDashSDKWalletSending: WalletSending {
             sdkTransaction: SignedBuild(transaction: tx, signer: signer))
     }
 
-    func broadcast(_ prepared: PreparedSend) async throws -> String {
-        // Only a build of this adapter, with its signer: no transaction goes out unchecked.
+    func refuseIfSignerChanged(_ prepared: PreparedSend) throws {
+        try SwiftDashSDKTransactionSender.ensureSignerActive(try Self.signedBuild(of: prepared).signer)
+    }
+
+    /// Only a build of this adapter, with its signer: no transaction goes out unchecked.
+    private static func signedBuild(of prepared: PreparedSend) throws -> SignedBuild {
         guard let built = prepared.sdkTransaction as? SignedBuild else {
             throw SwiftDashSDKTransactionSender.SendError.invalidInput(
                 "PreparedSend carries no SDK transaction handle")
         }
+        return built
+    }
+
+    func broadcast(_ prepared: PreparedSend) async throws -> String {
+        let built = try Self.signedBuild(of: prepared)
         let outcome = try SwiftDashSDKTransactionSender.broadcast(built.transaction, signedBy: built.signer)
         do {
             _ = try SwiftDashSDKTransactionSender.requireAccepted(outcome)

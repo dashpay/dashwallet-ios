@@ -4247,6 +4247,10 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
             broadcasts += 1
             return "00"
         }
+        var signerError: Error?
+        func refuseIfSignerChanged(_ prepared: PreparedSend) throws {
+            if let signerError { throw signerError }
+        }
     }
 
     private struct NoReceive: ReceiveAddressProviding { func receiveAddress() -> String? { nil } }
@@ -4345,6 +4349,20 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
 
         _ = try await send(wallet) { _ in }.preparePaymentRequestSend(request)
         XCTAssertEqual(wallet.builds, 2, "the refused attempt released the request")
+    }
+
+    /// A request built by another wallet or network than the active one is refused before the PIN, and given back.
+    func testAChangedSignerRefusesBeforeThePINAndReleasesTheRequest() async throws {
+        let wallet = Wallet()
+        wallet.signerError = SwiftDashSDKTransactionSender.SendError.signerChanged
+        var authorized: [UInt64] = []
+        let request = BIP70ConfirmationBox.fixture(address: address, amount: 100_000)
+        do {
+            _ = try await send(wallet) { authorized.append($0) }.preparePaymentRequestSend(request)
+            XCTFail("a stale build went on")
+        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {}
+        XCTAssertEqual(authorized, [], "no PIN for a stale build")
+        XCTAssertFalse(request.confirmation.sendGuard.isClaimed, "the request is given back")
     }
 
     func testARefusedPromptReleasesTheRequestAndBroadcastsNothing() async throws {
