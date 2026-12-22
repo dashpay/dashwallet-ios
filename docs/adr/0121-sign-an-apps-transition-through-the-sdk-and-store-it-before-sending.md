@@ -63,6 +63,8 @@ signed bytes before it sends them and only ever sends those again.
   was sent, knows that: in a later one the record may come from a backup made before they left.
 - **The same link again.** `confirmed` says it is done; `sent` sends the same bytes; `signed` waits for
   the user to try again. A record that does not read stops the request, since it may be a signed copy.
+  A refusal (stale, rejected) is kept in memory for the run of the app, for the same wallet and network,
+  so the same link shows it and offers no new approval; after a restart Platform decides again.
 - **Sending goes through `AppConnectWriteExecutor`** ([ADR-0018](0018-run-app-connect-platform-writes-through-one-executor.md))
   as one more kind of write, with a longer timeout, since the SDK itself waits for the result. An
   answer that comes after the timeout still updates the record. A result can take most of a minute, so

@@ -78,6 +78,17 @@ struct AppSignRecord: Codable, Equatable {
     }
 }
 
+/// The requests that Platform refused in this run of the app, whose records
+/// are gone with that, under the keys of those records. The answer can come
+/// after the sheet was closed, so every sheet reads the same ones, which is
+/// what `shared` is for; tests have their own. Read and written only while
+/// `DashConnectStores.excludingWipe` holds off a wipe, or by a wipe.
+final class AppSignRefusals: @unchecked Sendable {
+    static let shared = AppSignRefusals()
+
+    var byKey: [String: AppTransitionOutcome] = [:]
+}
+
 /// The records of signed requests, one key each under the wallet and
 /// network they belong to, so the wallet's wipe takes them along
 /// (`DashConnectStores`). Nothing stored is secret: a signed transition is
@@ -92,9 +103,11 @@ struct AppSignRecordStore {
     private static let logger = AppLogger(category: "dashconnect.app-sign-store")
 
     private let defaults: UserDefaults
+    private let refusals: AppSignRefusals
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, refusals: AppSignRefusals = .shared) {
         self.defaults = defaults
+        self.refusals = refusals
     }
 
     func record(of transitionHash: Data, scope: AppSignScope) -> AppSignRecord? {
@@ -115,10 +128,16 @@ struct AppSignRecordStore {
             && record(of: transitionHash, scope: scope) == nil
     }
 
+    /// How Platform refused the request in this run of the app, if it did.
+    func refusal(of transitionHash: Data, scope: AppSignScope) -> AppTransitionOutcome? {
+        DashConnectStores.excludingWipe { refusals.byKey[Self.key(transitionHash, scope)] }
+    }
+
     /// Stores a newly signed request. False when it could not be: it must
     /// not be sent then.
     func insert(_ record: AppSignRecord, scope: AppSignScope, now: Date) -> Bool {
         DashConnectStores.excludingWipe {
+            refusals.byKey[Self.key(record.transitionHash, scope)] = nil
             removeExpired(scope: scope, now: now)
             return write(record, scope: scope)
         }
@@ -138,6 +157,16 @@ struct AppSignRecordStore {
             }
             guard changed == record || write(changed, scope: scope) else { return nil }
             return changed
+        }
+    }
+
+    /// Keeps what came of sending `sent` in `launch`: in its record, or as a
+    /// refusal when that takes the record away.
+    func settle(_ sent: AppSignRecord, by outcome: AppTransitionOutcome, scope: AppSignScope, in launch: UUID) {
+        update(sent.transitionHash, scope: scope) { stored in
+            let settled = stored.settled(by: outcome, of: sent, in: launch)
+            if settled == nil { refusals.byKey[Self.key(sent.transitionHash, scope)] = outcome }
+            return settled
         }
     }
 

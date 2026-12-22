@@ -15,6 +15,8 @@ final class AppSignService {
         case otherIdentity(Data)
         /// Signed before; only its bytes may be sent, never new ones.
         case signedBefore(AppSignRecord)
+        /// Signed before in this run of the app, and refused by Platform.
+        case refusedBefore(AppTransitionOutcome)
     }
 
     /// Why an approval did not go on although the request may be good.
@@ -45,9 +47,6 @@ final class AppSignService {
     private let operationGate: DashConnectOperationGate
     private let now: () -> Date
     private let makeExecutor: (@escaping @Sendable (PlatformWrite) async throws -> Void) -> AppConnectWriteExecutor
-    /// How requests ended whose record is gone with that, by the hash of
-    /// their transition. The answer can come after the wait for it ended.
-    private var refusals: [Data: AppTransitionOutcome] = [:]
 
     init(
         platform: any AppSignPlatform,
@@ -102,13 +101,13 @@ final class AppSignService {
     func open(_ request: AppSignUri) async throws -> Opening {
         let hash = AppSignRecord.hash(of: request.transition)
         let scope = try await platform.openedScope(on: request.network)
-        if let record = try signedBefore(hash, scope: scope) { return .signedBefore(record) }
+        if let answered = try answeredBefore(hash, scope: scope) { return answered }
         try requireValid(request)
 
         let context = try await platform.context()
         try Self.requireNetwork(context.network, for: request)
         // Another wallet may have been opened in the meantime.
-        if let record = try signedBefore(hash, scope: context.scope) { return .signedBefore(record) }
+        if let answered = try answeredBefore(hash, scope: context.scope) { return answered }
         let review = try await reviewed(request)
         guard review.transitionHash == hash else { throw Self.invalid }
         guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId) }
@@ -130,6 +129,11 @@ final class AppSignService {
 
     func isActive(identity identityId: Data) async throws -> Bool {
         try await platform.context().identityId == identityId
+    }
+
+    private func answeredBefore(_ hash: Data, scope: AppSignScope) throws -> Opening? {
+        if let record = try signedBefore(hash, scope: scope) { return .signedBefore(record) }
+        return store.refusal(of: hash, scope: scope).map(Opening.refusedBefore)
     }
 
     /// The record of a request signed before. A stored one that does not read
@@ -234,7 +238,6 @@ final class AppSignService {
     /// Sends the stored bytes of `record`, for the first time or again, and
     /// keeps what came of it. Never signs.
     func send(_ record: AppSignRecord, scope: AppSignScope) async -> AppTransitionOutcome {
-        refusals[record.transitionHash] = nil
         let launch = launch
         var mayHaveBeenSent = false
         // Before the bytes are handed over: a kill in between must leave a
@@ -259,15 +262,11 @@ final class AppSignService {
         let answer = Answer()
         // The answer is stored where it arrives, so one that comes after the
         // wait for it ended still counts.
-        let executor = makeExecutor { [weak self] _ in
+        let executor = makeExecutor { _ in
             let outcome = try await platform.submit(bytes, mayHaveBeenSent: isResend, scope: scope)
                 .considering(mayHaveBeenSent: isResend)
             await MainActor.run {
-                store.update(record.transitionHash, scope: scope) { stored in
-                    let settled = stored.settled(by: outcome, of: marked, in: launch)
-                    if settled == nil { self?.refusals[record.transitionHash] = outcome }
-                    return settled
-                }
+                store.settle(marked, by: outcome, scope: scope, in: launch)
                 answer.outcome = outcome
                 // The user is not kept waiting for it.
                 if outcome == .confirmed { Task { await platform.refresh(identity: record.identityId) } }
@@ -289,12 +288,6 @@ final class AppSignService {
     /// Whether a copy of `record` may be out, as far as this launch knows.
     func mayHaveBeenSent(_ record: AppSignRecord) -> Bool {
         record.mayHaveBeenSent(in: launch)
-    }
-
-    /// The definite refusal of the last send of `request`, also when it came
-    /// after `send` had returned `pending`.
-    func refusal(of request: AppSignUri) -> AppTransitionOutcome? {
-        refusals[AppSignRecord.hash(of: request.transition)]
     }
 
     /// Sends a request that was signed before again.

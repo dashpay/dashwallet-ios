@@ -116,13 +116,15 @@ final class AppSignServiceTests: XCTestCase {
     private var timeout: Duration = .seconds(600)
     /// The launch of the app that a new service belongs to.
     private var launch = UUID()
+    private var refusals = AppSignRefusals()
 
     override func setUp() async throws {
         platform = FakeAppSignPlatform()
         let suite = "AppSignServiceTests"
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
-        store = AppSignRecordStore(defaults: defaults)
+        refusals = AppSignRefusals()
+        store = AppSignRecordStore(defaults: defaults, refusals: refusals)
         now = AppSignVector.now
         timeout = .seconds(600)
     }
@@ -131,7 +133,7 @@ final class AppSignServiceTests: XCTestCase {
     private func service() -> AppSignService {
         let timeout = timeout
         return AppSignService(
-            platform: platform, store: AppSignRecordStore(defaults: defaults), operationGate: DashConnectOperationGate(),
+            platform: platform, store: AppSignRecordStore(defaults: defaults, refusals: refusals), operationGate: DashConnectOperationGate(),
             launch: launch, now: { [unowned self] in now },
             makeExecutor: { AppConnectWriteExecutor(timeout: timeout, sleep: { try await Task.sleep(for: $0) }, log: { _ in }, submit: $0) })
     }
@@ -722,7 +724,7 @@ final class AppSignServiceTests: XCTestCase {
 
     func testAWipeDuringTheSignatureLeavesNothingBehind() async throws {
         platform.whileSigning = { [unowned self] in
-            DashConnectStores.removeAllWallets(in: defaults)
+            DashConnectStores.removeAllWallets(in: defaults, refusals: refusals)
             platform.walletIdHex = "cc"
         }
         do {
@@ -733,6 +735,67 @@ final class AppSignServiceTests: XCTestCase {
         }
         XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.hasSuffix(AppSignRecordStore.keySuffix) })
         XCTAssertFalse(platform.calls.contains("submit"))
+    }
+
+    /// Ends the first approval with `outcome` and opens the request again.
+    private func openAfter(_ outcome: AppTransitionOutcome) async throws -> AppSignService.Opening {
+        platform.outcomes = [outcome]
+        _ = try await approve(service())
+        let service = service()
+        return try await service.open(try request(service))
+    }
+
+    func testARefusalIsOfItsWalletAndNetworkOnly() async throws {
+        let refused = try await openAfter(.stale)
+        XCTAssertEqual(refused, .refusedBefore(.stale))
+        let changes: [(FakeAppSignPlatform) -> Void] = [{ $0.walletIdHex = "bb" }, { $0.endpoint = "https://other.example" }]
+        for change in changes {
+            platform = FakeAppSignPlatform()
+            change(platform)
+            let service = service()
+            guard case .review = try await service.open(try request(service)) else { return XCTFail("seen elsewhere") }
+        }
+        XCTAssertNil(store.refusal(of: AppSignRecord.hash(of: AppSignVector.transition), scope: platform.scope(on: .mainnet)!))
+    }
+
+    func testARefusalIsFoundAfterTheExpiryAndReadsNothing() async throws {
+        platform.outcomes = [.rejected(message: "no")]
+        _ = try await approve(service())
+        let calls = platform.calls
+        now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt) + 60)
+        platform.knowsItsWallet = false
+        let service = service()
+        let opening = try await service.open(try request(service))
+        XCTAssertEqual(opening, .refusedBefore(.rejected(message: "no")))
+        XCTAssertEqual(platform.calls, calls)
+    }
+
+    func testAWipeTakesTheRefusalsOfItsWallet() async throws {
+        let hash = AppSignRecord.hash(of: AppSignVector.transition)
+        _ = try await openAfter(.stale)
+        platform.walletIdHex = "bb"
+        _ = try await openAfter(.stale)
+        let other = platform.scope(on: .testnet)!
+        platform.walletIdHex = "aa"
+        let own = platform.scope(on: .testnet)!
+
+        DashConnectStores.removeAll(walletIdHex: "aa", in: defaults, refusals: refusals)
+        XCTAssertNil(store.refusal(of: hash, scope: own))
+        XCTAssertEqual(store.refusal(of: hash, scope: other), .stale)
+        DashConnectStores.removeAllWallets(in: defaults, refusals: refusals)
+        XCTAssertNil(store.refusal(of: hash, scope: other))
+    }
+
+    /// A sheet that was already open can still sign it anew.
+    func testANewSignatureReplacesTheRefusal() async throws {
+        let service = service()
+        let request = try request(service)
+        guard case .review(let review, let context, _) = try await service.open(request) else { return XCTFail("not open") }
+        platform.outcomes = [.stale, .pending]
+        _ = try await approve(self.service())
+        _ = try await service.approve(request, review: review, context: context)
+        XCTAssertEqual(record?.state, .sent)
+        XCTAssertNil(store.refusal(of: AppSignRecord.hash(of: AppSignVector.transition), scope: context.scope))
     }
 
     /// Two devnets of one name are two chains: what was signed on one says
@@ -751,7 +814,7 @@ final class AppSignServiceTests: XCTestCase {
 
         platform.endpoint = "https://one.example"
         XCTAssertEqual(record?.state, .sent)
-        DashConnectStores.removeAll(walletIdHex: platform.walletIdHex, in: defaults)
+        DashConnectStores.removeAll(walletIdHex: platform.walletIdHex, in: defaults, refusals: refusals)
         XCTAssertNil(record)
     }
 
@@ -761,7 +824,7 @@ final class AppSignServiceTests: XCTestCase {
         platform.outcomes = [.notSent, .pending]
         platform.whileSubmitting = { [unowned self] in
             platform.whileSubmitting = {}
-            DashConnectStores.removeAllWallets(in: defaults)
+            DashConnectStores.removeAllWallets(in: defaults, refusals: refusals)
             now = now.addingTimeInterval(5)
             platform.outcomes = [.pending, .notSent]
             let second = try? await approve(service())
@@ -802,7 +865,7 @@ final class AppSignServiceTests: XCTestCase {
                 return [scope, scope + UserDefaultsAppConnectIntentStore.keySuffix, "\(scope).11\(suffix)", "\(scope).22-11\(suffix)"]
             }
             for key in keys("aa") + keys("bb") { defaults.set(Data(), forKey: key) }
-            DashConnectStores.removeAll(walletIdHex: "aa", in: defaults)
+            DashConnectStores.removeAll(walletIdHex: "aa", in: defaults, refusals: refusals)
             for key in keys("aa") { XCTAssertNil(defaults.object(forKey: key), key) }
             for key in keys("bb") { XCTAssertNotNil(defaults.object(forKey: key), key) }
         }
@@ -813,17 +876,17 @@ final class AppSignServiceTests: XCTestCase {
         platform.walletIdHex = "bb"
         _ = try await approve(service())
 
-        DashConnectStores.removeAll(walletIdHex: "aa", in: defaults)
+        DashConnectStores.removeAll(walletIdHex: "aa", in: defaults, refusals: refusals)
         XCTAssertNotNil(record)
         platform.walletIdHex = "aa"
         XCTAssertNil(record)
-        DashConnectStores.removeAllWallets(in: defaults)
+        DashConnectStores.removeAllWallets(in: defaults, refusals: refusals)
         platform.walletIdHex = "bb"
         XCTAssertNil(record)
     }
 
     func testAnAnswerAfterAWipeWritesNothing() async throws {
-        platform.whileSubmitting = { [unowned self] in DashConnectStores.removeAllWallets(in: defaults) }
+        platform.whileSubmitting = { [unowned self] in DashConnectStores.removeAllWallets(in: defaults, refusals: refusals) }
         _ = try await approve(service())
         XCTAssertNil(record)
     }
