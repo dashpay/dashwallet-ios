@@ -60,8 +60,8 @@ class HomeViewModel: ObservableObject {
 
     /// Where the app's own records post (`recordReloadNotifications`).
     private let recordCenter: NotificationCenter
-    /// Where the wallet the rows were read from says it changed or stopped (`activeWalletDidChangeNotification`,
-    /// `runtimeDidStopNotification`).
+    /// Where the wallet the rows were read from says it changed, stopped or started (`activeWalletDidChangeNotification`,
+    /// `runtimeDidStopNotification`, `runtimeDidStartNotification`).
     private let walletCenter: NotificationCenter
     /// Where each History pass publishes the shielded Sent rows it names for a contact, for the contacts' profiles.
     private let contactPayments: ShieldedContactPayments
@@ -367,8 +367,8 @@ class HomeViewModel: ObservableObject {
                 liveScope: SwiftDashSDKWalletSource.liveOwnershipScope(walletId:))
                 .sink { [weak self] in self?.txReloadRequests.send() }
                 .store(in: &cancellableBag)
-            Self.scopeChanges(of: PlatformAddressSyncCoordinator.shared.identityShielded)
-                .sink { [weak self] in self?.contactPayments.clear() }
+            Self.activeIdentity(of: PlatformAddressSyncCoordinator.shared.identityShielded)
+                .sink { [weak self] in self?.contactPayments.identityDidChange(to: $0) }
                 .store(in: &cancellableBag)
         }
         // The host stopped (a network switch or Core start that failed, a stop): the rows were read from a wallet no
@@ -378,19 +378,24 @@ class HomeViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.contactPayments.clear() } }
             .store(in: &cancellableBag)
+        // A runtime started (also the same wallet again after a stop, which posts no wallet change): History reads
+        // it, and that pass refills the profiles' rows the stop cleared.
+        walletCenter.publisher(for: SwiftDashSDKHost.runtimeDidStartNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.txReloadRequests.send() }
+            .store(in: &cancellableBag)
     }
 
-    /// One event each time the active identity's scope (wallet, network, identity) changes: the rows a profile lists
-    /// were the old scope's until History's next pass.
+    /// The active identity as the Identity Shielded store reports it, at subscription and at each change of its state
+    /// (`ShieldedContactPayments.identityDidChange(to:)` decides which reports change the rows' identity).
     @MainActor
-    static func scopeChanges(of store: IdentityShieldedAccountStore) -> AnyPublisher<Void, Never> {
-        var lastScope = store.scope
-        return store.$state
-            .compactMap { _ -> Void? in
-                let scope = store.scope
-                defer { lastScope = scope }
-                return scope != lastScope ? () : nil
-            }
+    static func activeIdentity(
+        of store: IdentityShieldedAccountStore
+    ) -> AnyPublisher<ShieldedContactPayments.ActiveIdentity, Never> {
+        // `$state` publishes before the new state is stored; the scope and `isResolved` are set by then.
+        store.$state
+            .map { _ in ShieldedContactPayments.ActiveIdentity(store) }
+            .removeDuplicates()
             .eraseToAnyPublisher()
     }
 

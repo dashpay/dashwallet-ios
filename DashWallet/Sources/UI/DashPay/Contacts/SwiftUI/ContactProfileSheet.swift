@@ -581,8 +581,10 @@ struct ContactProfileSheet: View {
                     case .payment(let payment):
                         paymentRow(payment)
                     case .shielded(let item):
-                        Button { selectedShielded = item } label: { ContactProfileShieldedRow(item: item) }
-                            .buttonStyle(.plain)
+                        Button { selectedShielded = item } label: {
+                            ContactProfileShieldedRow(item: item, fiatText: item.fiatAmount)
+                        }
+                        .buttonStyle(.plain)
                     case .request(let request):
                         requestRow(request)
                     }
@@ -966,11 +968,15 @@ private func previewProfileContact(
         incomingCreatedAt: nil, outgoingCreatedAt: nil)
 }
 
-/// A profile on fixed rows: an empty store of its own and the Core payments given, no SDK service.
+/// A profile on fixed rows: a store of its own, decided for the rows' wallet (Shielded account rows), and the Core
+/// payments given, no SDK service.
 @MainActor
 private func previewProfile(_ contact: ContactItem, shielded: [ShieldedActivityItem] = [],
                             core: [SwiftDashSDKContactsService.ContactPayment] = []) -> ContactProfileSheet {
     let store = ShieldedContactPayments()
+    store.identityDidChange(to: .resolved(IdentityShieldedScope(
+        walletId: Data(repeating: 0x71, count: 32), network: "testnet", identityId: Data(repeating: 0xA0, count: 32),
+        identityIndex: 0, managerInstance: ObjectIdentifier(ShieldedContactPayments.self))))
     store.replace(with: shielded, generation: store.generation)
     return ContactProfileSheet(contact: contact, contactPayments: store, fixedPayments: core)
 }
@@ -1016,6 +1022,8 @@ private func previewCorePayment(_ txid: String, _ direction: DashPayPaymentDirec
 /// with History's amount, date and state for the row, marked «Shielded». Every shielded row opens its details.
 struct ContactProfileShieldedRow: View {
     let item: ShieldedActivityItem
+    /// The amount in the user's currency, empty when no rate is known.
+    let fiatText: String
 
     private var amountText: String { "-\(item.amountDuffs.formattedDashAmountWithoutCurrencySymbol) DASH" }
 
@@ -1029,9 +1037,11 @@ struct ContactProfileShieldedRow: View {
         localized: "Date unknown",
         comment: "History group header for restored shielded operations whose original date is not recoverable")
 
-    /// What VoiceOver reads for the row: amount, «Shielded», date, state.
-    private var spokenText: String {
-        [amountText, shieldedText, dateText, item.trailingStatusText].compactMap { $0 }.joined(separator: ", ")
+    /// What VoiceOver reads for the row: amount, the amount in the user's currency when shown, «Shielded», date,
+    /// state.
+    var spokenText: String {
+        [amountText, fiatText.isEmpty ? nil : fiatText, shieldedText, dateText, item.trailingStatusText]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 
     private var shieldedText: String {
@@ -1047,9 +1057,8 @@ struct ContactProfileShieldedRow: View {
                 Text(verbatim: amountText)
                     .scaledSystemFont(size: 14, weight: .medium, relativeTo: .subheadline)
                     .foregroundColor(.dash.primaryText)
-                let fiat = item.fiatAmount
-                if !fiat.isEmpty {
-                    Text(fiat)
+                if !fiatText.isEmpty {
+                    Text(fiatText)
                         .scaledSystemFont(size: 12, relativeTo: .caption)
                         .foregroundColor(.dash.secondaryText)
                 }
@@ -1097,18 +1106,23 @@ private func previewShieldedItem(
 
 #Preview("Shielded rows — sent, pending, failed, Date unknown") {
     VStack(spacing: 0) {
-        ContactProfileShieldedRow(item: previewShieldedItem(.confirmed, id: 1))
-        ContactProfileShieldedRow(item: previewShieldedItem(.pending, id: 2))
-        ContactProfileShieldedRow(item: previewShieldedItem(.failed, id: 3))
-        ContactProfileShieldedRow(item: previewShieldedItem(.confirmed, knownDate: false, id: 4))
+        ContactProfileShieldedRow(item: previewShieldedItem(.confirmed, id: 1), fiatText: "$0.31")
+        ContactProfileShieldedRow(item: previewShieldedItem(.pending, id: 2), fiatText: "$0.31")
+        ContactProfileShieldedRow(item: previewShieldedItem(.failed, id: 3), fiatText: "$0.31")
+        ContactProfileShieldedRow(item: previewShieldedItem(.confirmed, knownDate: false, id: 4), fiatText: "$0.31")
     }
     .padding(16)
 }
 
 #Preview("Shielded row — largest text size") {
-    ContactProfileShieldedRow(item: previewShieldedItem(.pending))
+    ContactProfileShieldedRow(item: previewShieldedItem(.pending), fiatText: "$1,234,567.89")
         .padding(16)
         .environment(\.dynamicTypeSize, .accessibility5)
+}
+
+#Preview("Shielded row — no exchange rate") {
+    ContactProfileShieldedRow(item: previewShieldedItem(.confirmed), fiatText: "")
+        .padding(16)
 }
 
 #Preview("Shielded details") {

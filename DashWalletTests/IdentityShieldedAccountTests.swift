@@ -1757,21 +1757,21 @@ final class IdentityShieldedAccountTests: XCTestCase {
         subscription.cancel()
     }
 
-    /// The profiles' shielded rows are cleared on every scope change and only then (pay-contact-from-profile
-    /// ADR-0001): a balance turning available is the same scope.
-    func testTheContactPaymentsAreClearedOnEveryScopeChangeOnly() async {
+    /// History reports the active identity to the profiles' rows (pay-contact-from-profile ADR-0001) at each change
+    /// of it, decided or not, and not when only the balance changed.
+    func testHistoryReportsTheActiveIdentityAtEachChangeOnly() async {
         let sdk = FakeSDK()
         let store = makeStore(sdk)
-        var changes = 0
-        let subscription = HomeViewModel.scopeChanges(of: store).sink { changes += 1 }
+        var reports: [ShieldedContactPayments.ActiveIdentity] = []
+        let subscription = HomeViewModel.activeIdentity(of: store).sink { reports.append($0) }
         store.setScope(scopeA)
-        XCTAssertEqual(changes, 1)
         sdk.readResults = [.success(.scannedThisSession(1))]
         await store.syncPassFinished()
-        XCTAssertEqual(changes, 1, "the same scope turned available")
+        store.markUnresolved()
+        store.setScope(scopeA)
         store.setScope(nil)
-        XCTAssertEqual(changes, 2)
         subscription.cancel()
+        XCTAssertEqual(reports, [.unresolved, .resolved(scopeA), .unresolved, .resolved(scopeA), .resolved(nil)])
     }
 
     func testHistoryPairsWithTheActiveAndTheWalletsIdentityAccountsOfItsOwnWallet() {

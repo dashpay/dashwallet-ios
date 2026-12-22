@@ -67,6 +67,8 @@ struct ShieldedActivityItem: Identifiable {
         case unknown = 3
     }
 
+    /// The wallet whose account recorded the row.
+    let walletId: Data
     let entryId: Data
     let accountIndex: UInt32
     let kind: Kind
@@ -211,6 +213,7 @@ struct ShieldedActivityItem: Identifiable {
         // A row named for a contact keeps its address: the name may come from an address a contact only publishes,
         // so its details show where the payment went (SCR-10).
         self.destinationAddress = destinationAddress
+        walletId = row.walletId
         entryId = row.entryId
         accountIndex = row.accountIndex
         kind = effectiveKind
@@ -919,12 +922,6 @@ enum ShieldedOwnTransferPairing {
 
 // MARK: - Contact names
 
-/// Which contact a shielded payment paid, worked out each time History is read (AC-18 of pay-contact-shielded):
-/// the established contacts of the active identity by the shielded address their profile publishes, as the contact
-/// list last remembered it, and first by whom a contact payment of this wallet paid, as recorded at its hand-over to
-/// the SDK, whatever its outcome (`ContactPaymentRecipientStore`). An address two contacts publish names neither
-/// unless a payment recorded whom it paid, and the read names no one for an address any account of the wallet, the
-/// paying one included, answers it owns (`ownershipQuestions`).
 /// The contact a shielded Sent row's address paid: whom History names on the row, by identity, so two contacts with
 /// the same name are never one (pay-contact-from-profile ADR-0001).
 struct ShieldedContactAttribution: Equatable {
@@ -935,6 +932,12 @@ struct ShieldedContactAttribution: Equatable {
 /// Two reads of the same row compare equal while nothing shown of it changed, so an unchanged pass republishes nothing.
 extension ShieldedActivityItem: Equatable {}
 
+/// Which contact a shielded payment paid, worked out each time History is read (AC-18 of pay-contact-shielded):
+/// the established contacts of the active identity by the shielded address their profile publishes, as the contact
+/// list last remembered it, and first by whom a contact payment of this wallet paid, as recorded at its hand-over to
+/// the SDK, whatever its outcome (`ContactPaymentRecipientStore`). An address two contacts publish names neither
+/// unless a payment recorded whom it paid, and the read names no one for an address any account of the wallet, the
+/// paying one included, answers it owns (`ownershipQuestions`).
 enum ShieldedHistoryContactNames {
     private static let addressLength = 43
 
@@ -1012,6 +1015,7 @@ private extension ShieldedActivityItem {
     init(
         previewOwnTransfer kind: ShieldedPairedRowKind, status: Status = .confirmed, blockHeight: UInt64? = 2_400_000
     ) {
+        walletId = Data(repeating: 0x71, count: 32)
         entryId = Data([0xAB, 0xCD])
         accountIndex = 0
         self.kind = .sent
@@ -1036,6 +1040,7 @@ private extension ShieldedActivityItem {
 
     /// Fixed mock Sent row for previews: a payment to `contactName` (nil: an unnamed address) from `account`.
     init(previewSentTo contactName: String?, account: UInt32 = 0, status: Status = .confirmed) {
+        walletId = Data(repeating: 0x71, count: 32)
         entryId = Data([0xAB, 0xCE])
         accountIndex = account
         kind = .sent

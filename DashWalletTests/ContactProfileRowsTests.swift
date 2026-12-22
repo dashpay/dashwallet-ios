@@ -35,7 +35,12 @@ final class ContactProfileRowsTests: XCTestCase {
     private let alice = ContactItem.fixture(idByte: 0xC1, relationship: .established, alias: "Alex",
                                             createdAt: Date(timeIntervalSince1970: 1))
     private let alex = Data(repeating: 0xC2, count: 32)
-    private let store = ShieldedContactPayments()
+    /// Rows are read in an identity of the rows' wallet; the rows are paid from its Shielded account.
+    private let store: ShieldedContactPayments = {
+        let store = ShieldedContactPayments()
+        store.identityDidChange(to: .resolved(ShieldedContactPayments.testScope(identityByte: 0xD1, index: 1)))
+        return store
+    }()
 
     private func shielded(_ id: UInt8, contact: Data, status: ShieldedActivityItem.Status = .pending,
                           at seconds: UInt64?, notePosition: UInt64? = nil) -> ShieldedActivityItem {
@@ -196,6 +201,20 @@ final class ContactProfileRowsTests: XCTestCase {
 
         _ = viewModel.sendEnded(.success(.toast(message: "Sent"), txidWire: nil, callbackURL: nil), host: host)
         XCTAssertEqual(viewModel.shieldedRows.count, 1)
+    }
+
+    // MARK: - VoiceOver
+
+    /// VoiceOver reads every line the row shows: the amount in the user's currency too, and no gap without a rate.
+    func testTheSpokenRowReadsTheFiatLineItShows() {
+        let item = shielded(1, contact: alice.contactIdentityId, at: 100)
+        let withRate = ContactProfileShieldedRow(item: item, fiatText: "$0.31").spokenText
+        XCTAssertTrue(withRate.contains(", $0.31, "), withRate)
+
+        let withoutRate = ContactProfileShieldedRow(item: item, fiatText: "").spokenText
+        XCTAssertFalse(withoutRate.contains(", , "), withoutRate)
+        XCTAssertEqual(withoutRate.components(separatedBy: ", ").count,
+                       withRate.components(separatedBy: ", ").count - 1)
     }
 }
 #endif
