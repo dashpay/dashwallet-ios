@@ -111,6 +111,9 @@ final class IdentityShieldedAccountStore: ObservableObject {
     private(set) var scope: IdentityShieldedScope?
     /// Whether the sync owner has decided the scope (an identity's, or none); `markUnresolved` takes it back.
     private(set) var isResolved = false
+    /// The wallet a "no identity" verdict was decided for: the verdict is that wallet's only. `nil` while the scope
+    /// is an identity's, while not decided, or when it was decided with no wallet named.
+    private(set) var noIdentityWalletId: Data?
 
     var accountIndex: UInt32? {
         scope.map { Self.accountBase + $0.identityIndex }
@@ -147,10 +150,14 @@ final class IdentityShieldedAccountStore: ObservableObject {
 
     /// A new scope prepares its account at once, so the next shielded sync pass scans it. A preparation the
     /// SDK refuses (before the wallet's shielded bind) changes nothing: the pass end prepares again.
-    func setScope(_ newScope: IdentityShieldedScope?) {
-        guard newScope != scope || !isResolved else { return }
+    /// `noIdentityWallet` names the wallet a `nil` scope ("no identity") was decided for; it is ignored for an
+    /// identity's scope, which names its wallet itself.
+    func setScope(_ newScope: IdentityShieldedScope?, noIdentityWallet: Data? = nil) {
+        let decidedWallet = newScope == nil ? noIdentityWallet : nil
+        guard newScope != scope || decidedWallet != noIdentityWalletId || !isResolved else { return }
         isResolved = true
         reset(to: newScope)
+        noIdentityWalletId = decidedWallet
         state = newScope == nil ? .noIdentity : .syncing
         guard let newScope else { return }
         let epoch = scopeEpoch
@@ -173,6 +180,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
         guard isResolved else { return }
         isResolved = false
         reset(to: nil)
+        noIdentityWalletId = nil
         state = .unresolved
     }
 

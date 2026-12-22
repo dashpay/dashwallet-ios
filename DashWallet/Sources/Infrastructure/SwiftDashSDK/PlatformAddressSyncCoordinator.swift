@@ -286,10 +286,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         @MainActor (PlatformAddressSyncCoordinator) -> IdentityShieldedScopeInputs?
 
     private let identityShieldedScopeInputs: IdentityShieldedScopeInputsRead
-    /// The stored identities of the host's wallet while it is the selected wallet on the host's running network,
+    /// The host's wallet and its stored identities while it is the selected wallet on the host's running network,
     /// readable before sync binds (offline included); `nil` otherwise (no wallet yet, or a switch in progress that
     /// may still hold the previous wallet). Tests bring their own.
-    private let localIdentityCandidates: @MainActor (PlatformAddressSyncCoordinator) -> [IdentityShieldedIdentityCandidate]?
+    typealias LocalIdentityCandidates = (walletId: Data, candidates: [IdentityShieldedIdentityCandidate])
+
+    private let localIdentityCandidates: @MainActor (PlatformAddressSyncCoordinator) -> LocalIdentityCandidates?
 
     /// Evaluates the hold predicate for the bound wallet, `nil` when there is none; tests bring their own.
     typealias ShieldedHoldReading = @MainActor (PlatformAddressSyncCoordinator) -> ShieldedHoldRead?
@@ -318,7 +320,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             $0.liveIdentityShieldedScopeInputs()
         },
         localIdentityCandidates: @escaping @MainActor (PlatformAddressSyncCoordinator)
-            -> [IdentityShieldedIdentityCandidate]? = { $0.selectedHostWalletIdentityCandidates() },
+            -> LocalIdentityCandidates? = { $0.selectedHostWalletIdentityCandidates() },
         profileShieldedAddressStore: ProfileShieldedAddressStore? = nil,
         shieldedHoldReading: ShieldedHoldReading? = nil,
         holdClock: @escaping () -> Date = Date.init,
@@ -881,11 +883,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             managerInstance: ObjectIdentifier(manager), candidates: candidates)
     }
 
+    /// `storedIdentitiesWallet`: the wallet whose stored identities decided, when there are no scope inputs
+    /// (`walletId` is then `nil`); a "no identity" verdict belongs to the wallet it was decided for.
     func updateIdentityShieldedScope(walletId: Data?, network: String?,
                                      candidates: [IdentityShieldedIdentityCandidate],
-                                     managerInstance: ObjectIdentifier?, trigger: String = "update") {
+                                     managerInstance: ObjectIdentifier?, trigger: String = "update",
+                                     storedIdentitiesWallet: Data? = nil) {
         let scope = IdentityShieldedScopeResolver.scope(walletId: walletId, network: network, candidates: candidates,
                                                         managerInstance: managerInstance)
+        let noIdentityWallet = scope == nil ? (walletId ?? storedIdentitiesWallet) : nil
         // Recorded with or without an identity in scope: the bind scans every identity account of the wallet.
         let walletAccounts = walletId.map { walletId in
             IdentityShieldedWalletAccounts(
@@ -897,8 +903,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         if walletAccounts != identityShieldedWalletAccounts {
             identityShieldedWalletAccounts = walletAccounts
         }
-        guard scope != identityShielded.scope || !identityShielded.isResolved else { return }
-        identityShielded.setScope(scope)
+        guard scope != identityShielded.scope || noIdentityWallet != identityShielded.noIdentityWalletId
+            || !identityShielded.isResolved else { return }
+        identityShielded.setScope(scope, noIdentityWallet: noIdentityWallet)
         applyIdentityShieldedHold(shieldedHolds)
         profileShieldedAddress.setScope(scope)
         identityShieldedPassesSinceKnown = 0
@@ -1005,15 +1012,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     @discardableResult
     func decideNoIdentityFromStoredIdentities(trigger: String) -> Bool {
         guard identityShielded.scope == nil, let local = localIdentityCandidates(self),
-              IdentityShieldedIdentityCandidate.active(in: local) == nil else { return false }
+              IdentityShieldedIdentityCandidate.active(in: local.candidates) == nil else { return false }
         updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil,
-                                    trigger: trigger)
+                                    trigger: trigger, storedIdentitiesWallet: local.walletId)
         return true
     }
 
-    /// The stored identities of the host's wallet, only while it is the selected wallet on the host's network.
-    private func selectedHostWalletIdentityCandidates() -> [IdentityShieldedIdentityCandidate]? {
-        DWCurrentUserIdentityInfo.shared.hostWalletIdentityShieldedCandidates()
+    /// The host's wallet and its stored identities, only while it is the selected wallet on the host's network.
+    private func selectedHostWalletIdentityCandidates() -> LocalIdentityCandidates? {
+        DWCurrentUserIdentityInfo.shared.hostWalletAndIdentityShieldedCandidates()
     }
 
     private func beginPlatformBalanceSession(

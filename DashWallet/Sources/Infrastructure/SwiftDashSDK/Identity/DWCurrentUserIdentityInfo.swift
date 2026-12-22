@@ -143,11 +143,18 @@ public final class DWCurrentUserIdentityInfo: NSObject {
     /// from. Nil without a wallet, a running network or a model container, and while a wallet or network switch has
     /// not reached the host yet.
     func hostWalletIdentityShieldedCandidates() -> [IdentityShieldedIdentityCandidate]? {
+        hostWalletAndIdentityShieldedCandidates()?.candidates
+    }
+
+    /// As above, with the host's wallet they are of.
+    func hostWalletAndIdentityShieldedCandidates() -> PlatformAddressSyncCoordinator.LocalIdentityCandidates? {
         let host = SwiftDashSDKHost.shared
         guard let walletId = host.wallet?.walletId, let network = host.runningNetwork,
               PlatformAddressSyncCoordinator.isSelectedWalletScope(walletId: walletId, network: network),
-              let container = host.modelContainer else { return nil }
-        return identityShieldedCandidates(walletId: walletId, network: network, container: container)
+              let container = host.modelContainer,
+              let candidates = identityShieldedCandidates(walletId: walletId, network: network, container: container)
+        else { return nil }
+        return (walletId, candidates)
     }
 
     /// Every identity is registered except the one in the slot an attempt is creating an identity in; a name

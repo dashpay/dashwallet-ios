@@ -1308,7 +1308,8 @@ final class IdentityShieldedAccountTests: XCTestCase {
             let store = makeStore(FakeSDK())
             let coordinator = PlatformAddressSyncCoordinator(
                 identityShieldedStore: store, notificationCenter: NotificationCenter(),
-                identityShieldedScopeInputs: { _ in nil }, localIdentityCandidates: { _ in local })
+                identityShieldedScopeInputs: { _ in nil },
+                localIdentityCandidates: { _ in local.map { (self.walletId, $0) } })
             coordinator.decideNoIdentityFromStoredIdentities(trigger: "test")
             XCTAssertEqual(store.state, expected, "\(String(describing: local))")
             XCTAssertNil(store.scope)
@@ -1324,7 +1325,8 @@ final class IdentityShieldedAccountTests: XCTestCase {
             let store = makeStore(FakeSDK())
             let coordinator = PlatformAddressSyncCoordinator(
                 identityShieldedStore: store, notificationCenter: NotificationCenter(),
-                identityShieldedScopeInputs: { _ in nil }, localIdentityCandidates: { _ in local })
+                identityShieldedScopeInputs: { _ in nil },
+                localIdentityCandidates: { _ in local.map { (self.walletId, $0) } })
             coordinator.decideNoIdentityFromStoredIdentities(trigger: "local-state")
             coordinator.refreshIdentityShieldedScope(trigger: "identity-change")
             XCTAssertEqual(store.state, expected, "a refresh before the bind keeps the local decision")
@@ -1337,7 +1339,7 @@ final class IdentityShieldedAccountTests: XCTestCase {
         let coordinator = PlatformAddressSyncCoordinator(
             identityShieldedStore: store, notificationCenter: NotificationCenter(),
             identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: true)]) },
-            localIdentityCandidates: { _ in [] })
+            localIdentityCandidates: { _ in (self.walletId, []) })
         coordinator.refreshIdentityShieldedScope(trigger: "test")
         coordinator.decideNoIdentityFromStoredIdentities(trigger: "test")
         XCTAssertEqual(store.scope, makeScope(identity: 1, index: 0))
@@ -1419,15 +1421,16 @@ final class IdentityShieldedAccountTests: XCTestCase {
         let address = Data(repeating: 0x43, count: 43)
         let alice = ContactPaymentRecipient(contactIdentityId: Data(repeating: 0xA1, count: 32), name: "alice")
 
-        XCTAssertTrue(SwiftDashSDKWalletSource.historyContactNames(
+        XCTAssertTrue(SwiftDashSDKWalletSource.historyContacts(
             walletId: walletId, contacts: [], coordinator: coordinator, store: records).isEmpty, "no scope yet")
         coordinator.refreshIdentityShieldedScope(trigger: "test")
         let scope = try XCTUnwrap(store.scope)
         records.record(address: address, recipient: alice, scope: scope)
 
-        XCTAssertEqual(SwiftDashSDKWalletSource.historyContactNames(
-            walletId: walletId, contacts: [], coordinator: coordinator, store: records), [address: "alice"])
-        XCTAssertTrue(SwiftDashSDKWalletSource.historyContactNames(
+        XCTAssertEqual(SwiftDashSDKWalletSource.historyContacts(
+            walletId: walletId, contacts: [], coordinator: coordinator, store: records).mapValues(\.name),
+            [address: "alice"])
+        XCTAssertTrue(SwiftDashSDKWalletSource.historyContacts(
             walletId: Data(repeating: 8, count: 32), contacts: [], coordinator: coordinator, store: records).isEmpty,
             "another wallet's History")
     }
@@ -1771,6 +1774,121 @@ final class IdentityShieldedAccountTests: XCTestCase {
             walletId: Data(repeating: 8, count: 32), coordinator: coordinator)
         XCTAssertEqual(other.wallet, [])
         XCTAssertNil(other.active, "another wallet's read never asks this wallet's active identity")
+    }
+
+    /// While the identity is not decided (launch, a stop, a network switch), History pairs with no active account.
+    func testHistoryPairsWithNoActiveAccountWhileTheIdentityIsUnresolved() {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet", candidates: [candidate(2, index: 1, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        store.markUnresolved()
+        let unresolved = SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: walletId, coordinator: coordinator)
+        XCTAssertNil(unresolved.active)
+        XCTAssertEqual(unresolved.identity, .syncing, "the profiles show Identity Shielded syncing")
+    }
+
+    /// The contacts' profiles take the active identity from History's read: its account once decided, no identity
+    /// once the wallet is decided to have none, syncing while not decided or decided only for another wallet
+    /// (owner, 2026-12-22).
+    func testHistorysReadGivesTheProfilesSyncingOnlyWhileTheIdentityIsNotDecided() {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        let read = { (wallet: Data) in
+            SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: wallet, coordinator: coordinator).identity
+        }
+        XCTAssertEqual(read(walletId), .syncing, "nothing decided yet")
+        store.setScope(nil, noIdentityWallet: walletId)
+        XCTAssertEqual(read(walletId), .noIdentity)
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet", candidates: [candidate(2, index: 1, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        XCTAssertEqual(read(walletId), .decided(account: IdentityShieldedAccountStore.accountBase + 1))
+        XCTAssertEqual(read(Data(repeating: 8, count: 32)), .syncing, "another wallet's identity is not this one's")
+        store.markUnresolved()
+        XCTAssertEqual(read(walletId), .syncing)
+    }
+
+    /// A "no identity" verdict belongs to the wallet it was decided for: read for another wallet it is syncing, as is
+    /// one decided with no wallet named; deciding none for another wallet moves it there (owner, 2026-12-22).
+    func testANoIdentityVerdictIsOnlyTheWalletsItWasDecidedFor() {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        let walletB = Data(repeating: 8, count: 32)
+        let read = { (wallet: Data) in
+            SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: wallet, coordinator: coordinator).identity
+        }
+        store.setScope(nil, noIdentityWallet: walletId)
+        XCTAssertEqual(read(walletId), .noIdentity)
+        XCTAssertEqual(read(walletB), .syncing, "wallet A's verdict is not wallet B's")
+        store.setScope(nil, noIdentityWallet: walletB)
+        XCTAssertEqual(read(walletB), .noIdentity)
+        XCTAssertEqual(read(walletId), .syncing)
+        store.markUnresolved()
+        XCTAssertNil(store.noIdentityWalletId, "an unresolved store holds no wallet's verdict")
+        store.setScope(nil)
+        XCTAssertEqual(read(walletId), .syncing, "none decided for no wallet is no wallet's verdict")
+    }
+
+    /// Every path of the sync owner that decides none names the wallet: the scope inputs' wallet without an active
+    /// identity, and the selected host wallet whose stored identities decide before sync binds.
+    func testEveryNoIdentityDecisionOfTheSyncOwnerNamesItsWallet() {
+        let fromInputs = makeStore(FakeSDK())
+        PlatformAddressSyncCoordinator(
+            identityShieldedStore: fromInputs, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in self.inputs([self.candidate(1, index: 0, main: false)]) },
+            localIdentityCandidates: { _ in nil })
+            .refreshIdentityShieldedScope(trigger: "test")
+        XCTAssertEqual(fromInputs.state, .noIdentity)
+        XCTAssertEqual(fromInputs.noIdentityWalletId, walletId)
+
+        let walletB = Data(repeating: 8, count: 32)
+        let fromStored = makeStore(FakeSDK())
+        let coordinator = PlatformAddressSyncCoordinator(
+            identityShieldedStore: fromStored, notificationCenter: NotificationCenter(),
+            identityShieldedScopeInputs: { _ in nil }, localIdentityCandidates: { _ in (walletB, []) })
+        coordinator.decideNoIdentityFromStoredIdentities(trigger: "local-state")
+        XCTAssertEqual(fromStored.state, .noIdentity)
+        XCTAssertEqual(fromStored.noIdentityWalletId, walletB)
+        XCTAssertNil(coordinator.identityShieldedWalletAccounts, "stored identities record no wallet accounts")
+
+        // The same verdict for another wallet is a new decision: it moves to that wallet.
+        coordinator.updateIdentityShieldedScope(walletId: walletId, network: "testnet", candidates: [],
+                                                managerInstance: ObjectIdentifier(manager))
+        XCTAssertEqual(fromStored.noIdentityWalletId, walletId)
+    }
+
+    /// History's pass hands the contacts' profiles its rows with the active account the same read paired them with
+    /// (pay-contact-from-profile AC-09): the active identity's account, and none once it is not decided.
+    func testHistorysPassReturnsItsRowsWithTheActiveAccountItRead() throws {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet", candidates: [candidate(2, index: 1, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        let base = IdentityShieldedAccountStore.accountBase
+        let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
+        let context = ModelContext(container)
+        context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: base + 1, entryId: Data(repeating: 1, count: 32),
+            kindTag: ShieldedActivityItem.Kind.sent.rawValue, direction: 1,
+            status: ShieldedActivityItem.Status.pending.rawValue, amount: 1_000_000_000, fee: 114_140_000,
+            hasFee: true, blockHeight: 0, hasBlockHeight: false, createdAtMs: 1_800_000_000_000, identityId: Data(),
+            counterparty: Data(repeating: 0x17, count: 43), memo: Data(), noteCmxs: Data(repeating: 1, count: 32),
+            spentNullifiers: Data()))
+        try context.save()
+
+        let pass = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
+            container: container, walletId: walletId, coordinator: coordinator)
+        XCTAssertEqual(pass.identity, .decided(account: base + 1))
+        XCTAssertEqual(pass.items.map(\.entryId), [Data(repeating: 1, count: 32)])
+
+        store.markUnresolved()
+        let unresolved = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
+            container: container, walletId: walletId, coordinator: coordinator)
+        XCTAssertEqual(unresolved.identity, .syncing)
+        XCTAssertEqual(unresolved.items.map(\.entryId), [Data(repeating: 1, count: 32)])
     }
 
     // AC-13: History reads again at each event that can answer an ownership question it could not answer, and a
