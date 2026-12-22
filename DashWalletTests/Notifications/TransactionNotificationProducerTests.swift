@@ -69,6 +69,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
                 let all = self?.rows ?? []
                 return Array(all.dropFirst(offset).prefix(TransactionNotificationProducer.scanFetchLimit))
             },
+            isCurrentWallet: { _, _ in true },
             appState: appState,
             watchBridge: { [weak self] body in self?.watchBodies.append(body) },
             catchUpBoundary: { [weak self] in self?.catchUpBoundary },
@@ -234,6 +235,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
         rows = [candidate(3, direction: 0)]
         let restarted = TransactionNotificationProducer(
             dispatcher: dispatcher, store: store, rowSource: { [weak self] _, _ in self?.rows ?? [] },
+            isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState,
             watchBridge: { [weak self] in self?.watchBodies.append($0) },
             fiatFormatter: { _ in "" }, now: { Self.referenceNow })
@@ -313,6 +315,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
                 reads += 1
                 return .init(walletId: wallet)
             },
+            isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState, now: { Self.referenceNow })
         let initial = await subject.scanAndNotify()
         XCTAssertFalse(initial)
@@ -322,6 +325,53 @@ final class TransactionNotificationProducerTests: XCTestCase {
         await subject.scanAndNotify()
         XCTAssertEqual(reads, 1)
         XCTAssertTrue(client.addedRequests.isEmpty)
+    }
+
+    func testDeferredReceiptRechecksWalletAfterFormattingAndPermission() async {
+        let wallet = Data(repeating: 1, count: 32)
+        var pending = candidate(9, direction: nil, wallet: wallet)
+        pending.network = .mainnet
+        var receipt = candidate(9, direction: 0, wallet: wallet)
+        receipt.network = .mainnet
+        var recent = [pending]
+        var active = wallet
+        let other = Data(repeating: 2, count: 32)
+        var switchWhileFormatting = true
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { _, _ in recent },
+            deferredRows: { _ in
+                .init(walletId: wallet, network: .mainnet, rows: [receipt.txid: receipt])
+            },
+            isCurrentWallet: { $0 == active && $1 == .mainnet },
+            platformActivitySource: { _, _ in [] }, appState: appState,
+            watchBridge: { [weak self] in self?.watchBodies.append($0) },
+            fiatFormatter: { _ in
+                if switchWhileFormatting { active = other }
+                return ""
+            }, now: { Self.referenceNow })
+
+        let waiting = await subject.scanAndNotify()
+        XCTAssertFalse(waiting)
+        recent = []
+        let formatted = await subject.scanAndNotify()
+        XCTAssertFalse(formatted)
+        XCTAssertTrue(watchBodies.isEmpty)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+
+        active = wallet
+        switchWhileFormatting = false
+        client.onAuthorizationStatus = { active = other }
+        let authorized = await subject.scanAndNotify()
+        XCTAssertFalse(authorized)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertNil(store.events[expectedId(txidByte: 9)])
+
+        active = wallet
+        client.onAuthorizationStatus = nil
+        let delivered = await subject.scanAndNotify()
+        XCTAssertTrue(delivered)
+        XCTAssertEqual(watchBodies.count, 1)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), [expectedId(txidByte: 9)])
     }
 
     func testAccountedReceiptRetriesAfterFailedClaimAndNetworkSwitch() async {
@@ -337,6 +387,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
                 XCTAssertEqual(ids[wallet], Set([receipt.txid]))
                 return lookup
             },
+            isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState,
             watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
 
@@ -385,6 +436,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
                 XCTAssertEqual(byWallet[wallet], Set([row.txid]))
                 return retry
             },
+            isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState,
             watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
         let covered = await subject.scanAndNotify(since: start)
@@ -499,6 +551,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             dispatcher: dispatcher,
             store: store,
             rowSource: { [weak self] _, _ in self?.rows ?? [] },
+            isCurrentWallet: { _, _ in true },
             appState: appState,
             watchBridge: { [weak self] body in self?.watchBodies.append(body) },
             catchUpBoundary: { nil },
@@ -588,6 +641,18 @@ final class TransactionNotificationProducerTests: XCTestCase {
     }
 
     // MARK: Catch-up window
+
+    func testCatchUpRequiresASuccessfulCoreReadEvenWhenThereAreNoRows() async {
+        var page: [ObservedTransaction]?
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { _, _ in page },
+            platformActivitySource: { _, _ in [] }, appState: appState, now: { Self.referenceNow })
+        let unavailable = await subject.scanAndNotify(since: Self.referenceNow)
+        XCTAssertFalse(unavailable)
+        page = []
+        let empty = await subject.scanAndNotify(since: Self.referenceNow)
+        XCTAssertTrue(empty)
+    }
 
     func testCatchUpRetriesOrdinaryReceiptAfterSubmissionFailure() async {
         let boundary = Self.referenceNow.addingTimeInterval(-3600)

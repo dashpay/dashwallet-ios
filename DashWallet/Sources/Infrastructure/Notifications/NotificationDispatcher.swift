@@ -95,7 +95,9 @@ final class NotificationDispatcher {
 
     /// A duplicate is settled. Permission and submission failures leave
     /// the event eligible for a later scan.
-    func postResult(_ notification: AppNotification, suppressedBy marker: String? = nil) async -> PostResult {
+    func postResult(_ notification: AppNotification,
+                    suppressedBy marker: String? = nil,
+                    isCurrent: @escaping () -> Bool = { true }) async -> PostResult {
         let state = await permissions.effectiveState()
         guard state == .on else {
             // Dropped before the dedup mark on purpose: for
@@ -110,6 +112,9 @@ final class NotificationDispatcher {
         // request that carries that count must not interleave with another
         // post's, or the badge lands out of order (see `submissions`).
         return await submissions.run { [store, client] in
+            // Permission resolution and earlier submissions can both outlive
+            // the wallet that supplied this notification.
+            guard isCurrent() else { return .retryable }
             let claimed: Bool
             if let marker {
                 do {
@@ -153,6 +158,10 @@ final class NotificationDispatcher {
             // Deliver immediately: a delayed trigger races the user's return
             // to the foreground.
             let request = UNNotificationRequest(identifier: notification.id, content: content, trigger: nil)
+            guard isCurrent() else {
+                await store.unmark(id: notification.id)
+                return .retryable
+            }
             do {
                 try await client.add(request)
                 DWLogger.log("NotificationDispatcher: posted \(notification.id) (topic \(notification.topic.rawValue))")

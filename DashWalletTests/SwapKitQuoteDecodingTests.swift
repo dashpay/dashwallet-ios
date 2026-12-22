@@ -1183,7 +1183,8 @@ final class BuySwapOrderTests: XCTestCase {
         // Nothing is written when there is nothing to add, and the list does not grow
         // without end.
         XCTAssertNil(remembering.payoutCandidates(adding: ["aa"]))
-        XCTAssertEqual(remembering.payoutCandidates(adding: ["cc", "aa", "bb"]), "aa cc bb")
+        let added = remembering.payoutCandidates(adding: ["cc", "aa", "bb"])
+        XCTAssertEqual(added?.split(separator: " ").map(String.init), ["aa", "cc", "bb"])
         // A transaction another order has by name is not kept as this one's to take.
         let namedHash = String(repeating: "c", count: 64)
         let naming = buyOrder(
@@ -1194,7 +1195,10 @@ final class BuySwapOrderTests: XCTestCase {
             in: [payout(namedHash, secondsAgo: 4 * 3_600 + 60), payout("aa", secondsAgo: 4 * 3_600)])
         XCTAssertEqual(both.datedInTime, ["0xa": ["aa"]])
         var full = order
-        full.payoutCandidates = (0..<SwapOrder.maximumPayoutCandidates).map { "t\($0)" }.joined(separator: " ")
+        let matches = (0..<SwapOrder.maximumPayoutCandidates).map { "t\($0)" }
+        full.payoutCandidates = full.payoutCandidates(adding: matches)
+        XCTAssertEqual(full.inTimePayoutIds, Set(matches))
+        XCTAssertTrue(full.pendingPayoutIds.isEmpty)
         XCTAssertNil(full.payoutCandidates(adding: ["zz"]))
     }
 
@@ -1214,12 +1218,13 @@ final class BuySwapOrderTests: XCTestCase {
         }
         order.payoutCandidates = other + " ?" + hash
         XCTAssertEqual(order.pendingPayoutIds, [hash])
-        XCTAssertEqual(order.payoutCandidates(adding: [hash]), other + " " + hash)
+        let promoted = try XCTUnwrap(order.payoutCandidates(adding: [hash]))
+        XCTAssertEqual(promoted.split(separator: " ").map(String.init), [other, hash])
     }
 
-    func testResolvedAndPendingPayoutsKeepSeparateBoundsAcrossWalletReads() {
+    func testResolvedMatchesKeepTheirOwnLimitAcrossWalletReads() {
         var order = buyOrder(status: .completed, finalisedSecondsAgo: 30)
-        let pending = (0..<SwapOrder.maximumPendingPayoutCandidates).map { "p\($0)" }
+        let pending = (0..<SwapOrder.maximumPayoutCandidates).map { "p\($0)" }
         order.payoutCandidates = order.payoutCandidates(adding: [], pending: pending)
         XCTAssertEqual(order.pendingPayoutIds, Set(pending))
         XCTAssertNil(order.payoutCandidates(adding: [], pending: pending))
@@ -1250,12 +1255,36 @@ final class BuySwapOrderTests: XCTestCase {
         XCTAssertNil(order.payoutCandidates(adding: ["first"]))
     }
 
+    func testLaterArrivalSurvivesEarlierUnclassifiedOutputsAndRestore() {
+        var order = buyOrder(status: .completed, finalisedSecondsAgo: 30)
+        let earlier = (0..<SwapOrder.maximumPayoutCandidates).map { "pending\($0)" }
+        order.payoutCandidates = order.payoutCandidates(adding: [], pending: earlier)
+        order.payoutCandidates = order.payoutCandidates(adding: [], pending: earlier + ["actual"])
+        XCTAssertEqual(order.pendingPayoutIds, Set(earlier + ["actual"]))
+        XCTAssertNil(order.payoutCandidates(adding: [], pending: ["actual"]))
+        let restored = payout("actual", secondsAgo: -10_800)
+        XCTAssertEqual(assignments([order], [restored]), [order.id: "actual"])
+    }
+
+    func testFlattenedArrivalsAbsentFromWalletCannotExcludeANewMatch() {
+        var order = buyOrder(status: .completed, finalisedSecondsAgo: 30)
+        let pending = (1..<SwapOrder.maximumPayoutCandidates).map { "p\($0)" }
+        // The old writer flattened the groups. None of the provisional
+        // hashes are in this snapshot's list of verified matches.
+        order.payoutCandidates = (pending + ["old"]).joined(separator: " ")
+        order.payoutCandidates = order.payoutCandidates(adding: ["old", "new"])
+        XCTAssertEqual(order.pendingPayoutIds, Set(pending))
+        XCTAssertEqual(order.inTimePayoutIds, Set(pending + ["old", "new"]))
+        XCTAssertNil(order.payoutCandidates(adding: ["old", "new"]))
+        XCTAssertEqual(assignments([order], [payout("new", secondsAgo: -10_800)]), [order.id: "new"])
+    }
+
     func testLegacyRewriteCanRecoverProvisionalPriorityFromTheWallet() {
         var order = buyOrder(status: .completed, finalisedSecondsAgo: 30)
         let pending = (1..<SwapOrder.maximumPayoutCandidates).map { "p\($0)" }
         // A previous build appends an accounted receipt using single spaces.
         order.payoutCandidates = (pending + ["old"]).joined(separator: " ")
-        order.payoutCandidates = order.payoutCandidates(adding: ["new"], pending: pending)
+        order.payoutCandidates = order.payoutCandidates(adding: ["old", "new"], pending: pending)
         XCTAssertEqual(order.pendingPayoutIds, Set(pending))
         XCTAssertEqual(order.inTimePayoutIds, Set(pending + ["old", "new"]))
     }

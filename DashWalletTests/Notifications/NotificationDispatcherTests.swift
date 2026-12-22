@@ -66,6 +66,19 @@ final class NotificationDispatcherTests: XCTestCase {
         XCTAssertEqual(client.addedRequests.count, 1)
     }
 
+    func testWalletSwitchAfterClaimRollsBackBeforeSubmission() async {
+        let payment = makeNotification()
+        let result = await dispatcher.postResult(payment, isCurrent: { [store] in
+            store?.events[payment.id] == nil
+        })
+        XCTAssertEqual(result, .retryable)
+        XCTAssertEqual(store.unmarkedIds, [payment.id])
+        XCTAssertNil(store.events[payment.id])
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        let retry = await dispatcher.postResult(payment)
+        XCTAssertEqual(retry, .posted)
+    }
+
     func testPostDroppedWhenUserDisabledNotifications() async {
         preferences.userWantsNotifications = false
 

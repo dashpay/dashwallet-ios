@@ -123,8 +123,8 @@ public final class TransactionObserver {
     // MARK: Shared row scanner
 
     /// Persisted rows decoded to `ObservedTransaction`, newest-first
-    /// (`firstSeen` desc). Empty (logged) when the SDK host has no container
-    /// yet or the network is unsupported. Safe from any thread.
+    /// (`firstSeen` desc). An empty page ends a sweep. A nil page means
+    /// the host or store was unavailable. Safe from any thread.
     ///
     /// The scan itself runs on the CALLER's thread against its own
     /// `ModelContext`, never `mainContext` — a caller on the main thread
@@ -137,8 +137,8 @@ public final class TransactionObserver {
         fetchLimit: Int? = nil,
         fetchOffset: Int = 0,
         firstSeenAtOrAfter: UInt64? = nil
-    ) -> [ObservedTransaction] {
-        guard let resolved = resolveHostHandles() else { return [] }
+    ) -> [ObservedTransaction]? {
+        guard let resolved = resolveHostHandles() else { return nil }
         return scan(
             container: resolved.container,
             walletId: resolved.walletId,
@@ -275,7 +275,7 @@ public final class TransactionObserver {
         fetchLimit: Int?,
         fetchOffset: Int = 0,
         firstSeenAtOrAfter: UInt64?
-    ) -> [ObservedTransaction] {
+    ) -> [ObservedTransaction]? {
         // Own context, so the scan never contends with the main actor.
         let context = ModelContext(container)
         // Scope to the active wallet through the TXO relationship, evaluated
@@ -323,7 +323,7 @@ public final class TransactionObserver {
             return observed
         } catch {
             logger.error("🅾 OBSERVER :: PersistentTransaction fetch failed: \(error)")
-            return []
+            return nil
         }
     }
 
@@ -367,8 +367,10 @@ public final class TransactionObserver {
             .prepend(floor) // immediate initial scan
             .receive(on: RunLoop.main)
             .flatMap { floor -> Publishers.Sequence<[ObservedTransaction], Never> in
-                let rows = Self.fetchObserved(fetchLimit: Self.rescanFetchLimit, firstSeenAtOrAfter: floor)
-                    .filter { !excludingTxids.contains($0.txid) }
+                guard let observed = Self.fetchObserved(
+                    fetchLimit: Self.rescanFetchLimit, firstSeenAtOrAfter: floor
+                ) else { return [ObservedTransaction]().publisher }
+                let rows = observed.filter { !excludingTxids.contains($0.txid) }
                 let matches = session?.matches(newestFirst: rows)
                     ?? rows.filter { tx in filters.contains { $0.matches(tx) } }
                 return matches.publisher
@@ -376,15 +378,20 @@ public final class TransactionObserver {
             .eraseToAnyPublisher()
     }
 
+    static func isCurrentWallet(_ walletId: Data?, network: Network?) -> Bool {
+        guard let host = resolveHostHandles() else { return false }
+        return host.walletId == walletId && host.network == network
+    }
+
     private static func resolveHostHandles() -> HostHandles? {
         let resolve = { @MainActor () -> HostHandles? in
             guard let container = SwiftDashSDKHost.shared.modelContainer,
                   let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
-                logger.info("🅾 OBSERVER :: no model container / active wallet yet — empty scan")
+                logger.info("🅾 OBSERVER :: no model container / active wallet yet (scan unavailable)")
                 return nil
             }
             guard case .success(let network) = SwiftDashSDKWalletRuntime.shared.resolveCurrentNetwork() else {
-                logger.error("🅾 OBSERVER :: unsupported network — empty scan")
+                logger.error("🅾 OBSERVER :: unsupported network (scan unavailable)")
                 return nil
             }
             // The selected network can change before the old container is

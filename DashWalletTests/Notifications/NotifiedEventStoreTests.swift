@@ -235,6 +235,43 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertEqual(finalCount, 2)
     }
 
+    func testUnguardedRetryCountsTheFailedClaimWhileDeletionStillFails() async throws {
+        let db = try Connection(.inMemory)
+        try AddNotifiedEventsTable().migrateDatabase(db)
+        let recovering = NotifiedEventStore(connection: db)
+        _ = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        try db.execute("""
+            CREATE TRIGGER reject_delete BEFORE DELETE ON notified_events
+            BEGIN SELECT RAISE(ABORT, 'delete failed'); END;
+            """)
+        await recovering.unmark(id: "tx.failed")
+        await recovering.markAllSeen()
+        let retried = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        let recorded = try await recovering.contains(id: "tx.failed")
+        let count = await recovering.unseenCount()
+        let duplicate = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        XCTAssertTrue(retried)
+        XCTAssertTrue(recorded)
+        XCTAssertEqual(count, 1)
+        XCTAssertFalse(duplicate)
+
+        // Even the in-place refresh can fail. The fail-open admission then
+        // reuses the outstanding claim and must count exactly once.
+        await recovering.unmark(id: "tx.failed")
+        try db.execute("""
+            CREATE TRIGGER reject_update BEFORE UPDATE ON notified_events
+            BEGIN SELECT RAISE(ABORT, 'update failed'); END;
+            """)
+        let fallback = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        let exists = try await recovering.contains(id: "tx.failed")
+        let afterFallback = await recovering.unseenCount()
+        let repeated = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        XCTAssertTrue(fallback)
+        XCTAssertTrue(exists)
+        XCTAssertEqual(afterFallback, 1)
+        XCTAssertFalse(repeated)
+    }
+
     func testUnmarkOfAbsentIdIsNoOp() async {
         _ = await store.markIfNew(id: "tx.kept", topic: .transactions)
 

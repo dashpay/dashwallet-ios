@@ -148,9 +148,12 @@ actor NotifiedEventStore: NotifiedEventStoring {
             return try claim(id: id, topic: topic, marker: nil)
         } catch {
             logger.error("NotifiedEventStore: markIfNew(\(id, privacy: .public)) failed: \(error)")
-            // Nothing was recorded. Admit the id once per process (see
-            // `admittedWithoutRecord`); a repeat is a duplicate, not a new event.
-            return admittedWithoutRecord.insert(id).inserted
+            // Admit once even if the database is unavailable. If cleanup
+            // failed, the old row now represents this retry and must count
+            // toward its badge. Another failed submission re-arms it in unmark.
+            guard admittedWithoutRecord.insert(id).inserted else { return false }
+            failedRollbacks.remove(id)
+            return true
         }
     }
 
@@ -174,7 +177,19 @@ actor NotifiedEventStore: NotifiedEventStoring {
         var shouldPost = false
         try connection.transaction {
             if failedRollbacks.contains(id) {
-                try connection.run(S.table.filter(S.colId == id).delete())
+                // A failed claim may have been marked seen in the meantime.
+                // Refresh it in place for an unguarded retry, even when the
+                // original DELETE is still failing.
+                let previous = S.table.filter(S.colId == id)
+                if marker == nil, try connection.scalar(previous.count) > 0 {
+                    try connection.run(previous.update(
+                        S.colTopic <- topic.rawValue,
+                        S.colCreatedAt <- epochSeconds(now()),
+                        S.colSeenAt <- nil))
+                    shouldPost = true
+                    return
+                }
+                try connection.run(previous.delete())
             }
             let exists = try connection.scalar(S.table.filter(S.colId == id).count) > 0
             guard !exists else { return }
@@ -204,7 +219,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
         // so the id leaves the fallback set and the caller is told
         // "duplicate". Only a successful write clears it: while the
         // database keeps failing the set stays the sole guard.
-        if shouldPost, admittedWithoutRecord.remove(id) != nil {
+        if admittedWithoutRecord.remove(id) != nil {
             return false
         }
         return shouldPost

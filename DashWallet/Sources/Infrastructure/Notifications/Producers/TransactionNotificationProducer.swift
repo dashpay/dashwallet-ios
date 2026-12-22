@@ -144,11 +144,13 @@ final class TransactionNotificationProducer {
 
     private let pending = PendingAccounting()
     private let deferredRows: ([Data: Set<Data>]) -> TransactionObserver.DeferredLookup?
+    private let isCurrentWallet: (Data?, SwiftDashSDK.Network?) -> Bool
     private let dispatcher: NotificationDispatcher
     private let store: NotifiedEventStoring
     /// Recent rows, given a `firstSeen` floor (epoch seconds) and a row
-    /// offset. Newest first, at most `scanFetchLimit` per call.
-    private let rowSource: (UInt64, Int) -> [ObservedTransaction]
+    /// offset. Newest first, at most `scanFetchLimit` per call. A nil
+    /// result leaves the catch-up boundary in place for a retry.
+    private let rowSource: (UInt64, Int) -> [ObservedTransaction]?
     /// Incoming Platform-address payments, which live in the app's own SQLite
     /// ledger rather than in SwiftData — `rowSource` cannot see them. Same
     /// ordering, cap and offset contract.
@@ -171,8 +173,9 @@ final class TransactionNotificationProducer {
 
     init(dispatcher: NotificationDispatcher,
          store: NotifiedEventStoring,
-         rowSource: @escaping (UInt64, Int) -> [ObservedTransaction] = TransactionNotificationProducer.defaultRowSource,
+         rowSource: @escaping (UInt64, Int) -> [ObservedTransaction]? = TransactionNotificationProducer.defaultRowSource,
          deferredRows: @escaping ([Data: Set<Data>]) -> TransactionObserver.DeferredLookup? = TransactionObserver.fetchDeferred,
+         isCurrentWallet: @escaping (Data?, SwiftDashSDK.Network?) -> Bool = TransactionObserver.isCurrentWallet,
          platformActivitySource: @escaping (Date, Int) -> [PlatformAddressActivityRecord] =
              TransactionNotificationProducer.defaultPlatformActivitySource,
          appState: AppStateProvider = UIApplicationStateProvider(),
@@ -185,6 +188,7 @@ final class TransactionNotificationProducer {
         self.store = store
         self.rowSource = rowSource
         self.deferredRows = deferredRows
+        self.isCurrentWallet = isCurrentWallet
         self.platformActivitySource = platformActivitySource
         self.appState = appState
         self.watchBridge = watchBridge
@@ -309,7 +313,10 @@ final class TransactionNotificationProducer {
         }
 
         while true {
-            let rows = rowSource(floor, offset)
+            guard let rows = rowSource(floor, offset) else {
+                coreCovered = false
+                break
+            }
             let foreground = appState.isApplicationActive
             for row in rows {
                 if let wallet = row.wrapped.snapshotWalletId {
@@ -424,7 +431,8 @@ final class TransactionNotificationProducer {
     /// unconsumed.
     private func consumeShownRows() async {
         let cutoff = Self.catchUpCutoff(now: now(), boundary: catchUpBoundary())
-        for row in rowSource(Self.firstSeenFloor(for: cutoff), 0) {
+        guard let rows = rowSource(Self.firstSeenFloor(for: cutoff), 0) else { return }
+        for row in rows {
             if row.wrapped.isAwaitingAccounting {
                 await rememberForegroundObservation(row, since: cutoff)
                 continue
@@ -548,7 +556,17 @@ final class TransactionNotificationProducer {
 
         let notification = await notification(for: tx, amount: amount)
 
-        mirrorToWatch(notification)
+        // The SDK supplies both values on every persisted row. Formatting,
+        // foreground checks and the dispatcher can each suspend across a switch.
+        let isCurrent = { [isCurrentWallet, wallet = tx.wrapped.snapshotWalletId, network = tx.network] in
+            isCurrentWallet(wallet, network)
+        }
+        let current = SwiftDashSDKWalletSource.onMain {
+            guard isCurrent() else { return false }
+            self.mirrorToWatch(notification)
+            return true
+        }
+        guard current else { return .retryable }
 
         // App-state policy, preserved from the balance-delta notifier: a
         // plain received payment posts only while the app is backgrounded
@@ -565,13 +583,14 @@ final class TransactionNotificationProducer {
             foreground = observed
         }
         if foreground {
+            guard isCurrent() else { return .retryable }
             await store.consume(id: notification.id, topic: notification.topic)
             return .appActive
         }
 
         // The early check consumes a watched receipt even with notifications
         // disabled. Recheck at claim time in case a foreground scan raced us.
-        switch await dispatcher.postResult(notification, suppressedBy: marker) {
+        switch await dispatcher.postResult(notification, suppressedBy: marker, isCurrent: isCurrent) {
         case .posted: return .posted
         case .duplicate: return .duplicate
         case .retryable: return .retryable
@@ -658,7 +677,7 @@ final class TransactionNotificationProducer {
     /// never `mainContext` off-main. A thin pass-through left untested; the
     /// decisions made on the rows it returns are covered through the
     /// injected seam.
-    static func defaultRowSource(firstSeenAtOrAfter floor: UInt64, offset: Int) -> [ObservedTransaction] {
+    static func defaultRowSource(firstSeenAtOrAfter floor: UInt64, offset: Int) -> [ObservedTransaction]? {
         TransactionObserver.fetchObserved(fetchLimit: scanFetchLimit,
                                           fetchOffset: offset,
                                           firstSeenAtOrAfter: floor)

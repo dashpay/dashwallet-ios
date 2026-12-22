@@ -315,19 +315,20 @@ extension SwapOrder {
         isBuy && dashShapedOutHash != nil && (!isLegacyRecord || payoutNamedAt != nil)
     }
 
-    /// Keep the original eight resolved matches and a separately bounded
-    /// reserve for arrivals first observed without wallet accounting.
+    /// Keep the original limit on verified matches. Before accounting,
+    /// direction and amount cannot narrow the owned outputs in the order's
+    /// time window. Remember each distinct arrival until it can be checked.
     static let maximumPayoutCandidates = 8
-    static let maximumPendingPayoutCandidates = 8
 
-    // Two spaces separate the resolved and pending groups. Older builds
+    // Always include the separator, even with no pending ids. Older builds
     // split on spaces and ignore empty fields, so every id remains usable.
-    // A legacy rewrite flattens the groups. The next wallet observation
-    // can identify which of those hashes still await accounting.
+    // If they rewrite the list, all we know is that each id arrived in time.
+    // Require wallet confirmation before it occupies a verified slot again.
     private static let candidateBoundary = "  "
 
     private var candidateGroups: (resolved: [String], pending: [String]) {
         let groups = (payoutCandidates ?? "").components(separatedBy: Self.candidateBoundary)
+        let grouped = groups.count > 1 || groups[0].contains("?")
         var resolved: [String] = []
         var pending: [String] = []
         for (index, group) in groups.enumerated() {
@@ -335,7 +336,7 @@ extension SwapOrder {
                 // Also read provisional ids saved by earlier PV16 builds.
                 if token.hasPrefix("?") {
                     pending.append(String(token.dropFirst()))
-                } else if index == 0 {
+                } else if grouped && index == 0 {
                     resolved.append(String(token))
                 } else {
                     pending.append(String(token))
@@ -362,9 +363,7 @@ extension SwapOrder {
         guard !txIds.isEmpty || !pending.isEmpty else { return nil }
         let groups = candidateGroups
         let resolved = Set(txIds)
-        let provisional = Set(pending).subtracting(resolved)
-        let recovered = groups.pending.isEmpty ? groups.resolved.filter { provisional.contains($0) } : []
-        var kept = groups.resolved.filter { !recovered.contains($0) }
+        var kept = groups.resolved
         // Promote existing arrivals before admitting newly seen matches.
         // A restored row may sort last because its timestamp changed.
         for id in groups.pending.filter({ resolved.contains($0) }) + txIds {
@@ -375,14 +374,11 @@ extension SwapOrder {
         // A full resolved group cannot erase an original arrival. If a
         // backfilled id cannot move up, it stays eligible from the reserve.
         // The matcher always checks direction and amount against the live row.
-        for id in groups.pending + recovered + pending {
-            guard waiting.count < Self.maximumPendingPayoutCandidates else { break }
-            if !kept.contains(id) && !waiting.contains(id) { waiting.append(id) }
+        var seen = Set(kept)
+        for id in groups.pending + pending where seen.insert(id).inserted {
+            waiting.append(id)
         }
-        var encoded = kept.joined(separator: " ")
-        if !waiting.isEmpty {
-            encoded += Self.candidateBoundary + waiting.joined(separator: " ")
-        }
+        let encoded = kept.joined(separator: " ") + Self.candidateBoundary + waiting.joined(separator: " ")
         return encoded == payoutCandidates ? nil : encoded
     }
 
