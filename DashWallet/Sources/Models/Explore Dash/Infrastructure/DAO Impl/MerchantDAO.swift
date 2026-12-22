@@ -248,7 +248,7 @@ class MerchantDAO: PointOfUseDAO {
         queryFilter = queryFilter && Expression<Bool>(literal: "(redeemType IS NULL OR redeemType != 'url')")
 
         // Hide a gift card merchant whose provider rows all name a known provider that is not offered here
-        // (CardsRelay on mainnet, PiggyCards in a restricted region or in a build without it). A merchant with
+        // (CardsRelay on devnet, PiggyCards in a restricted region or in a build without it). A merchant with
         // no provider row, or with a row of unknown text, stays. The ids are app constants, quoted as literals.
         let notOffered = offered.notOfferedExploreIds.sorted()
             .map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }

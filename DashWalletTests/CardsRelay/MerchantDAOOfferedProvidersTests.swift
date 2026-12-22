@@ -142,13 +142,14 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try add("Relay Coffee", "CardsRelay", savings: 400, active: false)
 
         XCTAssertNotNil(try merchants(dao(.testnet), query: "Coffee")["Relay Coffee"])
+        XCTAssertNotNil(try merchants(dao(.mainnet), query: "Coffee")["Relay Coffee"])
         XCTAssertNil(try merchants(dao(.devnet), query: "Coffee")["Relay Coffee"])
     }
 
-    func testMerchantWithNoProviderRowsIsListedOnBothNetworks() throws {
+    func testMerchantWithNoProviderRowsIsListedOnEveryNetwork() throws {
         try addMerchant("no-provider")
 
-        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
+        for network in WalletEnvironment.NetworkKind.allCases {
             let merchant = try XCTUnwrap(try merchants(dao(network))["no-provider"], "\(network)")
             XCTAssertEqual(providerIds(merchant), [], "\(network)")
         }
@@ -158,7 +159,7 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try addMerchant("unknown-provider")
         try add("unknown-provider", "SomeoneElse", savings: 100)
 
-        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
+        for network in WalletEnvironment.NetworkKind.allCases {
             let merchant = try XCTUnwrap(try merchants(dao(network))["unknown-provider"], "\(network)")
             XCTAssertEqual(providerIds(merchant), [], "\(network)")
         }

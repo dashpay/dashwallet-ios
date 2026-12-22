@@ -46,6 +46,15 @@ final class OfferedGiftCardProvidersTests: XCTestCase {
         }
     }
 
+    /// The offered set and the server table are two switches: a network must be in both or in neither.
+    func testCardsRelayIsOfferedExactlyWhereItHasAServer() {
+        for network in WalletEnvironment.NetworkKind.allCases {
+            let offered = OfferedGiftCardProviders(network: network, piggyCardsRestricted: false)
+            XCTAssertEqual(offered.contains(.cardsRelay), CardsRelayConstants.baseURL(for: network) != nil,
+                           "network \(network)")
+        }
+    }
+
     func testRestrictedRegionNeverOffersPiggyCards() {
         for network in WalletEnvironment.NetworkKind.allCases {
             let offered = OfferedGiftCardProviders(network: network, piggyCardsRestricted: true)

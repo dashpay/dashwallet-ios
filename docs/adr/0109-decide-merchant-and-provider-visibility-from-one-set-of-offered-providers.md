@@ -11,7 +11,7 @@ Which gift card providers a wallet user can be offered depends on the build (`PI
 four places: two PiggyCards-only exclusion clauses in `MerchantDAO.merchantQueryFilter`, the three SQL variants of
 `MerchantDAO.enrichedWithGiftCardProviders`, `POIDetailsViewModel.setupProviders` (through
 `GeoRestrictionService.shared`), and the network inside `GiftCardProviderInfo.init`. The list filter knows only the
-pair CTX/PiggyCards (`hasCTX != hasPiggy`). MO-1185 AC-10 needs a PiggyCards + CardsRelay merchant hidden on mainnet
+pair CTX/PiggyCards (`hasCTX != hasPiggy`). MO-1185 AC-10 needs a PiggyCards + CardsRelay merchant hidden where CardsRelay is not offered
 while PiggyCards is restricted, which today's clause (keep any merchant with a row `!= 'PiggyCards'`) cannot express,
 and AC-02 needs a third provider option.
 
@@ -76,8 +76,9 @@ How it is applied:
 ## Consequences
 
 **Positive**
-- The rule «who can be offered» lives in one type; a fourth provider or a mainnet launch of CardsRelay
-  changes one `switch`.
+- The rule «who can be offered» lives in one type; a fourth provider changes one
+  `switch`; the CardsRelay servers are set apart, in `CardsRelayConstants.baseURL(for:)`, and a test keeps the two in
+  step.
 - AC-10's PiggyCards + CardsRelay case falls out of the visibility clause; the list label on devnet stops seeing
   CardsRelay.
 - A simulation over the testnet database without CardsRelay rows found all 14 CTX/PiggyCards filter

@@ -1456,8 +1456,8 @@ final class CardsRelayRepositoryTests: XCTestCase {
     }
 
     /// No active wallet is no session on any network: nothing is asked, nothing is thrown (PR #1649 review).
-    func testCheckSessionWithNoActiveWalletOnMainnetSendsNothingAndPublishesSignedOut() async throws {
-        context.set(CardsRelayCallContext(walletId: nil, network: .mainnet))
+    func testCheckSessionWithNoActiveWalletOnDevnetSendsNothingAndPublishesSignedOut() async throws {
+        context.set(CardsRelayCallContext(walletId: nil, network: .devnet))
         let repository = makeRepository()
         try await repository.checkSession()
         XCTAssertFalse(repository.isUserSignedIn)
