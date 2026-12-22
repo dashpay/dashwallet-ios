@@ -792,31 +792,22 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(reason(outcome), .balanceChanged)
     }
 
-    /// AC-15: a pending tip is split by a second review made after the refusal.
-    func testAPendingTipIsSplitByASecondReview() async throws {
-        reader.answer = .payable(review)
-        let executor = makeExecutor()
-        let prepared = try await executor.prepare(
-            route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
-            sweepCredits: nil, destinationOwner: .unknownToSite)
-        payments.outcome = .failed(.shieldedTipPending("x", payment: Self.notSent))
-        let rows: [(ContactRecipientAnswer, NotSentReason)] = [
-            (.payable(review), .anotherPaymentSending),
-            (.payable(ShieldedTipReview(recipient: review.recipient, change: .unchanged, unresolved: true)),
-             .earlierPaymentMayArrive),
-            (.couldNotBeChecked, .earlierPaymentMayArrive)
-        ]
-        _ = prepared
-        for (answer, expected) in rows {
+    /// AC-15: a pending tip is never offered Retry, and no second read of the recipient decides it: the earlier
+    /// payment may be this same one. Only the app's own busy door is another payment being sent, with Retry.
+    func testAPendingTipMayStillArriveWithNoSecondRead() async throws {
+        for answer in [ContactRecipientAnswer.payable(review), .couldNotBeChecked] {
             reader.answer = .payable(review)
-            let next = try await makeExecutor().prepare(
-                route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
-                sweepCredits: nil, destinationOwner: .unknownToSite)
+            let prepared = try await prepare()
+            let readsAtContinue = reader.calls.count
             reader.answer = answer
-            let outcome = await executor.send(next)
-            XCTAssertEqual(reason(outcome), expected, "\(answer)")
+            payments.outcome = .failed(.shieldedTipPending("x", payment: Self.notSent))
+            let outcome = await makeExecutor().send(prepared)
+            XCTAssertEqual(reason(outcome), .earlierPaymentMayArrive, "\(answer)")
+            XCTAssertEqual(reader.calls.count, readsAtContinue, "no read after the refusal")
         }
-        XCTAssertEqual(reader.calls.count, 1 + rows.count * 2, "one read at Continue, one after each refusal")
+        reader.answer = .payable(review)
+        let busy = try await sendPrepared(.busy)
+        XCTAssertEqual(reason(busy), .anotherPaymentSending)
     }
 }
 #endif

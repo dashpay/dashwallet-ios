@@ -1715,9 +1715,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     // MARK: - Contact payment
 
     /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the Continue's
-    /// authentication. The scope is checked to be unchanged first, then the contact to be still established. A
-    /// pending tip is split by a second read made now, not by the read of Continue: an earlier payment may have
-    /// become unresolved since (OD-37). Whom it pays is written before it is handed over (AC-18).
+    /// authentication. The scope is checked to be unchanged first, then the contact to be still established. Whom it
+    /// pays is written before it is handed over (AC-18).
     private func runContactPayment(
         _ prepared: PreparedExternalSend, to destination: Destination
     ) async -> SendDecision {
@@ -1752,7 +1751,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .refused(let refusal):
             return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld \(refusal)")
         case .failed(let error):
-            return await contactPaymentDecision(error, review: review)
+            return contactPaymentDecision(error)
         }
     }
 
@@ -1772,9 +1771,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         DWLogger.log("CONTACT-PAYMENT record written")
     }
 
-    private func contactPaymentDecision(
-        _ error: PlatformWalletError, review: ContactPaymentReview
-    ) async -> SendDecision {
+    private func contactPaymentDecision(_ error: PlatformWalletError) -> SendDecision {
         let cause = AppLogMessage.errorSummary(error)
         switch ContactPaymentOutcome.outcome(ofTipError: error) {
         case .sent: return SendDecision(.sent)
@@ -1782,16 +1779,6 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         // Nothing was reserved or sent: the payer reviews a new plan on Send.
         case .backToSend: return SendDecision(.notSent(.balanceChanged), cause: cause)
         case .notSent(let reason): return SendDecision(.notSent(reason), cause: cause)
-        case .needsSecondReview:
-            let answer = await recipients.read(username: review.username, contactIdentityId: review.contactIdentityId)
-            let reason: NotSentReason
-            switch answer {
-            case .payable(let second) where !second.unresolved: reason = .anotherPaymentSending
-            case .payable, .usernameMoved, .notPublished, .nameGone, .couldNotBeChecked:
-                reason = .earlierPaymentMayArrive
-            }
-            DWLogger.log("Contact payment second review after a pending tip: \(reason.category)")
-            return SendDecision(.notSent(reason), cause: cause)
         }
     }
 
