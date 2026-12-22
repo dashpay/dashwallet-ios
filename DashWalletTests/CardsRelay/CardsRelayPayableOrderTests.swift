@@ -27,9 +27,10 @@ final class CardsRelayPayableOrderTests: XCTestCase {
     private let refundAddress = "yRefundFixture"
 
     private func order(status: String = "unpaid", amount: String = "1.2345", currency: String = "DASH",
-                       uri: String?? = nil, refund: String?? = nil) throws -> CardsRelayOrder {
+                       uri: String?? = nil, refund: String?? = nil,
+                       id: String = "0b8f4a52-0000-4000-8000-000000000001") throws -> CardsRelayOrder {
         var object: [String: Any] = [
-            "id": "0b8f4a52-0000-4000-8000-000000000001", "status": status, "paymentCryptoAmount": amount,
+            "id": id, "status": status, "paymentCryptoAmount": amount,
             "paymentCryptoCurrency": currency, "paymentFiatAmount": "47.50", "paymentFiatCurrency": "USD",
             "rate": "38.4615", "percentDiscount": "5.0", "expiresAt": "2026-11-18T15:30:00Z",
         ]
@@ -119,6 +120,20 @@ final class CardsRelayPayableOrderTests: XCTestCase {
     func testALinkAmountThatCannotBeReadIsNotTakenAsMissing() throws {
         for query in ["?amount=abc", "?amount=", "?amount=-1", "&amount=abc", "?req-amount=x"] {
             assertRefused(try order(uri: "dash:\(paymentAddress)\(query)"), .twoAmounts)
+        }
+    }
+
+    func testALinkThatNamesItsAmountMoreThanOnceOrAnotherWayIsRefused() throws {
+        for query in ["?amount=1.2345&amount=1.2345", "?amount=2&amount=1.2345", "?amount=1.2345&req-amount=1.2345",
+                      "?amount=1.2345&%61mount=9", "?Amount=9", "?amount", "?amount=1.23450000000001e0",
+                      "?amount=%201.2345"] {
+            assertRefused(try order(uri: "dash:\(paymentAddress)\(query)"), .twoAmounts)
+        }
+    }
+
+    func testAnIdThatCannotBeReadBackIsRefused() throws {
+        for id in ["", "a/b", "a b", String(repeating: "a", count: 129)] {
+            assertRefused(try order(id: id), .unusableId)
         }
     }
 

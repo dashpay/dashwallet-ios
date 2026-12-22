@@ -239,6 +239,18 @@ final class CardsRelayOrderReconcilerTests: XCTestCase {
         XCTAssertEqual(world.steps, [], "nothing was linked")
     }
 
+    func testARepairFillsAnUnknownCategory() async throws {
+        try await store.save(.fixture(txId: txId, paidAt: saved))
+        try saveCard()
+        var metadata = TransactionMetadata(txHash: txId, taxCategory: .unknown)
+        metadata.service = "cardsrelay"
+        metadata.customIconId = Data([0x01])
+        TransactionMetadataDAOImpl(connection: { [db] in db! }).create(dto: metadata)
+        await reconciler.run(.launch)
+        XCTAssertEqual(try db.pluck(TransactionMetadata.table)?[TransactionMetadata.txCategoryColumn],
+                       TxMetadataTaxCategory.expense.rawValue)
+    }
+
     func testARepairKeepsTheCategoryTheWalletUserChose() async throws {
         try await store.save(.fixture(txId: txId, paidAt: saved))
         try saveCard()

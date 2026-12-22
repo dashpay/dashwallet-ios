@@ -564,13 +564,15 @@ extension POIDetailsViewController {
     private func showDashSpendPayScreen(provider: GiftCardProvider, justAuthenticated: Bool = false) {
         performAfterDismissingDetailsSheetIfNeeded { [weak self] in
             guard let self = self else { return }
+            // Held by the screen, not read through `self`: these details can be gone when the purchase ends.
+            let showPurchased = self.onGiftCardPurchased
 
             let hostingController = UIHostingController(
                 rootView: DashSpendPayScreen(
                     merchant: self.pointOfUse, provider: provider, justAuthenticated: justAuthenticated,
                     onSessionEnded: { [weak self] in self?.requestDialog(.purchaseSessionEnded) },
                     // Navigate back to home and show gift card details
-                    onPurchaseSuccess: { [weak self] txId in self?.onGiftCardPurchased?(txId) })
+                    onPurchaseSuccess: { txId in showPurchased?(txId) })
             )
 
             self.navigationController?.pushViewController(hostingController, animated: true)

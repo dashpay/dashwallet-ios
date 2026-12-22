@@ -422,9 +422,13 @@ final class WalletSendService: NSObject {
         })
     }
 
-    /// A caller's own check between the PIN and the broadcast, given the wire-order txid of the transaction about to
-    /// be broadcast. A throw ends the send with that error and nothing is broadcast.
-    typealias LastSendCheck = (_ txidWire: Data) async throws -> Void
+    /// A caller's own checks around the PIN prompt. A throw ends the send with that error and nothing is broadcast.
+    struct LastSendCheck {
+        /// Runs once the transaction is built, right before the PIN is asked: a throw ends the send with no prompt.
+        var beforePrompt: @MainActor () throws -> Void = {}
+        /// Runs between the PIN and the broadcast, given the wire-order txid of the transaction about to be sent.
+        var beforeBroadcast: (_ txidWire: Data) async throws -> Void
+    }
 
     /// Asks for the PIN, runs `lastCheck` and broadcasts `prepared` once.
     ///
@@ -433,9 +437,10 @@ final class WalletSendService: NSObject {
     /// of the broadcast as `broadcastCarryingUnknownOutcome` does.
     static func finish(_ prepared: PreparedStandardSend, lastCheck: LastSendCheck?,
                        authorize: () async throws -> Void) async throws -> Data {
+        try await MainActor.run { try lastCheck?.beforePrompt() }
         try await authorize()
         guard let lastCheck else { return try broadcastCarryingUnknownOutcome(prepared) }
-        try await lastCheck(prepared.txidWire)
+        try await lastCheck.beforeBroadcast(prepared.txidWire)
         do {
             return try broadcastCarryingUnknownOutcome(prepared)
         } catch let unknown as BroadcastOutcomeUnknown {

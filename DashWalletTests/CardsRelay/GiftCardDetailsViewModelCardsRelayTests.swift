@@ -40,7 +40,11 @@ final class GiftCardDetailsViewModelCardsRelayTests: XCTestCase {
                                        number: number, note: note, provider: provider))
         let details = CountingDetails(txId: txId, shouldLoadTransaction: false, giftCardsDAO: dao)
         details.startObserving()
-        for _ in 0 ..< 200 where details.uiState.merchantName.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        // A CardsRelay row asks nobody; any other is waited for until it asked, however long the poll takes.
+        let asks = provider != "CardsRelay"
+        for _ in 0 ..< 400 where details.uiState.merchantName.isEmpty || (asks && details.asked.isEmpty) {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
         try await Task.sleep(nanoseconds: 50_000_000)
         details.stopObserving()
         return details

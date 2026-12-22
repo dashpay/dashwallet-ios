@@ -37,7 +37,9 @@ loaded successfully (AC-10), and the balance check counts the price, not the fac
   screen says that the details could not be loaded.
 - **Re-reads:** the details are read again on every appearance (opened, back from the background, back from the
   Confirm sheet) and when the network returns after a failure. Pay is off while a read is in flight, except for that same repeat after a failed read. A denomination
-  that went sold out or unlisted meanwhile is removed and the amount returns to $0.
+  that went sold out or unlisted meanwhile is removed and the amount returns to $0. A Confirm tapped while the details are
+  loading reads once more itself and places no new order unless that read succeeds; an unknown order may still be repeated. A kept form does not show a read as
+  loading: it repeats its unknown order without waiting.
 - **Confirm:** the existing Confirm sheet shows the card value, price, savings and Dash amount exactly as the screen
   did. Its Confirm places the order and pays it: [cardsrelay-purchase](../cardsrelay-purchase/README.md)
   (MO-1189).

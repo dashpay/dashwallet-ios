@@ -42,19 +42,26 @@ private final class SignedInSession: CTXGiftCardOrdering, PiggyCardsGiftCardOrde
     }
 }
 
+/// Answers on the main actor: once `answered` equals `reads`, the view model has applied what it was answered.
+@MainActor
 private final class CountingCatalogue: CardsRelayCatalogueReading {
     var merchant: CardsRelayMerchant
     private(set) var reads = 0
+    private(set) var answered = 0
     /// Thrown by every read from now on.
     var failure: CardsRelayError?
     /// Holds the answer of every read back until it is set to `false`.
     var isHeld = false
+    /// Holds back only the reads up to this number.
+    var heldThrough = 0
 
     init(_ merchant: CardsRelayMerchant) { self.merchant = merchant }
 
     func merchant(id: String) async throws -> CardsRelayMerchant {
         reads += 1
-        while isHeld { try? await Task.sleep(nanoseconds: 1_000_000) }
+        let number = reads
+        while isHeld || number <= heldThrough { try? await Task.sleep(nanoseconds: 1_000_000) }
+        answered += 1
         if let failure { throw failure }
         return merchant
     }
@@ -92,6 +99,8 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
         session = SignedInSession()
         openedURLs = []
         opensDrafts = true
+        // Registered after the skip: a skipped test leaves the host's wallet state as it is.
+        addTeardownBlock { @MainActor [walletState] in walletState.clearAllState() }
         walletState.clearAllState()
         walletState.applyBalanceOnMainActor(WalletBalance(confirmed: 1_000_000_000_000))
     }
@@ -99,7 +108,6 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
     override func tearDown() async throws {
         created.forEach { $0.unsubscribeFromAll() }
         created = []
-        walletState.clearAllState()
         try await super.tearDown()
     }
 
@@ -399,7 +407,7 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
             let shown = try XCTUnwrap(dialog(ended))
             let before = catalogue.reads
             viewModel.purchaseDialogDidClose(shown)
-            try await Task.sleep(nanoseconds: 50_000_000)
+            await readsSettle()
             XCTAssertEqual(catalogue.reads, before + (rereads ? 1 : 0), "\(error)")
         }
     }
@@ -429,7 +437,12 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
             }
     }
 
-    private func readsSettle() async { try? await Task.sleep(nanoseconds: 80_000_000) }
+    /// Waits until every read that was started has been applied, or, while answers are held, until they are under
+    /// way. The first pause lets a read that is only scheduled start.
+    private func readsSettle() async {
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        await waitUntil { catalogue.isHeld || catalogue.answered == catalogue.reads }
+    }
 
     /// CardsRelay is down: neither the order nor the merchant is answered. The same attempt can still be repeated.
     func testAnUnknownOrderCanBeRepeatedWhenTheMerchantCannotBeReadAgain() async throws {
@@ -631,15 +644,28 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
         assertKept(viewModel)
     }
 
-    func testConfirmOrdersWhileAReadThatFollowsAnAnswerIsUnderWay() async throws {
-        let world = try makeWorld()
-        let viewModel = await viewModel(world)
-        let snapshot = try confirm(viewModel)
-        catalogue.isHeld = true
-        await comeToTheFront()
-        _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
-        catalogue.isHeld = false
-        XCTAssertEqual(world.orders.sent.count, 1)
+    /// Confirm waits for the merchant when a read is under way, and orders only if that succeeds.
+    func testConfirmDuringAReadWaitsForItsOutcome() async throws {
+        for readFails in [false, true] {
+            let world = try makeWorld()
+            let viewModel = await viewModel(world)
+            let snapshot = try confirm(viewModel)
+            catalogue.isHeld = true
+            await comeToTheFront()
+            let purchase = Task { try await viewModel.purchaseGiftCardAndPay(snapshot) }
+            await waitUntil { viewModel.isProcessingPayment }
+            await readsSettle()
+            XCTAssertEqual(world.orders.sent.count, 0, "nothing is ordered before the merchant answered")
+            // Another trigger while Confirm waits does not take the read's place.
+            let reads = catalogue.reads
+            await comeToTheFront()
+            XCTAssertEqual(catalogue.reads, reads)
+            if readFails { catalogue.failure = .connectionFailed }
+            catalogue.isHeld = false
+            let outcome = await purchase.result
+            XCTAssertEqual(world.orders.sent.count, readFails ? 0 : 1)
+            XCTAssertEqual((try? outcome.get()) != nil, !readFails)
+        }
     }
 
     func testNoMerchantIsReadWhileThePINIsOpen() async throws {
@@ -977,25 +1003,28 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
     }
 
     /// A read was under way when Confirm was tapped: neither its failure nor its answer changes the form at the PIN.
+    /// A read from before Confirm is still under way: Confirm makes its own, and the old answer lands nowhere.
     func testNoAnswerOfTheMerchantLandsWhileThePINIsOpen() async throws {
         for failure in [CardsRelayError.connectionFailed, nil] {
             let world = try makeWorld()
             let viewModel = await viewModel(world)
             let snapshot = try confirm(viewModel)
             let before = catalogue.reads
-            catalogue.isHeld = true
+            catalogue.heldThrough = before + 1
             NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
             await waitUntil { catalogue.reads == before + 1 }
-            catalogue.failure = failure
-            catalogue.merchant = fixedCard(["10"])
             var atPIN: (notice: CardsRelayNotice?, denominations: [Int])?
-            world.orders.whilePlacing = { [unowned self] in catalogue.isHeld = false }
+            world.orders.whilePlacing = { [unowned self] in
+                catalogue.failure = failure
+                catalogue.merchant = fixedCard(["10"])
+                catalogue.heldThrough = 0
+            }
             world.orders.answerDelay = 50_000_000
             world.whilePINIsOpen = { atPIN = (viewModel.cardsRelayNotice, viewModel.denominations) }
             _ = try await viewModel.purchaseGiftCardAndPay(snapshot)
             XCTAssertNil(try XCTUnwrap(atPIN).notice)
             XCTAssertEqual(atPIN?.denominations, [10, 25, 50])
-            await waitUntil { catalogue.reads == before + 2 }
+            XCTAssertEqual(catalogue.reads, before + 2, "the old read, and the one made before the order")
         }
     }
 

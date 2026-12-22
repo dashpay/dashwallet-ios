@@ -56,6 +56,22 @@ final class CardsRelayPurchaseRepeatTests: XCTestCase {
 
     // MARK: - Repeating
 
+    func testTheSameValueSpelledOtherwiseRepeatsTheOrder() async throws {
+        for range in [false, true] {
+            let world = try World()
+            world.orders.answers = [.failure(unknown)]
+            let purchase = world.makePurchase()
+            await world.buy(purchase, world.card(range: range))
+            XCTAssertTrue(purchase.repeatsUnknownOrder(world.card("25.00", range: range)))
+            XCTAssertFalse(purchase.repeatsUnknownOrder(world.card("25.01", range: range)))
+            XCTAssertFalse(purchase.repeatsUnknownOrder(world.card(range: !range)))
+            world.orders.answers = [.success(try World.order())]
+            await world.buy(purchase, world.card("25.00", range: range))
+            XCTAssertEqual(world.orders.sent.map(\.request.attemptKey), ["key-1", "key-1"])
+            XCTAssertEqual(world.orders.sent[0], world.orders.sent[1], "the first request, as it was spelled")
+        }
+    }
+
     func testEveryCauseOfAnUnknownOrderIsRepeatedUnderTheSameKeyAndAddress() async throws {
         let causes: [CardsRelayError] = [
             .connectionFailed, .serviceUnavailable, .unexpectedResponse(httpStatus: 200), .stillProcessing,

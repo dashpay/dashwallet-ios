@@ -72,6 +72,32 @@ final class CardsRelayPurchasePaymentTests: XCTestCase {
                                                   .paid(order: "order-1", txId: firstTxId)])
     }
 
+    /// The screen can close while the transaction is built: the prompt is not shown then.
+    func testAScreenClosedBeforeThePromptAsksNoPINAndSendsNothing() async throws {
+        let world = try World()
+        // The expiry is read last before the payment; the screen closes after that reading.
+        world.whenLogged = { if case .pinAsked = $0 { world.isScreenGone = true } }
+        let result = await world.buy(world.makePurchase())
+        XCTAssertEqual(result, .cancelled)
+        XCTAssertEqual(world.debitsAsked, [])
+        XCTAssertEqual(world.broadcasts.count, 0)
+    }
+
+    /// The wallet can be removed while its payment is finishing.
+    func testAPaymentThatEndsAfterItsOrderWasDeletedLeavesNoRows() async throws {
+        let world = try World()
+        let purchase = world.makePurchase(record: { [db = world.db] purchase in
+            // The wallet goes first: what is written after it is what the purchase has to delete itself.
+            try? await world.store.deleteOrders(ofWallet: World.wallet)
+            try? db.run(GiftCard.table.insert(GiftCard.txId <- purchase.txidWire,
+                                              GiftCard.merchantName <- purchase.merchantName,
+                                              GiftCard.price <- "25"))
+            return true
+        })
+        await world.buy(purchase)
+        XCTAssertEqual(try world.db.scalar(GiftCard.table.count), 0)
+    }
+
     func testAnUnknownOutcomeIsKeptAsPaid() async throws {
         for broadcast in [World.Broadcast.unknown, .throwsUnclassified] {
             let world = try World()

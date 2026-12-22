@@ -68,7 +68,7 @@ final class WalletSendServiceLastCheckTests: XCTestCase {
 
     private var passingCheck: WalletSendService.LastSendCheck {
         let steps = steps
-        return { _ in steps.names.append("check") }
+        return .init(beforeBroadcast: { _ in steps.names.append("check") })
     }
 
     private func failure(_ block: () async throws -> Data) async -> Error? {
@@ -87,11 +87,13 @@ final class WalletSendServiceLastCheckTests: XCTestCase {
         let send = prepared { [txid] in .accepted(txid: txid) }
         var checked: [Data] = []
         let steps = steps
-        let returned = try await finish(send) { txidWire in
+        let returned = try await finish(send, lastCheck: .init(beforePrompt: {
+            steps.names.append("beforePrompt")
+        }, beforeBroadcast: { txidWire in
             steps.names.append("check")
             checked.append(txidWire)
-        }
-        XCTAssertEqual(steps.names, ["pin", "check", "broadcast"])
+        }))
+        XCTAssertEqual(steps.names, ["beforePrompt", "pin", "check", "broadcast"])
         XCTAssertEqual(checked, [send.txidWire])
         XCTAssertEqual(returned, send.txidWire)
     }
@@ -104,9 +106,18 @@ final class WalletSendServiceLastCheckTests: XCTestCase {
         XCTAssertTrue(WalletSendService.isAuthenticationCancelledError((error ?? Refused()) as NSError))
     }
 
+    func testARefusalBeforeThePromptAsksNoPINAndBroadcastsNothing() async {
+        let send = prepared { [txid] in .accepted(txid: txid) }
+        let check = WalletSendService.LastSendCheck(beforePrompt: { throw Refused() }, beforeBroadcast: { _ in })
+        let error = await failure { try await finish(send, lastCheck: check) }
+        XCTAssertTrue(error is Refused)
+        XCTAssertEqual(steps.names, [])
+    }
+
     func testARefusingCheckIsThrownAsItIsAndNothingIsBroadcast() async {
         let send = prepared { [txid] in .accepted(txid: txid) }
-        let error = await failure { try await finish(send) { _ in throw Refused() } }
+        let refusing = WalletSendService.LastSendCheck(beforeBroadcast: { _ in throw Refused() })
+        let error = await failure { try await finish(send, lastCheck: refusing) }
         XCTAssertTrue(error is Refused)
         XCTAssertEqual(steps.broadcasts, 0)
     }

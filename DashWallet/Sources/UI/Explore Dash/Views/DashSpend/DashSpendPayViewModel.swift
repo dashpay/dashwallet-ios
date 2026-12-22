@@ -1073,14 +1073,19 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return txidWire
     }
 
-    /// Whether the merchant answered the last read, or answers one under way that follows such an answer: a read from
-    /// `.kept` or `.failed` never has a previous offer in `.loading`.
+    /// Whether the last read of the merchant succeeded; one still under way has not.
     private var hasReadDetails: Bool {
         switch cardsRelayLoadState {
         case .loaded?: return true
-        case .loading(let previous)?: return previous != nil
-        case .kept?, .failed?, nil: return false
+        case .loading?, .kept?, .failed?, nil: return false
         }
+    }
+
+    /// A read under way when Confirm is tapped may still fail, and nothing is ordered over details not read: it is
+    /// made again here, ahead of the order, since a purchase otherwise puts every read off.
+    private func finishReadBeforeOrder() async {
+        guard case .loading? = cardsRelayLoadState else { return }
+        await loadCardsRelayOffer(beforeOrder: true)
     }
 
     /// Draws the form again when the unknown order can no longer be repeated: Pay goes off with nothing else changing.
@@ -1102,6 +1107,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         _ snapshot: GiftCardPurchaseSnapshot
     ) async throws -> Data {
         guard let card = snapshot.cardsRelayCard else { throw DashSpendError.merchantUnavailable }
+        await finishReadBeforeOrder()
         let result = await cardsRelayPurchase.buy(card, approval: snapshot.approval, onlyRepeats: !hasReadDetails,
                                                   isScreenGone: { self.isScreenGone }, askPrice: { quoted in
             do {
@@ -1380,8 +1386,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// Nothing is read and no answer lands while a purchase runs: the read is made when it is over. A failed read
     /// leaves the offer and the choice on screen (`.kept`) while `keepsForm` is set or an order is unknown; `.kept`
     /// stays, with its reason, until a read succeeds. An offer that shows a notice has no form to leave: `.failed`.
-    private func loadCardsRelayOffer() async {
-        guard !isScreenGone, !waitsForPurchase() else { return }
+    ///
+    /// `beforeOrder` marks the one read a purchase makes itself, ahead of ordering: it alone runs and lands while a
+    /// purchase runs, so no other trigger can supersede it.
+    private func loadCardsRelayOffer(beforeOrder: Bool = false) async {
+        guard !isScreenGone, beforeOrder || !waitsForPurchase() else { return }
         cardsRelayGeneration += 1
         let generation = cardsRelayGeneration
         guard let cardId = sourceId, CardsRelayAPI.isResourceId(cardId) else {
@@ -1395,10 +1404,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         refreshCardsRelaySavings()
         do {
             let merchant = try await dependencies.cardsRelayCatalogue.merchant(id: cardId)
-            guard generation == cardsRelayGeneration, !isScreenGone, !waitsForPurchase() else { return }
+            guard generation == cardsRelayGeneration, !isScreenGone, beforeOrder || !waitsForPurchase() else { return }
             applyCardsRelayOffer(CardsRelayOffer(merchant: merchant), cardId: cardId)
         } catch {
-            guard generation == cardsRelayGeneration, !isScreenGone, !waitsForPurchase() else { return }
+            guard generation == cardsRelayGeneration, !isScreenGone, beforeOrder || !waitsForPurchase() else { return }
             let kind = (error as? CardsRelayError)?.kind ?? .temporary
             if keepsForm || cardsRelayPurchase.hasUnknownOrder, let kept = lastCardsRelayOffer,
                CardsRelayNotice(outcome: kept.outcome) == nil {

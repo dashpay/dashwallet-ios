@@ -220,6 +220,12 @@ private struct DenominationCard: View {
     )
 }
 
+#Preview("Locked while paying") {
+    DashSpendMultiplePanelPreview(
+        denominations: [10, 25, 50, 100], inventoryLimits: [50: 0], totalCap: 1, initial: [25: 1], isListLocked: true
+    )
+}
+
 #Preview("CTX, no cap") {
     DashSpendMultiplePanelPreview(denominations: [5, 10, 25], inventoryLimits: [:], initial: [10: 2])
 }
@@ -228,17 +234,20 @@ private struct DashSpendMultiplePanelPreview: View {
     let denominations: [Decimal]
     let inventoryLimits: [Decimal: Int]
     var totalCap: Int?
+    var isListLocked = false
     @State private var quantities: [Decimal: Int]
 
     init(
         denominations: [Decimal],
         inventoryLimits: [Decimal: Int],
         totalCap: Int? = nil,
-        initial: [Decimal: Int] = [:]
+        initial: [Decimal: Int] = [:],
+        isListLocked: Bool = false
     ) {
         self.denominations = denominations
         self.inventoryLimits = inventoryLimits
         self.totalCap = totalCap
+        self.isListLocked = isListLocked
         _quantities = State(initialValue: initial)
     }
 
@@ -256,6 +265,7 @@ private struct DashSpendMultiplePanelPreview: View {
                 costMessage: "You are buying a $25 gift card for $23.75 (5% discount)",
                 inventoryLimits: inventoryLimits,
                 totalCap: totalCap,
+                isListLocked: isListLocked,
                 onContinue: {},
                 onReset: { quantities.removeAll() }
             )

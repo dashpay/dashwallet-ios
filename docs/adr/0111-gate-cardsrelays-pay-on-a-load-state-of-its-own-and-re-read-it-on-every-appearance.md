@@ -53,6 +53,9 @@ holds after Cancel too, where cardsrelay-amount showed the notice alone (owner, 
 fails after it is an ordinary failed read. The owner closed spec §8's first question: re-read on every appearance and on network return only; a denomination
 sold out while the screen stays open is refused by CardsRelay when MO-1189 creates the order.
 
+One read is not a re-read of the screen: a Confirm tapped while the state is `loading` makes one itself, inside the
+purchase, and places a new order only when it succeeds; an unknown order may still be repeated. It is the only read that runs while a purchase runs.
+
 ## Consequences
 
 **Positive**

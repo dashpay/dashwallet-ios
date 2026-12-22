@@ -53,6 +53,14 @@ private final class WaitRecorder: @unchecked Sendable {
     }
 }
 
+private final class SwitchingCallContext: CardsRelayCallContextSource, @unchecked Sendable {
+    var value: CardsRelayCallContext
+
+    init(_ value: CardsRelayCallContext) { self.value = value }
+
+    func current() -> CardsRelayCallContext { value }
+}
+
 /// `placeOrder(_:expecting:)` through the stubbed transport: the request as sent, one body and one key for every send
 /// of an attempt, the waits of `REQUEST_IN_PROGRESS`, and the order refusals of the contract's error table.
 final class CardsRelayAPIPlaceOrderTests: XCTestCase {
@@ -564,6 +572,38 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
     }
 
     // MARK: - T35 a pass stays on the sign-in the call first sent (AC-25)
+
+    /// CardsRelay is processing the attempt: whatever the renewal then fails with, the order may exist.
+    func testARefusedRenewalAfterAStillProcessingAnswerLeavesTheOrderThatMayExist() async throws {
+        try await signIn()
+        stub([answer(409, Fixtures.errorRequestInProgress), answer(401, Fixtures.errorAuthInvalid)])
+        CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 400,
+                                       body: #"{"code": "VALIDATION_ERROR", "message": "no"}"#)
+
+        do {
+            _ = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
+            XCTFail("the order call succeeded")
+        } catch {
+            guard case .orderMayExist = error as? CardsRelayError else { return XCTFail("read as \(error)") }
+        }
+    }
+
+    func testASwitchDuringTheInProgressWaitSendsNothingMore() async throws {
+        try await signIn()
+        stub([answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
+        let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
+        let context = SwitchingCallContext(CardsRelayCallContext(walletId: wallet, network: .testnet))
+        let api = CardsRelayAPI(callContext: context,
+                                coordinators: CardsRelaySessionCoordinators(store: store, transport: transport),
+                                transport: transport, log: { _ in },
+                                sleep: { _ in context.value = CardsRelayCallContext(walletId: nil, network: .testnet) })
+
+        await assertThrows(.orderMayExist(after: .noSession)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
+
+        XCTAssertEqual(sends.count, 1)
+    }
 
     func testSignInAgainDuringTheInProgressWaitSendsNothingMoreAndIsAuthInvalidWithTheOrderMayExist() async throws {
         try await signIn()

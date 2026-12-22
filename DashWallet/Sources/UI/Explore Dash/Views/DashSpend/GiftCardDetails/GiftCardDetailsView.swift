@@ -76,6 +76,7 @@ struct GiftCardDetailsView: View {
             merchantHeaderSection
             giftCardInfoSection
             transactionDetailsSection
+                .disabled(viewModel.uiState.isOnItsWay && viewModel.uiState.transaction == nil)
             if !viewModel.uiState.isOnItsWay {
                 howToUseSection
             }
