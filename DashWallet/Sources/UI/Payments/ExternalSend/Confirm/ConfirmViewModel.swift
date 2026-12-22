@@ -33,8 +33,8 @@ final class ConfirmViewModel: ObservableObject {
     /// Why the sheet closes back onto Send, which keeps everything the holder entered.
     enum BackToSend: Equatable {
         case cancelled
-        /// Authentication was cancelled or failed: nothing was prepared, or, for a contact payment's check on the Confirm
-        /// tap, nothing was sent and its plan was dropped (AC-11).
+        /// Authentication was cancelled or failed: nothing was prepared, or, for a contact payment's check on the
+        /// Confirm tap, nothing was sent and its plan was dropped (AC-11).
         case authenticationNotCompleted
         /// The binding fee no longer fits the balance: Send recomputes Max.
         case balanceNotEnough

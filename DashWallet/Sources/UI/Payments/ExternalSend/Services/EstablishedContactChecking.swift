@@ -59,6 +59,8 @@ protocol EstablishedContactChecking {
 
 @MainActor
 struct LiveEstablishedContacts: EstablishedContactChecking {
+    // Nonisolated as the DashPay one's, so a default argument outside the main actor can make it.
+    // swiftlint:disable:next unneeded_synthesized_initializer
     nonisolated init() {}
 
     func isEstablished(contactIdentityId: Data) -> Bool { false }

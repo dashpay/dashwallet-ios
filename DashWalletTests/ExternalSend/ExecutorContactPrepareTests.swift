@@ -692,7 +692,8 @@ final class ExecutorContactPrepareTests: XCTestCase {
         for (result, sends) in [(AuthenticationService.AuthOutcome.cancelled, false),
                                 (.authenticated(usedBiometrics: false), true)] {
             prompt.result = result
-            let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+            let confirm = ConfirmViewModel(
+                request: request, recipient: nil, executor: makeExecutor(), balances: balances)
             var back: [ConfirmViewModel.BackToSend] = []
             var outcomes: [SendOutcome] = []
             confirm.onBackToSend = { back.append($0) }
@@ -727,12 +728,20 @@ final class ExecutorContactPrepareTests: XCTestCase {
 
     /// A payment its own checks already refuse asks nothing on Confirm's Send: the send reports the refusal.
     func testARefusedPaymentAsksNoCheckOnConfirmsSend() async throws {
-        let refusals: [(String, () -> Void, NotSentReason)] = [
-            ("contact", { [contacts] in contacts.established = nil }, .contactNotEstablished),
-            ("scope", { [unowned self] in liveScope = nil }, .contactScopeChanged),
-            ("held", { [balances] in balances.heldSources = [.shielded] }, .balanceChanged),
+        struct Refusal {
+            let name: String
+            let refuse: () -> Void
+            let expected: NotSentReason
+        }
+        let refusals = [
+            Refusal(name: "contact", refuse: { [contacts] in contacts.established = nil },
+                    expected: .contactNotEstablished),
+            Refusal(name: "scope", refuse: { [unowned self] in liveScope = nil }, expected: .contactScopeChanged),
+            Refusal(name: "held", refuse: { [balances] in balances.heldSources = [.shielded] },
+                    expected: .balanceChanged),
         ]
-        for (name, refuse, expected) in refusals {
+        for refusal in refusals {
+            let (name, refuse, expected) = (refusal.name, refusal.refuse, refusal.expected)
             contacts.established = contact
             liveScope = scope
             balances.heldSources = []
