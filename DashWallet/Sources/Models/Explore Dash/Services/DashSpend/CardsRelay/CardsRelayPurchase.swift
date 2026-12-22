@@ -396,13 +396,13 @@ final class CardsRelayPurchase {
                      isScreenGone: @escaping () -> Bool) async throws -> Result {
         let id = quote.order.id
         var writtenTxId: Data?
-        dependencies.log(.pinAsked(order: id))
         do {
             let txId = try await dependencies.payments.payGiftCardOrder(
                 address: quote.payable.paymentAddress, amount: quote.payable.amount,
                 lastCheck: WalletSendService.LastSendCheck(beforePrompt: {
                     // The transaction took time to build: the screen can have closed since.
                     if isScreenGone() { throw self.stop(.cancelled, .screenClosed, order: id) }
+                    self.dependencies.log(.pinAsked(order: id))
                 }, beforeBroadcast: { txId in
                     try self.refuseIfSwitched(quote)
                     try self.refuseIfExpired(quote)
