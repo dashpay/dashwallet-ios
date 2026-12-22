@@ -1610,17 +1610,10 @@ final class DashSpendPayViewModelCardsRelayTests: XCTestCase {
 /// AC-07, AC-08, AC-13 and spec §6 QG-2. The wallet's rate is $40 per Dash, so $10.00 is 25_000_000 duffs, $10.05 is
 /// 25_125_000, $10.15 is 25_375_000, $24.13 is 60_325_000 and $25.00 is 62_500_000.
 extension DashSpendPayViewModelCardsRelayTests {
-    /// Puts the $40 rate where the funds check reads it, and takes it away when the test ends.
-    private func installRate(_ usd: Decimal) {
-        _ = CurrencyExchanger.shared
-        RatesProviderFactory.base.updateHandler?([RateObject(code: "USD", name: "USD", price: usd)])
-        addTeardownBlock { RatesProviderFactory.base.updateHandler?([]) }
-    }
-
     /// A wallet whose gate, after the fee reserve it keeps, accepts `duffs` and not one duff more.
     private func fundedViewModel(_ merchant: CardsRelayMerchant,
                                  accepting duffs: UInt64) async -> DashSpendPayViewModel {
-        installRate(40)
+        installTestRate(usd: 40)
         let reserve = walletState.feeAwareMaxSendableAndReserve().reserve
         walletState.applyBalanceOnMainActor(WalletBalance(confirmed: duffs + reserve))
         return await loadedViewModel(merchant, sourceId: merchant.id)
@@ -1724,7 +1717,7 @@ extension DashSpendPayViewModelCardsRelayTests {
     }
 
     func testAC13UnconfirmedCoinsDoNotCoverThePriceWhileThePooledFigureIsUnknown() async {
-        installRate(40)
+        installTestRate(usd: 40)
         let reserve = walletState.feeAwareMaxSendableAndReserve().reserve
         // Confirmed 25_200_000 covers the face value (25_000_000) and not the price (25_375_000); the
         // unconfirmed coins would cover the price once confirmed.
@@ -1800,7 +1793,7 @@ extension DashSpendPayViewModelCardsRelayTests {
     }
 
     func testBeforeTheAnswerThereIsNoPayablePrice() async {
-        installRate(40)
+        installTestRate(usd: 40)
         let viewModel = makeViewModel()
         viewModel.subscribeToUpdates()
         await waitUntil { self.catalogue.heldCount == 1 }

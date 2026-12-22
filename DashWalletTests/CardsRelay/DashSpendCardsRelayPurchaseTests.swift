@@ -407,6 +407,7 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
             let shown = try XCTUnwrap(dialog(ended))
             let before = catalogue.reads
             viewModel.purchaseDialogDidClose(shown)
+            if rereads { await waitUntil { catalogue.reads > before } }
             await readsSettle()
             XCTAssertEqual(catalogue.reads, before + (rereads ? 1 : 0), "\(error)")
         }
@@ -592,7 +593,7 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
         let snapshot = try confirm(viewModel)
         catalogue.isHeld = true
         catalogue.failure = .connectionFailed
-        await comeToTheFront()
+        await startingARead { foreground() }
         clock = clock.addingTimeInterval(24 * 60 * 60)
         _ = await failure(viewModel, snapshot)
         catalogue.isHeld = false // it fails before the sheet has left the screen
@@ -651,7 +652,7 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
             let viewModel = await viewModel(world)
             let snapshot = try confirm(viewModel)
             catalogue.isHeld = true
-            await comeToTheFront()
+            await startingARead { foreground() }
             let purchase = Task { try await viewModel.purchaseGiftCardAndPay(snapshot) }
             await waitUntil { viewModel.isProcessingPayment }
             await readsSettle()
@@ -690,7 +691,20 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
     }
 
     private func comeToTheFront() async {
+        foreground()
+        await readsSettle()
+    }
+
+    private func foreground() {
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    /// Runs `trigger`, which starts a read, and waits until that read is under way: the time `readsSettle()` gives
+    /// does not prove that it started.
+    private func startingARead(_ trigger: () -> Void) async {
+        let before = catalogue.reads
+        trigger()
+        await waitUntil { catalogue.reads > before }
         await readsSettle()
     }
 
@@ -747,20 +761,17 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
         catalogue.failure = .connectionFailed
         _ = await failure(viewModel, try confirm(viewModel))
         catalogue.isHeld = true
-        viewModel.confirmSheetDidClose()
-        await readsSettle()
-        await comeToTheFront()
+        await startingARead { viewModel.confirmSheetDidClose() }
+        await startingARead { foreground() }
         catalogue.isHeld = false // the read of the foreground replaced the one of the sheet
         await readsSettle()
         assertKept(viewModel)
-        await comeToTheFront()
+        await startingARead { foreground() }
         assertKept(viewModel)
         viewModel.unsubscribeFromAll() // the screen goes away and comes back
-        viewModel.subscribeToUpdates()
-        await readsSettle()
+        await startingARead { viewModel.subscribeToUpdates() }
         assertKept(viewModel)
-        viewModel.confirmSheetDidClose()
-        await readsSettle()
+        await startingARead { viewModel.confirmSheetDidClose() }
         assertKept(viewModel)
 
         catalogue.failure = nil
@@ -794,8 +805,7 @@ final class DashSpendCardsRelayPurchaseTests: XCTestCase {
             world.passOrderWait()
             if comesToTheFront {
                 catalogue.isHeld = true // the read is still under way at Confirm
-                NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-                await readsSettle()
+                await startingARead { foreground() }
             }
             let error = await failure(viewModel, snapshot)
             catalogue.isHeld = false

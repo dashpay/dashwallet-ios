@@ -116,6 +116,8 @@ final class CardsRelayPurchaseWorld {
     var broadcast = Broadcast.accepted
 
     var whenLogged: (CardsRelayPurchaseLog.Step) -> Void = { _ in }
+    /// Runs while the payment's transaction is built, before the PIN prompt.
+    var whileTransactionIsBuilt: () -> Void = {}
 
     private(set) var keysMade = 0
     private(set) var addressesRead = 0
@@ -240,6 +242,7 @@ final class CardsRelayPurchaseWorld {
                 case .throwsUnclassified: throw PlatformWalletError.deserialization("", payment: .maybeSent)
                 }
             })
+        whileTransactionIsBuilt()
         return try await WalletSendService.finish(prepared, lastCheck: lastCheck, authorize: { [unowned self] in
             debitsAsked.append(prepared.debit)
             whilePINIsOpen()

@@ -1009,14 +1009,12 @@ extension DashSpendPurchaseTests {
     private func fundedViewModel(provider: GiftCardProvider, savingsBasisPoints: Int,
                                  accepting duffs: UInt64) throws -> DashSpendPayViewModel {
         try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "the host app has a wallet bound")
-        _ = CurrencyExchanger.shared
-        RatesProviderFactory.base.updateHandler?([RateObject(code: "USD", name: "USD", price: 40)])
+        installTestRate(usd: 40)
         let state = SwiftDashSDKWalletState.shared
         state.clearAllState()
         state.applyBalanceOnMainActor(
             WalletBalance(confirmed: duffs + state.feeAwareMaxSendableAndReserve().reserve))
         addTeardownBlock {
-            RatesProviderFactory.base.updateHandler?([])
             await MainActor.run { SwiftDashSDKWalletState.shared.clearAllState() }
         }
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
@@ -1141,5 +1139,29 @@ extension DashSpendPurchaseTests {
             viewModel.input = "40"
             XCTAssertNil(viewModel.error, provider.displayName)
         }
+    }
+}
+
+// MARK: - A rate for a test
+
+/// The exchanger's end of the rates feed while a test holds it.
+private var heldRatesFeed: (([RateObject]) -> Void)?
+
+extension XCTestCase {
+    /// Puts `usd` where the funds check reads the rate and keeps the live feed off it until the test ends: the host
+    /// app fetches real rates while the tests run.
+    func installTestRate(usd: Decimal) {
+        _ = CurrencyExchanger.shared
+        let provider = RatesProviderFactory.base
+        if let feed = provider.updateHandler {
+            provider.updateHandler = nil
+            heldRatesFeed = feed
+            addTeardownBlock {
+                provider.updateHandler = feed
+                heldRatesFeed = nil
+                feed([])
+            }
+        }
+        heldRatesFeed?([RateObject(code: "USD", name: "USD", price: usd)])
     }
 }
