@@ -230,7 +230,7 @@ final class AppSignService {
         // Before the bytes are handed over: a kill in between must leave a
         // record that says a copy may be out.
         let marked = store.update(record.transitionHash, scope: scope) { stored in
-            guard stored.state != .confirmed else { return stored }
+            guard stored.state != .confirmed, stored.isSameSignature(as: record) else { return stored }
             mayHaveBeenSent = stored.mayHaveBeenSent(at: now)
             var stored = stored
             stored.state = .sent
@@ -238,10 +238,13 @@ final class AppSignService {
             stored.attempt += 1
             return stored
         }
-        guard let marked else { return record.mayHaveBeenSent(at: now) ? .pending : .notSent }
+        // Gone, or not the signature that the caller decided to send.
+        guard let marked, marked.state == .confirmed || marked.isSameSignature(as: record) else {
+            return record.mayHaveBeenSent(at: now) ? .pending : .notSent
+        }
         guard marked.state != .confirmed, let bytes = marked.signedTransition else { return .confirmed }
 
-        let (platform, store, attempt) = (platform, store, marked.attempt)
+        let (platform, store) = (platform, store)
         let isResend = mayHaveBeenSent
         let answer = Answer()
         // The answer is stored where it arrives, so one that comes after the
@@ -250,17 +253,16 @@ final class AppSignService {
             let outcome = try await platform.submit(bytes, mayHaveBeenSent: isResend, scope: scope)
                 .considering(mayHaveBeenSent: isResend)
             await MainActor.run {
-                let kept = store.update(record.transitionHash, scope: scope) {
-                    $0.settled(by: outcome, ofAttempt: attempt)
-                }
-                // An earlier send of the same bytes may have been confirmed
-                // while this one waited.
-                answer.outcome = kept?.state == .confirmed ? .confirmed : outcome
+                store.update(record.transitionHash, scope: scope) { $0.settled(by: outcome, of: marked) }
+                answer.outcome = outcome
                 // The user is not kept waiting for it.
                 if outcome == .confirmed { Task { await platform.refresh(identity: record.identityId) } }
             }
         }
         _ = await executor.run(.sendSigned(transitionHash: record.transitionHash))
+        // An earlier send of the same bytes may have been confirmed while this
+        // one waited.
+        if store.record(of: record.transitionHash, scope: scope)?.state == .confirmed { return .confirmed }
         // Without an answer (an error, or the wait timed out) a copy may be out.
         return answer.outcome ?? .pending
     }

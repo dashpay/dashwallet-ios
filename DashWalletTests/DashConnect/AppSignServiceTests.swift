@@ -472,12 +472,16 @@ final class AppSignServiceTests: XCTestCase {
         var record = AppSignRecord(
             transitionHash: Data([1]), transactionId: Data([2]), identityId: Data([3]), network: "t", signedAt: now,
             signedTransition: Data([4]), state: .sent, mayHaveBeenSent: true, attempt: 2)
-        XCTAssertEqual(record.settled(by: .notSent, ofAttempt: 1), record)
-        XCTAssertEqual(record.settled(by: .stale, ofAttempt: 1), record)
-        XCTAssertEqual(record.settled(by: .confirmed, ofAttempt: 1)?.state, .confirmed)
+        var first = record
+        first.attempt = 1
+        XCTAssertEqual(record.settled(by: .notSent, of: first), record)
+        XCTAssertEqual(record.settled(by: .stale, of: first), record)
+        XCTAssertEqual(record.settled(by: .confirmed, of: first)?.state, .confirmed)
+        XCTAssertNil(record.settled(by: .stale, of: record))
+        let sent = record
         record.state = .confirmed
         record.signedTransition = nil
-        XCTAssertEqual(record.settled(by: .rejected(message: ""), ofAttempt: 2), record)
+        XCTAssertEqual(record.settled(by: .rejected(message: ""), of: sent), record)
     }
 
     // MARK: - The same request again
@@ -684,11 +688,23 @@ final class AppSignServiceTests: XCTestCase {
         let (request, found) = try await reopen()
         platform.whileSubmitting = { [unowned self] in
             // The first send is confirmed while the second one waits.
-            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, ofAttempt: 1) }
+            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found) }
         }
         let outcome = try await service().resume(request, record: found)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(record?.state, .confirmed)
+    }
+
+    func testAConfirmationOfAnEarlierSendIsTheAnswerAlsoWithoutOneToTheLastSend() async throws {
+        platform.outcomes = [.pending]
+        _ = try await approve(service())
+        let (request, found) = try await reopen()
+        platform.whileSubmitting = { [unowned self] in
+            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found) }
+        }
+        platform.submitError = URLError(.networkConnectionLost)
+        let outcome = try await service().resume(request, record: found)
+        XCTAssertEqual(outcome, .confirmed)
     }
 
     func testALateConfirmationAlsoReadsTheIdentityAgain() async throws {
@@ -733,6 +749,41 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(record?.state, .sent)
         DashConnectStores.removeAll(walletIdHex: platform.walletIdHex, in: defaults)
         XCTAssertNil(record)
+    }
+
+    /// A wallet that was wiped and set up again signs the request anew while
+    /// the first copy is still waited for.
+    func testAnAnswerToASignatureBeforeAWipeSettlesNothingOfTheNextOne() async throws {
+        platform.outcomes = [.notSent, .pending]
+        platform.whileSubmitting = { [unowned self] in
+            platform.whileSubmitting = {}
+            DashConnectStores.removeAllWallets(in: defaults)
+            now = now.addingTimeInterval(5)
+            platform.outcomes = [.pending, .notSent]
+            let second = try? await approve(service())
+            XCTAssertEqual(second, .pending)
+        }
+        _ = try await approve(service())
+        XCTAssertEqual(platform.submitted.count, 2)
+        XCTAssertEqual(record?.state, .sent)
+        XCTAssertEqual(record?.mayHaveBeenSent, true)
+    }
+
+    /// The wallet changed after the record was found: what the other wallet
+    /// signed and never sent stays with its user.
+    func testARecordOfAnotherWalletIsNotSentInItsPlace() async throws {
+        platform.outcomes = [.pending, .notSent]
+        _ = try await approve(service())
+        let (request, found) = try await reopen()
+        platform.walletIdHex = "bb"
+        now = now.addingTimeInterval(5)
+        _ = try await approve(service())
+        XCTAssertEqual(record?.state, .signed)
+
+        let outcome = try await service().resume(request, record: found)
+        XCTAssertEqual(outcome, .pending)
+        XCTAssertEqual(platform.submitted.count, 2)
+        XCTAssertEqual(record?.state, .signed)
     }
 
     // MARK: - The store
