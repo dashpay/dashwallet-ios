@@ -1489,7 +1489,10 @@ final class SendViewModel: ObservableObject {
         parsedDashAmount.plainDashAmount
     }
 
-    /// The entered amount in duffs, or `nil` when it does not fit in `UInt64`.
+    /// Largest amount, in duffs, that can be sent.
+    private static let maxSendableDuffs = UInt64.max / 1000
+
+    /// The entered amount in duffs, or `nil` when it is too large to send.
     ///
     /// `plainDashAmount` scales by the duff factor and then takes
     /// `uint64Value`, which does not report a value that no longer fits — it
@@ -1498,7 +1501,7 @@ final class SendViewModel: ObservableObject {
     /// an amount the user typed should ask this instead.
     var dashDuffsIfRepresentable: UInt64? {
         let scaled = (parsedDashAmount * .duffs).whole
-        guard scaled >= 0, scaled <= Decimal(UInt64.max) else { return nil }
+        guard scaled >= 0, scaled <= Decimal(Self.maxSendableDuffs) else { return nil }
         return NSDecimalNumber(decimal: scaled).uint64Value
     }
 
@@ -1767,7 +1770,7 @@ final class SendViewModel: ObservableObject {
         // `UInt64.max` duffs, and a wrapped amount can pass the checks below
         // silently while `canContinue` refuses it. Only the too-large case —
         // `dashDuffsIfRepresentable` also rejects negatives, which are not this.
-        if (parsedDashAmount * .duffs).whole > Decimal(UInt64.max) {
+        if (parsedDashAmount * .duffs).whole > Decimal(Self.maxSendableDuffs) {
             return String(localized: "The amount is too large to transfer.", comment: "InternalTransfer")
         }
         guard dashDuffsUnsigned > 0, let route else { return nil }

@@ -301,6 +301,26 @@ final class SendAmountPasteTests: XCTestCase {
         XCTAssertEqual(model.amountValidationMessage, String(localized: "The amount is too large to transfer."))
     }
 
+    func testTheLargestAmountThatCanBeSent() {
+        let model = addressModel()
+
+        model.pasteAmount("184467440.73709551")
+
+        XCTAssertEqual(model.amountText, "184467440.73709551")
+        XCTAssertEqual(model.dashDuffsIfRepresentable, 18_446_744_073_709_551)
+        XCTAssertNotEqual(model.amountValidationMessage, String(localized: "The amount is too large to transfer."))
+    }
+
+    func testOneDuffMoreIsTooLargeToSend() {
+        let model = addressModel()
+
+        model.pasteAmount("184467440.73709552")
+
+        XCTAssertEqual(model.amountText, "184467440.73709552")
+        XCTAssertNil(model.dashDuffsIfRepresentable)
+        XCTAssertEqual(model.amountValidationMessage, String(localized: "The amount is too large to transfer."))
+    }
+
     // MARK: What an entry ends
 
     func testOnlyAnAcceptedPasteClearsTheMaxNotice() {
