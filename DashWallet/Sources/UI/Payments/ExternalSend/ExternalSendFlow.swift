@@ -553,7 +553,7 @@ final class ExternalSendFlow: ObservableObject {
             if case .notSent(.expired) = outcome {
                 failedRequestNeedsRefetch = true
             } else {
-                failedRequestNeedsRefetch = destination?.verifiedRequest?.confirmation.sendGuard.isClaimed == true
+                failedRequestNeedsRefetch = request.destination.verifiedRequest?.confirmation.sendGuard.isClaimed == true
             }
             step = .sendFailed(content)
             // A Max not confirmed at send: Send plans it again behind Send failed, so Retry opens it planned on the
