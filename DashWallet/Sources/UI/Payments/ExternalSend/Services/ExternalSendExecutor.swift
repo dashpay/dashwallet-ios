@@ -768,6 +768,9 @@ final class PreparedExternalSend {
     /// A contact payment's PIN or biometric check on Confirm's Send was given, for its whole debit
     /// (`ExternalSendExecuting.authorizeSend`); its send hands nothing to the SDK without it.
     fileprivate(set) var isSendAuthorized = false
+    /// What refused a contact payment when Confirm's Send would have asked for that check, so it asked none: the send
+    /// reports this refusal, also when it no longer holds by then.
+    fileprivate var refusalAtConfirm: SendDecision?
 
     init(route: SendRoute, amount: UInt64, recipientAmount: UInt64? = nil, recipientIsQuote: Bool = false,
          fee: UInt64, isRounded: Bool = false, isAmountRounded: Bool = false, assetLockMinerFee: UInt64 = 0,
@@ -1737,11 +1740,19 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     /// The PIN or biometric check of a contact payment, on Confirm's Send, for the plan's whole debit: what arrives
     /// and its fee, rounded up to duffs as Confirm's total, so the biometric spending limit counts the fee too
-    /// (ADR-0093, AC-11). The checks that can already refuse the payment run first (`contactPaymentRefusal`), so one
-    /// that cannot go out asks nothing; `send` runs them again after the check.
+    /// (ADR-0093, AC-11). The checks that can already refuse the payment run first (the context, then
+    /// `contactPaymentRefusal`), so one that cannot go out asks nothing and its send reports that refusal
+    /// (`refusalAtConfirm`); `send` runs them again after the check.
     private func authorizeContactPayment(_ prepared: PreparedExternalSend) async -> Bool {
-        guard let review = prepared.contactPayment, !prepared.sendTookPlan, isStillPreparedFor(prepared),
-              await contactPaymentRefusal(review, route: prepared.route) == nil else { return true }
+        guard let review = prepared.contactPayment, !prepared.sendTookPlan else { return true }
+        let refusal = isStillPreparedFor(prepared)
+            ? await contactPaymentRefusal(review, route: prepared.route)
+            : SendDecision(.notSent(Self.contextChangedReason(prepared)), cause: "contextChanged")
+        if let refusal {
+            // Refused with no check asked: the send reports this refusal, never a send without the check.
+            prepared.refusalAtConfirm = refusal
+            return true
+        }
         let authentication = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
             spendAmount: IdentityShieldedCreditsDisplay.duffsRoundedUp(review.plan.totalDebited), prompt: prompt)
@@ -1772,6 +1783,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return nil
     }
 
+    /// The refusal a contact payment's send reports before anything is handed over: the one found when Confirm's
+    /// Send would have asked (`refusalAtConfirm`), else what refuses it now.
+    private func sendRefusal(_ prepared: PreparedExternalSend, review: ContactPaymentReview) async -> SendDecision? {
+        if let refusal = prepared.refusalAtConfirm { return refusal }
+        return await contactPaymentRefusal(review, route: prepared.route)
+    }
+
     /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the check of Confirm's Send
     /// (`authorizeSend`): never without it. The refusals checked before that check are checked again first
     /// (`contactPaymentRefusal`); the coordinator checks the scope and its gate again too. Whom it pays is written
@@ -1782,7 +1800,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         guard let review = prepared.contactPayment else {
             return SendDecision(.notSent(.failed), cause: "noContactPayment")
         }
-        if let refusal = await contactPaymentRefusal(review, route: prepared.route) { return refusal }
+        if let refusal = await sendRefusal(prepared, review: review) { return refusal }
         guard prepared.isSendAuthorized else {
             return SendDecision(.notSent(.failed), cause: "notAuthorized")
         }

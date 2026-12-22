@@ -758,6 +758,31 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertTrue(payments.reviews.isEmpty)
     }
 
+    /// A payment refused when Confirm's Send would have asked reports that refusal at the send, also when it cleared
+    /// meanwhile: it never goes out, nor fails as unauthorized, without the check.
+    func testARefusalAtConfirmIsReportedEvenWhenItClearsBeforeTheSend() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare()
+        contacts.established = nil
+        let authorized = await executor.authorizeSend(prepared)
+        XCTAssertTrue(authorized)
+        contacts.established = contact
+        let outcome = await executor.send(prepared)
+        XCTAssertEqual(reason(outcome), .contactNotEstablished)
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
+
+        // The wallet or network changed and changed back.
+        let again = try await prepare()
+        context = ExternalSendContext(walletId: Data([2]), network: .testnet)
+        _ = await executor.authorizeSend(again)
+        context = ExternalSendContext(walletId: Data([1]), network: .testnet)
+        let back = await executor.send(again)
+        XCTAssertEqual(reason(back), .contactScopeChanged)
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
     /// The scope or the contact can change while the check is asked: the send checks again after it.
     func testWhatChangesWhileTheCheckIsAskedRefusesTheSend() async throws {
         let executor = makeExecutor()
