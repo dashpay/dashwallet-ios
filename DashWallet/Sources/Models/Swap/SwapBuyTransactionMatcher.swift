@@ -47,11 +47,12 @@ struct PayoutResolution<T> {
     /// The transactions that were looked at and given to no order: nobody's, or held back
     /// while it is not settled whose they are.
     var unassigned: [T] = []
-    /// Order id → candidate ids seen within the order's bound. Resolved matches
-    /// come first (earliest, then nearest in amount), followed by owned outputs
-    /// awaiting accounting. The tracker keeps these in `SwapOrder.payoutCandidates`
-    /// as evidence of arrival only. Direction and amount still have to match.
+    /// Order id → resolved matches seen within the order's bound, earliest
+    /// first, then nearest in amount. Includes promotions after backfill.
     var datedInTime: [String: [String]] = [:]
+    /// Owned outputs seen in time but still awaiting wallet accounting.
+    /// These have lower priority in the order's bounded candidate list.
+    var pendingInTime: [String: [String]] = [:]
     /// Ids of the orders that were given the transaction their recorded hash names
     /// without that hash being established as their payout yet
     /// (`SwapOrder.namesItsPayout`), and that are alone in recording it.
@@ -192,10 +193,15 @@ enum SwapBuyTransactionMatcher {
 
         var pending = Set<String>()
         var arrivals: [String: [String]] = [:]
-        let named = Set(orders.filter { $0.mayStillBePaidOut && $0.namesItsPayout }.compactMap(\.dashShapedOutHash))
         for order in orders where order.mayStillBePaidOut {
             guard let window = receiveWindow(for: order) else { continue }
             let namedHash = order.namesItsPayout ? order.dashShapedOutHash : nil
+            // An unnamed payout needs a usable quote. Until accounting arrives
+            // neither direction nor net amount can be inferred from owned outputs
+            // alone. A possible match must not be treated as proof of absence.
+            if namedHash == nil {
+                guard let expected = expectedDashAmount(for: order), expected > 0 else { continue }
+            }
             let deadline = latestPayoutDate(for: order)
             let remembered = order.inTimePayoutIds
             var inTime: [String: Date] = [:]
@@ -212,7 +218,7 @@ enum SwapBuyTransactionMatcher {
                 let withinDeadline = date.timeIntervalSince1970 <= deadline
                 guard withinDeadline || remembered.contains(hash) else { continue }
                 pending.insert(order.id)
-                if withinDeadline && !named.contains(hash) { inTime[hash] = date }
+                if withinDeadline { inTime[hash] = date }
             }
             if !inTime.isEmpty {
                 arrivals[order.id] = inTime.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map { $0.key }
@@ -222,11 +228,7 @@ enum SwapBuyTransactionMatcher {
         // A restore can replace both timestamps before accounting arrives.
         // Keep the original eligibility without letting an unresolved row
         // take a payout or displace a resolved match in the bounded list.
-        var result = payoutResolution(among: orders, in: transactions, pending: pending)
-        for (id, hashes) in arrivals {
-            result.datedInTime[id, default: []].append(contentsOf: hashes)
-        }
-        return result
+        return payoutResolution(among: orders, in: transactions, pending: pending, arrivals: arrivals)
     }
 
     /// Every transaction that could be `order`'s payout: received at its address, not before
@@ -286,7 +288,8 @@ enum SwapBuyTransactionMatcher {
     static func payoutResolution<T: SwapPayoutCandidate>(
         among orders: [SwapOrder],
         in transactions: [T],
-        pending: Set<String> = []
+        pending: Set<String> = [],
+        arrivals: [String: [String]] = [:]
     ) -> PayoutResolution<T> {
         guard !transactions.isEmpty else { return PayoutResolution() }
         let claimants = orders
@@ -418,20 +421,28 @@ enum SwapBuyTransactionMatcher {
             !claimants.contains { $0.id != id && !$0.namesItsPayout && fits($0, anyOf: [tx]) }
         }
         var datedInTime: [String: [String]] = [:]
+        var pendingInTime: [String: [String]] = [:]
         let namedTxIds = Set(takenByName.values)
         // Pending accounting holds the assignment, but a resolved receipt
         // can already establish that it arrived before the order's deadline.
         for order in claimants where !order.namesItsPayout && latestPayoutDate(for: order) != nil {
             let othersByName = takenByName[order.id].map { namedTxIds.subtracting([$0]) } ?? namedTxIds
+            // A provider hash alone cannot reserve a row at a different
+            // address. Exclude only payouts actually taken by name.
+            let provisional = arrivals[order.id]?.filter { !othersByName.contains($0) } ?? []
+            if !provisional.isEmpty { pendingInTime[order.id] = provisional }
+            let awaitingBackfill = order.pendingPayoutIds
             let txIds = earliestFirst(
-                matchingTransactions(for: order, in: transactions).filter { isDatedInTime($0, for: order) },
+                matchingTransactions(for: order, in: transactions).filter {
+                    isDatedInTime($0, for: order) || awaitingBackfill.contains($0.txHashHexString.lowercased())
+                },
                 for: order)
                 .filter { !othersByName.contains($0) }
             if !txIds.isEmpty { datedInTime[order.id] = txIds }
         }
         return PayoutResolution(
             assigned: assigned, contested: contested, contestedWithEnough: enough, unshared: Set(unshared.keys),
-            unassigned: Array(free.values) + withheld, datedInTime: datedInTime,
+            unassigned: Array(free.values) + withheld, datedInTime: datedInTime, pendingInTime: pendingInTime,
             takenByName: Set(claimants.filter { order in
                 guard !order.namesItsPayout, let txId = takenByName[order.id] else { return false }
                 return !claimants.contains { $0.id != order.id && $0.dashShapedOutHash == txId }

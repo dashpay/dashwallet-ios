@@ -337,7 +337,8 @@ final class SwapTrackingService {
                 if !lateCandidates.isEmpty { lastLatePayoutCheck = nowSeconds }
                 await settleLatePayouts(lateCandidates, paidOutBy: payouts, unshared: resolution.unshared)
                 await recordWalletEvidence(
-                    datedInTime: resolution.datedInTime, takenByName: resolution.takenByName, among: orders)
+                    datedInTime: resolution.datedInTime, pendingInTime: resolution.pendingInTime,
+                    takenByName: resolution.takenByName, among: orders)
                 await pollOrders(due, payouts: payouts, wallet: wallet)
             } else {
                 // The wallet could not be read: nothing about it is known this cycle.
@@ -807,9 +808,9 @@ final class SwapTrackingService {
     }
 
     /// Keeps with the orders what a reading of the wallet showed about their payouts:
-    /// - the transactions an order fits while they are within its bound
-    ///   (`SwapOrder.payoutCandidates`): the date moves when a transaction is mined, and
-    ///   what was the order's to take before stays so after;
+    /// - resolved matches and provisional arrivals within the order's bound
+    ///   (`SwapOrder.payoutCandidates`), so a later change of date does not
+    ///   erase their eligibility while wallet accounting catches up;
     /// - that an older record's hash is the wallet transaction it was given by name: the
     ///   Dash payout after all, not a hash from the deposit's chain (`payoutNamedAt`).
     /// Called by the poll loop and by the row labeller, which reads the wallet whenever
@@ -819,16 +820,18 @@ final class SwapTrackingService {
     /// a newer order.
     func recordWalletEvidence(
         datedInTime: [String: [String]],
+        pendingInTime: [String: [String]] = [:],
         takenByName: Set<String>,
         among orders: [SwapOrder]
     ) async {
         let nowSeconds = Int64(Date().timeIntervalSince1970)
         for order in orders where order.isBuy && !order.namesItsPayout {
             let txIds = datedInTime[order.id] ?? []
+            let pending = pendingInTime[order.id] ?? []
             let namedHash = takenByName.contains(order.id) ? order.dashShapedOutHash : nil
             // Nothing to add for most orders at most readings: told from the snapshot,
             // before the row is read again.
-            guard namedHash != nil || order.payoutCandidates(adding: txIds) != nil else { continue }
+            guard namedHash != nil || order.payoutCandidates(adding: txIds, pending: pending) != nil else { continue }
             let timestamp = order.timestamp
             let status = order.status
             do {
@@ -839,7 +842,7 @@ final class SwapTrackingService {
                         row.payoutNamedAt = nowSeconds
                         return true
                     }
-                    guard let candidates = row.payoutCandidates(adding: txIds) else { return false }
+                    guard let candidates = row.payoutCandidates(adding: txIds, pending: pending) else { return false }
                     row.payoutCandidates = candidates
                     return true
                 }
@@ -1204,7 +1207,8 @@ final class SwapTrackingService {
             among: orders, walletId: wallet.walletId, network: wallet.network, strict: true) else { return nil }
         var result = PayoutResolution<String>(
             contested: resolution.contested, unshared: resolution.unshared,
-            datedInTime: resolution.datedInTime, takenByName: resolution.takenByName)
+            datedInTime: resolution.datedInTime, pendingInTime: resolution.pendingInTime,
+            takenByName: resolution.takenByName)
         for order in wantedBuys {
             if let tx = resolution.assigned[order.id] { result.assigned[order.id] = tx.txHashHexString }
         }

@@ -178,11 +178,12 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
         let readWallet = resolution.map { _ in (walletId: walletId, network: network) }
         // This reading follows the wallet's transactions as they change; the tracker's
         // comes minutes apart. What it shows about the orders' payouts is kept with them.
-        if let datedInTime = resolution?.datedInTime, let takenByName = resolution?.takenByName,
-           !(datedInTime.isEmpty && takenByName.isEmpty) {
+        if let datedInTime = resolution?.datedInTime, let pendingInTime = resolution?.pendingInTime,
+           let takenByName = resolution?.takenByName,
+           !(datedInTime.isEmpty && pendingInTime.isEmpty && takenByName.isEmpty) {
             Task {
                 await SwapTrackingService.shared.recordWalletEvidence(
-                    datedInTime: datedInTime, takenByName: takenByName, among: orders)
+                    datedInTime: datedInTime, pendingInTime: pendingInTime, takenByName: takenByName, among: orders)
             }
         }
         var current: [Data: TxRowMetadata] = [:]

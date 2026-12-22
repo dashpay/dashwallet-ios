@@ -101,8 +101,8 @@ struct SwapOrder: RowDecodable, Equatable {
     var ownerNetwork: String?    // Buy: network that wallet was on (nil = unknown)
     var payoutNamedAt: Int64?    // Buy: unix s — when `outboundTxHash` was established as the
                                  // Dash payout: named by the provider, or found in the wallet
-    var payoutCandidates: String? // Buy: ids of the wallet transactions the order was seen to
-                                 // fit while they were within its bound, space-separated
+    var payoutCandidates: String? // Space-separated Buy candidate ids. A leading "?"
+                                 // marks arrival evidence still awaiting accounting.
 
     // MARK: - SQLite schema
 
@@ -319,24 +319,41 @@ extension SwapOrder {
     /// How many transactions `payoutCandidates` keeps.
     static let maximumPayoutCandidates = 8
 
-    /// The wallet transactions the order was seen to fit while they were within its
-    /// bound (`SwapBuyTransactionMatcher.latestPayoutDate`). A transaction's date moves
-    /// when it is mined; one remembered here stays the order's to fit — also when the
-    /// store no longer tells when it first held it (`SwapBuyTransactionMatcher.arrival`).
-    var inTimePayoutIds: Set<String> {
-        Set((payoutCandidates ?? "").split(separator: " ").map(String.init))
+    // Existing records contain bare hashes. Keep treating those as resolved
+    // so a speculative arrival can never evict a previously known match.
+    private var candidateTokens: [String] {
+        (payoutCandidates ?? "").split(separator: " ").map(String.init)
     }
 
-    /// `payoutCandidates` with `txIds` added, in the order given, up to
-    /// `maximumPayoutCandidates` in all — what is remembered already is kept — or nil
-    /// when nothing new fits in.
-    func payoutCandidates(adding txIds: [String]) -> String? {
-        var kept = (payoutCandidates ?? "").split(separator: " ").map(String.init)
-        let new = txIds.filter { !kept.contains($0) }
-            .prefix(max(0, SwapOrder.maximumPayoutCandidates - kept.count))
-        guard !new.isEmpty else { return nil }
-        kept += new
-        return kept.joined(separator: " ")
+    private var pendingPayoutTokens: [String] {
+        candidateTokens.filter { $0.hasPrefix("?") }.map { String($0.dropFirst()) }
+    }
+
+    var pendingPayoutIds: Set<String> {
+        Set(pendingPayoutTokens)
+    }
+
+    /// Arrival survives mining or a restore. The matcher still checks direction
+    /// and amount once the selected wallet's accounting is available.
+    var inTimePayoutIds: Set<String> {
+        Set(candidateTokens.map { $0.hasPrefix("?") ? String($0.dropFirst()) : $0 })
+    }
+
+    /// Keep older matches first within each class. Promote a backfilled id
+    /// without duplicating it, even when the list is already full.
+    func payoutCandidates(adding txIds: [String], pending: [String] = []) -> String? {
+        guard !txIds.isEmpty || !pending.isEmpty else { return nil }
+        let tokens = candidateTokens
+        var kept = tokens.filter { !$0.hasPrefix("?") }
+        for id in txIds {
+            guard kept.count < Self.maximumPayoutCandidates else { break }
+            if !kept.contains(id) { kept.append(id) }
+        }
+        for id in pendingPayoutTokens + pending {
+            guard kept.count < Self.maximumPayoutCandidates else { break }
+            if !kept.contains(id) && !kept.contains("?" + id) { kept.append("?" + id) }
+        }
+        return kept == tokens ? nil : kept.joined(separator: " ")
     }
 
     /// How long past its deadline an unpaid order is still given before it is let go: a
