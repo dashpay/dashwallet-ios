@@ -10,9 +10,11 @@ final class AppSignViewModelTests: XCTestCase {
     private var opened: [URL] = []
     private var closed = 0
     private let launch = UUID()
+    private var refusals = AppSignRefusals()
 
     override func setUp() async throws {
         platform = FakeAppSignPlatform()
+        refusals = AppSignRefusals()
         let suite = "AppSignViewModelTests"
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
@@ -26,7 +28,7 @@ final class AppSignViewModelTests: XCTestCase {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in try await Task.sleep(for: .seconds(600)) }
     ) -> AppSignViewModel {
         let service = AppSignService(
-            platform: platform, store: AppSignRecordStore(defaults: defaults), operationGate: DashConnectOperationGate(),
+            platform: platform, store: AppSignRecordStore(defaults: defaults, refusals: refusals), operationGate: DashConnectOperationGate(),
             launch: launch ?? self.launch, now: { [unowned self] in now },
             makeExecutor: { AppConnectWriteExecutor(timeout: timeout, sleep: { try await Task.sleep(for: $0) }, log: { _ in }, submit: $0) })
         let viewModel = AppSignViewModel(
@@ -244,7 +246,7 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(opened, [])
 
         mayAnswer = true
-        let store = AppSignRecordStore(defaults: defaults)
+        let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
         let hash = AppSignRecord.hash(of: AppSignVector.transition)
         for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!)?.state != .confirmed {
             try? await Task.sleep(for: .milliseconds(10))
@@ -522,10 +524,10 @@ final class AppSignViewModelTests: XCTestCase {
     /// The refusal comes after the wait for it ended, and takes the record
     /// along.
     func testALateRefusalIsShownWhenTheUserChecksAgain() async {
-        let refusals: [(AppTransitionOutcome, AppSignViewModel.Result, String)] = [
+        let cases: [(AppTransitionOutcome, AppSignViewModel.Result, String)] = [
             (.stale, .stale, "stale"), (.rejected(message: "no"), .rejected("no"), "failed"),
         ]
-        for (outcome, expected, status) in refusals {
+        for (outcome, expected, status) in cases {
             try? await setUp()
             platform.outcomes = [outcome]
             var mayAnswer = false
@@ -538,7 +540,7 @@ final class AppSignViewModelTests: XCTestCase {
             XCTAssertEqual(result, .pending)
 
             mayAnswer = true
-            let store = AppSignRecordStore(defaults: defaults)
+            let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
             let hash = AppSignRecord.hash(of: AppSignVector.transition)
             for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!) != nil {
                 try? await Task.sleep(for: .milliseconds(10))
@@ -546,8 +548,48 @@ final class AppSignViewModelTests: XCTestCase {
             viewModel.sendAgain()
             let checked = await waitForResult(viewModel)
             XCTAssertEqual(checked, expected)
+
             XCTAssertEqual(platform.submitted.count, 1)
             viewModel.returnToApp()
+            XCTAssertEqual(opened.first?.query, "contract=social&ac=\(status)")
+        }
+    }
+
+    /// The waiting sheet says that it may be closed, and that opening the
+    /// request again shows the result: also when that is a refusal.
+    func testALateRefusalIsShownWhenTheRequestIsOpenedAgain() async {
+        let cases: [(AppTransitionOutcome, AppSignViewModel.Result, String)] = [
+            (.stale, .stale, "stale"), (.rejected(message: "no"), .rejected("no"), "failed"),
+        ]
+        for (outcome, expected, status) in cases {
+            try? await setUp()
+            platform.outcomes = [outcome]
+            var mayAnswer = false
+            platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+            var first: AppSignViewModel? = viewModel(timeout: .milliseconds(50))
+            first?.receive(AppSignVector.uri, carrier: .link)
+            _ = await waitForApproval(first!)
+            first?.approve()
+            let result = await waitForResult(first!)
+            XCTAssertEqual(result, .pending)
+            first?.close()
+            XCTAssertEqual(closed, 1)
+            first = nil
+
+            mayAnswer = true
+            let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
+            let hash = AppSignRecord.hash(of: AppSignVector.transition)
+            for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!) != nil {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt) + 60)
+            let second = viewModel()
+            second.receive(AppSignVector.uri, carrier: .link)
+            let found = await waitForResult(second)
+            XCTAssertEqual(found, expected)
+            XCTAssertEqual(platform.submitted.count, 1)
+            XCTAssertEqual(platform.calls.filter { $0 == "review" }.count, 1)
+            second.returnToApp()
             XCTAssertEqual(opened.first?.query, "contract=social&ac=\(status)")
         }
     }

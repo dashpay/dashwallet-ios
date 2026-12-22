@@ -179,6 +179,8 @@ final class AppSignViewModel: ObservableObject {
                     phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id))
                 case .signedBefore(let record):
                     await resume(request, record: record)
+                case .refusedBefore(let outcome):
+                    phase = .finished(Self.result(of: outcome))
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -315,17 +317,14 @@ final class AppSignViewModel: ObservableObject {
     /// something to find out or to do.
     func sendAgain() {
         guard case .finished(let result) = phase, Self.canSendAgain(result), let request else { return }
-        // It came after the wait for it had ended.
-        if let refusal = service.refusal(of: request) {
-            phase = .finished(Self.result(of: refusal))
-            return
-        }
         phase = .sending
         task = Task {
             do {
                 switch try await service.open(request) {
                 case .signedBefore(let record):
                     await resume(request, record: record)
+                case .refusedBefore(let outcome):
+                    phase = .finished(Self.result(of: outcome))
                 // The record is gone, as after a reset. While a copy may be
                 // out, that settles nothing.
                 case _ where result == .pending:
