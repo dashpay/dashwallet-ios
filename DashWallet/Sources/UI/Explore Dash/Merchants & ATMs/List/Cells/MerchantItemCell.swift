@@ -71,11 +71,12 @@ class MerchantItemCell: PointOfUseItemCell {
     }
 
     /// The list label of a merchant, or nil when it shows none.
-    /// The savings are those of the providers checked in the filter the merchant was listed by.
+    /// For a merchant listed by a filter, the savings are those of its enabled entries of the filter's providers;
+    /// without one, the merchant-level discount, as the «Discount» sort reads it.
     static func listSavingsText(for merchant: ExplorePointOfUse.Merchant) -> String? {
         var providers = merchant.giftCardProviders
         if let filterProviders = merchant.filterProviders {
-            providers = providers.filter { $0.provider.map(filterProviders.contains) == true }
+            providers = providers.filter { $0.isEnabled == true && $0.provider.map(filterProviders.contains) == true }
         }
         let basisPoints = listSavingsBasisPoints(providers: providers,
                                                  merchantLevelBasisPoints: merchant.savingsBasisPoints)

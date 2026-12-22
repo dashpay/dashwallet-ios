@@ -245,6 +245,17 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(try listed([.ctx], type: .fixed).map { $0.merchantId }, [])
     }
 
+    /// The sort and the label fall back alike when the merchant has no shown entry: here a disabled known row
+    /// beside one of a provider the app does not know.
+    func testListLabelFallsBackToTheMerchantDiscountWithoutAShownEntry() throws {
+        try fixture.add(Merchant(merchantId: "unknown", name: "unknown", savingsBasisPoints: 700))
+        try add("unknown", "SomeoneElse", savings: 100)
+        try add("unknown", "CTX", savings: 500, active: false)
+
+        XCTAssertEqual(try listed(nil).map { MerchantItemCell.listSavingsText(for: $0) },
+                       [MerchantItemCell.listSavingsText(basisPoints: 700)])
+    }
+
     func testDiscountSortAndListLabelFollowTheProvidersInTheFilter() throws {
         try addMerchant("a")
         try add("a", "CTX", savings: 100)
