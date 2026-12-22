@@ -62,8 +62,7 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(checked(makeViewModel(network: .mainnet)), [.dash, .ctx, .piggyCards])
     }
 
-    /// The empty result's «Reset Filters» drops the filter altogether, and the screen then opens on a filter
-    /// that names no payment option and no card type.
+    /// A filter can name no payment option or card type, as the stored ones of a screen without those groups do.
     func testFilterNamingNoOptionReadsAsEveryOptionChecked() {
         let viewModel = makeViewModel(filters: PointOfUseListFilters())
         XCTAssertEqual(checked(viewModel), [.dash, .ctx, .piggyCards, .cardsRelay])
