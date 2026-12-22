@@ -9,6 +9,7 @@ final class AppSignViewModelTests: XCTestCase {
     private var now = AppSignVector.now
     private var opened: [URL] = []
     private var closed = 0
+    private let launch = UUID()
 
     override func setUp() async throws {
         platform = FakeAppSignPlatform()
@@ -21,12 +22,13 @@ final class AppSignViewModelTests: XCTestCase {
     }
 
     private func viewModel(
+        launch: UUID? = nil, timeout: Duration = .seconds(600),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in try await Task.sleep(for: .seconds(600)) }
     ) -> AppSignViewModel {
         let service = AppSignService(
             platform: platform, store: AppSignRecordStore(defaults: defaults), operationGate: DashConnectOperationGate(),
-            now: { [unowned self] in now },
-            makeExecutor: { AppConnectWriteExecutor(sleep: { try await Task.sleep(for: $0) }, log: { _ in }, submit: $0) })
+            launch: launch ?? self.launch, now: { [unowned self] in now },
+            makeExecutor: { AppConnectWriteExecutor(timeout: timeout, sleep: { try await Task.sleep(for: $0) }, log: { _ in }, submit: $0) })
         let viewModel = AppSignViewModel(
             platform: platform, service: service, openURL: { [unowned self] in opened.append($0) },
             now: { [unowned self] in now }, sleep: sleep)
@@ -500,15 +502,14 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(result, .confirmed)
     }
 
-    func testARecordOlderThanARequestLivesIsNotCalledUnsent() async {
+    func testARecordOfAnotherLaunchIsNotCalledUnsent() async {
         platform.outcomes = [.notSent, .confirmed]
         let first = viewModel()
         first.receive(AppSignVector.uri, carrier: .link)
         _ = await waitForApproval(first)
         first.approve()
         _ = await waitForResult(first)
-        now = now.addingTimeInterval(3721)
-        let second = viewModel()
+        let second = viewModel(launch: UUID())
         second.receive(AppSignVector.uri, carrier: .link)
         let result = await waitForResult(second)
         XCTAssertEqual(result, .pending)
@@ -516,6 +517,39 @@ final class AppSignViewModelTests: XCTestCase {
         second.sendAgain()
         await wait(for: second) { $0.phase == .finished(.confirmed) }
         XCTAssertEqual(platform.submitted.last?.mayHaveBeenSent, true)
+    }
+
+    /// The refusal comes after the wait for it ended, and takes the record
+    /// along.
+    func testALateRefusalIsShownWhenTheUserChecksAgain() async {
+        let refusals: [(AppTransitionOutcome, AppSignViewModel.Result, String)] = [
+            (.stale, .stale, "stale"), (.rejected(message: "no"), .rejected("no"), "failed"),
+        ]
+        for (outcome, expected, status) in refusals {
+            try? await setUp()
+            platform.outcomes = [outcome]
+            var mayAnswer = false
+            platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+            let viewModel = viewModel(timeout: .milliseconds(50))
+            viewModel.receive(AppSignVector.uri, carrier: .link)
+            _ = await waitForApproval(viewModel)
+            viewModel.approve()
+            let result = await waitForResult(viewModel)
+            XCTAssertEqual(result, .pending)
+
+            mayAnswer = true
+            let store = AppSignRecordStore(defaults: defaults)
+            let hash = AppSignRecord.hash(of: AppSignVector.transition)
+            for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!) != nil {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            viewModel.sendAgain()
+            let checked = await waitForResult(viewModel)
+            XCTAssertEqual(checked, expected)
+            XCTAssertEqual(platform.submitted.count, 1)
+            viewModel.returnToApp()
+            XCTAssertEqual(opened.first?.query, "contract=social&ac=\(status)")
+        }
     }
 
     func testCheckingAPendingRequestThatCannotBeReadLeavesItPending() async {

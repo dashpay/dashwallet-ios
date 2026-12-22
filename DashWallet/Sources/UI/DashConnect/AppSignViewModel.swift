@@ -315,6 +315,11 @@ final class AppSignViewModel: ObservableObject {
     /// something to find out or to do.
     func sendAgain() {
         guard case .finished(let result) = phase, Self.canSendAgain(result), let request else { return }
+        // It came after the wait for it had ended.
+        if let refusal = service.refusal(of: request) {
+            phase = .finished(Self.result(of: refusal))
+            return
+        }
         phase = .sending
         task = Task {
             do {
@@ -354,10 +359,10 @@ final class AppSignViewModel: ObservableObject {
         case .signed where phase == .checking:
             // Approved, but Platform did not take it: the user sends it again,
             // not the link. Only a balance too low is a refusal kept like that.
-            if record.mayHaveBeenSent {
-                await finish(.insufficientCredits, signedBy: record.identityId)
+            if record.neverSentIn == nil {
+                await askForCredits(of: record.identityId)
             } else {
-                phase = .finished(record.mayHaveBeenSent(at: now()) ? .pending : .notSent)
+                phase = .finished(service.mayHaveBeenSent(record) ? .pending : .notSent)
             }
         case .signed, .sent:
             phase = .sending
@@ -365,7 +370,7 @@ final class AppSignViewModel: ObservableObject {
                 await finish(try await service.resume(request, record: record), signedBy: record.identityId)
             } catch {
                 // The wallet is not running: an earlier copy may still be out.
-                phase = .finished(record.mayHaveBeenSent(at: now()) ? .pending : .notSent)
+                phase = .finished(service.mayHaveBeenSent(record) ? .pending : .notSent)
             }
         }
     }
@@ -375,13 +380,21 @@ final class AppSignViewModel: ObservableObject {
     private func finish(_ outcome: AppTransitionOutcome, signedBy identityId: Data) async {
         expiry?.cancel()
         note = nil
+        if outcome == .insufficientCredits {
+            await askForCredits(of: identityId)
+        } else {
+            phase = .finished(Self.result(of: outcome))
+        }
+    }
+
+    private static func result(of outcome: AppTransitionOutcome) -> Result {
         switch outcome {
-        case .confirmed: phase = .finished(.confirmed)
-        case .pending: phase = .finished(.pending)
-        case .notSent: phase = .finished(.notSent)
-        case .stale: phase = .finished(.stale)
-        case .insufficientCredits: await askForCredits(of: identityId)
-        case .rejected(let message): phase = .finished(.rejected(AppSignText.escaped(String(message.prefix(300)))))
+        case .confirmed: return .confirmed
+        case .pending: return .pending
+        case .notSent: return .notSent
+        case .stale: return .stale
+        case .insufficientCredits: return .insufficientCredits
+        case .rejected(let message): return .rejected(AppSignText.escaped(String(message.prefix(300))))
         }
     }
 
