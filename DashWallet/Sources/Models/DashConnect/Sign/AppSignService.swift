@@ -164,6 +164,9 @@ final class AppSignService {
         } catch let error as AppTransitionError {
             throw refusal(of: error)
         }
+        // A wipe does not wait for the signature: nothing is stored for a
+        // wallet that is gone.
+        try await requireUnchanged(context)
         let record = AppSignRecord(
             transitionHash: review.transitionHash, transactionId: signed.transactionId,
             identityId: review.ownerId, network: request.network.rawValue, signedAt: now(),
@@ -219,15 +222,17 @@ final class AppSignService {
             let outcome = try await platform.submit(bytes, mayHaveBeenSent: isResend, scopeKey: scopeKey)
                 .considering(mayHaveBeenSent: isResend)
             await MainActor.run {
-                store.update(record.transitionHash, scopeKey: scopeKey) { $0.settled(by: outcome, ofAttempt: attempt) }
-                answer.outcome = outcome
+                let kept = store.update(record.transitionHash, scopeKey: scopeKey) {
+                    $0.settled(by: outcome, ofAttempt: attempt)
+                }
+                // An earlier send of the same bytes may have been confirmed
+                // while this one waited.
+                answer.outcome = kept?.state == .confirmed ? .confirmed : outcome
+                // The user is not kept waiting for it.
+                if outcome == .confirmed { Task { await platform.refresh(identity: record.identityId) } }
             }
         }
         _ = await executor.run(.sendSigned(transitionHash: record.transitionHash))
-        if answer.outcome == .confirmed {
-            // The user is not kept waiting for it.
-            Task { await platform.refresh(identity: record.identityId) }
-        }
         // Without an answer (an error, or the wait timed out) a copy may be out.
         return answer.outcome ?? .pending
     }

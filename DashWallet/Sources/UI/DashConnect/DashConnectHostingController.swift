@@ -270,8 +270,8 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     /// says the newcomer was not taken.
     func makesWayForSignRequest() -> Bool {
         guard !viewModel.refusesSignRequest() else { return false }
-        // A request still resolving would present its sheet over the other.
-        viewModel.cancelPendingResolution()
+        deferredInitialRequest = nil
+        viewModel.dropWaitingRequest()
         return true
     }
 

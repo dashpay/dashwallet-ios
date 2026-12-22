@@ -66,6 +66,7 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
             if let runtime = runtime(), let scopeKey = scopeKey(on: network) {
                 return AppSignContext(
                     scopeKey: scopeKey, walletIdHex: runtime.wallet.walletId.hexEncodedString(),
+                    endpoint: network == .devnet ? DevnetConfiguration.quorumURL : nil,
                     identityId: runtime.identityId)
             }
             guard ContinuousClock.now < deadline else { throw AppTransitionError.readFailed(message: "The wallet is not running") }

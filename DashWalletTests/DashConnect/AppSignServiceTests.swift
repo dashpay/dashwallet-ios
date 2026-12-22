@@ -12,6 +12,9 @@ final class FakeAppSignPlatform: AppSignPlatform {
     var walletIdHex = "aa"
     var identityId: Data? = FakeAppSignPlatform.active
     var contextError: Error?
+    var endpoint: String?
+    /// Runs inside `sign`, before it answers.
+    var whileSigning: () -> Void = {}
     /// The identity the transition is for.
     var owner = FakeAppSignPlatform.active
     var key = AppTransitionSigningKey(id: 3, purpose: .transfer, securityLevel: .critical, keyType: .ecdsaSecp256k1)
@@ -40,7 +43,7 @@ final class FakeAppSignPlatform: AppSignPlatform {
     func context() async throws -> AppSignContext {
         if let contextError { throw contextError }
         knowsItsWallet = true
-        return AppSignContext(scopeKey: scopeKey(on: network)!, walletIdHex: walletIdHex, identityId: identityId)
+        return AppSignContext(scopeKey: scopeKey(on: network)!, walletIdHex: walletIdHex, endpoint: endpoint, identityId: identityId)
     }
 
     func review(_ transition: Data) async throws -> AppTransitionReview {
@@ -58,6 +61,7 @@ final class FakeAppSignPlatform: AppSignPlatform {
     func sign(_ transition: Data, keyId: UInt32) async throws -> SignedAppTransition {
         calls.append("sign \(keyId)")
         if let signError { throw signError }
+        whileSigning()
         return SignedAppTransition(signedBytes: transition + [0xFF], transactionId: Data(repeating: 9, count: 32))
     }
 
@@ -248,6 +252,7 @@ final class AppSignServiceTests: XCTestCase {
     func testTheIdentityWalletAndNetworkAreCheckedAgainAfterThePin() async {
         let changes: [(FakeAppSignPlatform) -> Void] = [
             { $0.identityId = FakeAppSignPlatform.other }, { $0.walletIdHex = "bb" }, { $0.network = .mainnet },
+            { $0.endpoint = "https://other.example" },
         ]
         for change in changes {
             platform = FakeAppSignPlatform()
@@ -497,7 +502,53 @@ final class AppSignServiceTests: XCTestCase {
         guard case .review = try await service.open(try request(service)) else { return XCTFail("found") }
     }
 
+    func testAConfirmationOfAnEarlierSendIsTheAnswer() async throws {
+        platform.outcomes = [.pending, .pending]
+        _ = try await approve(service())
+        let (request, found) = try await reopen()
+        platform.whileSubmitting = { [unowned self] in
+            // The first send is confirmed while the second one waits.
+            store.update(found.transitionHash, scopeKey: platform.scopeKey(on: .testnet)!) { $0.settled(by: .confirmed, ofAttempt: 1) }
+        }
+        let outcome = try await service().resume(request, record: found)
+        XCTAssertEqual(outcome, .confirmed)
+        XCTAssertEqual(record?.state, .confirmed)
+    }
+
+    func testALateConfirmationAlsoReadsTheIdentityAgain() async throws {
+        timeout = .milliseconds(50)
+        platform.whileSubmitting = { try? await Task.sleep(for: .milliseconds(200)) }
+        let outcome = try await approve(service())
+        XCTAssertEqual(outcome, .pending)
+        for _ in 0 ..< 200 where platform.refreshed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
+    }
+
+    func testAWipeDuringTheSignatureLeavesNothingBehind() async throws {
+        platform.whileSigning = { [unowned self] in
+            DashConnectStores.removeAllWallets(in: defaults)
+            platform.walletIdHex = "cc"
+        }
+        do {
+            _ = try await approve(service())
+            XCTFail("stored")
+        } catch {
+            XCTAssertEqual(error as? AppSignService.Interruption, .changed)
+        }
+        XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.contains(AppSignRecordStore.keyInfix) })
+        XCTAssertFalse(platform.calls.contains("submit"))
+    }
+
     // MARK: - The store
+
+    func testAWipeReadsTheWalletFromItsOwnPlaceInTheKey() {
+        let prefix = UserDefaultsDashConnectStore.keyPrefix, infix = AppSignRecordStore.keyInfix
+        let other = "\(prefix)d-x.aa\(infix)y.bb\(infix)00", own = "\(prefix)d-x.aa\(infix)11"
+        for key in [other, own] { defaults.set(Data(), forKey: key) }
+        DashConnectStores.removeAll(walletIdHex: "aa", in: defaults)
+        XCTAssertNotNil(defaults.object(forKey: other))
+        XCTAssertNil(defaults.object(forKey: own))
+    }
 
     func testAWipeTakesTheWalletsRecordsOnly() async throws {
         _ = try await approve(service())

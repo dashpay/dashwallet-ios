@@ -14,6 +14,9 @@ struct AppSignContext: Equatable {
     /// Names the wallet and the network, as the DashConnect stores do.
     let scopeKey: String
     let walletIdHex: String
+    /// Where a devnet's quorums are read from, which tells two devnets of one
+    /// name apart; `nil` on any other network.
+    let endpoint: String?
     /// The active identity; `nil` when the wallet has none.
     let identityId: Data?
 }

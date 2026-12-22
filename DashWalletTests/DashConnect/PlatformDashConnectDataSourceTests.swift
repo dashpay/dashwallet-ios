@@ -6635,6 +6635,28 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         XCTAssertEqual(viewModel.message?.text, ConnectionsViewModel.usernameUnreadText)
     }
 
+    /// A request to sign shows on a sheet of its own: a login still waiting
+    /// would come up over it.
+    func testARequestToSignDropsALoginThatWaitsForTheNames() async {
+        let spy = LoginApprovalSpy(shown: [Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)])
+        var username = ConnectionsViewModel.UsernameState.unknown
+        let viewModel = ConnectionsViewModel(
+            dataSource: spy, featureUnavailable: false, usernameState: { username }, now: { Self.phone })
+        viewModel.onURIReceived("login")
+        XCTAssertTrue(viewModel.isWaitingForUsername)
+        XCTAssertFalse(viewModel.refusesSignRequest())
+
+        viewModel.dropWaitingRequest()
+        username = .present
+        viewModel.refreshUsername()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertFalse(viewModel.isWaitingForUsername)
+        XCTAssertEqual(spy.resolvedCount, 0)
+        XCTAssertNil(viewModel.pendingRequest)
+        XCTAssertNil(viewModel.message)
+    }
+
     func testALinkThatColdStartsTheWalletIsTakenOnceTheNamesAreRead() async {
         for signal in [
             Notification.Name.DWDashPayRegistrationStatusUpdated, SwiftDashSDKHost.runtimeDidStartNotification,
