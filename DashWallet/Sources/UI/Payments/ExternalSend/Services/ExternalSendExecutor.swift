@@ -1238,7 +1238,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             DWLogger.log("\(line) established, refused notEstablished")
             throw ContactPrepareRefusal.notEstablished
         }
-        let review = try await readRecipient(target, line: line)
+        let review = try await readRecipient(target, source: source, line: line)
         let plan = try await planContact(route: route, amount: amount, isMax: isMax, line: line)
         guard ContactPaymentMinimum.passes(amountCredits: plan.recipientCredits, feeCredits: plan.feeCredits) else {
             DWLogger.log("\(line) minimum, refused belowPlanFee")
@@ -1272,10 +1272,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return prepared
     }
 
-    private func readRecipient(_ target: ContactTarget, line: String) async throws -> ShieldedTipReview {
+    /// The review is read from `source`, the account the send pays from (`ContactPaymentReview.source`).
+    private func readRecipient(
+        _ target: ContactTarget, source: ShieldedTipSource, line: String
+    ) async throws -> ShieldedTipReview {
         let refusal: ContactPrepareRefusal
-        switch await recipients.read(username: target.username, contactIdentityId: target.identityId) {
-        case .payable(let review) where review.unresolved: refusal = .earlierPaymentMayArrive
+        switch await recipients.read(username: target.username, contactIdentityId: target.identityId, source: source) {
+        case .payable(let review) where review.earlierPaymentMayArrive: refusal = .earlierPaymentMayArrive
         case .payable(let review):
             DWLogger.log("\(line) read, payable")
             return review
@@ -1745,10 +1748,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .backToSend: return SendDecision(.notSent(.balanceChanged), cause: cause)
         case .notSent(let reason): return SendDecision(.notSent(reason), cause: cause)
         case .needsSecondReview:
-            let answer = await recipients.read(username: review.username, contactIdentityId: review.contactIdentityId)
+            let answer = await recipients.read(
+                username: review.username, contactIdentityId: review.contactIdentityId, source: review.source)
             let reason: NotSentReason
             switch answer {
-            case .payable(let second) where !second.unresolved: reason = .anotherPaymentSending
+            case .payable(let second) where !second.earlierPaymentMayArrive: reason = .anotherPaymentSending
             case .payable, .usernameMoved, .notPublished, .nameGone, .couldNotBeChecked:
                 reason = .earlierPaymentMayArrive
             }

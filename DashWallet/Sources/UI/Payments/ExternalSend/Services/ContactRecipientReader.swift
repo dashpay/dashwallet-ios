@@ -36,16 +36,35 @@ enum ContactRecipientAnswer: Equatable {
     case couldNotBeChecked
 }
 
+extension ShieldedTipReview {
+    /// Whether an earlier payment from the review's source to this contact may still arrive (AC-15): one not settled
+    /// yet (`unresolved`), or an earlier tip the SDK can no longer tell was paid (`maybePaid`). Either way nothing is
+    /// sent now and no Retry is offered.
+    var earlierPaymentMayArrive: Bool {
+        if unresolved { return true }
+        switch change {
+        // TODO(maybe-paid-confirm): the SDK asks to show that the earlier tip may have gone and to send again only on
+        // the payer's confirmation; that flow is the next feature's. Until then `maybePaid` is the safe side, an
+        // earlier payment that may still arrive (Roman, 2026-12-22).
+        case .maybePaid: return true
+        case .new, .unchanged, .changed: return false
+        }
+    }
+}
+
 /// A fresh read of a contact's recipient.
 @MainActor
 protocol ContactRecipientReading {
-    func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer
+    /// `source` is the account the payment pays from: the review reads what is on file for it.
+    func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer
 }
 
 /// The SDK's tip review for the active wallet.
 @MainActor
 protocol ContactTipReviewing {
-    func reviewShieldedTip(username: String, contactIdentityId: Data) async throws -> ShieldedTipReview
+    func reviewShieldedTip(
+        source: ShieldedTipSource, username: String, contactIdentityId: Data
+    ) async throws -> ShieldedTipReview
 }
 
 /// Whether the wallet's shielded accounts are bound, so a tip review can be made.
@@ -81,9 +100,9 @@ final class ContactRecipientReader: ContactRecipientReading {
         self.now = now
     }
 
-    func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
+    func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
         let started = now()
-        DWLogger.log("Contact recipient read: started")
+        DWLogger.log("Contact recipient read: started \(ContactPaymentLog.source(source))")
         let race = Race()
         let answer: ContactRecipientAnswer = await withCheckedContinuation { continuation in
             race.continuation = continuation
@@ -96,7 +115,7 @@ final class ContactRecipientReader: ContactRecipientReading {
                 }
                 do {
                     let review = try await reviewing.reviewShieldedTip(
-                        username: username, contactIdentityId: contactIdentityId)
+                        source: source, username: username, contactIdentityId: contactIdentityId)
                     race.finish(.payable(review))
                 } catch {
                     let answer = Self.answer(for: error)
@@ -184,12 +203,14 @@ struct LiveContactTipReviewing: ContactTipReviewing {
     // swiftlint:disable:next unneeded_synthesized_initializer
     nonisolated init() {}
 
-    func reviewShieldedTip(username: String, contactIdentityId: Data) async throws -> ShieldedTipReview {
+    func reviewShieldedTip(
+        source: ShieldedTipSource, username: String, contactIdentityId: Data
+    ) async throws -> ShieldedTipReview {
         guard let manager = SwiftDashSDKHost.shared.manager, let wallet = SwiftDashSDKHost.shared.wallet else {
             throw Unavailable.noWallet
         }
         return try await manager.reviewShieldedTip(
-            walletId: wallet.walletId, username: username, contactIdentityId: contactIdentityId)
+            walletId: wallet.walletId, source: source, username: username, contactIdentityId: contactIdentityId)
     }
 }
 

@@ -25,8 +25,8 @@ import XCTest
 final class ContactPaymentSDKSurfaceTests: XCTestCase {
     func testTheContactPaymentSDKCallsResolve() {
         typealias Manager = PlatformWalletManager
-        let review: (Manager) -> (Data, String, Data?) async throws -> ShieldedTipReview =
-            Manager.reviewShieldedTip(walletId:username:contactIdentityId:)
+        let review: (Manager) -> (Data, ShieldedTipSource, String, Data?) async throws -> ShieldedTipReview =
+            Manager.reviewShieldedTip(walletId:source:username:contactIdentityId:)
         let send: (Manager) -> (
             Data, ShieldedTipSource, String, ShieldedTipRecipient, Data?, UInt64, String?, MnemonicResolver,
             ShieldedSpendPlan
