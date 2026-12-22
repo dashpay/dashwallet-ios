@@ -68,8 +68,8 @@ enum DashConnectStores {
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
             let scoped = key.dropFirst(prefix.count)
             // The signed requests: one key each, named by its hash.
-            if scoped.contains(".\(walletIdHex)\(AppSignRecordStore.keyInfix)") {
-                defaults.removeObject(forKey: key)
+            if let infix = scoped.range(of: AppSignRecordStore.keyInfix, options: .backwards) {
+                if scoped[..<infix.lowerBound].hasSuffix(".\(walletIdHex)") { defaults.removeObject(forKey: key) }
                 continue
             }
             for suffix in scopedSuffixes {

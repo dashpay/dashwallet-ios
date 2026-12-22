@@ -207,7 +207,12 @@ final class AppSignViewModel: ObservableObject {
         expiry = Task { [weak self, sleep] in
             do { try await sleep(.seconds(max(0, remaining))) } catch { return }
             guard let self, case .approval = phase, !isApproving else { return }
-            finish(refusedBy: AppSignService.expired)
+            // The device's clock may have been set back in the meantime.
+            if request.validity(at: now()) == .expired {
+                finish(refusedBy: AppSignService.expired)
+            } else {
+                expireWhenDue(request)
+            }
         }
     }
 
@@ -227,7 +232,11 @@ final class AppSignViewModel: ObservableObject {
         isApproving = true
         note = nil
         task = Task {
-            defer { isApproving = false }
+            defer {
+                isApproving = false
+                // It may have expired under the PIN prompt.
+                if case .approval = phase { expireWhenDue(request) }
+            }
             do {
                 let outcome = try await service.approve(
                     request, review: opening.review, context: opening.context,

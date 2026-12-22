@@ -1059,6 +1059,13 @@ final class ConnectionsViewModel: ObservableObject {
         return true
     }
 
+    /// Drops a request that is held or still resolving, for a newer one that
+    /// shows elsewhere: its sheet would come up over that one's.
+    func dropWaitingRequest() {
+        _ = takeHeldRequest()
+        cancelPendingResolution()
+    }
+
     static var anotherRequestArrivedText: String {
         String(
             localized: "Another DashConnect request arrived. Finish this one first, then try again.",

@@ -156,9 +156,26 @@ final class AppSignViewModelTests: XCTestCase {
     func testARequestThatExpiresOnScreenCanNoLongerBeApproved() async {
         let viewModel = viewModel(sleep: { _ in try await Task.sleep(for: .milliseconds(100)) })
         viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(viewModel.canApprove, "the device's clock decides, not the timer")
+        now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt))
         let result = await waitForResult(viewModel)
         XCTAssertEqual(result?.status, .stale)
         XCTAssertFalse(viewModel.canApprove)
+    }
+
+    func testARequestThatExpiredUnderACancelledPinIsNoLongerOffered() async {
+        platform.authorization = { [unowned self] in
+            now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt))
+            throw DashConnectPlatformError.authorizationCancelled
+        }
+        let viewModel = viewModel(sleep: { try await Task.sleep(for: $0 > .zero ? .seconds(600) : .zero) })
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result?.status, .stale)
     }
 
     /// A result can take most of a minute: the sheet lets go once the signed
