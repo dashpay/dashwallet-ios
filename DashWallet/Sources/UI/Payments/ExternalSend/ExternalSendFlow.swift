@@ -129,6 +129,9 @@ final class ExternalSendFlow: ObservableObject {
     private var isDetached = false
     /// A Retry is fetching the payment request again; another Retry meanwhile starts nothing.
     @Published private(set) var isRefetchingRequest = false
+    /// Whether the payment request of the send that failed cannot be built again, so Retry fetches it anew: it expired,
+    /// or its single-use claim is still held (a broadcast was tried). A refusal before its broadcast gave it back.
+    private var failedRequestNeedsRefetch = false
     /// Why Retry's fetch of the payment request failed, shown on the Send-failed sheet that is on screen then; a new
     /// Retry clears it.
     @Published private(set) var retryFailure: RequestFailure?
@@ -280,12 +283,13 @@ final class ExternalSendFlow: ObservableObject {
         step = .send
     }
 
-    /// Back to Send for another attempt. A payment request is fetched again first: the one just attempted keeps its
-    /// single-use claim once its broadcast was tried, so it cannot be built a second time.
+    /// Back to Send for another attempt. A payment request that cannot be built again (`failedRequestNeedsRefetch`) is
+    /// fetched again first; one a refusal gave back goes to Send as it is.
     func retryFromSendFailed() {
         guard !isEnded else { return }
         confirmViewModel = nil
-        guard let destination, destination.verifiedRequest != nil, let url = destination.paymentRequestURL else {
+        guard let destination, destination.verifiedRequest != nil, let url = destination.paymentRequestURL,
+              failedRequestNeedsRefetch else {
             step = .send
             return
         }
@@ -545,6 +549,11 @@ final class ExternalSendFlow: ObservableObject {
             if isDetached {
                 finish(.failedAfterLeaving(content))
                 return
+            }
+            if case .notSent(.expired) = outcome {
+                failedRequestNeedsRefetch = true
+            } else {
+                failedRequestNeedsRefetch = destination?.verifiedRequest?.confirmation.sendGuard.isClaimed == true
             }
             step = .sendFailed(content)
             // A Max not confirmed at send: Send plans it again behind Send failed, so Retry opens it planned on the

@@ -76,6 +76,13 @@ final class BIP70SendGuard {
         claimed = false
         lock.unlock()
     }
+
+    /// Whether a send holds the claim, or spent it: the request cannot be built again while it does.
+    var isClaimed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return claimed
+    }
 }
 
 // MARK: - Value types

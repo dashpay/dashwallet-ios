@@ -1051,7 +1051,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 makeExecutor(paymentNetwork: .devnet), amount: verifiedRequest.confirmation.amount)
             XCTFail("expected a refusal")
         } catch {
-            XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
+            XCTAssertEqual(error as? ExternalSendError, .refused(.failed), "a refusal of the send, not a fee failure")
         }
         XCTAssertTrue(paymentRequest.prepareCalls.isEmpty, "nothing is built")
     }
@@ -1169,8 +1169,9 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testPaymentRequestFetchOrBuildFailureBlocksConfirmWithFeeUnavailable() async throws {
         let executor = makeExecutor()
         let cases: [(Error, ExternalSendError)] = [
-            (BIP70Error.expired, .feeUnavailable),
-            // Refused before the PIN: it keeps its reason.
+            (walletSendError(99), .feeUnavailable),
+            // Refused before the PIN, read by the one reading of a failed send: it keeps its reason.
+            (BIP70Error.expired, .refused(.expired)),
             (walletSendError(offlineCode), .refused(.offline)),
         ]
         for (error, expected) in cases {

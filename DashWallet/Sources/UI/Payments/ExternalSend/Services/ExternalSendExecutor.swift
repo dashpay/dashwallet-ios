@@ -896,7 +896,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         let requestAmount = verified.confirmation.amount
         guard amount == requestAmount else { throw ExternalSendError.feeUnavailable }
         // A request verified on another network (testnet and devnet share address bytes) is never built here.
-        guard verified.confirmation.network == paymentNetwork() else { throw ExternalSendError.feeUnavailable }
+        // It cannot become one by trying again: a refusal of the send, not the fee failure.
+        guard verified.confirmation.network == paymentNetwork() else { throw ExternalSendError.refused(.failed) }
         let request: PreparedPaymentRequestSend
         do {
             request = try await paymentRequestSend.preparePaymentRequestSend(verified)
@@ -939,21 +940,38 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
+    /// A preparation failure is read for two facts: its words come from the one reading of a failed send
+    /// (`SendOutcome(error:)`), and the screen from what it is. Send fixes in place what it can (the fee failure, not
+    /// enough, an authentication not completed, a restore sync, a refused amount); a refusal of the send proven to have
+    /// sent nothing is the send's outcome in its own words (`refused`). Nothing is broadcast while preparing, so a reading
+    /// in doubt (`inFlight`) or without words of its own is the fee failure, which Try again prepares anew.
     private static func preparationError(_ error: Error) -> ExternalSendError {
+        if let error = error as? ExternalSendError { return error }
+        // Not read by `SendOutcome` (its SendError arm reads it in progress): raised before the prompt by the build's
+        // signer check.
         if case .signerChanged? = error as? SwiftDashSDKTransactionSender.SendError { return .refused(.failed) }
         let nsError = error as NSError
-        guard nsError.domain == WalletSendService.errorDomain else { return .feeUnavailable }
-        switch WalletSendService.ErrorCode(rawValue: nsError.code) {
-        case .authenticationCancelled: return .authenticationCancelled
-        case .authenticationFailed: return .authenticationFailed
-        case .initialRestoreSync: return .initialRestoreSync
-        // The refusals that need no PIN (`PreparedStandardSend.checkSendable`, the BIP70 send's own checks).
-        case .offline: return .refused(.offline)
-        case .sendInFlight: return .refused(.earlierPaymentPending)
-        case .walletStopping: return .refused(.failed)
-        // Not raised while preparing a send: read as the fee failure, which Try again prepares anew.
-        case .broadcastRejected, .broadcastUnknown, .alreadyBroadcast, .coinJoinSweepUnavailable, .coinJoinSweepPartial,
-             .dashPayPaymentUnavailable, .invalidSwapMemo, nil:
+        if nsError.domain == WalletSendService.errorDomain {
+            switch WalletSendService.ErrorCode(rawValue: nsError.code) {
+            case .authenticationCancelled: return .authenticationCancelled
+            case .authenticationFailed: return .authenticationFailed
+            case .initialRestoreSync: return .initialRestoreSync
+            case .walletStopping: return .refused(.failed)
+            case .offline, .sendInFlight, .broadcastRejected, .broadcastUnknown, .alreadyBroadcast,
+                 .coinJoinSweepUnavailable, .coinJoinSweepPartial, .dashPayPaymentUnavailable, .invalidSwapMemo, nil:
+                break
+            }
+        }
+        switch SendOutcome(error: error) {
+        case .notSent(let reason):
+            switch reason {
+            case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound,
+                 .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged:
+                return .refused(reason)
+            case .failed:
+                return .feeUnavailable
+            }
+        case .sent, .inFlight, .lockHeld:
             return .feeUnavailable
         }
     }
