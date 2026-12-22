@@ -37,14 +37,14 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(makeViewModel(network: .testnet).providerOptions, [.ctx, .piggyCards, .cardsRelay])
     }
 
-    func testMainnetHasNoCardsRelayOption() {
-        XCTAssertEqual(makeViewModel(network: .mainnet).providerOptions, [.ctx, .piggyCards])
+    func testDevnetHasNoCardsRelayOption() {
+        XCTAssertEqual(makeViewModel(network: .devnet).providerOptions, [.ctx, .piggyCards])
     }
 
     /// A restricted region narrows the options: PiggyCards has no option there, so the filter holds no state the
     /// wallet user cannot see (ADR-0109, owner 2026-12-19).
     func testRestrictedRegionHasNoPiggyCardsOption() {
-        XCTAssertEqual(makeViewModel(network: .mainnet, restricted: true).providerOptions, [.ctx])
+        XCTAssertEqual(makeViewModel(network: .devnet, restricted: true).providerOptions, [.ctx])
         XCTAssertEqual(makeViewModel(network: .testnet, restricted: true).providerOptions, [.ctx, .cardsRelay])
         XCTAssertEqual(checked(makeViewModel(network: .testnet, restricted: true)), [.dash, .ctx, .cardsRelay])
     }
@@ -58,8 +58,8 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertFalse(viewModel.canApply)
     }
 
-    func testDefaultsOnMainnetNeverCheckCardsRelay() {
-        XCTAssertEqual(checked(makeViewModel(network: .mainnet)), [.dash, .ctx, .piggyCards])
+    func testDefaultsOnDevnetNeverCheckCardsRelay() {
+        XCTAssertEqual(checked(makeViewModel(network: .devnet)), [.dash, .ctx, .piggyCards])
     }
 
     func testResetChecksCardsRelayAgain() {
@@ -80,13 +80,19 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertFalse(viewModel.canApply)
     }
 
-    func testDefaultFiltersListCardsRelayOnTestnetOnly() {
+    func testDefaultFiltersListCardsRelayWhereItIsOffered() {
         let testnet = PointOfUseListFilters.defaults(
             sortBy: .name, offeredProviders: OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: false))
-        let mainnet = PointOfUseListFilters.defaults(
-            sortBy: .name, offeredProviders: OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false))
+        let devnet = PointOfUseListFilters.defaults(
+            sortBy: .name, offeredProviders: OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: false))
         XCTAssertEqual(Set(testnet.merchantPaymentTypes ?? []), [.dash, .ctx, .piggyCards, .cardsRelay])
-        XCTAssertEqual(Set(mainnet.merchantPaymentTypes ?? []), [.dash, .ctx, .piggyCards])
+        XCTAssertEqual(Set(devnet.merchantPaymentTypes ?? []), [.dash, .ctx, .piggyCards])
+    }
+
+    func testMainnetOffersAndChecksCardsRelay() {
+        let viewModel = makeViewModel(network: .mainnet)
+        XCTAssertEqual(viewModel.providerOptions, [.ctx, .piggyCards, .cardsRelay])
+        XCTAssertEqual(checked(viewModel), [.dash, .ctx, .piggyCards, .cardsRelay])
     }
 
     // MARK: The last-option rule (develop's flip with CardsRelay counted as a provider option)
@@ -124,8 +130,8 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(checked(viewModel), [.ctx, .piggyCards, .cardsRelay])
     }
 
-    func testUncheckingDashOnMainnetTurnsOnlyMainnetProvidersOn() {
-        let viewModel = makeViewModel(network: .mainnet, filters: filters(checking: [.dash]))
+    func testUncheckingDashOnDevnetTurnsOnlyDevnetProvidersOn() {
+        let viewModel = makeViewModel(network: .devnet, filters: filters(checking: [.dash]))
         viewModel.togglePaymentMethod(.dash)
         XCTAssertEqual(checked(viewModel), [.ctx, .piggyCards])
     }
@@ -139,11 +145,11 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
     /// Restricted region: a saved filter that still names PiggyCards reads as if it did not; unchecking the last
     /// visible option flips to «Pay with Dash» as anywhere else.
     func testRestrictedSavedPiggyCardsIsIgnoredAndTheLastOptionFlips() {
-        let mainnet = makeViewModel(network: .mainnet, restricted: true,
+        let devnet = makeViewModel(network: .devnet, restricted: true,
                                     filters: filters(checking: [.ctx, .piggyCards]))
-        XCTAssertEqual(checked(mainnet), [.ctx])
-        mainnet.togglePaymentMethod(.ctx)
-        XCTAssertEqual(checked(mainnet), [.dash])
+        XCTAssertEqual(checked(devnet), [.ctx])
+        devnet.togglePaymentMethod(.ctx)
+        XCTAssertEqual(checked(devnet), [.dash])
 
         let testnet = makeViewModel(network: .testnet, restricted: true,
                                     filters: filters(checking: [.dash, .piggyCards]))
@@ -163,7 +169,7 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
     /// A saved filter that keeps no offered provider opens with both gift card types, as unchecking the last one does.
     func testRestrictedSavedPiggyCardsWithOneGiftCardTypeOpensWithBothTypes() {
         for denomination: PointOfUseListFilters.DenominationType in [.fixed, .flexible] {
-            let viewModel = makeViewModel(network: .mainnet, restricted: true,
+            let viewModel = makeViewModel(network: .devnet, restricted: true,
                                           filters: filters(checking: [.piggyCards], denomination: denomination))
             XCTAssertTrue(viewModel.denominationFixed, "\(denomination)")
             XCTAssertTrue(viewModel.denominationFlexible, "\(denomination)")
@@ -174,7 +180,7 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
 
     /// A saved filter that still checks an offered provider keeps its gift card type.
     func testSavedProviderWithOneGiftCardTypeKeepsIt() {
-        let viewModel = makeViewModel(network: .mainnet, restricted: true,
+        let viewModel = makeViewModel(network: .devnet, restricted: true,
                                       filters: filters(checking: [.ctx, .piggyCards], denomination: .fixed))
         XCTAssertEqual(checked(viewModel), [.ctx])
         XCTAssertTrue(viewModel.denominationFixed)
@@ -183,7 +189,7 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
 
     /// The offered reading of a filter: providers not offered are dropped, nothing left reads as «Pay with Dash».
     func testOfferedPaymentTypes() {
-        let restricted = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: true)
+        let restricted = OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: true)
         XCTAssertEqual(restricted.offeredPaymentTypes([.piggyCards]), [.dash])
         XCTAssertEqual(restricted.offeredPaymentTypes([.ctx, .piggyCards]), [.ctx])
         XCTAssertEqual(restricted.offeredPaymentTypes([.dash, .piggyCards, .cardsRelay]), [.dash])
@@ -194,7 +200,7 @@ final class MerchantFiltersViewModelCardsRelayTests: XCTestCase {
 
     /// Restricted region: the visible default is the default; a round trip through the flip lands on it again.
     func testRestrictedRoundTripThroughTheFlipReturnsToTheDefault() {
-        let viewModel = makeViewModel(network: .mainnet, restricted: true)
+        let viewModel = makeViewModel(network: .devnet, restricted: true)
         viewModel.togglePaymentMethod(.dash)   // Dash off, CTX on
         viewModel.togglePaymentMethod(.ctx)    // the last option: flips to Dash on, CTX off
         viewModel.togglePaymentMethod(.ctx)    // CTX on again: the default as the wallet user sees it

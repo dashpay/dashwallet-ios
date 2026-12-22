@@ -21,7 +21,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
     private var restricted = false
     private var network: WalletEnvironment.NetworkKind = .testnet
 
-    // The differences AC-11 allows. AC-10's is asserted below (mainnet); AC-02's on testnet.
+    // The differences AC-11 allows. AC-10's is asserted below (devnet); AC-02's on testnet and mainnet.
 
     /// AC-02: with «Pay with Dash» and «CardsRelay gift card» both unchecked, a CardsRelay-only merchant is hidden.
     /// Today it still shows for the CTX + PiggyCards filter, which applies no provider restriction.
@@ -36,12 +36,14 @@ final class MerchantQueryGoldenTests: XCTestCase {
     /// naming it reads as the same filter without it. Develop kept a hidden, always-checked PiggyCards option, so the
     /// recorded restricted lists are develop's for that state; where the new rule gives another list, the list is
     /// named here, keyed «network/segment/combination», and asserted instead of the recording.
-    /// On mainnet CTX is the only option there, so checking it checks every option and lists every gift card merchant,
+    /// On devnet CTX is the only option there, so checking it checks every option and lists every gift card merchant,
     /// a merchant with no provider row or an unknown provider text included (AC-02's «all provider options»).
     static let adr0002RestrictedOfferedOnly: [String: [String]] = [
-        "mainnet/onlineOnly/ctx": ["ctx-only", "no-provider", "unknown-provider"],
-        "mainnet/onlineAndBoth/ctx": ["ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "no-provider", "unknown-provider"],
-        "mainnet/all/ctx": ["ctx-only", "no-provider", "unknown-provider", "ctx-cr", "ctx-disabled", "ctx-piggy"],
+        "devnet/onlineOnly/ctx": ["ctx-only", "no-provider", "unknown-provider"],
+        "devnet/onlineAndBoth/ctx": [
+            "ctx-cr", "ctx-disabled", "ctx-only", "ctx-piggy", "no-provider", "unknown-provider",
+        ],
+        "devnet/all/ctx": ["ctx-only", "no-provider", "unknown-provider", "ctx-cr", "ctx-disabled", "ctx-piggy"],
     ]
 
     /// ADR-0109 «Filter», AC-02: where PiggyCards is restricted, a filter naming it lists the merchants of the same
@@ -57,13 +59,13 @@ final class MerchantQueryGoldenTests: XCTestCase {
         "dash+ctx+piggy+cr": "dash+ctx+cr",
     ]
 
-    /// AC-10 (ADR-0109 «Visibility»): mainnet hides a gift card merchant whose provider rows all name a known
+    /// AC-10 (ADR-0109 «Visibility»): devnet hides a gift card merchant whose provider rows all name a known
     /// provider that is not offered. No provider row, an unknown provider text and a disabled entry stay as today.
-    static let ac10HiddenOnMainnet: Set<String> = ["cr-only"]
+    static let ac10HiddenOnDevnet: Set<String> = ["cr-only"]
 
     /// AC-10 with PiggyCards restricted: PiggyCards is not offered either, so PiggyCards + CardsRelay is hidden too
     /// (`piggy-only` is already hidden there today).
-    static let ac10HiddenOnMainnetRestricted: Set<String> = ["cr-only", "piggy-cr"]
+    static let ac10HiddenOnDevnetRestricted: Set<String> = ["cr-only", "piggy-cr"]
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -236,19 +238,20 @@ final class MerchantQueryGoldenTests: XCTestCase {
         return page.items.compactMap { $0.merchant?.merchantId }
     }
 
-    /// Testnet: every recorded literal as is (develop's rules; CardsRelay is offered there). Mainnet: the recorded
+    /// Testnet and mainnet: every recorded literal as is (develop's rules; CardsRelay is offered there). Devnet: the
+    /// recorded
     /// list minus AC-10's hidden ids, order otherwise preserved.
     private func assertGolden(segment: Segment, restricted: Bool) throws {
         self.restricted = restricted
 
-        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
+        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet, .devnet] {
             self.network = network
             let hidden: Set<String>
             switch network {
-            case .testnet, .devnet:
+            case .testnet, .mainnet:
                 hidden = []
-            case .mainnet:
-                hidden = restricted ? Self.ac10HiddenOnMainnetRestricted : Self.ac10HiddenOnMainnet
+            case .devnet:
+                hidden = restricted ? Self.ac10HiddenOnDevnetRestricted : Self.ac10HiddenOnDevnet
             }
 
             var expectedHere: [String: [String]] = [:]
@@ -256,7 +259,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
                 let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
                 let recorded = try XCTUnwrap(Self.expected[key], key)
                 var hiddenHere = hidden
-                if network == .testnet, name == "ctx+piggy" {
+                if network != .devnet, name == "ctx+piggy" {
                     // «Pay with Dash» and CardsRelay unchecked: a subset of the three provider options.
                     hiddenHere.formUnion(Self.ac02HiddenWhenDashAndCardsRelayUnchecked)
                     hiddenHere.formUnion(Self.adr0002HiddenWhenNoCheckedProviderListed)
@@ -276,23 +279,28 @@ final class MerchantQueryGoldenTests: XCTestCase {
             }
         }
 
-        // Testnet combinations that include CardsRelay: not recorded on develop. Each list is the recorded
+        // Testnet and mainnet combinations that include CardsRelay: not recorded on develop. Each list is the recorded
         // «nil» list (develop's order) narrowed to the merchants that list a checked provider.
-        self.network = .testnet
-        let everything = try XCTUnwrap(Self.expected["\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/nil"])
-        let idsByName = Dictionary(uniqueKeysWithValues: Self.cardsRelayCombinations.map { ($0.0, $0.2) })
-        for (name, filter, _) in Self.cardsRelayCombinations {
-            let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
-            let readsAs = restricted ? Self.readsAsWhenRestricted[name] ?? name : name
-            let ids = try XCTUnwrap(idsByName[readsAs], "testnet/\(key) reads as \(readsAs)")
-            // Restricted: CTX + CardsRelay is every option on testnet, so every gift card merchant (ADR-0109).
-            let matching = restricted && readsAs == "ctx+cr" ? Self.everyGiftCardMerchant : ids
-            XCTAssertEqual(try merchantIds(segment: segment, filter: filter), everything.filter { matching.contains($0) },
-                           "testnet/\(key) (reads as \(readsAs))")
+        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
+            self.network = network
+            let allKey = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/nil"
+            let everything = try XCTUnwrap(Self.expected[allKey])
+            let idsByName = Dictionary(uniqueKeysWithValues: Self.cardsRelayCombinations.map { ($0.0, $0.2) })
+            for (name, filter, _) in Self.cardsRelayCombinations {
+                let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
+                let readsAs = restricted ? Self.readsAsWhenRestricted[name] ?? name : name
+                let ids = try XCTUnwrap(idsByName[readsAs], "\(network)/\(key) reads as \(readsAs)")
+                // Restricted: CTX + CardsRelay is every option there, so every gift card merchant (ADR-0109).
+                let matching = restricted && readsAs == "ctx+cr" ? Self.everyGiftCardMerchant : ids
+                XCTAssertEqual(try merchantIds(segment: segment, filter: filter),
+                               everything.filter { matching.contains($0) },
+                               "\(network)/\(key) (reads as \(readsAs))")
+            }
         }
     }
 
-    /// Testnet, with CardsRelay checked. Ids are the merchants that may appear; the order and the segment come
+    /// Testnet and mainnet, with CardsRelay checked. Ids are the merchants that may appear; the order and the segment
+    /// come
     /// from the «nil» list, and PiggyCards-restricted merchants are already absent from it.
     private static let everyGiftCardMerchant: Set<String> = [
         "ctx-only", "piggy-only", "ctx-piggy", "cr-only", "ctx-cr", "piggy-cr", "no-provider", "unknown-provider",

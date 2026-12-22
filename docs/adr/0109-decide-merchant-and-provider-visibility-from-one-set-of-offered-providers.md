@@ -7,7 +7,7 @@
 ## Context
 
 Which gift card providers a wallet user can be offered depends on the build (`PIGGYCARDS_ENABLED`), the region
-(PiggyCards restricted) and, with this story, the network (CardsRelay on testnet only). Today that fact is read in
+(PiggyCards restricted) and, with this story, the network (CardsRelay on testnet and mainnet). Today that fact is read in
 four places: two PiggyCards-only exclusion clauses in `MerchantDAO.merchantQueryFilter`, the three SQL variants of
 `MerchantDAO.enrichedWithGiftCardProviders`, `POIDetailsViewModel.setupProviders` (through
 `GeoRestrictionService.shared`), and the network inside `GiftCardProviderInfo.init`. The list filter knows only the
@@ -54,11 +54,11 @@ How it is applied:
   provider that is not offered. A merchant with no provider rows, or with a row of a provider text the app does not
   know, stays as it is today. This replaces both PiggyCards-only clauses.
 - **Enrichment.** One query selects the merchant's rows of offered providers only, with `active`, ordered by row id
-  (the order the one-CardsRelay-entry picker's «first in the explore data» needs). On mainnet the list label therefore never takes
+  (the order the one-CardsRelay-entry picker's «first in the explore data» needs). On devnet the list label therefore never takes
   CardsRelay's savings.
 - **Filter (owner decision, 2026-12-12; revised 2026-12-19 in the self-review).** `SpendingOptions` gains
   `.cardsRelay`. The filter's provider options are the providers offered to this wallet user (CTX; PiggyCards with the
-  flag and outside a restricted region; CardsRelay on testnet), so the filter holds no state the wallet user cannot
+  flag and outside a restricted region; CardsRelay on testnet and mainnet), so the filter holds no state the wallet user cannot
   see. The subset clause applies when «Pay with Dash» is unchecked and the checked options are not all of the
   options; its list is the checked options. A saved filter that names a provider not offered reads as the same
   filter without it, and one left with no option reads as «Pay with Dash», as unchecking the last option does
@@ -68,7 +68,7 @@ How it is applied:
   self-review passes found defects in that state (a PiggyCards + CardsRelay merchant listed with CardsRelay
   unchecked; an empty list with every visible option unchecked; a filter that looks the same giving another list
   after a flip), so the owner chose to remove it. In a restricted region therefore: «Pay with Dash» on with every
-  provider option unchecked lists Dash merchants only; CTX checked alone on mainnet is every option and lists every
+  provider option unchecked lists Dash merchants only; CTX checked alone on devnet in a restricted region is every option and lists every
   gift card merchant; no merchant is listed through its PiggyCards row.
 - **Link-redeemed merchants.** The `redeemType != 'url'` clause (hidden for every provider, MO-1185 AC-01) is kept
   verbatim.
@@ -78,7 +78,7 @@ How it is applied:
 **Positive**
 - The rule «who can be offered» lives in one type; a fourth provider or a mainnet launch of CardsRelay
   changes one `switch`.
-- AC-10's PiggyCards + CardsRelay case falls out of the visibility clause; the list label on mainnet stops seeing
+- AC-10's PiggyCards + CardsRelay case falls out of the visibility clause; the list label on devnet stops seeing
   CardsRelay.
 - A simulation over the testnet database without CardsRelay rows found all 14 CTX/PiggyCards filter
   combinations (restricted on and off) identical to develop under this design.

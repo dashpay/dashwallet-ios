@@ -3,7 +3,7 @@
 //  DashWalletTests
 //
 //  The providers offered to a wallet user depend on the network and on whether PiggyCards is
-//  restricted in the user's region (AC-10): CardsRelay exists on testnet only, CTX always, and
+//  restricted in the user's region (AC-10): CardsRelay exists on testnet and mainnet, CTX always, and
 //  PiggyCards unless its region is restricted. These tests pin the offered set over that matrix
 //  and that every explore provider text maps through `GiftCardProvider`'s one mapping.
 //
@@ -18,14 +18,14 @@ final class OfferedGiftCardProvidersTests: XCTestCase {
 
     // MARK: - Offered set
 
-    func testMainnetUnrestrictedOffersCTXAndPiggyCards() {
+    func testMainnetUnrestrictedOffersAllProviders() {
         let offered = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false)
-        XCTAssertEqual(offered.providers, [.ctx, .piggyCards])
+        XCTAssertEqual(offered.providers, [.ctx, .piggyCards, .cardsRelay])
     }
 
-    func testMainnetRestrictedOffersCTXOnly() {
+    func testMainnetRestrictedOffersCTXAndCardsRelay() {
         let offered = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: true)
-        XCTAssertEqual(offered.providers, [.ctx])
+        XCTAssertEqual(offered.providers, [.ctx, .cardsRelay])
     }
 
     func testTestnetUnrestrictedOffersAllProviders() {
@@ -38,14 +38,11 @@ final class OfferedGiftCardProvidersTests: XCTestCase {
         XCTAssertEqual(offered.providers, [.ctx, .cardsRelay])
     }
 
-    func testCardsRelayIsNeverOfferedOutsideTestnet() {
-        let nonTestnet: [WalletEnvironment.NetworkKind] = [.mainnet, .devnet]
-        for network in nonTestnet {
-            for restricted in [false, true] {
-                let offered = OfferedGiftCardProviders(network: network, piggyCardsRestricted: restricted)
-                XCTAssertFalse(offered.contains(.cardsRelay), "network \(network), restricted \(restricted)")
-                XCTAssertTrue(offered.contains(.ctx), "network \(network), restricted \(restricted)")
-            }
+    func testCardsRelayIsNeverOfferedOnDevnet() {
+        for restricted in [false, true] {
+            let offered = OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: restricted)
+            XCTAssertFalse(offered.contains(.cardsRelay), "restricted \(restricted)")
+            XCTAssertTrue(offered.contains(.ctx), "restricted \(restricted)")
         }
     }
 
@@ -57,7 +54,7 @@ final class OfferedGiftCardProvidersTests: XCTestCase {
     }
 
     func testExploreIdsSplitIntoOfferedAndNotOffered() {
-        let offered = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: true)
+        let offered = OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: true)
         XCTAssertEqual(offered.offeredExploreIds, Set(GiftCardProvider.ctx.exploreIds))
         XCTAssertEqual(
             offered.notOfferedExploreIds,

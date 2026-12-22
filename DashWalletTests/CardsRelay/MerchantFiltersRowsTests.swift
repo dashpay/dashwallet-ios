@@ -36,8 +36,8 @@ final class MerchantFiltersRowsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.isChecked), [true, true, true])
     }
 
-    func testMainnetHasNoCardsRelayRow() {
-        let rows = makeViewModel(network: .mainnet).providerRows
+    func testDevnetHasNoCardsRelayRow() {
+        let rows = makeViewModel(network: .devnet).providerRows
         XCTAssertEqual(rows.map(\.option), [.ctx, .piggyCards])
     }
 
@@ -46,8 +46,8 @@ final class MerchantFiltersRowsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.option), [.ctx, .cardsRelay])
     }
 
-    func testRestrictedPiggyCardsOnMainnetLeavesOnlyCtx() {
-        XCTAssertEqual(makeViewModel(network: .mainnet, restricted: true).providerRows.map(\.option), [.ctx])
+    func testRestrictedPiggyCardsOnDevnetLeavesOnlyCtx() {
+        XCTAssertEqual(makeViewModel(network: .devnet, restricted: true).providerRows.map(\.option), [.ctx])
     }
 
     /// The filter the view applies holds exactly the rows the wallet user sees (ADR-0109, owner 2026-12-19).

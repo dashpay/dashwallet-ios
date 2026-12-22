@@ -16,9 +16,9 @@ screens build none of their own.
 - **Every call the app makes:** send a login code, verify it, renew the session, merchant
   details, place an order, read an order by id and by its paying transaction. The catalogue is not
   read here; the explore sync reads it.
-- **Server by network:** testnet calls go to `https://api-staging1.cardsrelay.com` and send
-  `X-Client-Id: dcg_ios`. Mainnet calls are refused locally until CardsRelay gives a production
-  server; adding it is one line in `CardsRelayConstants.baseURL(for:)`.
+- **Server by network:** testnet calls go to `https://api-staging1.cardsrelay.com`, mainnet calls
+  to `https://api.cardsrelay.com`; both send `X-Client-Id: dcg_ios`. Devnet calls are refused
+  locally. The servers are set in `CardsRelayConstants.baseURL(for:)`.
 - **Session renewal in one actor per network** (ADR-0094): at most one renewal per sign-in of a
   wallet, a temporarily failed renewal retried once within 60 s with the same credential, and the
   session ended locally rather than present a credential a third time. A session belongs to one wallet on
@@ -67,7 +67,8 @@ The orders are placed by [cardsrelay-purchase](../cardsrelay-purchase/README.md)
   found. A lookup by payment transaction returns the same order.
 - **AC-22** Every documented refusal code has an error kind; an unknown code keeps its code and its
   class.
-- **AC-23–AC-25** Testnet goes to staging with the iOS client id; mainnet is refused locally; a
+- **AC-23–AC-25** Testnet goes to staging and mainnet to production, both with the iOS client id;
+  devnet is refused locally; a
   call, its renewal and its repeat stay on the wallet and network where they started.
 - **AC-26–AC-27** Every call has a line in the exported log, without secrets.
 - **AC-28** Sign-out contacts nothing, stops every call and renewal in flight from using the

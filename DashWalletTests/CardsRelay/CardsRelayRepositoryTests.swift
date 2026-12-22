@@ -1515,9 +1515,9 @@ final class CardsRelayRepositoryTests: XCTestCase {
     }
 
     func testCheckSessionRethrowsTheClientsError() async throws {
-        // Mainnet has no CardsRelay server in this build: the client throws before anything is sent.
-        try await seedSignedIn(walletA, email: emailA, network: .mainnet)
-        context.set(CardsRelayCallContext(walletId: walletA, network: .mainnet))
+        // Devnet has no CardsRelay server in this build: the client throws before anything is sent.
+        try await seedSignedIn(walletA, email: emailA, network: .devnet)
+        context.set(CardsRelayCallContext(walletId: walletA, network: .devnet))
         let repository = makeRepository()
         await assertThrows(.notAvailableOnNetwork) { try await repository.checkSession() }
     }
