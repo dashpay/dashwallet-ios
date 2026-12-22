@@ -947,8 +947,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// in doubt (`inFlight`) or without words of its own is the fee failure, which Try again prepares anew.
     private static func preparationError(_ error: Error) -> ExternalSendError {
         if let error = error as? ExternalSendError { return error }
-        // Not read by `SendOutcome` (its SendError arm reads it in progress): raised before the prompt by the build's
-        // signer check.
+        // Raised before the prompt by the build's signer check: a refusal of the send, which the one reading words
+        // only as a plain failure (or in progress), so it is not left to it.
         if case .signerChanged? = error as? SwiftDashSDKTransactionSender.SendError { return .refused(.failed) }
         let nsError = error as NSError
         if nsError.domain == WalletSendService.errorDomain {
