@@ -1507,9 +1507,9 @@ final class BuySwapOrderTests: XCTestCase {
         output.walletId = wallet
         row.outputs = [output]
         func pending() -> Set<String> {
-            SwapBuyTransactionMatcher.pendingPayouts(among: [order], in: [
+            SwapBuyTransactionMatcher.walletResolution(among: [order], in: [
                 Transaction(persistentTransaction: row, walletId: wallet)
-            ])
+            ]).contested
         }
         XCTAssertEqual(pending(), [order.id])
         output.walletId = Data(repeating: 2, count: 32)
@@ -1517,6 +1517,51 @@ final class BuySwapOrderTests: XCTestCase {
         output.walletId = wallet
         row.firstSeen = 1
         XCTAssertTrue(pending().isEmpty)
+    }
+
+    func testPendingPayoutKeepsArrivalAcrossRestoreButStillNeedsMatchingAccounting() {
+        var order = buyOrder(status: .completed, expected: "1", finalisedSecondsAgo: 30)
+        let wallet = Data(repeating: 1, count: 32)
+        let row = PersistentTransaction(txid: Data(repeating: 3, count: 32), transactionData: Data(),
+                                        firstSeen: UInt64(now.timeIntervalSince1970) - 60)
+        row.createdAt = Date(timeIntervalSince1970: TimeInterval(row.firstSeen))
+        let output = PersistentTxo(transaction: row, vout: 0, amount: 100_000_000, address: order.toAddress)
+        output.walletId = wallet
+        row.outputs = [output]
+        func match() -> PayoutResolution<Transaction> {
+            SwapBuyTransactionMatcher.walletResolution(among: [order], in: [
+                Transaction(persistentTransaction: row, walletId: wallet)
+            ])
+        }
+
+        let pending = match()
+        XCTAssertEqual(pending.datedInTime, [order.id: [row.txidHex.lowercased()]])
+        XCTAssertTrue(pending.assigned.isEmpty)
+        XCTAssertTrue(pending.takenByName.isEmpty)
+        let named = buyOrder(id: "named", status: .completed, finalisedSecondsAgo: 30, payoutHash: row.txidHex)
+        let reserved = SwapBuyTransactionMatcher.walletResolution(among: [order, named], in: [
+            Transaction(persistentTransaction: row, walletId: wallet)
+        ])
+        XCTAssertTrue(reserved.contested.contains(named.id))
+        XCTAssertTrue(reserved.datedInTime.isEmpty)
+
+        row.firstSeen = UInt64(now.timeIntervalSince1970) + 10_800
+        row.createdAt = Date(timeIntervalSince1970: TimeInterval(row.firstSeen))
+        XCTAssertTrue(match().contested.isEmpty)
+        XCTAssertTrue(match().datedInTime.isEmpty)
+        order.payoutCandidates = order.payoutCandidates(adding: pending.datedInTime[order.id] ?? [])
+        XCTAssertEqual(match().contested, [order.id])
+        XCTAssertTrue(match().assigned.isEmpty)
+
+        func backfill(_ amount: Int64) -> PayoutResolution<Transaction> {
+            row.walletAccounting = [PersistentTransactionAccounting(
+                walletId: wallet, txid: row.txid, netAmount: amount, direction: amount < 0 ? 1 : 0,
+                fee: nil, transaction: row)]
+            return match()
+        }
+        XCTAssertTrue(backfill(-100_000_000).assigned.isEmpty)
+        XCTAssertTrue(backfill(50_000_000).assigned.isEmpty)
+        XCTAssertEqual(backfill(100_000_000).assigned[order.id]?.txHashData, row.txid)
     }
 
     func testPayoutWaitsForEarlierReceiptBeforeNamingALookAlike() {
@@ -1556,7 +1601,7 @@ final class BuySwapOrderTests: XCTestCase {
             let ambiguous = match(orders)
             XCTAssertTrue(ambiguous.assigned.isEmpty)
             XCTAssertEqual(ambiguous.contested, [a.id, b.id])
-            XCTAssertEqual(ambiguous.datedInTime, [a.id: [later.txidHex.lowercased()]])
+            XCTAssertEqual(ambiguous.datedInTime, [a.id: [later.txidHex.lowercased(), first.txidHex.lowercased()]])
             XCTAssertTrue(ambiguous.unassigned.contains { $0.txHashData == later.txid })
         }
         var remembered = a

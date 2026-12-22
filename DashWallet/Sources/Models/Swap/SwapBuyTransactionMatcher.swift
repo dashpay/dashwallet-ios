@@ -47,11 +47,10 @@ struct PayoutResolution<T> {
     /// The transactions that were looked at and given to no order: nobody's, or held back
     /// while it is not settled whose they are.
     var unassigned: [T] = []
-    /// Order id → ids of the transactions the order fits that arrived within its bound
-    /// as the wallet tells it right now (`SwapBuyTransactionMatcher.arrival`), earliest
-    /// first and of those that arrived together the nearest in amount first, for the orders that have one and do not name their
-    /// payout. Not the transactions another order has by name. The tracker keeps them
-    /// with the order (`SwapOrder.payoutCandidates`).
+    /// Order id → candidate ids seen within the order's bound. Resolved matches
+    /// come first (earliest, then nearest in amount), followed by owned outputs
+    /// awaiting accounting. The tracker keeps these in `SwapOrder.payoutCandidates`
+    /// as evidence of arrival only. Direction and amount still have to match.
     var datedInTime: [String: [String]] = [:]
     /// Ids of the orders that were given the transaction their recorded hash names
     /// without that hash being established as their payout yet
@@ -188,26 +187,46 @@ enum SwapBuyTransactionMatcher {
     static func walletResolution(
         among orders: [SwapOrder], in transactions: [Transaction]
     ) -> PayoutResolution<Transaction> {
-        payoutResolution(among: orders, in: transactions,
-                         pending: pendingPayouts(among: orders, in: transactions))
-    }
+        let unresolved = transactions.filter { $0.sdkNetAmount == nil }
+        guard !unresolved.isEmpty else { return payoutResolution(among: orders, in: transactions) }
 
-    static func pendingPayouts(among orders: [SwapOrder], in transactions: [Transaction]) -> Set<String> {
-        let pending = transactions.filter { $0.sdkNetAmount == nil }
-        guard !pending.isEmpty else { return [] }
-        return Set(orders.compactMap { order -> String? in
-            guard order.mayStillBePaidOut, let window = receiveWindow(for: order) else { return nil }
-            let possible = pending.contains { tx in
+        var pending = Set<String>()
+        var arrivals: [String: [String]] = [:]
+        let named = Set(orders.filter { $0.mayStillBePaidOut && $0.namesItsPayout }.compactMap(\.dashShapedOutHash))
+        for order in orders where order.mayStillBePaidOut {
+            guard let window = receiveWindow(for: order) else { continue }
+            let namedHash = order.namesItsPayout ? order.dashShapedOutHash : nil
+            let deadline = latestPayoutDate(for: order)
+            let remembered = order.inTimePayoutIds
+            var inTime: [String: Date] = [:]
+            for tx in unresolved {
                 guard tx.date.timeIntervalSince1970 >= window.minimumTimestamp - timestampSlack,
-                      tx.ownedOutputAddresses.contains(window.address) else { return false }
+                      tx.ownedOutputAddresses.contains(window.address) else { continue }
                 let hash = tx.txHashHexString.lowercased()
-                if order.namesItsPayout { return order.dashShapedOutHash == hash }
-                guard let deadline = latestPayoutDate(for: order) else { return true }
-                return arrival(of: tx, for: order).timeIntervalSince1970 <= deadline
-                    || order.inTimePayoutIds.contains(hash)
+                if let namedHash, namedHash != hash { continue }
+                guard namedHash == nil, let deadline else {
+                    pending.insert(order.id)
+                    break
+                }
+                let date = arrival(of: tx, for: order)
+                let withinDeadline = date.timeIntervalSince1970 <= deadline
+                guard withinDeadline || remembered.contains(hash) else { continue }
+                pending.insert(order.id)
+                if withinDeadline && !named.contains(hash) { inTime[hash] = date }
             }
-            return possible ? order.id : nil
-        })
+            if !inTime.isEmpty {
+                arrivals[order.id] = inTime.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map { $0.key }
+            }
+        }
+
+        // A restore can replace both timestamps before accounting arrives.
+        // Keep the original eligibility without letting an unresolved row
+        // take a payout or displace a resolved match in the bounded list.
+        var result = payoutResolution(among: orders, in: transactions, pending: pending)
+        for (id, hashes) in arrivals {
+            result.datedInTime[id, default: []].append(contentsOf: hashes)
+        }
+        return result
     }
 
     /// Every transaction that could be `order`'s payout: received at its address, not before
