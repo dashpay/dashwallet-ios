@@ -847,6 +847,21 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertFalse(Coordinator.failureAllowsSendingAgain(
                 failure, spendCalled: false, lockHeld: false, proven: nil, retryable: nil), "\(classed.delivery as Any)")
         }
+        // A failure before the coordinator ran (the Max drain's own preview at send) is read the same way: Rust's class
+        // keeps it in progress, an unclassified one sent nothing.
+        for classed in [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false),
+                        PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)] {
+            let failure = PlatformWalletError.walletOperation("preview", payment: classed)
+            let read = LiveCoreTwoStepSend.verdictRead(
+                failure, sentNothing: SpendFailureProof.sentNothing(failure, afterSpendCall: false))
+            guard case .inFlight = SendOutcome(error: read) else {
+                return XCTFail("\(classed.delivery as Any): \(SendOutcome(error: read))")
+            }
+        }
+        let unclassified = PlatformWalletError.coreInsufficientFunds("preview")
+        let read = LiveCoreTwoStepSend.verdictRead(
+            unclassified, sentNothing: SpendFailureProof.sentNothing(unclassified, afterSpendCall: false))
+        XCTAssertTrue(isNotSent(SendOutcome(error: read), "failed"), "\(SendOutcome(error: read))")
         // Not a blocking code: it stays as it came.
         XCTAssertNil(Coordinator.blockedBeforeSpend(PlatformWalletError.walletOperation(
             "own", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), spendCalled: false, lockHeld: false))

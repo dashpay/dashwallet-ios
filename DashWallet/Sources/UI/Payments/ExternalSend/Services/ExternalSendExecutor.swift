@@ -1762,8 +1762,10 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                 let confirmation = try await Self.drainConfirmation(confirmedDuffs: amount, confirmedFeeDuffs: feeDuffs)
                 await coordinator.performWalletDrain(confirmation, recipient: .external(raw43: raw43))
             } catch {
-                // The confirmation runs before the drain begins: nothing was built or sent.
-                return .failed(TransferStoppedBeforeLock(underlying: error), assetLockRecorded: false)
+                // The confirmation runs before the drain begins, read by the one proof as every failure is: nothing was
+                // built or sent, unless Rust classes the preview's failure otherwise.
+                let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: false)
+                return .failed(Self.verdictRead(error, sentNothing: sentNothing), assetLockRecorded: false)
             }
         } else {
             await coordinator.performAssetLock(
