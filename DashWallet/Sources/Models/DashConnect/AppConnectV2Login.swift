@@ -10,14 +10,32 @@ import SwiftDashSDK
 extension AppConnect {
     // MARK: Limits (profile wallet rule 5)
 
+    /// The longest Platform lets a temporary classical key live, counted from
+    /// the time of the block that adds it: dashpay/platform
+    /// `max_temporary_classical_key_lifetime_ms`, from protocol version 16.
+    /// An ECDSA_SECP256K1 authentication key with an expiry is such a key, so
+    /// every session key and every fence is one. Platform refuses a longer
+    /// expiry with consensus error 40223 and charges for the refusal.
+    /// TODO(sdk-temporary-key-bounds): SwiftDashSDK exposes neither this
+    /// bound nor the budget bound below; read both from it once it does.
+    static let temporaryClassicalKeyLifetimeBound: TimeInterval = 14 * 24 * 60 * 60
+    /// The most a temporary classical key may be given to spend, and it must
+    /// be given a budget: dashpay/platform `max_temporary_classical_key_budget`
+    /// (consensus error 10542).
+    static let temporaryClassicalKeyBudgetBoundCredits: UInt64 = 10 * PlatformCreditsFormatter.creditsPerDash
+
     /// The most a connection's funding limit can be; every key's budget comes
-    /// out of it (`AppConnect.keyBudgets`).
+    /// out of it (`AppConnect.keyBudgets`), so no key is given more. It is
+    /// within `temporaryClassicalKeyBudgetBoundCredits`.
     static let v2BudgetCapCredits: UInt64 = 5 * PlatformCreditsFormatter.creditsPerDash
-    /// The longest a key the wallet grants may live.
-    static let v2LifetimeCap: TimeInterval = 365 * 24 * 60 * 60
+    /// The longest a key the wallet grants may live: what Platform allows.
+    /// An expiry is counted from a proved block time, which the time of the
+    /// block that adds the key is never earlier than, so an expiry at this cap
+    /// is within Platform's bound.
+    static let v2LifetimeCap: TimeInterval = temporaryClassicalKeyLifetimeBound
     /// The lifetime a key gets when its binding asks for no expiry, so every
     /// auth key carries a limit.
-    static let v2DefaultLifetime: TimeInterval = 90 * 24 * 60 * 60
+    static let v2DefaultLifetime: TimeInterval = v2LifetimeCap
 
     /// The DashPay contract, the same id on every network.
     static let dashPayContractId = "Bwr4WHCPz5rFVAD87RqTs3izo4zpzwsEdKPWUT1NS1C7"

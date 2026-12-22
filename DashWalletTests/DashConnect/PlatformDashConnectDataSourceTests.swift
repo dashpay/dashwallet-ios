@@ -5141,6 +5141,9 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
         for (id, key) in keys {
             XCTAssertEqual(key.pubkeyBytes, Self.fencePublicKey(id))
             XCTAssertGreaterThan(try XCTUnwrap(key.expiresAt), blockTime)
+            // Within what Platform allows a temporary key from the block that adds it.
+            XCTAssertLessThanOrEqual(
+                try XCTUnwrap(key.expiresAt), blockTime + UInt64(AppConnect.temporaryClassicalKeyLifetimeBound * 1000))
         }
     }
 
@@ -6688,17 +6691,20 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         return request
     }
 
-    func testTheYearPresetIsInBoundsAtAPlatformTimeBehindThePhone() {
+    func testTheLongestPresetIsInBoundsAtAPlatformTimeBehindThePhone() {
         let platform = AppConnect.milliseconds(Self.phone) - 120_000
         let viewModel = ConnectionsViewModel(
             dataSource: MockDashConnectDataSource(store: TestDashConnectStore()), featureUnavailable: false,
             now: { Self.phone })
         viewModel.pendingRequest = Self.request(platformTimeMs: platform, expiresAt: platform + 3_600_000)
 
-        viewModel.setExpiry(days: 365)
+        XCTAssertEqual(AppConnect.expiryPresetDays.max(), 14)
+        XCTAssertTrue(viewModel.setExpiry(days: 14))
 
         let applied = viewModel.termsAppliedPlan
         XCTAssertNotNil(applied)
+        XCTAssertEqual(applied?.auth.map(\.expiresAt), [platform + 14 * 24 * 3_600_000])
+        XCTAssertEqual(viewModel.expiryPresets.filter(\.isSelected).map(\.days), [14])
         XCTAssertNil(applied.flatMap { AppConnect.termsFailure(of: $0, platformTimeMs: platform) })
         XCTAssertNil(applied.flatMap { AppConnect.termsFailure(of: $0, platformTimeMs: platform + 60_000) })
     }
@@ -7448,7 +7454,7 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         viewModel.onURIReceived("second")
         XCTAssertNotNil(viewModel.anotherRequestNote)
 
-        XCTAssertTrue(viewModel.setExpiry(days: 30))
+        XCTAssertTrue(viewModel.setExpiry(days: 7))
         XCTAssertNil(viewModel.anotherRequestNote)
     }
 
@@ -7519,11 +7525,11 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         viewModel.pendingRequest = Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)
         let before = viewModel.approvalTerms?.expiresAt
 
-        phone = phone.addingTimeInterval(31 * 24 * 3600)
+        phone = phone.addingTimeInterval(8 * 24 * 3600)
 
-        XCTAssertFalse(viewModel.setExpiry(days: 30))
+        XCTAssertFalse(viewModel.setExpiry(days: 7))
         XCTAssertEqual(viewModel.approvalTerms?.expiresAt, before)
-        XCTAssertTrue(viewModel.setExpiry(days: 90))
+        XCTAssertTrue(viewModel.setExpiry(days: 14))
     }
 
     func testThePickerRangeHoldsWhenThePhoneClockRunsPastTheLatestExpiry() {

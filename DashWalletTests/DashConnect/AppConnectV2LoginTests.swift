@@ -23,6 +23,9 @@ final class AppConnectV2LoginTests: XCTestCase {
 
     /// The proved block time one minute after the vector's request was made.
     private static let blockTimeMs = createdAt + 60_000
+    /// The latest expiry a plan made at `blockTimeMs` gives a key. The
+    /// vector asks for 90 days, so its keys get this one.
+    private static let latestExpiry = blockTimeMs + UInt64(AppConnect.v2LifetimeCap * 1000)
 
     private static func vectorUri() throws -> AppConnectUri {
         try DashConnectUri.parseConnectRequest(requestUri)
@@ -125,7 +128,7 @@ final class AppConnectV2LoginTests: XCTestCase {
         XCTAssertFalse(group.readOnly)
         XCTAssertEqual(group.contractBounds, .contractGroup(id: Self.groupId))
         XCTAssertEqual(group.totalBudget, 50_000_000_000)
-        XCTAssertEqual(group.expiresAt, Self.expiresAt)
+        XCTAssertEqual(group.expiresAt, Self.latestExpiry)
 
         let profile = AppConnect.identityPubkey(of: AppConnect.authIntendedKey(plan.auth[1], keyId: 8, publicKey: publicKey))
         XCTAssertEqual(profile.keyType, .ecdsaSecp256k1)
@@ -134,7 +137,7 @@ final class AppConnectV2LoginTests: XCTestCase {
             profile.contractBounds,
             .singleContractDocumentType(id: Self.dashpayContractId, documentTypeName: "profile"))
         XCTAssertEqual(profile.totalBudget, 1_000_000_000)
-        XCTAssertEqual(profile.expiresAt, Self.expiresAt)
+        XCTAssertEqual(profile.expiresAt, Self.latestExpiry)
     }
 
     func testTheEncryptionKeyIsAMediumPointBoundToTheApp() throws {
@@ -181,9 +184,44 @@ final class AppConnectV2LoginTests: XCTestCase {
     }
 
     func testAProposalBelowTheCapsIsKeptAsItIs() throws {
-        let plan = try AppConnect.grantPlan(for: Self.uri(authBindings: [Self.groupBinding()]), blockTimeMs: Self.blockTimeMs)
+        let weekLater = Self.blockTimeMs + 7 * Self.dayMilliseconds
+        let plan = try AppConnect.grantPlan(
+            for: Self.uri(authBindings: [Self.groupBinding(expiresAt: weekLater)]), blockTimeMs: Self.blockTimeMs)
         XCTAssertEqual(plan.auth[0].totalBudget, 50_000_000_000)
-        XCTAssertEqual(plan.auth[0].expiresAt, Self.expiresAt)
+        XCTAssertEqual(plan.auth[0].expiresAt, weekLater)
+    }
+
+    /// From protocol version 16 Platform refuses, and charges for, a session
+    /// key that expires more than 14 days after the block that adds it
+    /// (dashpay/platform `max_temporary_classical_key_lifetime_ms`), and one
+    /// with a budget above 10 Dash. A plan never gives a key more than either,
+    /// whatever the app asks for.
+    func testNoKeyOfAPlanOutlivesOrOutspendsWhatPlatformAllowsATemporaryKey() throws {
+        XCTAssertEqual(AppConnect.temporaryClassicalKeyLifetimeBound, 14 * 24 * 60 * 60)
+        XCTAssertEqual(AppConnect.temporaryClassicalKeyBudgetBoundCredits, 10 * PlatformCreditsFormatter.creditsPerDash)
+        XCTAssertLessThanOrEqual(AppConnect.v2LifetimeCap, AppConnect.temporaryClassicalKeyLifetimeBound)
+        XCTAssertLessThanOrEqual(AppConnect.v2DefaultLifetime, AppConnect.v2LifetimeCap)
+        XCTAssertLessThanOrEqual(AppConnect.v2BudgetCapCredits, AppConnect.temporaryClassicalKeyBudgetBoundCredits)
+
+        let bound = Self.blockTimeMs + 14 * Self.dayMilliseconds
+        let unlimited = AppConnectRequest.AuthBinding(
+            kind: .singleContract, securityLevel: .high, id: Self.appId,
+            totalBudget: nil, expiresAt: nil, documentTypeName: nil)
+        let asks: [AppConnectRequest.AuthBinding] = [
+            Self.groupBinding(),
+            Self.groupBinding(expiresAt: bound + 1),
+            Self.groupBinding(budget: .max, expiresAt: .max),
+            unlimited,
+        ]
+        for ask in asks {
+            let plan = try AppConnect.grantPlan(for: Self.uri(authBindings: [ask]), blockTimeMs: Self.blockTimeMs)
+            XCTAssertLessThanOrEqual(plan.auth[0].expiresAt, bound, "\(ask)")
+            XCTAssertGreaterThan(plan.auth[0].expiresAt, Self.blockTimeMs, "\(ask)")
+            XCTAssertLessThanOrEqual(
+                plan.auth[0].totalBudget ?? 0, AppConnect.temporaryClassicalKeyBudgetBoundCredits, "\(ask)")
+        }
+        // The vector asks for 90 days: both of its keys are cut to the bound.
+        XCTAssertEqual(try Self.vectorPlan().auth.map(\.expiresAt), [bound, bound])
     }
 
     // MARK: - Refusals
@@ -238,14 +276,14 @@ final class AppConnectV2LoginTests: XCTestCase {
     /// alone.
     func testTheExpiriesAreToldFromTheBlockTime() throws {
         let yearLater = Self.createdAt + 365 * Self.dayMilliseconds
-        let later = Self.groupBinding(expiresAt: yearLater + 2 * 365 * Self.dayMilliseconds)
+        let later = Self.groupBinding(expiresAt: yearLater + 365 * Self.dayMilliseconds)
         let unlimited = AppConnectRequest.AuthBinding(
             kind: .singleContract, securityLevel: .high, id: Self.appId,
             totalBudget: nil, expiresAt: nil, documentTypeName: nil)
         let plan = try AppConnect.grantPlan(
             for: Self.uri(authBindings: [later, unlimited], createdAt: yearLater), blockTimeMs: yearLater)
-        XCTAssertEqual(plan.auth[0].expiresAt, yearLater + 365 * Self.dayMilliseconds)
-        XCTAssertEqual(plan.auth[1].expiresAt, yearLater + 90 * Self.dayMilliseconds)
+        XCTAssertEqual(plan.auth[0].expiresAt, yearLater + UInt64(AppConnect.v2LifetimeCap * 1000))
+        XCTAssertEqual(plan.auth[1].expiresAt, yearLater + UInt64(AppConnect.v2DefaultLifetime * 1000))
     }
 
     /// DIP App Connect: the age is judged by the wallet's clock. Mainnet
@@ -1180,7 +1218,38 @@ final class AppConnectConnectionTermsTests: XCTestCase {
         XCTAssertNil(AppConnect.applying(terms(1, expiry), to: plan, now: Self.now), "one credit cannot fund two keys")
         XCTAssertNil(AppConnect.applying(terms(1000, Self.platformTime), to: plan, now: Self.now), "an expiry already past")
         XCTAssertNil(AppConnect.applying(
-            terms(1000, AppConnect.expiry(days: 366, from: Self.now)), to: plan, now: Self.now), "beyond a year")
+            terms(1000, AppConnect.expiry(days: 15, from: Self.now)), to: plan, now: Self.now),
+            "beyond the longest lifetime")
+        XCTAssertNil(AppConnect.applying(
+            terms(1000, AppConnect.expiry(days: 14, from: Self.now) + 1), to: plan, now: Self.now),
+            "a millisecond beyond the longest lifetime")
+    }
+
+    /// The terms a user can set hold every key within 14 days of the time
+    /// they are checked at, the bound Platform puts on a temporary key, and
+    /// each preset is such a term. The approval checks at a proved block
+    /// time, which the block that adds the keys is never earlier than.
+    func testTheLongestTermsAUserCanSetAreWithinPlatformsBound() throws {
+        let plan = Self.plan(budgets: [1000, 1000], expiresAt: Self.platformTime + Self.hour)
+        let bound = Self.platformTime + 14 * 24 * Self.hour
+        XCTAssertEqual(AppConnect.expiryPresetDays, [3, 7, 14])
+        for days in AppConnect.expiryPresetDays {
+            let expiry = AppConnect.expiry(days: days, from: Self.now)
+            XCTAssertLessThanOrEqual(expiry, bound, "\(days) days")
+            let applied = try XCTUnwrap(
+                AppConnect.applying(AppConnect.ConnectionTerms(fundingLimit: 2000, expiresAt: expiry), to: plan, now: Self.now),
+                "\(days) days")
+            XCTAssertTrue(applied.auth.allSatisfy { $0.expiresAt == expiry })
+            XCTAssertNil(AppConnect.termsFailure(of: applied, platformTimeMs: Self.platformTime), "\(days) days")
+        }
+        let atBound = try XCTUnwrap(
+            AppConnect.applying(AppConnect.ConnectionTerms(fundingLimit: 2000, expiresAt: bound), to: plan, now: Self.now))
+        XCTAssertNil(AppConnect.termsFailure(of: atBound, platformTimeMs: Self.platformTime))
+        // A plan that reaches the approval with an expiry past the bound is
+        // refused there, before anything is submitted.
+        let tooLong = Self.plan(budgets: [1000], expiresAt: bound + 1)
+        XCTAssertEqual(AppConnect.termsFailure(of: tooLong, platformTimeMs: Self.platformTime), .approvalOutOfDate)
+        XCTAssertNil(AppConnect.termsFailure(of: tooLong, platformTimeMs: Self.platformTime + 1))
     }
 
     // MARK: Balance

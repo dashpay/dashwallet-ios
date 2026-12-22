@@ -2078,6 +2078,11 @@ final class AppConnectProjectionTests: XCTestCase {
             AppConnect.fenceExpiry(platformTime: nil, deviceTime: Date(timeIntervalSince1970: 1_800_000_000)),
             blockTime + lifetime, "a read with no block time: the device's clock stands in")
         XCTAssertGreaterThanOrEqual(AppConnect.fenceLifetime, 24 * 60 * 60, "covers a device clock that is off")
+        // Platform refuses, and charges for, a fence that expires more than
+        // 14 days after the block that adds it. Half of that covers a device
+        // clock a week ahead when it stands in for the block time.
+        XCTAssertEqual(AppConnect.fenceLifetime, 7 * 24 * 60 * 60)
+        XCTAssertLessThanOrEqual(2 * AppConnect.fenceLifetime, AppConnect.temporaryClassicalKeyLifetimeBound)
         let key = AppConnect.fenceKey(
             keyId: 7, publicKey: Data([0x02]) + Data(repeating: 1, count: 32), expiresAt: expiry)
         XCTAssertEqual(key.totalBudget, 1)
