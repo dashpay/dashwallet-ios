@@ -13,6 +13,7 @@
 //  flag), so it has no test here: the reviewer checks that path by reading `merchantQueryFilter`.
 //
 
+import CoreLocation
 import XCTest
 @testable import dashpay
 
@@ -208,12 +209,13 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
 
     private func listed(_ methods: [PointOfUseListFilters.SpendingOptions]?,
                         sortBy: PointOfUseListFilters.SortBy? = nil,
-                        type: PointOfUseListFilters.DenominationType? = nil) throws -> [ExplorePointOfUse.Merchant] {
+                        type: PointOfUseListFilters.DenominationType? = nil,
+                        userPoint: CLLocationCoordinate2D? = nil) throws -> [ExplorePointOfUse.Merchant] {
         let done = expectation(description: "merchant query")
         var result: Swift.Result<PaginationResult<ExplorePointOfUse>, Error>?
         // Held until the wait ends: the query keeps only a weak reference to its DAO.
         let listDAO = dao(.testnet)
-        listDAO.allMerchants(by: nil, in: nil, userPoint: nil, paymentMethods: methods, sortBy: sortBy,
+        listDAO.allMerchants(by: nil, in: nil, userPoint: userPoint, paymentMethods: methods, sortBy: sortBy,
                          territory: nil, denominationType: type) {
             result = $0
             done.fulfill()
@@ -254,6 +256,43 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
 
         XCTAssertEqual(try listed(nil).map { MerchantItemCell.listSavingsText(for: $0) },
                        [MerchantItemCell.listSavingsText(basisPoints: 700)])
+    }
+
+    func testCardsRelayMajorRangeEntryIsShownBeforeAFixedOne() throws {
+        try addMerchant("cr")
+        try add("cr", "CardsRelay", savings: 100, denominations: "fixed")
+        try add("cr", "CardsRelay", savings: 900, denominations: "min-max-major")
+
+        XCTAssertEqual(try listed([.cardsRelay], type: .flexible).map { MerchantItemCell.listSavingsText(for: $0) },
+                       [MerchantItemCell.listSavingsText(basisPoints: 900)])
+        XCTAssertEqual(try listed([.cardsRelay], type: .fixed).map { $0.merchantId }, [])
+    }
+
+    /// A row tied to no merchant changes nothing for the others: neither their visibility nor their card type.
+    func testProviderRowWithoutAMerchantChangesNoOtherMerchant() throws {
+        try addMerchant("no-provider")
+        try fixture.add(Provider(merchantId: nil, provider: "CTX", savingsBasisPoints: 100,
+                                 denominationsType: "fixed", sourceId: nil, active: true, activeIsNull: false))
+
+        XCTAssertEqual(try listed(nil).map { $0.merchantId }, ["no-provider"])
+        XCTAssertEqual(try listed(nil, type: .fixed).map { $0.merchantId }, ["no-provider"])
+    }
+
+    /// With the user's position the query groups a merchant's locations; the sort and the card type still read
+    /// its entries.
+    func testDiscountSortAndCardTypeOfAMerchantWithSeveralLocations() throws {
+        for latitude in [40.0, 41.0] {
+            try fixture.add(Merchant(merchantId: "chain", name: "chain", type: "physical",
+                                     latitude: latitude, longitude: -74.0))
+        }
+        try add("chain", "CTX", savings: 100, denominations: "min-max")
+        try addMerchant("web")
+        try add("web", "CTX", savings: 500, denominations: "fixed")
+        let here = CLLocationCoordinate2D(latitude: 41.0, longitude: -74.0)
+
+        XCTAssertEqual(try listed([.ctx], sortBy: .discount, userPoint: here).map { $0.merchantId }, ["web", "chain"])
+        XCTAssertEqual(try listed([.ctx], type: .flexible, userPoint: here).map { $0.merchantId }, ["chain"])
+        XCTAssertEqual(try listed([.ctx], type: .fixed, userPoint: here).map { $0.merchantId }, ["web"])
     }
 
     func testDiscountSortAndListLabelFollowTheProvidersInTheFilter() throws {

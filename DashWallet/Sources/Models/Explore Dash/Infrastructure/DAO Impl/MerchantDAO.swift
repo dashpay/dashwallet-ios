@@ -204,8 +204,10 @@ class MerchantDAO: PointOfUseDAO {
         return checked.isEmpty ? offered.providers : checked
     }
 
-    /// A provider row an entry can be shown from: enabled, with the savings and card type the enrichment needs.
-    private static let usableEntry = "active = 1 AND savingsPercentage IS NOT NULL AND denominationsType IS NOT NULL"
+    /// A provider row an entry can be shown from: a merchant's, enabled, with the savings and card type the
+    /// enrichment needs. The merchant check keeps a NULL out of the lists read by `NOT IN`, where it would match
+    /// no merchant at all.
+    private static let usableEntry = "merchantId IS NOT NULL AND active = 1 AND savingsPercentage IS NOT NULL AND denominationsType IS NOT NULL"
 
     /// The row ids of the entries the merchants are shown with: one usable row per merchant and provider of
     /// `providers`, the one `CardsRelayEntryPicker` keeps for CardsRelay and `Merchant.entry(for:)` returns for
@@ -217,7 +219,7 @@ class MerchantDAO: PointOfUseDAO {
             let key: String
             switch provider {
             case .cardsRelay:
-                key = "(denominationsType != 'min-max') * 100000000000 + savingsPercentage * 1000000"
+                key = "(denominationsType NOT IN (\(sqlList(DenominationType.rangeValues)))) * 100000000000 + savingsPercentage * 1000000"
             case .ctx:
                 key = bestSavings
             #if PIGGYCARDS_ENABLED
@@ -305,7 +307,7 @@ class MerchantDAO: PointOfUseDAO {
         // stays. The ids are app constants, quoted as literals.
         let offeredList = Self.sqlList(offered.offeredExploreIds)
         let knownList = Self.sqlList(offered.offeredExploreIds.union(offered.notOfferedExploreIds))
-        queryFilter = queryFilter && Expression<Bool>(literal: "(merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(knownList))) OR merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) NOT IN (\(knownList)) OR (lower(provider) IN (\(offeredList)) AND \(Self.usableEntry))))")
+        queryFilter = queryFilter && Expression<Bool>(literal: "(merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE merchantId IS NOT NULL AND lower(provider) IN (\(knownList))) OR merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) NOT IN (\(knownList)) OR (lower(provider) IN (\(offeredList)) AND \(Self.usableEntry))))")
 
         // Add denomination type filter (only applies to gift card merchants)
         if let denominationType = denominationType {
@@ -314,8 +316,7 @@ class MerchantDAO: PointOfUseDAO {
             case .fixed:
                 queryFilter = queryFilter && Self.denominationFilter(["fixed"], providers: filterProviders)
             case .flexible:
-                // The details and pay screens read `min-max-major` as flexible too.
-                queryFilter = queryFilter && Self.denominationFilter(["min-max", "min-max-major"], providers: filterProviders)
+                queryFilter = queryFilter && Self.denominationFilter(DenominationType.rangeValues, providers: filterProviders)
             case .both:
                 // No additional filter needed - include all
                 break
