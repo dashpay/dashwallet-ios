@@ -583,8 +583,9 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(standard.broadcasts, 0)
     }
 
-    /// The refusals that need no PIN, raised before the prompt, keep their reason: offline, another send in the one
-    /// send slot (an earlier payment), a stopping wallet, another wallet or network active.
+    /// A standard send's preparation failure, read once (`preparationError`): the refusals that need no PIN keep their
+    /// reason (offline, another send in the one send slot, a stopping wallet, another wallet or network active), Send's
+    /// own states pass as they are, and a reading in doubt is the fee failure.
     func testCoreToCoreRefusalsBeforeThePINKeepTheirReason() async {
         let sendInFlightCode = 13, walletStoppingCode = 14
         let cases: [(Error, ExternalSendError)] = [
@@ -592,6 +593,12 @@ final class ExternalSendExecutorTests: XCTestCase {
             (walletSendError(sendInFlightCode), .refused(.earlierPaymentPending)),
             (walletSendError(walletStoppingCode), .refused(.failed)),
             (SwiftDashSDKTransactionSender.SendError.signerChanged, .refused(.failed)),
+            // Send's own states pass as they are.
+            (ExternalSendError.authenticationCancelled, .authenticationCancelled),
+            (ExternalSendError.balanceNotEnough, .balanceNotEnough),
+            // A reading in doubt is the fee failure: nothing is broadcast while preparing.
+            (walletSendError(10), .feeUnavailable),
+            (BIP70Error.failedAfterAcknowledgement(txHashDisplay: Data(), reason: "r"), .feeUnavailable),
         ]
         for (error, expected) in cases {
             standard.prepareError = error

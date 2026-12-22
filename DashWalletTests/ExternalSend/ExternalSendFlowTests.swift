@@ -2474,6 +2474,26 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(paymentRequests.sentCount, 1)
     }
 
+    /// Retry builds a payment request again as it is only after a refusal that passes by itself and gave its claim
+    /// back; an expired request, one refused itself (another network), any other failure, or a held claim fetch anew.
+    func testRetryFetchesTheRequestAgainUnlessAPassingRefusalGaveItBack() throws {
+        let box = BIP70ConfirmationBox.fixture(address: coreAddress, amount: oneDash)
+        let request = SendAmountRequest(
+            route: .coreToCore,
+            destination: Destination(type: .paymentRequest, text: coreAddress, paymentRequestURL: requestURL,
+                                     verifiedRequest: box),
+            amount: oneDash, isMax: false, isOwnIdentityDestination: false)
+        typealias Flow = ExternalSendFlow
+        XCTAssertFalse(Flow.failedRequestNeedsRefetch(.notSent(.offline), request: request))
+        XCTAssertFalse(Flow.failedRequestNeedsRefetch(.notSent(.earlierPaymentPending), request: request))
+        for outcome in [SendOutcome.notSent(.expired), .notSent(.failed), .notSent(.rejected), .inFlight] {
+            XCTAssertTrue(Flow.failedRequestNeedsRefetch(outcome, request: request), "\(outcome)")
+        }
+        try box.confirmation.sendGuard.begin()
+        XCTAssertTrue(Flow.failedRequestNeedsRefetch(.notSent(.offline), request: request), "a held claim")
+        box.confirmation.sendGuard.reset()
+    }
+
     /// O14: the Send-failed sheet is on screen when Retry's fetch fails, so the error shows there; nothing is presented
     /// over the sheet. A new Retry clears it.
     func testARetryWhoseFetchFailsShowsTheErrorOnTheSendFailedSheet() async throws {
