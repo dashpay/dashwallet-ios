@@ -13,7 +13,7 @@ final class FakeAppSignPlatform: AppSignPlatform {
     var identityId: Data? = FakeAppSignPlatform.active
     var contextError: Error?
     var endpoint: String?
-    /// Runs inside `sign`, before it answers.
+    /// Runs inside `sign`, before it answers or fails.
     var whileSigning: () -> Void = {}
     /// The identity the transition is for.
     var owner = FakeAppSignPlatform.active
@@ -30,10 +30,13 @@ final class FakeAppSignPlatform: AppSignPlatform {
 
     private(set) var calls: [String] = []
     private(set) var refreshed: [Data] = []
+    private(set) var reviewedHashes: [Data] = []
     private(set) var submitted: [(bytes: Data, mayHaveBeenSent: Bool)] = []
 
     /// Whether a wallet is known before the SDK runs.
     var knowsItsWallet = true
+    /// The identity's keys once it was read again.
+    var keysAfterRefresh: [UInt32: AppSignIdentityKey]?
 
     func scope(on network: DashConnectNetwork) -> AppSignScope? {
         guard knowsItsWallet else { return nil }
@@ -41,10 +44,16 @@ final class FakeAppSignPlatform: AppSignPlatform {
             storeKey: "\(UserDefaultsDashConnectStore.keyPrefix)\(network.rawValue).\(walletIdHex)", endpoint: endpoint)
     }
 
+    func openedScope(on network: DashConnectNetwork) async throws -> AppSignScope {
+        if let contextError { throw contextError }
+        knowsItsWallet = true
+        return scope(on: network)!
+    }
+
     func context() async throws -> AppSignContext {
         if let contextError { throw contextError }
         knowsItsWallet = true
-        return AppSignContext(scope: scope(on: network)!, walletIdHex: walletIdHex, identityId: identityId)
+        return AppSignContext(network: network, scope: scope(on: network)!, walletIdHex: walletIdHex, identityId: identityId)
     }
 
     func review(_ transition: Data) async throws -> AppTransitionReview {
@@ -59,10 +68,11 @@ final class FakeAppSignPlatform: AppSignPlatform {
         try await authorization()
     }
 
-    func sign(_ transition: Data, keyId: UInt32) async throws -> SignedAppTransition {
+    func sign(_ transition: Data, keyId: UInt32, reviewedHash: Data) async throws -> SignedAppTransition {
         calls.append("sign \(keyId)")
-        if let signError { throw signError }
+        reviewedHashes.append(reviewedHash)
         whileSigning()
+        if let signError { throw signError }
         return SignedAppTransition(signedBytes: transition + [0xFF], transactionId: Data(repeating: 9, count: 32))
     }
 
@@ -75,7 +85,11 @@ final class FakeAppSignPlatform: AppSignPlatform {
         return outcomes.isEmpty ? .confirmed : outcomes.removeFirst()
     }
 
-    func refresh(identity identityId: Data) async { refreshed.append(identityId) }
+    func refresh(identity identityId: Data) async {
+        refreshed.append(identityId)
+        if let keysAfterRefresh { identityKeys = keysAfterRefresh }
+    }
+
     func name(ofIdentity identityId: Data) -> String? { identityId == Self.other ? "bob" : nil }
     func keys(ofIdentity identityId: Data) -> [UInt32: AppSignIdentityKey] { identityKeys }
     func activate(identity identityId: Data) { self.identityId = identityId }
@@ -126,7 +140,7 @@ final class AppSignServiceTests: XCTestCase {
 
     private func approve(_ service: AppSignService) async throws -> AppTransitionOutcome {
         let request = try request(service)
-        guard case .review(let review, let context) = try await service.open(request) else {
+        guard case .review(let review, let context, _) = try await service.open(request) else {
             XCTFail("not open to approval")
             throw AppTransitionError.invalid(message: "")
         }
@@ -176,6 +190,72 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(platform.calls, [])
     }
 
+    /// The wallet can start on another network than the one it was on when
+    /// the link came in.
+    func testTheNetworkIsComparedAgainOnceTheWalletRuns() async throws {
+        let service = service()
+        let request = try request(service)
+        platform.network = .mainnet
+        await assertRefused(.failed) { _ = try await service.open(request) }
+        XCTAssertEqual(platform.calls, [])
+    }
+
+    /// Right after a cold start no wallet is known yet: a request signed
+    /// before must not read as merely expired.
+    func testAnExpiredRequestSignedBeforeIsFoundOnceTheWalletIsKnown() async throws {
+        platform.outcomes = [.pending]
+        _ = try await approve(service())
+        let calls = platform.calls
+        now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt) + 60)
+        platform.knowsItsWallet = false
+        let service = service()
+        guard case .signedBefore(let found) = try await service.open(try request(service)) else { return XCTFail("signed again") }
+        XCTAssertEqual(found.state, .sent)
+        XCTAssertEqual(platform.calls, calls, "nothing is read from Platform for it")
+    }
+
+    // MARK: - Keys to turn off
+
+    private static let transferKey = AppSignIdentityKey(
+        purpose: .transfer, securityLevel: .critical, bounds: nil, totalBudget: nil, expiresAt: nil)
+
+    private func turnOffKeyFour() {
+        platform.summary = FakeAppSignPlatform.summary(
+            .identityUpdate(.init(identityId: FakeAppSignPlatform.active, addPublicKeys: [], disablePublicKeyIds: [4])),
+            name: "IdentityUpdate")
+    }
+
+    func testAKeyToTurnOffThatIsNotKnownIsReadFromPlatform() async throws {
+        turnOffKeyFour()
+        platform.keysAfterRefresh = [4: Self.transferKey]
+        let service = service()
+        guard case .review(_, _, let keys) = try await service.open(try request(service)) else { return XCTFail("not open") }
+        XCTAssertEqual(keys, [4: Self.transferKey])
+        XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
+    }
+
+    func testAKnownKeyToTurnOffNeedsNoSecondRead() async throws {
+        turnOffKeyFour()
+        platform.identityKeys = [4: Self.transferKey]
+        let service = service()
+        guard case .review = try await service.open(try request(service)) else { return XCTFail("not open") }
+        XCTAssertEqual(platform.refreshed, [])
+    }
+
+    func testAKeyToTurnOffThatStaysUnknownIsNotOffered() async throws {
+        turnOffKeyFour()
+        let service = service()
+        do {
+            _ = try await service.open(try request(service))
+            XCTFail("offered")
+        } catch {
+            guard case AppTransitionError.readFailed = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
+    }
+
+    // MARK: - The SDK's refusals
+
     func testTheSdksRefusalsKeepTheirStatus() async throws {
         let service = service()
         let request = try request(service)
@@ -193,7 +273,9 @@ final class AppSignServiceTests: XCTestCase {
         }
     }
 
-    func testTheRefusalVectorsAreAnsweredWithTheirStatus() async throws {
+    /// Only that what the SDK says of each vector becomes its status. That it
+    /// says so of the bytes is tested in the SDK.
+    func testTheSdksAnswerToEachRefusalVectorBecomesItsStatus() async throws {
         let service = service()
         for refusal in AppSignVector.refusals {
             platform.reviewError = refusal.status == .unsupported
@@ -250,9 +332,9 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertNil(record)
     }
 
-    func testTheIdentityWalletAndNetworkAreCheckedAgainAfterThePin() async {
+    func testTheIdentityAndWalletAreCheckedAgainAfterThePin() async {
         let changes: [(FakeAppSignPlatform) -> Void] = [
-            { $0.identityId = FakeAppSignPlatform.other }, { $0.walletIdHex = "bb" }, { $0.network = .mainnet },
+            { $0.identityId = FakeAppSignPlatform.other }, { $0.walletIdHex = "bb" },
             { $0.endpoint = "https://other.example" },
         ]
         for change in changes {
@@ -268,6 +350,21 @@ final class AppSignServiceTests: XCTestCase {
         }
     }
 
+    func testAnotherNetworkAfterThePinIsRefusedAsOne() async {
+        platform.authorization = { [unowned self] in platform.network = .mainnet }
+        await assertRefused(.failed) { _ = try await approve(service()) }
+        XCTAssertEqual(platform.calls, ["review", "authorize"])
+    }
+
+    /// The SDK reads Platform before it signs, which takes time.
+    func testARequestThatExpiresWhileItIsSignedIsDropped() async {
+        platform.whileSigning = { [unowned self] in now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt)) }
+        await assertRefused(.stale) { _ = try await approve(service()) }
+        XCTAssertEqual(platform.calls, ["review", "authorize", "sign 3"])
+        XCTAssertNil(record)
+        XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.hasSuffix(AppSignRecordStore.keySuffix) })
+    }
+
     func testAChangedKeyStopsTheApproval() async {
         platform.signError = AppTransitionError.keyChanged(currentKeyId: 7)
         do {
@@ -276,6 +373,27 @@ final class AppSignServiceTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? AppSignService.Interruption, .changed)
         }
+        XCTAssertNil(record)
+        XCTAssertFalse(platform.calls.contains("submit"))
+    }
+
+    /// The SDK compares what it signs with what was shown, so it has to get
+    /// the hash of that very review and not one of the bytes at hand.
+    func testTheHashOfTheShownReviewReachesTheSignature() async throws {
+        let service = service()
+        let request = try request(service)
+        guard case .review(let review, let context, _) = try await service.open(request) else { return XCTFail("not open") }
+        let shown = AppTransitionReview(
+            ownerId: review.ownerId, transitionHash: Data(repeating: 0x5A, count: 32), signingKey: review.signingKey,
+            summary: review.summary)
+        _ = try await service.approve(request, review: shown, context: context)
+        XCTAssertEqual(platform.reviewedHashes, [shown.transitionHash])
+        XCTAssertNotEqual(shown.transitionHash, AppSignRecord.hash(of: request.transition))
+    }
+
+    func testBytesThatAreNotTheShownOnesAreRefused() async {
+        platform.signError = AppTransitionError.invalid(message: "")
+        await assertRefused(.invalid) { _ = try await approve(service()) }
         XCTAssertNil(record)
         XCTAssertFalse(platform.calls.contains("submit"))
     }
@@ -420,6 +538,23 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(Set(platform.submitted.map(\.bytes)).count, 1)
     }
 
+    /// A device restored from a backup made before the send holds a record
+    /// that says nothing left. After the longest life of a request that no
+    /// longer counts.
+    func testARecordOlderThanARequestLivesMayHaveBeenSent() async throws {
+        for (age, mayHaveBeenSent) in [(3720.0, false), (3721, true), (-1, true)] {
+            try await setUp()
+            platform.outcomes = [.notSent, .notSent]
+            _ = try await approve(service())
+            now = now.addingTimeInterval(age)
+            let (request, found) = try await reopen()
+            XCTAssertFalse(found.mayHaveBeenSent)
+            let outcome = try await service().resume(request, record: found)
+            XCTAssertEqual(platform.submitted.last?.mayHaveBeenSent, mayHaveBeenSent, "\(age)")
+            XCTAssertEqual(outcome, mayHaveBeenSent ? .pending : .notSent, "\(age)")
+        }
+    }
+
     func testNotSentSaysNothingAboutAnEarlierCopy() async throws {
         platform.outcomes = [.pending, .notSent]
         _ = try await approve(service())
@@ -457,10 +592,48 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(stored?.signedTransition, AppSignVector.transition + [0xFF])
     }
 
+    /// What is on disk at the first hand-over, read by a wallet that shares
+    /// nothing with the one that wrote it.
+    func testARequestIsFoundInTheFileAKillLeaves() async throws {
+        // The system writes the file of a store when it sees fit, and sooner
+        // for one that was not just written.
+        let suite = "AppSignServiceTests.\(UUID().uuidString)", restarted = suite + ".restarted"
+        defaults = UserDefaults(suiteName: suite)
+        defer { for name in [suite, restarted] { UserDefaults.standard.removePersistentDomain(forName: name) } }
+        let file = URL.libraryDirectory.appending(path: "Preferences/\(suite).plist")
+        var left: Data?
+        platform.whileSubmitting = {
+            for _ in 0 ..< 6000 where left == nil {
+                if let data = try? Data(contentsOf: file),
+                   let stored = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                   let key = stored.keys.first(where: { $0.hasSuffix(AppSignRecordStore.keySuffix) }),
+                   let value = stored[key] as? Data,
+                   (try? PropertyListDecoder().decode(AppSignRecord.self, from: value))?.state == .sent {
+                    left = data
+                } else {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+            }
+        }
+        _ = try await approve(service())
+        let stored = try PropertyListSerialization.propertyList(from: try XCTUnwrap(left), format: nil) as? [String: Any]
+
+        defaults = UserDefaults(suiteName: restarted)
+        defaults.setPersistentDomain(try XCTUnwrap(stored), forName: restarted)
+        platform = FakeAppSignPlatform()
+        let (request, found) = try await reopen()
+        XCTAssertEqual(found.state, .sent)
+        let outcome = try await service().resume(request, record: found)
+        XCTAssertEqual(outcome, .confirmed)
+        XCTAssertEqual(platform.calls, ["submit"], "nothing is signed again")
+        XCTAssertEqual(platform.submitted.first?.bytes, AppSignVector.transition + [0xFF])
+        XCTAssertEqual(platform.submitted.first?.mayHaveBeenSent, true)
+    }
+
     func testTwoApprovalsOfOneRequestSignOnce() async throws {
         let service = service()
         let request = try request(service)
-        guard case .review(let review, let context) = try await service.open(request) else { return XCTFail("not open") }
+        guard case .review(let review, let context, _) = try await service.open(request) else { return XCTFail("not open") }
         async let first = service.approve(request, review: review, context: context)
         async let second = service.approve(request, review: review, context: context)
         let outcomes = try await [first, second]
@@ -471,7 +644,9 @@ final class AppSignServiceTests: XCTestCase {
 
     func testARecordThatDoesNotReadStopsASecondSignature() async throws {
         let hash = AppSignRecord.hash(of: AppSignVector.transition)
-        defaults.set(Data([0]), forKey: platform.scope(on: .testnet)!.storeKey + AppSignRecordStore.keyInfix + hash.hexEncodedString())
+        defaults.set(
+            Data([0]),
+            forKey: "\(platform.scope(on: .testnet)!.storeKey).\(hash.hexEncodedString())\(AppSignRecordStore.keySuffix)")
         let service = service()
         await assertRefused(.pending) { _ = try await service.open(try request(service)) }
         XCTAssertEqual(platform.calls, [])
@@ -536,7 +711,7 @@ final class AppSignServiceTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? AppSignService.Interruption, .changed)
         }
-        XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.contains(AppSignRecordStore.keyInfix) })
+        XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.hasSuffix(AppSignRecordStore.keySuffix) })
         XCTAssertFalse(platform.calls.contains("submit"))
     }
 
@@ -562,13 +737,20 @@ final class AppSignServiceTests: XCTestCase {
 
     // MARK: - The store
 
-    func testAWipeReadsTheWalletFromItsOwnPlaceInTheKey() {
-        let prefix = UserDefaultsDashConnectStore.keyPrefix, infix = AppSignRecordStore.keyInfix
-        let other = "\(prefix)d-x.aa\(infix)y.bb\(infix)00", own = "\(prefix)d-x.aa\(infix)11"
-        for key in [other, own] { defaults.set(Data(), forKey: key) }
-        DashConnectStores.removeAll(walletIdHex: "aa", in: defaults)
-        XCTAssertNotNil(defaults.object(forKey: other))
-        XCTAssertNil(defaults.object(forKey: own))
+    /// A devnet's name is free text: one that reads like the end of a
+    /// record's key hides neither its records nor its other keys from a wipe.
+    func testAWipeIsNotMisledByTheNameOfADevnet() {
+        let suffix = AppSignRecordStore.keySuffix
+        for devnet in ["d-x", "d-x\(suffix).y", "d-x.aa\(suffix).y", "d-x\(suffix)"] {
+            func keys(_ wallet: String) -> [String] {
+                let scope = "\(UserDefaultsDashConnectStore.keyPrefix)\(devnet).\(wallet)"
+                return [scope, scope + UserDefaultsAppConnectIntentStore.keySuffix, "\(scope).11\(suffix)", "\(scope).22-11\(suffix)"]
+            }
+            for key in keys("aa") + keys("bb") { defaults.set(Data(), forKey: key) }
+            DashConnectStores.removeAll(walletIdHex: "aa", in: defaults)
+            for key in keys("aa") { XCTAssertNil(defaults.object(forKey: key), key) }
+            for key in keys("bb") { XCTAssertNotNil(defaults.object(forKey: key), key) }
+        }
     }
 
     func testAWipeTakesTheWalletsRecordsOnly() async throws {

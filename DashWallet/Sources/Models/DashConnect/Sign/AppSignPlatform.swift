@@ -20,6 +20,7 @@ struct AppSignScope: Equatable {
 
 /// The wallet, network and identity a request is answered for.
 struct AppSignContext: Equatable {
+    let network: DashConnectNetwork
     let scope: AppSignScope
     let walletIdHex: String
     /// The active identity; `nil` when the wallet has none.
@@ -44,6 +45,9 @@ protocol AppSignPlatform: AnyObject {
     /// Names the active wallet on `network`, from settings alone; `nil`
     /// without a wallet.
     func scope(on network: DashConnectNetwork) -> AppSignScope?
+    /// The same, waiting for a wallet that is still being opened: a link can
+    /// start the app. Reads nothing from the network.
+    func openedScope(on network: DashConnectNetwork) async throws -> AppSignScope
     /// The network the wallet is on.
     var network: DashConnectNetwork { get }
     /// The active wallet and identity, once the SDK runs and the identity is
@@ -54,14 +58,15 @@ protocol AppSignPlatform: AnyObject {
     /// Asks for the PIN or biometrics.
     func authorize() async throws
     /// Signs `transition` with the key `keyId`, or throws `keyChanged`.
+    /// `reviewedHash` is the hash of the review the user approved, never one
+    /// worked out from `transition`: the SDK refuses bytes it does not match.
     /// Sends nothing.
-    func sign(_ transition: Data, keyId: UInt32) async throws -> SignedAppTransition
+    func sign(_ transition: Data, keyId: UInt32, reviewedHash: Data) async throws -> SignedAppTransition
     /// Sends exactly `signed` and waits for the result, which can take a
     /// little over a minute. `scope` names the wallet and chain it was
     /// signed for: under any other, it is not sent.
     func submit(_ signed: Data, mayHaveBeenSent: Bool, scope: AppSignScope) async throws -> AppTransitionOutcome
-    /// Reads an identity of the wallet again after a transition of it was
-    /// confirmed.
+    /// Reads an identity of the wallet and its keys again.
     func refresh(identity identityId: Data) async
     /// The name the wallet shows for an identity it holds.
     func name(ofIdentity identityId: Data) -> String?

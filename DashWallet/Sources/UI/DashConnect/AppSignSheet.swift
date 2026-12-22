@@ -19,6 +19,7 @@
 
 import DashUIKit
 import SwiftUI
+import UIKit
 
 /// A `dashpay://sign` request: what an app asks the wallet to sign, the
 /// user's decision, and what came of it. Everything shown comes from the view
@@ -314,6 +315,9 @@ private struct AppSignApproval: View {
             }
             ForEach(Array(action.lines.enumerated()), id: \.offset) { _, line in
                 DashConnectDetailLine(title: line.title, value: line.value)
+                if let whole = line.whole {
+                    AppSignCopyButton(text: whole)
+                }
             }
         }
         .modifier(AppSignCard())
@@ -426,6 +430,23 @@ private struct AppSignExactText: ViewModifier {
     }
 }
 
+/// Copies the whole of a value that is shown shortened.
+private struct AppSignCopyButton: View {
+    let text: String
+    @State private var isCopied = false
+
+    var body: some View {
+        DashUIKit.DashButton(
+            text: isCopied ? String(localized: "Copied", comment: "") : String(localized: "Copy", comment: ""),
+            size: .small, style: .plainBlue,
+            action: {
+                UIPasteboard.general.string = text
+                isCopied = true
+            })
+            .padding(.horizontal, 4)
+    }
+}
+
 private struct AppSignCard: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -500,8 +521,10 @@ private struct AppSignOutcomeView<Buttons: View>: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20)
-                .padding(.top, 40)
+                .padding(.top, illustration == .none ? 0 : 40)
+                .padding(.bottom, 8)
             }
+            .scrollIndicatorsFlash(onAppear: true)
 
             VStack(spacing: 10) {
                 if let returnHost {

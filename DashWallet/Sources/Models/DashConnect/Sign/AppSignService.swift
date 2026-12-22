@@ -8,8 +8,9 @@ import SwiftDashSDK
 final class AppSignService {
     /// What a request turned out to be.
     enum Opening: Equatable {
-        /// May be approved, for `context`.
-        case review(AppTransitionReview, AppSignContext)
+        /// May be approved, for the context, with the identity's keys that
+        /// describe the ones it turns off.
+        case review(AppTransitionReview, AppSignContext, [UInt32: AppSignIdentityKey])
         /// Another identity of this wallet has to sign it.
         case otherIdentity(Data)
         /// Signed before; only its bytes may be sent, never new ones.
@@ -74,31 +75,52 @@ final class AppSignService {
                 throw Self.invalid
             }
         }
-        guard request.network == platform.network else {
-            throw AppConnect.Refusal(.failed, String(
-                localized: "This request is for \(request.network.displayName), but your wallet is on \(platform.network.displayName).",
-                comment: "DashConnect sign: the placeholders are network names"))
-        }
+        try Self.requireNetwork(platform.network, for: request)
         return request
     }
 
+    private static func requireNetwork(_ network: DashConnectNetwork, for request: AppSignUri) throws {
+        guard request.network == network else {
+            throw AppConnect.Refusal(.failed, String(
+                localized: "This request is for \(request.network.displayName), but your wallet is on \(network.displayName).",
+                comment: "DashConnect sign: the placeholders are network names"))
+        }
+    }
+
     /// What the wallet can do with `request`. A request signed before is
-    /// found first: its expiry limits signing, not sending again.
+    /// found first, once a wallet is open: its expiry limits signing, not
+    /// sending again. Nothing is read from the network before the expiry.
     func open(_ request: AppSignUri) async throws -> Opening {
         let hash = AppSignRecord.hash(of: request.transition)
-        if let scope = platform.scope(on: request.network),
-           let record = try signedBefore(hash, scope: scope) {
-            return .signedBefore(record)
-        }
+        let scope = try await platform.openedScope(on: request.network)
+        if let record = try signedBefore(hash, scope: scope) { return .signedBefore(record) }
         try requireValid(request)
 
         let context = try await platform.context()
-        // No wallet may have been open before that.
+        try Self.requireNetwork(context.network, for: request)
+        // Another wallet may have been opened in the meantime.
         if let record = try signedBefore(hash, scope: context.scope) { return .signedBefore(record) }
         let review = try await reviewed(request)
         guard review.transitionHash == hash else { throw Self.invalid }
         guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId) }
-        return .review(review, context)
+        return .review(review, context, try await keysTurnedOff(by: review))
+    }
+
+    /// The identity's keys, when `review` turns some of them off. One the
+    /// wallet has no details of may be a master key added elsewhere: the
+    /// identity is read again, and without its details nothing is offered.
+    private func keysTurnedOff(by review: AppTransitionReview) async throws -> [UInt32: AppSignIdentityKey] {
+        guard case .identityUpdate(let update) = review.summary.kind, !update.disablePublicKeyIds.isEmpty else { return [:] }
+        for isRefreshed in [false, true] {
+            if isRefreshed { await platform.refresh(identity: review.ownerId) }
+            let keys = platform.keys(ofIdentity: review.ownerId)
+            if update.disablePublicKeyIds.allSatisfy({ keys[$0] != nil }) { return keys }
+        }
+        throw AppTransitionError.readFailed(message: "A key to turn off is not known")
+    }
+
+    func isActive(identity identityId: Data) async throws -> Bool {
+        try await platform.context().identityId == identityId
     }
 
     /// The record of a request signed before. A stored one that does not read
@@ -140,7 +162,7 @@ final class AppSignService {
         // Two sheets, or a double tap: whoever came first signed it.
         if let record = try signedBefore(review.transitionHash, scope: context.scope) { return record }
         try requireValid(request)
-        try await requireUnchanged(context)
+        try await requireUnchanged(context, for: request)
 
         do {
             try await platform.authorize()
@@ -151,11 +173,12 @@ final class AppSignService {
 
         // The prompt can outlast the request, or a switch of the wallet, its
         // network or its identity.
-        try await requireUnchanged(context)
+        try await requireUnchanged(context, for: request)
         try requireValid(request)
         let signed: SignedAppTransition
         do {
-            signed = try await platform.sign(request.transition, keyId: review.signingKey.id)
+            signed = try await platform.sign(
+                request.transition, keyId: review.signingKey.id, reviewedHash: review.transitionHash)
         } catch AppTransitionError.keyChanged {
             throw Interruption.changed
         } catch AppTransitionError.signingFailed {
@@ -165,8 +188,10 @@ final class AppSignService {
             throw refusal(of: error)
         }
         // A wipe does not wait for the signature: nothing is stored for a
-        // wallet that is gone.
-        try await requireUnchanged(context)
+        // wallet that is gone. The SDK reads Platform before it signs, which
+        // can outlast the request: its bytes are then dropped.
+        try await requireUnchanged(context, for: request)
+        try requireValid(request)
         let record = AppSignRecord(
             transitionHash: review.transitionHash, transactionId: signed.transactionId,
             identityId: review.ownerId, network: request.network.rawValue, signedAt: now(),
@@ -189,8 +214,10 @@ final class AppSignService {
         }
     }
 
-    private func requireUnchanged(_ context: AppSignContext) async throws {
-        guard try await platform.context() == context else { throw Interruption.changed }
+    private func requireUnchanged(_ context: AppSignContext, for request: AppSignUri) async throws {
+        let active = try await platform.context()
+        try Self.requireNetwork(active.network, for: request)
+        guard active == context else { throw Interruption.changed }
     }
 
     // MARK: - Sending
@@ -198,19 +225,20 @@ final class AppSignService {
     /// Sends the stored bytes of `record`, for the first time or again, and
     /// keeps what came of it. Never signs.
     func send(_ record: AppSignRecord, scope: AppSignScope) async -> AppTransitionOutcome {
+        let now = now()
         var mayHaveBeenSent = false
         // Before the bytes are handed over: a kill in between must leave a
         // record that says a copy may be out.
         let marked = store.update(record.transitionHash, scope: scope) { stored in
             guard stored.state != .confirmed else { return stored }
-            mayHaveBeenSent = stored.mayHaveBeenSent
+            mayHaveBeenSent = stored.mayHaveBeenSent(at: now)
             var stored = stored
             stored.state = .sent
             stored.mayHaveBeenSent = true
             stored.attempt += 1
             return stored
         }
-        guard let marked else { return record.mayHaveBeenSent ? .pending : .notSent }
+        guard let marked else { return record.mayHaveBeenSent(at: now) ? .pending : .notSent }
         guard marked.state != .confirmed, let bytes = marked.signedTransition else { return .confirmed }
 
         let (platform, store, attempt) = (platform, store, marked.attempt)

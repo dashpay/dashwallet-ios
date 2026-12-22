@@ -33,6 +33,14 @@ struct AppSignRecord: Codable, Equatable {
     /// comes after a later one started decides nothing but a confirmation.
     var attempt = 0
 
+    /// Whether a copy may be out by now, for the next send. A record that is
+    /// older than any request lives may come from a backup made before it was
+    /// sent, so what it says of that no longer counts; nor does it when the
+    /// clock is behind it.
+    func mayHaveBeenSent(at now: Date) -> Bool {
+        mayHaveBeenSent || !(0 ... AppSignUri.longestValidity).contains(now.timeIntervalSince(signedAt))
+    }
+
     static func hash(of transition: Data) -> Data {
         Data(SHA256.hash(data: transition))
     }
@@ -69,8 +77,8 @@ struct AppSignRecord: Codable, Equatable {
 /// (`DashConnectStores`). Nothing stored is secret: a signed transition is
 /// what goes on chain.
 struct AppSignRecordStore {
-    /// Between the scope and the request's hash.
-    static let keyInfix = ".app-sign.v1."
+    /// Ends the key of a record, after the scope and the request's hash.
+    static let keySuffix = ".app-sign.v1"
     /// How long a confirmed request is remembered. Its link expired long
     /// before.
     private static let confirmedLifetime: TimeInterval = 30 * 24 * 60 * 60
@@ -141,8 +149,8 @@ struct AppSignRecordStore {
     }
 
     private func removeExpired(scope: AppSignScope, now: Date) {
-        let prefix = scope.storeKey + Self.keyInfix
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+        let prefix = scope.storeKey + "."
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) && key.hasSuffix(Self.keySuffix) {
             guard let stored = defaults.data(forKey: key),
                   let record = try? PropertyListDecoder().decode(AppSignRecord.self, from: stored),
                   record.state == .confirmed, now.timeIntervalSince(record.signedAt) > Self.confirmedLifetime
@@ -152,7 +160,7 @@ struct AppSignRecordStore {
     }
 
     private static func key(_ transitionHash: Data, _ scope: AppSignScope) -> String {
-        let chain = scope.endpoint.map { AppSignRecord.hash(of: Data($0.utf8)).prefix(8).hexEncodedString() + "." } ?? ""
-        return scope.storeKey + keyInfix + chain + transitionHash.hexEncodedString()
+        let chain = scope.endpoint.map { AppSignRecord.hash(of: Data($0.utf8)).prefix(8).hexEncodedString() + "-" } ?? ""
+        return "\(scope.storeKey).\(chain)\(transitionHash.hexEncodedString())\(keySuffix)"
     }
 }

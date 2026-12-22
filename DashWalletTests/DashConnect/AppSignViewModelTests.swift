@@ -153,6 +153,49 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertFalse(platform.calls.contains("submit"))
     }
 
+    /// The check that follows a changed key must not show the request on the
+    /// network the wallet moved to in the meantime.
+    func testAnotherNetworkIsRefusedWhenTheRequestIsCheckedAgain() async {
+        platform.whileSigning = { [unowned self] in platform.network = .mainnet }
+        platform.signError = AppTransitionError.keyChanged(currentKeyId: 7)
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        let result = await waitForResult(viewModel)
+        guard case .refused(.failed, let reason) = result else { return XCTFail("\(String(describing: result))") }
+        XCTAssertTrue(reason.contains(DashConnectNetwork.testnet.displayName), reason)
+        XCTAssertTrue(reason.contains(DashConnectNetwork.mainnet.displayName), reason)
+        XCTAssertEqual(platform.calls.filter { $0 == "review" }.count, 1)
+    }
+
+    func testAKeyToTurnOffThatIsNotKnownCanBeCheckedAgain() async {
+        platform.summary = FakeAppSignPlatform.summary(
+            .identityUpdate(.init(identityId: FakeAppSignPlatform.active, addPublicKeys: [], disablePublicKeyIds: [4])),
+            name: "IdentityUpdate")
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        await wait(for: viewModel) { $0.phase == .unreadable }
+        XCTAssertFalse(viewModel.canApprove)
+
+        platform.keysAfterRefresh = [4: AppSignIdentityKey(
+            purpose: .authentication, securityLevel: .master, bounds: nil, totalBudget: nil, expiresAt: nil)]
+        viewModel.check()
+        let approval = await waitForApproval(viewModel)
+        XCTAssertEqual(approval?.description.changesMasterKeys, true)
+    }
+
+    func testApprovingSignsTheReviewThatIsOnScreen() async {
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        XCTAssertEqual(platform.reviewedHashes, [])
+        viewModel.approve()
+        _ = await waitForResult(viewModel)
+        XCTAssertEqual(platform.reviewedHashes, [AppSignRecord.hash(of: AppSignVector.transition)])
+        XCTAssertEqual(platform.calls.filter { $0 == "review" }.count, 1, "not read again behind the sheet")
+    }
+
     func testARequestThatExpiresOnScreenCanNoLongerBeApproved() async {
         let viewModel = viewModel(sleep: { _ in try await Task.sleep(for: .milliseconds(100)) })
         viewModel.receive(AppSignVector.uri, carrier: .link)
@@ -237,6 +280,43 @@ final class AppSignViewModelTests: XCTestCase {
         viewModel.returnToApp()
         XCTAssertEqual(opened.first?.query, "contract=social&ac=declined")
         XCTAssertEqual(platform.calls, ["review"])
+    }
+
+    func testGivingUpAfterAFailureTellsTheAppItFailed() async {
+        let failures: [(FakeAppSignPlatform) -> Void] = [
+            { $0.signError = AppTransitionError.signingFailed(message: "") },
+            { $0.signError = AppTransitionError.readFailed(message: "") },
+            { $0.authorization = { throw DashConnectPlatformError.authorizationFailed } },
+        ]
+        for fail in failures {
+            try? await setUp()
+            fail(platform)
+            let viewModel = viewModel()
+            viewModel.receive(AppSignVector.uri, carrier: .link)
+            _ = await waitForApproval(viewModel)
+            viewModel.approve()
+            await wait(for: viewModel) { !$0.isApproving }
+            XCTAssertNotNil(viewModel.note)
+            viewModel.decline()
+            viewModel.returnToApp()
+            XCTAssertEqual(opened.first?.query, "contract=social&ac=failed")
+        }
+    }
+
+    /// A decision after the failure was got over is a decision again.
+    func testDecliningAfterACancelledPinIsADecline() async {
+        platform.authorization = { throw DashConnectPlatformError.authorizationFailed }
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        await wait(for: viewModel) { !$0.isApproving }
+        platform.authorization = { throw DashConnectPlatformError.authorizationCancelled }
+        viewModel.approve()
+        await wait(for: viewModel) { !$0.isApproving }
+        viewModel.decline()
+        viewModel.returnToApp()
+        XCTAssertEqual(opened.first?.query, "contract=social&ac=declined")
     }
 
     func testASwipeDeclinesAndOpensNothing() async {
@@ -379,6 +459,76 @@ final class AppSignViewModelTests: XCTestCase {
         let result = await waitForResult(second)
         XCTAssertEqual(result, .insufficientCredits)
         XCTAssertEqual(platform.submitted.count, 1)
+    }
+
+    /// The top-up button is of the active identity.
+    func testATopUpOfAnotherIdentityAsksToSwitchFirst() async {
+        platform.outcomes = [.insufficientCredits, .insufficientCredits]
+        let first = viewModel()
+        first.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(first)
+        first.approve()
+        let result = await waitForResult(first)
+        XCTAssertEqual(result, .insufficientCredits)
+
+        platform.identityId = FakeAppSignPlatform.other
+        let asked = AppSignViewModel.Phase.otherIdentity(id: FakeAppSignPlatform.active, name: nil)
+        // From the sheet that is still open, after trying again.
+        first.sendAgain()
+        await wait(for: first) { $0.phase == asked }
+        // And from the same link.
+        let second = viewModel()
+        second.receive(AppSignVector.uri, carrier: .link)
+        await wait(for: second) { $0.phase == asked }
+        second.switchIdentity()
+        let switched = await waitForResult(second)
+        XCTAssertEqual(switched, .insufficientCredits)
+        XCTAssertEqual(platform.identityId, FakeAppSignPlatform.active)
+    }
+
+    func testAPendingRequestIsSentAgainWhateverIdentityIsActive() async {
+        platform.outcomes = [.pending, .confirmed]
+        let first = viewModel()
+        first.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(first)
+        first.approve()
+        _ = await waitForResult(first)
+        platform.identityId = FakeAppSignPlatform.other
+        let second = viewModel()
+        second.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(second)
+        XCTAssertEqual(result, .confirmed)
+    }
+
+    func testARecordOlderThanARequestLivesIsNotCalledUnsent() async {
+        platform.outcomes = [.notSent, .confirmed]
+        let first = viewModel()
+        first.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(first)
+        first.approve()
+        _ = await waitForResult(first)
+        now = now.addingTimeInterval(3721)
+        let second = viewModel()
+        second.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(second)
+        XCTAssertEqual(result, .pending)
+        XCTAssertEqual(platform.submitted.count, 1)
+        second.sendAgain()
+        await wait(for: second) { $0.phase == .finished(.confirmed) }
+        XCTAssertEqual(platform.submitted.last?.mayHaveBeenSent, true)
+    }
+
+    func testCheckingAPendingRequestThatCannotBeReadLeavesItPending() async {
+        platform.outcomes = [.pending]
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        _ = await waitForResult(viewModel)
+        platform.contextError = AppTransitionError.readFailed(message: "")
+        viewModel.sendAgain()
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result, .pending)
     }
 
     // MARK: - Another request

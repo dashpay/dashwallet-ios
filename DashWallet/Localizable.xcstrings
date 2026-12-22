@@ -181344,9 +181344,6 @@
     "Destroy your tokens" : {
       "comment" : "DashConnect sign: burn tokens"
     },
-    "Details" : {
-      "comment" : "DashConnect sign"
-    },
     "Detected in mempool" : {
       "comment" : "Receive payment status",
       "localizations" : {
@@ -278648,6 +278645,9 @@
           }
         }
       }
+    },
+    "Key type" : {
+      "comment" : "DashConnect sign: a key's algorithm"
     },
     "Key use" : {
       "comment" : "DashConnect sign: a key's purpose"
@@ -409377,6 +409377,7 @@
       }
     },
     "Public key" : {
+      "comment" : "Identities: the key itself",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -417003,7 +417004,7 @@
       "comment" : "DashConnect sign: scrolls to the raw content of a request"
     },
     "Read-only" : {
-      "comment" : "Identities: key visible to the wallet but not usable for signing",
+      "comment" : "Identities: a public key's flag\nIdentities: key visible to the wallet but not usable for signing",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -596468,9 +596469,6 @@
       }
     },
     "This wallet has no description for this kind of request. Read its decoded fields before you approve." : {
-      "comment" : "DashConnect sign"
-    },
-    "This wallet has no details of this key." : {
       "comment" : "DashConnect sign"
     },
     "This wallet has no identity to top up." : {
