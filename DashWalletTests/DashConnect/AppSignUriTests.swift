@@ -206,6 +206,18 @@ final class AppSignUriTests: XCTestCase {
             "https://yap.pr/a?ac=ok&ac=failed#top")
     }
 
+    /// The app reads its own part of the link: what it escaped stays so.
+    func testTheReturnLinkKeepsTheAppsQueryAsItIs() throws {
+        for (link, expected) in [
+            ("https://yap.pr/a?x=a%2Bb+c%20d", "https://yap.pr/a?x=a%2Bb+c%20d&ac=ok"),
+            ("https://yap.pr/a?to=%2Fb%3Ac%40d%3F&n=%26%3D%23%25", "https://yap.pr/a?to=%2Fb%3Ac%40d%3F&n=%26%3D%23%25&ac=ok"),
+            ("https://yap.pr/a?flag&empty=", "https://yap.pr/a?flag&empty=&ac=ok"),
+            ("https://yap.pr/a?", "https://yap.pr/a?ac=ok"), ("https://yap.pr/a%2Fb", "https://yap.pr/a%2Fb?ac=ok"),
+        ] {
+            XCTAssertEqual(AppConnect.callbackURL(try XCTUnwrap(URL(string: link)), status: .ok)?.absoluteString, expected)
+        }
+    }
+
     // MARK: - Routing
 
     func testLinksAndCodesAreRoutedToDashConnect() throws {

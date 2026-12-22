@@ -50,13 +50,17 @@ For what outlives a kill between signing and sending:
 signed bytes before it sends them and only ever sends those again.
 
 - **Order.** The URI, then the network, then the stored record, then `exp` on the device's clock, then
-  the SDK's review. `exp` is checked again after the PIN. It limits signing, not sending bytes that are
-  already signed.
+  the SDK's review. The record is looked for once a wallet is known, so a cold start finds it too. The
+  network is compared again when the wallet runs and before signing. `exp` is checked again after the
+  PIN and once the SDK has signed, before the bytes are stored. It limits signing, not sending bytes that
+  are already signed. The SDK gets the key and the hash of the review that was on the sheet, and signs
+  nothing else.
 - **The record** names the wallet and network it belongs to and is one of three: `signed` (no copy can
   land now), `sent` (one may; set before the bytes are handed over) or `confirmed`. An outcome that
   proves no copy can land and that the app has to build anew (stale, rejected) removes it. Too few
   credits and "not sent" keep the bytes for another try. Only a submission known to be the first is
-  passed to the SDK as such.
+  passed to the SDK as such. A record older than a request can live may come from a backup made before
+  the bytes left, so it no longer counts as unsent.
 - **The same link again.** `confirmed` says it is done; `sent` sends the same bytes; `signed` waits for
   the user to try again. A record that does not read stops the request, since it may be a signed copy.
 - **Sending goes through `AppConnectWriteExecutor`** ([ADR-0018](0018-run-app-connect-platform-writes-through-one-executor.md))
@@ -68,6 +72,9 @@ signed bytes before it sends them and only ever sends those again.
 - **What the sheet's words do not cover is shown.** The SDK says whether its summary is complete. When
   it is not, the decoded fields are on the sheet, unfolded, and Approve is offered only once their end
   has been on screen.
+- **A key that the request turns off** is described from the wallet's own copy of the identity, since the
+  transition only has its number. When that copy lacks the key, the identity is read again, and without
+  its details the request is not offered.
 - **Another identity of the wallet** is named, and the user switches to it with a button. Nothing
   switches by itself, and the wallet stays on that identity afterwards.
 - **The sheet is its own**, over the tab bar on any tab, and not part of the Connections page: signing

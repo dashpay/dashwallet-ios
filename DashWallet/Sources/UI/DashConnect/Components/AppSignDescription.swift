@@ -26,6 +26,8 @@ struct AppSignDescription: Equatable {
     struct Line: Equatable {
         let title: String
         let value: String
+        /// The whole value, for the user to copy, when `value` is shortened.
+        var whole: String?
     }
 
     /// One thing the request does: a key added, a document changed.
@@ -49,6 +51,7 @@ struct AppSignDescription: Equatable {
     let isComplete: Bool
     /// Whether the request may be approved from what is on the sheet: the
     /// words say it all, or there are decoded fields for what they do not.
+    /// Not when it turns off a key that nothing is known of.
     let canBeShown: Bool
     /// Percentage the app added to the processing fee; 0 for none.
     let feeIncrease: UInt16
@@ -112,10 +115,14 @@ struct AppSignDescription: Equatable {
         }
         decodedFields = fields
         isComplete = summary.complete
-        if case .batch(let batch) = summary.kind {
+        let isCovered = summary.complete || summary.details?.isEmpty == false
+        switch summary.kind {
+        case .batch(let batch):
             canBeShown = batch.transitions.allSatisfy { $0.complete || $0.details?.isEmpty == false }
-        } else {
-            canBeShown = summary.complete || summary.details?.isEmpty == false
+        case .identityUpdate(let update):
+            canBeShown = isCovered && update.disablePublicKeyIds.allSatisfy { identityKeys[$0] != nil }
+        default:
+            canBeShown = isCovered
         }
         feeIncrease = summary.userFeeIncrease
         self.changesMasterKeys = changesMasterKeys
@@ -128,7 +135,23 @@ struct AppSignDescription: Equatable {
             title: String(localized: "Add key \(String(key.keyId))", comment: "DashConnect sign: the placeholder is the number of a key"),
             lines: keyLines(
                 purpose: key.purpose, level: key.securityLevel, bounds: key.contractBounds,
-                totalBudget: key.totalBudget, expiresAt: key.expiresAt))
+                totalBudget: key.totalBudget, expiresAt: key.expiresAt)
+                + [
+                    Line(title: String(localized: "Key type", comment: "DashConnect sign: a key's algorithm"), value: key.keyType.name),
+                    publicKeyLine(key.pubkeyBytes),
+                    Line(
+                        title: String(localized: "Read-only", comment: "Identities: a public key's flag"),
+                        value: key.readOnly ? String(localized: "Yes", comment: "") : String(localized: "No", comment: "")),
+                ])
+    }
+
+    /// A public key in full, which tells it from any other; the post-quantum
+    /// ones are thousands of characters, and are shortened.
+    private static func publicKeyLine(_ key: Data) -> Line {
+        let title = String(localized: "Public key", comment: "Identities: the key itself")
+        let hex = key.hexEncodedString()
+        guard key.count > 64 else { return Line(title: title, value: hex) }
+        return Line(title: title, value: DashConnectIdentifierFormatting.truncateMiddle(hex, prefix: 32, suffix: 32), whole: hex)
     }
 
     private static func turnedOff(_ id: UInt32, key: AppSignIdentityKey?) -> Action {
@@ -138,9 +161,7 @@ struct AppSignDescription: Equatable {
                 keyLines(
                     purpose: $0.purpose, level: $0.securityLevel, bounds: $0.bounds,
                     totalBudget: $0.totalBudget, expiresAt: $0.expiresAt)
-            } ?? [Line(
-                title: String(localized: "Details", comment: "DashConnect sign"),
-                value: String(localized: "This wallet has no details of this key.", comment: "DashConnect sign"))])
+            } ?? [])
     }
 
     private static func keyLines(

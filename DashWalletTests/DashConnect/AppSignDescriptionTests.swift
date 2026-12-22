@@ -55,8 +55,28 @@ final class AppSignDescriptionTests: XCTestCase {
         }
         XCTAssertTrue(description.actions[4].title.contains("2"))
         XCTAssertTrue(values(description.actions[4]).contains(AppSignDescription.name(of: SecurityLevel.critical)))
-        XCTAssertEqual(description.actions[5].lines.count, 1, "a key the wallet knows nothing of says so")
         XCTAssertFalse(description.changesMasterKeys)
+        XCTAssertFalse(description.canBeShown, "nothing is known of key 9")
+    }
+
+    func testAnAddedKeyShowsItsTypeItselfAndWhetherItIsReadOnly() {
+        func lines(_ type: KeyType, _ bytes: Data, readOnly: Bool) -> [AppSignDescription.Line] {
+            AppSignDescription(summary(.identityUpdate(.init(identityId: someone, addPublicKeys: [.init(
+                keyId: 4, keyType: type, purpose: .authentication, securityLevel: .high, pubkeyBytes: bytes, readOnly: readOnly)],
+                disablePublicKeyIds: [])))).actions[0].lines
+        }
+        let short = lines(.ecdsaSecp256k1, Data((0 ..< 33).map { UInt8($0) }), readOnly: false)
+        XCTAssertTrue(short.map(\.value).contains(KeyType.ecdsaSecp256k1.name))
+        let shown = short.first { $0.value == Data((0 ..< 33).map { UInt8($0) }).hexEncodedString() }
+        XCTAssertNotNil(shown, "the whole key")
+        XCTAssertNil(shown?.whole)
+
+        let long = Data((0 ..< 1312).map { UInt8($0 % 251) })
+        let longLines = lines(.ecdsaSecp256k1, long, readOnly: true)
+        let shortened = longLines.first { $0.whole != nil }
+        XCTAssertEqual(shortened?.whole, long.hexEncodedString(), "what is copied is the whole key")
+        XCTAssertLessThan(shortened?.value.count ?? .max, 80)
+        XCTAssertNotEqual(short.last, longLines.last, "read-only is told apart")
     }
 
     func testAddingOrTurningOffAMasterKeyIsCalledOut() {

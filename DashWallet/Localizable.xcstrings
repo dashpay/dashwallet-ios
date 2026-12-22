@@ -181574,9 +181574,6 @@
     "Destroy your tokens" : {
       "comment" : "DashConnect sign: burn tokens"
     },
-    "Details" : {
-      "comment" : "DashConnect sign"
-    },
     "Detected in mempool" : {
       "comment" : "Payments › Receive: status of a payment seen by the network but not confirmed. Mempool = the list of unconfirmed transactions.",
       "localizations" : {
@@ -278982,6 +278979,9 @@
           }
         }
       }
+    },
+    "Key type" : {
+      "comment" : "DashConnect sign: a key's algorithm"
     },
     "Key use" : {
       "comment" : "DashConnect sign: a key's purpose"
@@ -409831,7 +409831,7 @@
       }
     },
     "Public key" : {
-      "comment" : "Menu › Tools › Masternode Keychain › key list: row title, the public key of this key pair.",
+      "comment" : "Menu › Tools › Masternode Keychain › key list: row title, the public key of this key pair.\nIdentities: the key itself",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -417461,7 +417461,7 @@
       "comment" : "DashConnect sign: scrolls to the raw content of a request"
     },
     "Read-only" : {
-      "comment" : "Identities: key visible to the wallet but not usable for signing",
+      "comment" : "Identities: a public key's flag\nIdentities: key visible to the wallet but not usable for signing",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -597188,9 +597188,6 @@
       }
     },
     "This wallet has no description for this kind of request. Read its decoded fields before you approve." : {
-      "comment" : "DashConnect sign"
-    },
-    "This wallet has no details of this key." : {
       "comment" : "DashConnect sign"
     },
     "This wallet has no identity to top up." : {
