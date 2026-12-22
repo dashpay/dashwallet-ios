@@ -114,6 +114,8 @@ final class AppSignServiceTests: XCTestCase {
     private var store: AppSignRecordStore!
     private var now = AppSignVector.now
     private var timeout: Duration = .seconds(600)
+    /// The launch of the app that a new service belongs to.
+    private var launch = UUID()
 
     override func setUp() async throws {
         platform = FakeAppSignPlatform()
@@ -125,12 +127,12 @@ final class AppSignServiceTests: XCTestCase {
         timeout = .seconds(600)
     }
 
-    /// A service as a new launch of the app builds it.
+    /// A service that shares only what is stored with those before it.
     private func service() -> AppSignService {
         let timeout = timeout
         return AppSignService(
             platform: platform, store: AppSignRecordStore(defaults: defaults), operationGate: DashConnectOperationGate(),
-            now: { [unowned self] in now },
+            launch: launch, now: { [unowned self] in now },
             makeExecutor: { AppConnectWriteExecutor(timeout: timeout, sleep: { try await Task.sleep(for: $0) }, log: { _ in }, submit: $0) })
     }
 
@@ -471,17 +473,17 @@ final class AppSignServiceTests: XCTestCase {
     func testALateAnswerToAnEarlierSendUndoesNothingOfALaterOne() {
         var record = AppSignRecord(
             transitionHash: Data([1]), transactionId: Data([2]), identityId: Data([3]), network: "t", signedAt: now,
-            signedTransition: Data([4]), state: .sent, mayHaveBeenSent: true, attempt: 2)
+            signedTransition: Data([4]), state: .sent, attempt: 2)
         var first = record
         first.attempt = 1
-        XCTAssertEqual(record.settled(by: .notSent, of: first), record)
-        XCTAssertEqual(record.settled(by: .stale, of: first), record)
-        XCTAssertEqual(record.settled(by: .confirmed, of: first)?.state, .confirmed)
-        XCTAssertNil(record.settled(by: .stale, of: record))
+        XCTAssertEqual(record.settled(by: .notSent, of: first, in: launch), record)
+        XCTAssertEqual(record.settled(by: .stale, of: first, in: launch), record)
+        XCTAssertEqual(record.settled(by: .confirmed, of: first, in: launch)?.state, .confirmed)
+        XCTAssertNil(record.settled(by: .stale, of: record, in: launch))
         let sent = record
         record.state = .confirmed
         record.signedTransition = nil
-        XCTAssertEqual(record.settled(by: .rejected(message: ""), of: sent), record)
+        XCTAssertEqual(record.settled(by: .rejected(message: ""), of: sent, in: launch), record)
     }
 
     // MARK: - The same request again
@@ -535,7 +537,7 @@ final class AppSignServiceTests: XCTestCase {
         _ = try await approve(service())
         XCTAssertEqual(record?.state, .signed)
         let (request, found) = try await reopen()
-        XCTAssertTrue(found.mayHaveBeenSent)
+        XCTAssertNil(found.neverSentIn)
         let outcome = try await service().resume(request, record: found)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(platform.submitted.map(\.mayHaveBeenSent), [false, true])
@@ -543,19 +545,18 @@ final class AppSignServiceTests: XCTestCase {
     }
 
     /// A device restored from a backup made before the send holds a record
-    /// that says nothing left. After the longest life of a request that no
-    /// longer counts.
-    func testARecordOlderThanARequestLivesMayHaveBeenSent() async throws {
-        for (age, mayHaveBeenSent) in [(3720.0, false), (3721, true), (-1, true)] {
+    /// that says nothing left: only the launch that knows it is believed.
+    func testARecordOfAnotherLaunchMayHaveBeenSent() async throws {
+        for isRestarted in [false, true] {
             try await setUp()
             platform.outcomes = [.notSent, .notSent]
             _ = try await approve(service())
-            now = now.addingTimeInterval(age)
+            if isRestarted { launch = UUID() }
             let (request, found) = try await reopen()
-            XCTAssertFalse(found.mayHaveBeenSent)
+            XCTAssertEqual(service().mayHaveBeenSent(found), isRestarted)
             let outcome = try await service().resume(request, record: found)
-            XCTAssertEqual(platform.submitted.last?.mayHaveBeenSent, mayHaveBeenSent, "\(age)")
-            XCTAssertEqual(outcome, mayHaveBeenSent ? .pending : .notSent, "\(age)")
+            XCTAssertEqual(platform.submitted.map(\.mayHaveBeenSent), [false, isRestarted])
+            XCTAssertEqual(outcome, isRestarted ? .pending : .notSent)
         }
     }
 
@@ -570,20 +571,22 @@ final class AppSignServiceTests: XCTestCase {
 
     func testAKillBetweenSigningAndSendingKeepsTheSignedBytes() async throws {
         // What `sign` leaves behind when the app dies before the first send.
+        // The next launch cannot tell it from a copy restored from a backup.
         let hash = AppSignRecord.hash(of: AppSignVector.transition)
         let signed = AppSignVector.transition + [0xFF]
         XCTAssertTrue(store.insert(
             AppSignRecord(transitionHash: hash, transactionId: Data(count: 32), identityId: FakeAppSignPlatform.active,
-                          network: "t", signedAt: now, signedTransition: signed, state: .signed),
+                          network: "t", signedAt: now, signedTransition: signed, state: .signed, neverSentIn: launch),
             scope: platform.scope(on: .testnet)!, now: now))
 
+        launch = UUID()
         let (request, found) = try await reopen()
         XCTAssertEqual(found.state, .signed)
         let outcome = try await service().resume(request, record: found)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(platform.calls, ["submit"])
         XCTAssertEqual(platform.submitted.first?.bytes, signed)
-        XCTAssertEqual(platform.submitted.first?.mayHaveBeenSent, false)
+        XCTAssertEqual(platform.submitted.first?.mayHaveBeenSent, true)
     }
 
     func testAKillWhileSendingLeavesTheRequestPending() async throws {
@@ -592,7 +595,8 @@ final class AppSignServiceTests: XCTestCase {
         _ = try await approve(service())
         // The state a kill inside the send leaves on disk.
         XCTAssertEqual(stored?.state, .sent)
-        XCTAssertEqual(stored?.mayHaveBeenSent, true)
+        XCTAssertNotNil(stored)
+        XCTAssertNil(stored?.neverSentIn)
         XCTAssertEqual(stored?.signedTransition, AppSignVector.transition + [0xFF])
     }
 
@@ -688,7 +692,7 @@ final class AppSignServiceTests: XCTestCase {
         let (request, found) = try await reopen()
         platform.whileSubmitting = { [unowned self] in
             // The first send is confirmed while the second one waits.
-            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found) }
+            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found, in: launch) }
         }
         let outcome = try await service().resume(request, record: found)
         XCTAssertEqual(outcome, .confirmed)
@@ -700,7 +704,7 @@ final class AppSignServiceTests: XCTestCase {
         _ = try await approve(service())
         let (request, found) = try await reopen()
         platform.whileSubmitting = { [unowned self] in
-            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found) }
+            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found, in: launch) }
         }
         platform.submitError = URLError(.networkConnectionLost)
         let outcome = try await service().resume(request, record: found)
@@ -766,7 +770,7 @@ final class AppSignServiceTests: XCTestCase {
         _ = try await approve(service())
         XCTAssertEqual(platform.submitted.count, 2)
         XCTAssertEqual(record?.state, .sent)
-        XCTAssertEqual(record?.mayHaveBeenSent, true)
+        XCTAssertNil(record?.neverSentIn)
     }
 
     /// The wallet changed after the record was found: what the other wallet

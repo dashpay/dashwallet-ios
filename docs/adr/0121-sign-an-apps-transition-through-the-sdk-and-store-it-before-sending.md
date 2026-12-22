@@ -59,8 +59,8 @@ signed bytes before it sends them and only ever sends those again.
   land now), `sent` (one may; set before the bytes are handed over) or `confirmed`. An outcome that
   proves no copy can land and that the app has to build anew (stale, rejected) removes it. Too few
   credits and "not sent" keep the bytes for another try. Only a submission known to be the first is
-  passed to the SDK as such. A record older than a request can live may come from a backup made before
-  the bytes left, so it no longer counts as unsent.
+  passed to the SDK as such. Only the launch of the app that signed the bytes, or was told that nothing
+  was sent, knows that: in a later one the record may come from a backup made before they left.
 - **The same link again.** `confirmed` says it is done; `sent` sends the same bytes; `signed` waits for
   the user to try again. A record that does not read stops the request, since it may be a signed copy.
 - **Sending goes through `AppConnectWriteExecutor`** ([ADR-0018](0018-run-app-connect-platform-writes-through-one-executor.md))

@@ -25,20 +25,19 @@ struct AppSignRecord: Codable, Equatable {
     let signedAt: Date
     var signedTransition: Data?
     var state: State
-    /// Whether the bytes were handed over before in a way that did not end
-    /// with none of them taken. The SDK reads the answers to the next send
-    /// by it.
-    var mayHaveBeenSent = false
+    /// The launch of the app that knows of no copy that left the device: the
+    /// one that signed it, or that was told that nothing was sent. `nil` once
+    /// a copy may be out.
+    var neverSentIn: UUID?
     /// Counts the times it was sent. An answer to an earlier attempt that
     /// comes after a later one started decides nothing but a confirmation.
     var attempt = 0
 
-    /// Whether a copy may be out by now, for the next send. A record that is
-    /// older than any request lives may come from a backup made before it was
-    /// sent, so what it says of that no longer counts; nor does it when the
-    /// clock is behind it.
-    func mayHaveBeenSent(at now: Date) -> Bool {
-        mayHaveBeenSent || !(0 ... AppSignUri.longestValidity).contains(now.timeIntervalSince(signedAt))
+    /// Whether a copy may be out, by which the SDK reads the answers to the
+    /// next send. Only the launch that knows otherwise says no: in a later one
+    /// the record may come from a backup made before it was sent.
+    func mayHaveBeenSent(in launch: UUID) -> Bool {
+        neverSentIn != launch
     }
 
     static func hash(of transition: Data) -> Data {
@@ -52,9 +51,9 @@ struct AppSignRecord: Codable, Equatable {
     }
 
     /// The record after `outcome` of sending `sent`, which is a record as it
-    /// was at that attempt, or `nil` when no copy can land any more and there
-    /// is nothing to keep.
-    func settled(by outcome: AppTransitionOutcome, of sent: AppSignRecord) -> AppSignRecord? {
+    /// was at that attempt of `launch`, or `nil` when no copy can land any more
+    /// and there is nothing to keep.
+    func settled(by outcome: AppTransitionOutcome, of sent: AppSignRecord, in launch: UUID) -> AppSignRecord? {
         var record = self
         if outcome == .confirmed {
             record.state = .confirmed
@@ -68,7 +67,7 @@ struct AppSignRecord: Codable, Equatable {
         // The bytes are still good: another try sends the same ones.
         case .notSent:
             record.state = .signed
-            record.mayHaveBeenSent = false
+            record.neverSentIn = launch
             return record
         case .insufficientCredits:
             record.state = .signed

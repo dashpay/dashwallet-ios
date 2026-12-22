@@ -2,8 +2,8 @@ import Foundation
 import SwiftDashSDK
 
 /// Answers `dashpay://sign` requests: what a request is, whether it was
-/// signed before, and signing, storing and sending it. Holds no state of its
-/// own; what must outlive the app is in `AppSignRecordStore`.
+/// signed before, and signing, storing and sending it. What must outlive the
+/// app is in `AppSignRecordStore`.
 @MainActor
 final class AppSignService {
     /// What a request turned out to be.
@@ -36,22 +36,31 @@ final class AppSignService {
     /// does not know.
     private static let sendTimeout: Duration = .seconds(120)
 
+    /// This run of the app.
+    private static let currentLaunch = UUID()
+
     private let platform: any AppSignPlatform
     private let store: AppSignRecordStore
+    private let launch: UUID
     private let operationGate: DashConnectOperationGate
     private let now: () -> Date
     private let makeExecutor: (@escaping @Sendable (PlatformWrite) async throws -> Void) -> AppConnectWriteExecutor
+    /// How requests ended whose record is gone with that, by the hash of
+    /// their transition. The answer can come after the wait for it ended.
+    private var refusals: [Data: AppTransitionOutcome] = [:]
 
     init(
         platform: any AppSignPlatform,
         store: AppSignRecordStore = AppSignRecordStore(),
         operationGate: DashConnectOperationGate = .shared,
+        launch: UUID = AppSignService.currentLaunch,
         now: @escaping () -> Date = Date.init,
         makeExecutor: ((@escaping @Sendable (PlatformWrite) async throws -> Void) -> AppConnectWriteExecutor)? = nil
     ) {
         self.platform = platform
         self.store = store
         self.operationGate = operationGate
+        self.launch = launch
         self.now = now
         self.makeExecutor = makeExecutor
             ?? { .live(timeout: Self.sendTimeout, log: Self.logger, submit: $0) }
@@ -195,7 +204,7 @@ final class AppSignService {
         let record = AppSignRecord(
             transitionHash: review.transitionHash, transactionId: signed.transactionId,
             identityId: review.ownerId, network: request.network.rawValue, signedAt: now(),
-            signedTransition: signed.signedBytes, state: .signed)
+            signedTransition: signed.signedBytes, state: .signed, neverSentIn: launch)
         guard store.insert(record, scope: context.scope, now: now()) else { throw Interruption.notStored }
         Self.logger.info("🔗 DASHCONNECT :: sign request signed and stored")
         return record
@@ -225,22 +234,23 @@ final class AppSignService {
     /// Sends the stored bytes of `record`, for the first time or again, and
     /// keeps what came of it. Never signs.
     func send(_ record: AppSignRecord, scope: AppSignScope) async -> AppTransitionOutcome {
-        let now = now()
+        refusals[record.transitionHash] = nil
+        let launch = launch
         var mayHaveBeenSent = false
         // Before the bytes are handed over: a kill in between must leave a
         // record that says a copy may be out.
         let marked = store.update(record.transitionHash, scope: scope) { stored in
             guard stored.state != .confirmed, stored.isSameSignature(as: record) else { return stored }
-            mayHaveBeenSent = stored.mayHaveBeenSent(at: now)
+            mayHaveBeenSent = stored.mayHaveBeenSent(in: launch)
             var stored = stored
             stored.state = .sent
-            stored.mayHaveBeenSent = true
+            stored.neverSentIn = nil
             stored.attempt += 1
             return stored
         }
         // Gone, or not the signature that the caller decided to send.
         guard let marked, marked.state == .confirmed || marked.isSameSignature(as: record) else {
-            return record.mayHaveBeenSent(at: now) ? .pending : .notSent
+            return self.mayHaveBeenSent(record) ? .pending : .notSent
         }
         guard marked.state != .confirmed, let bytes = marked.signedTransition else { return .confirmed }
 
@@ -249,11 +259,15 @@ final class AppSignService {
         let answer = Answer()
         // The answer is stored where it arrives, so one that comes after the
         // wait for it ended still counts.
-        let executor = makeExecutor { _ in
+        let executor = makeExecutor { [weak self] _ in
             let outcome = try await platform.submit(bytes, mayHaveBeenSent: isResend, scope: scope)
                 .considering(mayHaveBeenSent: isResend)
             await MainActor.run {
-                store.update(record.transitionHash, scope: scope) { $0.settled(by: outcome, of: marked) }
+                store.update(record.transitionHash, scope: scope) { stored in
+                    let settled = stored.settled(by: outcome, of: marked, in: launch)
+                    if settled == nil { self?.refusals[record.transitionHash] = outcome }
+                    return settled
+                }
                 answer.outcome = outcome
                 // The user is not kept waiting for it.
                 if outcome == .confirmed { Task { await platform.refresh(identity: record.identityId) } }
@@ -270,6 +284,17 @@ final class AppSignService {
     @MainActor
     private final class Answer {
         var outcome: AppTransitionOutcome?
+    }
+
+    /// Whether a copy of `record` may be out, as far as this launch knows.
+    func mayHaveBeenSent(_ record: AppSignRecord) -> Bool {
+        record.mayHaveBeenSent(in: launch)
+    }
+
+    /// The definite refusal of the last send of `request`, also when it came
+    /// after `send` had returned `pending`.
+    func refusal(of request: AppSignUri) -> AppTransitionOutcome? {
+        refusals[AppSignRecord.hash(of: request.transition)]
     }
 
     /// Sends a request that was signed before again.

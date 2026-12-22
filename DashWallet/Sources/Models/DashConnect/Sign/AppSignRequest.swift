@@ -32,7 +32,7 @@ struct AppSignUri: Equatable {
 
     /// The furthest ahead an expiry may be: one hour, and two minutes for
     /// clocks that differ.
-    static let longestValidity: TimeInterval = 60 * 60 + 2 * 60
+    private static let longestValidity: TimeInterval = 60 * 60 + 2 * 60
 
     enum Validity: Equatable {
         case valid
