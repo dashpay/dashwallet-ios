@@ -2509,3 +2509,19 @@ final class BIP70PaymentServiceTests: XCTestCase {
         XCTAssertTrue(BIP70PaymentService.expiryDescription(UInt64.max, now: now).hasPrefix("in "))
     }
 }
+
+/// The BIP70 wallet adapter broadcasts only its own build, which carries the wallet and network that signed it: a
+/// handle without that signer is refused before anything is submitted (dashwallet-ios#1624, the BIP70 half).
+final class SwiftDashSDKWalletSendingTests: XCTestCase {
+    func testAHandleWithoutItsSignerIsNeverBroadcast() async {
+        let unsigned = PreparedSend(txData: Data([1]), fee: 226, txHashDisplay: Data(repeating: 2, count: 32),
+                                    sdkTransaction: NSObject())
+        do {
+            _ = try await SwiftDashSDKWalletSending().broadcast(unsigned)
+            XCTFail("a handle without its signer was broadcast")
+        } catch SwiftDashSDKTransactionSender.SendError.invalidInput {
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
+    }
+}

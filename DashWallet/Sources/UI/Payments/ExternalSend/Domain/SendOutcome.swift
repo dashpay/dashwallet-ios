@@ -199,23 +199,20 @@ enum SendOutcome {
         switch error {
         case .transactionRejected:
             return .notSent(.rejected)
-        case .walletNotReady, .invalidInput:
+        // Refused before anything was signed or broadcast.
+        case .walletNotReady, .invalidInput, .invalidSwapMemo, .coinJoinMoveQuoteStale, .signerChanged,
+             .outputBelowMinimum:
             return .notSent(.failed)
-        default:
+        case .transactionStatusUnknown:
             return .inFlight
         }
     }
 
     /// The cases the Platform routes throw while they resolve the destination and its own addresses, before the asset
-    /// lock is built or anything is signed or submitted.
+    /// lock is built or anything is signed or submitted, read by each case's own answer
+    /// (`PlatformAddressSyncCoordinator.SendError.isRaisedBeforeItsSDKCall`).
     private static func outcome(for error: PlatformAddressSyncCoordinator.SendError) -> SendOutcome {
-        switch error {
-        case .coordinatorNotReady, .invalidDestination, .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount,
-             .noFundedAddress:
-            return .notSent(.failed)
-        default:
-            return .inFlight
-        }
+        error.isRaisedBeforeItsSDKCall ? .notSent(.failed) : .inFlight
     }
 
     /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
