@@ -324,7 +324,19 @@ final class SendAmountViewModel: ObservableObject {
     @Published private var contactPlanRefusal: String?
     /// Continue's refusal for a contact, reported after the PIN: when Continue can help, shown until a new amount,
     /// a planned Max, a source, the next Continue or a return to Send; for the rest of this screen when it cannot.
-    @Published private var contactContinueRefusal: ContactPrepareRefusal?
+    @Published private var contactContinueRefusal: ContactPrepareRefusal? {
+        didSet { updatePayViaCore() }
+    }
+    /// «Pay via Core» is offered under the refusal: only on Continue's «has not published», and only while the
+    /// contact's Core payment channel works, read when the refusal is set and again on every contact list change
+    /// (pay-contact-from-profile AC-06).
+    @Published private(set) var isPayViaCoreVisible = false
+    /// Called with the DASH amount Send shows (nil after Max) when the payer taps «Pay via Core»; only while
+    /// `isPayViaCoreVisible`.
+    var onPayViaCore: ((UInt64?) -> Void)?
+    private let contacts: EstablishedContactChecking
+    private var contactsChangedCancellable: AnyCancellable?
+    private let log: (String) -> Void
     /// Send's own reason why a contact's Max has no plan, before any Continue (`.notActiveOnNetwork`, AC-17): set by a
     /// contact check of a Max with no plan, cleared by the next check that answers and when the source is read again.
     /// Read only through `sendMaxRefusal`.
@@ -366,8 +378,13 @@ final class SendAmountViewModel: ObservableObject {
          decimalSeparator: String = Locale.current.decimalSeparator ?? ".",
          contactSmallestFee: @escaping @MainActor () -> UInt64? = { IdentityShieldedTransferPlanner.liveSmallestFee() },
          contactPlanChecks: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
-         sourceBecameReadable: AnyPublisher<SendSource, Never>? = nil) {
+         sourceBecameReadable: AnyPublisher<SendSource, Never>? = nil,
+         contacts: EstablishedContactChecking = LiveEstablishedContacts(),
+         contactsChanged: AnyPublisher<Void, Never>? = nil,
+         log: @escaping (String) -> Void = { DWLogger.log($0) }) {
         self.destination = destination
+        self.contacts = contacts
+        self.log = log
         self.contactSmallestFee = contactSmallestFee
         self.contactPlanChecks = contactPlanChecks
         self.decimalSeparator = decimalSeparator
@@ -385,6 +402,45 @@ final class SendAmountViewModel: ObservableObject {
         // nil: the live coordinator's, read here on the main actor.
         sourceReadableCancellable = (sourceBecameReadable ?? Self.liveSourceBecameReadable)
             .sink { [weak self] in self?.sourceBecameReadable($0) }
+        contactsChangedCancellable = (contactsChanged ?? Self.liveContactsChanged)
+            .sink { [weak self] in self?.updatePayViaCore() }
+    }
+
+    private static var liveContactsChanged: AnyPublisher<Void, Never> {
+        NotificationCenter.default.publisher(for: SwiftDashSDKContactsService.contactsDidChangeNotification)
+            .map { _ in () }
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
+
+    private func updatePayViaCore() {
+        let isVisible = Self.offersPayViaCore(on: contactContinueRefusal) && isContactCoreChannelWorking
+        if isPayViaCoreVisible != isVisible { isPayViaCoreVisible = isVisible }
+    }
+
+    /// The one refusal «Pay via Core» is offered on (AC-06): every other leaves the payer where feature 4 does.
+    private static func offersPayViaCore(on refusal: ContactPrepareRefusal?) -> Bool {
+        switch refusal {
+        case .notPublished: return true
+        case .notEstablished, .couldNotBeChecked, .usernameMoved, .nameGone, .earlierPaymentMayArrive,
+             .notActiveOnNetwork, .belowPlanFee, .balance, nil:
+            return false
+        }
+    }
+
+    /// The contact is still held as established and its Core payment channel works, so its Core payment can open.
+    private var isContactCoreChannelWorking: Bool {
+        guard case .dashPayContact(let target) = destination.type,
+              let contact = contacts.contact(contactIdentityId: target.identityId) else { return false }
+        return !contact.paymentChannelBroken
+    }
+
+    /// The payer's «Pay via Core»: hands on the DASH amount Send shows, none after Max, so Core works out its own.
+    func payViaCore() {
+        guard isPayViaCoreVisible else { return }
+        let duffs: UInt64? = isMaxAmount ? nil : amountDuffs
+        log("Contact payment Send: Pay via Core tapped, \(duffs == nil ? "Max" : "amount") carried")
+        onPayViaCore?(duffs)
     }
 
     /// Whether the chain is synced (`SyncingActivityMonitor` `.syncDone`) now, then after every sync state change.
@@ -576,9 +632,7 @@ final class SendAmountViewModel: ObservableObject {
         if isFeeFailureDialogPresented { return nil }
         if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
         // A contact payment's own reasons: Continue's refusal or Send's Max reason, the minimum, feature 1's refusal.
-        if let refusal = contactContinueRefusal ?? sendMaxRefusal { return refusal.message }
-        if let message = contactMinimumMessage { return message }
-        if let refusal = contactPlanRefusal { return refusal }
+        if let refusalMessage { return refusalMessage }
         if state == .feeFailed { return Self.feeFailureHeading }
         if let maxNotice { return maxNotice }
         switch state {
@@ -616,6 +670,14 @@ final class SendAmountViewModel: ObservableObject {
         return PlatformWithdrawalAmountPolicy.validationMessage(
             requestedCredits: check.amountCredits, state: .resolved(check), localShortfallMessage: nil,
             unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+    }
+
+    /// A contact payment's refusal message, which wins over the state's own; the one action under it is
+    /// `isFeeRetryOffered`'s rule.
+    private var refusalMessage: String? {
+        if let refusal = contactContinueRefusal ?? sendMaxRefusal { return refusal.message }
+        if let message = contactMinimumMessage { return message }
+        return contactPlanRefusal
     }
 
     private var isContact: Bool {
@@ -1024,13 +1086,22 @@ final class SendAmountViewModel: ObservableObject {
         await rereadSource()
     }
 
-    /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed: a
-    /// failed retry leaves the dialog closed, never the holder without a way to read again (AC-01b). Also while the
-    /// SDK refuses a Platform to Core amount: a refusal can be a balance read that failed.
+    /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed, unless
+    /// the line already carries another way on: «Pay via Core», or a refusal the next Continue cannot clear (Max, the
+    /// contact minimum, a plan refusal, a contact who cannot be paid), which a new amount or source answers. A Continue
+    /// refusal that the next Continue may clear keeps Try again under it, since Continue waits for the fee: a failed
+    /// read never leaves the holder without a way to read again (AC-01b; SCR-04: one action under the message). Also
+    /// while the SDK refuses a Platform to Core amount (a refusal can be a balance read that failed), and while a Max
+    /// found nothing with a reason.
     var isFeeRetryOffered: Bool {
-        !isDrainWaitingForSync
-            && (state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused
-                || state == .maxUnavailable)
+        guard !isDrainWaitingForSync, !isPayViaCoreVisible else { return false }
+        // A contact refusal on the line decides first, whatever the state: Try again only under a Continue refusal
+        // the next Continue can clear.
+        if refusalMessage != nil, contactContinueRefusal?.canContinue != true { return false }
+        if state == .withdrawalRefused || state == .maxUnavailable { return true }
+        guard state == .feeFailed, !isFeeFailureDialogPresented else { return false }
+        if let refusal = contactContinueRefusal { return refusal.canContinue }
+        return refusalMessage == nil
     }
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.

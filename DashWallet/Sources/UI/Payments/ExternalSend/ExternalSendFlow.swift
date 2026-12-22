@@ -51,6 +51,10 @@ final class ExternalSendFlow: ObservableObject {
         /// once the host had left): the holder is told where to finish the lock, or, while Finish runs, that it is in
         /// progress, its result following once.
         case leftHeldLock(finishing: Bool)
+        /// The payer's «Pay via Core» on a contact payment: nothing was sent or held, and the entry that opened Send
+        /// opens its own Core payment to `contact` with `duffs` (nil after Max, so Core works out its own maximum).
+        /// Raised only by `payViaCore(duffs:)`; the app never switches a payment to Core on its own.
+        case payViaCore(ContactTarget, duffs: UInt64?)
 
         /// What the holder is told of a held lock left without a Finish result.
         @MainActor
@@ -65,7 +69,7 @@ final class ExternalSendFlow: ObservableObject {
         var isSendOutcome: Bool {
             switch self {
             case .toast, .success, .failedAfterLeaving, .leftHeldLock: true
-            case .closed, .backToMenu: false
+            case .closed, .backToMenu, .payViaCore: false
             }
         }
 
@@ -78,6 +82,7 @@ final class ExternalSendFlow: ObservableObject {
             case .success: "sent"
             case .failedAfterLeaving: "notSent"
             case .leftHeldLock: "leftHeldLock"
+            case .payViaCore: "payViaCore"
             }
         }
     }
@@ -331,6 +336,13 @@ final class ExternalSendFlow: ObservableObject {
         finish(.closed)
     }
 
+    /// The payer's «Pay via Core»: ends a contact payment, dropping what was prepared, so the entry can open its Core
+    /// payment. A payment that is not to a contact has no Core payment to carry to and ends nothing.
+    func payViaCore(duffs: UInt64?) {
+        guard case .dashPayContact(let contact) = destination?.type else { return }
+        finish(.payViaCore(contact, duffs: duffs))
+    }
+
     func closeFromSendFailed() {
         finish(.closed)
     }
@@ -484,6 +496,7 @@ final class ExternalSendFlow: ObservableObject {
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
         // A Send this one replaces (a Retry's request fetched again) stops its reads and plans.
         sendViewModel?.close()
+        send.onPayViaCore = { [weak self] in self?.payViaCore(duffs: $0) }
         sendViewModel = send
         step = .send
     }

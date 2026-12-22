@@ -103,6 +103,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
     @MainActor
     private final class MaxPlanner: SendMaxPlanning {
         var plan: SendMaxPlan?
+        /// The reason a Max with no plan gives (`maxNotice`).
+        var unavailableReason: String?
         private(set) var routes: [SendRoute] = []
         /// Runs while the Max is planned, as anything that happens meanwhile.
         var whilePlanning: (@MainActor () -> Void)?
@@ -110,7 +112,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
             routes.append(route)
             await whilePlanning?()
-            return plan.map { .planned($0) } ?? .unavailable(reason: nil)
+            return plan.map { .planned($0) } ?? .unavailable(reason: unavailableReason)
         }
         func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
             -> SendFundingCheck {
@@ -537,6 +539,42 @@ final class SendAmountViewModelContactTests: XCTestCase {
         }
     }
 
+    /// A fee or balance read that fails under any of Send's own refusals (the contact minimum, feature 1's plan
+    /// refusal, a Max that cannot be planned) keeps the refusal's message, with no fee Try again under it (SCR-04,
+    /// re-review P5). The state is the fee's failure, so only the refusal keeps Try again away.
+    func testNoFeeRetryUnderSendsOwnRefusals() async throws {
+        let minimum = ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: 114_140_001)
+        let belowMinimum = try makeVM()
+        await belowMinimum.load()
+        await belowMinimum.setAmountText("0.0011414")
+        planChecks.outcome = .refusedMissing(5_000_000_000)
+        let planRefused = try makeVM()
+        await planRefused.load()
+        await planRefused.setAmountText("0.5")
+        maxPlanner.plan = nil
+        planChecks.outcome = .failed
+        planChecks.maxRefusal = .notActiveOnNetwork
+        let maxRefused = try makeVM()
+        await maxRefused.load()
+        await maxRefused.pickSource(.shielded, facts: pickFacts)
+        await maxRefused.tapMax()
+        let texts: [String: String?] = [
+            "minimum": minimum,
+            "plan": IdentityShieldedPlanOutcome.refusedMissing(5_000_000_000).refusalMessage,
+            "max": ContactPrepareRefusal.notActiveOnNetwork.message,
+        ]
+        let screens: [String: SendAmountViewModel] = ["minimum": belowMinimum, "plan": planRefused, "max": maxRefused]
+        for (name, vm) in screens {
+            let text: String? = texts[name].flatMap { $0 }
+            XCTAssertEqual(vm.amountErrorMessage, text, name)
+            vm.confirmReportedFeeFailure()
+            vm.dismissFeeFailureDialog()
+            XCTAssertEqual(vm.state, .feeFailed, name)
+            XCTAssertEqual(vm.amountErrorMessage, text, name)
+            XCTAssertFalse(vm.isFeeRetryOffered, name)
+        }
+    }
+
     /// A Max the SDK cannot plan because private payments to contacts are not active on this network gives that
     /// reason, with no retry, from either source: never the fee failure's Try again loop (AC-17, OD-18).
     func testAMaxOnANetworkWherePaymentsAreNotActiveSaysSo() async throws {
@@ -554,6 +592,37 @@ final class SendAmountViewModelContactTests: XCTestCase {
             XCTAssertFalse(vm.isFeeRetryOffered, "\(source)")
             XCTAssertFalse(vm.isContinueEnabled, "\(source)")
             XCTAssertEqual(vm.amountText, "", "\(source)")
+        }
+    }
+
+    /// A contact refusal on the line decides Try again first, whatever the state: with Shielded at 0 and a Max that
+    /// found nothing with a reason (`.maxUnavailable`), Try again shows only under a Continue refusal the next Continue
+    /// can clear.
+    func testAContactRefusalDecidesTryAgainAlsoWhenTheLineReadsMaxUnavailable() async throws {
+        balances.shielded = 0
+        maxPlanner.plan = nil
+        maxPlanner.unavailableReason = "Nothing to send."
+        let vm = try makeVM()
+        await vm.load()
+        await vm.pickSource(.shielded, facts: pickFacts)
+        await vm.tapMax()
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertTrue(vm.isFeeRetryOffered, "no contact refusal: the Max lookup's own Try again")
+
+        for refusal in [ContactPrepareRefusal.earlierPaymentMayArrive, .notEstablished, .usernameMoved, .nameGone,
+                        .notActiveOnNetwork] {
+            XCTAssertFalse(refusal.canContinue, "\(refusal)")
+            vm.confirmReportedContactRefusal(refusal)
+            XCTAssertEqual(vm.state, .maxUnavailable, "\(refusal)")
+            XCTAssertEqual(vm.amountErrorMessage, refusal.message, "\(refusal)")
+            XCTAssertFalse(vm.isFeeRetryOffered, "\(refusal)")
+        }
+
+        for refusal in [ContactPrepareRefusal.couldNotBeChecked, .notPublished] {
+            XCTAssertTrue(refusal.canContinue, "\(refusal)")
+            vm.confirmReportedContactRefusal(refusal)
+            XCTAssertEqual(vm.state, .maxUnavailable, "\(refusal)")
+            XCTAssertTrue(vm.isFeeRetryOffered, "\(refusal)")
         }
     }
 
