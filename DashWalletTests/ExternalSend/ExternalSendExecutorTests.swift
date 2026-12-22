@@ -4299,6 +4299,26 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
         XCTAssertFalse(SendInFlight.isActive, "the slot is released once the send returns")
     }
 
+    /// Another send in the one send slot refuses before the PIN, and gives the request back.
+    func testASendInTheSlotRefusesBeforeThePINAndReleasesTheRequest() async throws {
+        let wallet = Wallet()
+        var authorized: [UInt64] = []
+        let request = BIP70ConfirmationBox.fixture(address: address, amount: 100_000)
+
+        try SendInFlight.begin()
+        do {
+            _ = try await send(wallet) { authorized.append($0) }.preparePaymentRequestSend(request)
+            XCTFail("a preparation went on while another send held the slot")
+        } catch {
+            XCTAssertTrue(SendInFlight.isRefusal(error as NSError), "\(error)")
+        }
+        SendInFlight.end()
+        XCTAssertEqual(authorized, [], "no PIN for a send the slot refuses")
+
+        _ = try await send(wallet) { _ in }.preparePaymentRequestSend(request)
+        XCTAssertEqual(wallet.builds, 2, "the refused attempt released the request")
+    }
+
     func testARefusedPromptReleasesTheRequestAndBroadcastsNothing() async throws {
         let wallet = Wallet()
         let request = BIP70ConfirmationBox.fixture(address: address, amount: 100_000)

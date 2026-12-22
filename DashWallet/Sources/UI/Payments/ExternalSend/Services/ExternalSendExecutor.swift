@@ -942,7 +942,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .authenticationCancelled: return .authenticationCancelled
         case .authenticationFailed: return .authenticationFailed
         case .initialRestoreSync: return .initialRestoreSync
-        default: return .feeUnavailable
+        // Nothing was sent and Try again prepares anew; Send shows them as the fee failure
+        // (TODO(new-send-preparation-refusals): their own words, as the outcome screen has).
+        case .offline, .sendInFlight, .walletStopping, .broadcastRejected, .broadcastUnknown, .alreadyBroadcast,
+             .coinJoinSweepUnavailable, .coinJoinSweepPartial, .dashPayPaymentUnavailable, .invalidSwapMemo, nil:
+            return .feeUnavailable
         }
     }
 
@@ -1493,6 +1497,10 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
             built = BuiltSend(confirmation: try confirmation.confirmingFee(unapproved.prepared.fee),
                               prepared: unapproved.prepared)
             try ExternalSendExecutor.requireNotAbandoned()
+            // The refusals that need no PIN come before it, as develop's sends check them: another send in the one
+            // send slot, a stopping wallet, offline.
+            try SendInFlight.refuseIfActive()
+            try WalletSendService.ensureOnline()
             try await authorize(debit)
         } catch {
             confirmation.sendGuard.reset()
