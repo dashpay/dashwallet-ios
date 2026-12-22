@@ -161,6 +161,53 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.canApprove)
     }
 
+    /// A result can take most of a minute: the sheet lets go once the signed
+    /// bytes are stored, and what comes of them is found under the same link.
+    func testTheSheetMayBeClosedWhileTheRequestIsSent() async {
+        var mayAnswer = false
+        platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        XCTAssertTrue(viewModel.isApproving)
+        viewModel.close()
+        XCTAssertEqual(closed, 0, "not before the request is signed and stored")
+
+        await wait(for: viewModel) { $0.phase == .sending }
+        XCTAssertFalse(viewModel.isApproving)
+        XCTAssertFalse(viewModel.mayBeReplaced)
+        viewModel.close()
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(opened, [])
+
+        mayAnswer = true
+        let store = AppSignRecordStore(defaults: defaults)
+        let hash = AppSignRecord.hash(of: AppSignVector.transition)
+        for _ in 0 ..< 500 where store.record(of: hash, scopeKey: platform.scopeKey(on: .testnet)!)?.state != .confirmed {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let reopened = self.viewModel()
+        reopened.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(reopened)
+        XCTAssertEqual(result, .alreadyDone)
+        XCTAssertEqual(platform.submitted.count, 1)
+    }
+
+    func testASwipeWhileTheRequestIsSentStopsNothing() async {
+        var mayAnswer = false
+        platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        await wait(for: viewModel) { $0.phase == .sending }
+        viewModel.decline(asksToReturn: false)
+        mayAnswer = true
+        await wait(for: viewModel) { $0.phase == .finished(.confirmed) }
+        XCTAssertEqual(opened, [])
+    }
+
     // MARK: - Declining and the return link
 
     func testDecliningALinkAsksBeforeReturning() async {

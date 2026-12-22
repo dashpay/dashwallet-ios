@@ -65,7 +65,11 @@ struct AppSignSheet: View {
         case .checking:
             AppSignProgress(text: String(localized: "Checking the request…", comment: "DashConnect sign"))
         case .sending:
-            AppSignProgress(text: String(localized: "Asking Dash Platform…", comment: "DashConnect sign: a request signed earlier is being sent again"))
+            AppSignProgress(
+                text: String(localized: "Waiting for Dash Platform…", comment: "DashConnect sign: a signed request is on its way"),
+                detail: String(
+                    localized: "This usually takes a few seconds, sometimes about a minute. You can close this. Open the request again to see the result.",
+                    comment: "DashConnect sign: a signed request is on its way"))
         case .approval(let approval):
             AppSignApproval(viewModel: viewModel, approval: approval)
         case .otherIdentity(let id, let name):
@@ -215,7 +219,9 @@ struct AppSignSheet: View {
         case .insufficientCredits:
             return String(localized: "Your identity's balance cannot pay for this request. Nothing was done.", comment: "DashConnect sign")
         case .rejected:
-            return String(localized: "Nothing was done. If the app cannot fix it, this is the reason to give its support.", comment: "DashConnect sign: Platform refused a request; its reason, in English, is shown under this")
+            return String(
+                localized: "Nothing was done. If the app cannot fix it, this is the reason to give its support.",
+                comment: "DashConnect sign: Platform refused a request; its reason, in English, is shown under this")
         case .refused(_, let reason):
             return reason
         }
@@ -432,14 +438,22 @@ private struct AppSignCard: ViewModifier {
 
 private struct AppSignProgress: View {
     let text: String
+    var detail: String?
 
     var body: some View {
         VStack(spacing: 20) {
             LoadingIllustration()
-            Text(text)
-                .dashFont(.subhead)
-                .foregroundColor(Color.dash.secondaryText)
-                .multilineTextAlignment(.center)
+            VStack(spacing: 6) {
+                Text(text)
+                    .dashFont(detail == nil ? .subhead : .headline)
+                    .foregroundColor(detail == nil ? Color.dash.secondaryText : Color.dash.primaryText)
+                if let detail {
+                    Text(detail)
+                        .dashFont(.subhead)
+                        .foregroundColor(Color.dash.secondaryText)
+                }
+            }
+            .multilineTextAlignment(.center)
         }
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

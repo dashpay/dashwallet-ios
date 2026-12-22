@@ -78815,9 +78815,6 @@
         }
       }
     },
-    "Asking Dash Platform…" : {
-      "comment" : "DashConnect sign: a request signed earlier is being sent again"
-    },
     "Asking the evonode…" : {
       "comment" : "Masternodes › Node status: status text next to a spinner while the app waits for the evonode (a Dash Platform server) to answer.",
       "localizations" : {
@@ -593338,6 +593335,9 @@
     "This uses your identity's master key" : {
       "comment" : "DashConnect sign"
     },
+    "This usually takes a few seconds, sometimes about a minute. You can close this. Open the request again to see the result." : {
+      "comment" : "DashConnect sign: a signed request is on its way"
+    },
     "This version of the wallet cannot read how the app's contract keeps its keys. Update the wallet." : {
       "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
@@ -663912,6 +663912,9 @@
           }
         }
       }
+    },
+    "Waiting for Dash Platform…" : {
+      "comment" : "DashConnect sign: a signed request is on its way"
     },
     "Waiting for events" : {
       "comment" : "Sync Info › Core Sync Status: sync state when the wallet is fully synced and waits for new blocks. A technical state name.",

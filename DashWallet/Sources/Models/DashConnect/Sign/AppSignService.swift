@@ -122,13 +122,15 @@ final class AppSignService {
     // MARK: - Approving
 
     /// Signs what `review` showed, once the user has authenticated, and
-    /// sends it. The signed bytes are stored in between.
+    /// sends it. The signed bytes are stored in between, and `onStored` is
+    /// called: from then on the result can be found without this call.
     func approve(
-        _ request: AppSignUri, review: AppTransitionReview, context: AppSignContext
+        _ request: AppSignUri, review: AppTransitionReview, context: AppSignContext, onStored: () -> Void = {}
     ) async throws -> AppTransitionOutcome {
         let record = try await operationGate.run(for: context.walletIdHex) {
             try await sign(request, review: review, context: context)
         }
+        onStored()
         return await send(record, scopeKey: context.scopeKey)
     }
 
