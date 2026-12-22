@@ -734,12 +734,15 @@ final class SwiftDashSDKWalletWiper: NSObject {
         return result.succeeded
     }
 
-    /// The step right before the deletions, on every path that deletes wallets: signs `walletIds` out of CardsRelay,
-    /// then waits for a pending shielded stop (the live manager's synchronous `deleteWallet` throws while one is in
-    /// flight). Nothing after it may suspend before the deletions.
+    /// The step right before the deletions, on every path that deletes wallets: records the wipe of `walletIds` for
+    /// their saved CardsRelay orders (`recordWipe` leaves out a wallet with no recovery phrase), signs them all out of
+    /// CardsRelay, then waits for a pending shielded stop (the live manager's synchronous `deleteWallet` throws while
+    /// one is in flight). Nothing after it may suspend before the deletions.
     static func prepareForDeletion(of walletIds: Set<Data>,
+                                   recordWipe: (Set<Data>) async -> Void,
                                    signOut: (Set<Data>) async -> Void,
                                    awaitShieldedStop: () async -> Void) async {
+        await recordWipe(walletIds)
         await signOut(walletIds)
         await awaitShieldedStop()
     }
@@ -747,6 +750,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
     private static func prepareForDeletion(of walletIds: Set<Data>) async {
         await prepareForDeletion(
             of: walletIds,
+            recordWipe: {
+                await DashSpendRepositoryFactory.shared.cardsRelayOrderReconciler.recordWipe(ofWallets: $0)
+            },
             signOut: { await signOutOfCardsRelay(walletIds: $0) },
             awaitShieldedStop: { await PlatformAddressSyncCoordinator.shared.awaitPendingShieldedStop() })
     }
@@ -972,6 +978,10 @@ final class SwiftDashSDKWalletWiper: NSObject {
         guard walletIds.values.allSatisfy({ !remaining.contains($0) }) else {
             throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
         }
+
+        // Last: the wallet is gone, and a failure here is repeated by the reconciler and never fails the removal.
+        await DashSpendRepositoryFactory.shared.cardsRelayOrderReconciler
+            .deleteOrders(ofWallets: Set(walletIds.values))
     }
 
     /// The full wipe's reset of the app stores kept in UserDefaults. These

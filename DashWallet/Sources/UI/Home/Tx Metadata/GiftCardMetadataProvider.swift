@@ -118,7 +118,8 @@ class GiftCardMetadataProvider: MetadataProvider, @unchecked Sendable {
     }
     
     private func onMetadataUpdated(metadata: TransactionMetadata) async {
-        guard let service = metadata.service, service == ServiceName.ctxSpend.rawValue else { return }
+        guard let service = metadata.service,
+              service == ServiceName.ctxSpend.rawValue || service == ServiceName.cardsRelay.rawValue else { return }
         guard let giftCard = await giftCardDao.get(byTxId: metadata.txHash) else { return }
         let title = String(localized: "Gift card · \(giftCard.merchantName)", comment: "DashSpend")
         

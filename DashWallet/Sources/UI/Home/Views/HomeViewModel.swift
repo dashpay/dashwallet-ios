@@ -2664,6 +2664,21 @@ class SwiftDashSDKWalletSource: TransactionSource {
         }
     }
 
+    /// Whether the wallet has stored this transaction (wire-order txid); `nil` when that cannot be told: another
+    /// wallet is active, none is, or the read failed. Safe from any thread.
+    static func hasTransaction(txid: Data, walletId: Data) -> Bool? {
+        guard let (container, activeWalletId) = hostHandles(), activeWalletId == walletId else { return nil }
+        var descriptor = FetchDescriptor<PersistentTransaction>(predicate: #Predicate { $0.txid == txid })
+        descriptor.fetchLimit = 1
+        do {
+            return try ModelContext(container).fetch(descriptor).first
+                .map { isWalletMember($0, walletId: walletId) } ?? false
+        } catch {
+            logger.warning("Transaction lookup failed: \(error)")
+            return nil
+        }
+    }
+
     private static func fetchOne(txid: Data, in context: ModelContext, walletId: Data) -> Transaction? {
         var descriptor = FetchDescriptor<PersistentTransaction>(
             predicate: #Predicate { $0.txid == txid })
