@@ -1624,11 +1624,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// and no lock of it is held, on every route and screen (Roman, 2026-12-21): an earlier payment is still being
     /// processed, nothing was sent, and it may be sent again (`shieldedSweepWaiting(nil)`, read as
     /// `NotSentReason.earlierPaymentPending`); the Shielded recovery codes say a recovery is to finish
-    /// (`ShieldedSpendPlanRefused(.needsRecovery)`). nil for any other error: it stays as it came.
+    /// (`ShieldedSpendPlanRefused(.needsRecovery)`). nil for any other error: it stays as it came, and so does one
+    /// the wallet classes as a payment that may have left or a lock it holds (`delivery` other than `.notSent`), whose
+    /// class and outpoint the readers after it need.
     static func blockedBeforeSpend(_ error: Error, spendCalled: Bool, lockHeld: Bool) -> Error? {
         guard !spendCalled, !lockHeld,
               let refusal = AssetLockInputLimit.innermost(error) as? PlatformWalletError,
-              refusal.mayBeBlockedByAnotherPayment else { return nil }
+              refusal.mayBeBlockedByAnotherPayment,
+              refusal.delivery.map({ $0 == .notSent }) ?? true else { return nil }
         // The blocking codes (`PlatformWalletError.isNamedBlockedByAnotherPayment`, the fold codes): only the two
         // recovery codes read otherwise.
         if case .shieldedRecoveryCorrupted = refusal { return ShieldedSpendPlanRefused(reason: .needsRecovery) }

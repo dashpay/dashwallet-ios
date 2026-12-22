@@ -825,6 +825,18 @@ final class ExternalSendExecutorTests: XCTestCase {
             let read = Coordinator.blockedBeforeSpend(recovery, spendCalled: false, lockHeld: false)
             XCTAssertEqual((read as? ShieldedSpendPlanRefused)?.reason, .needsRecovery, "\(recovery)")
         }
+        // Classed by the wallet as a payment that may have left, or a lock it holds: it stays as it came, with its
+        // class and outpoint, whatever its code.
+        let lock = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!
+        for classed in [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false),
+                        PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)] {
+            for blocked in [PlatformWalletError.privateContactRequestPending("p", payment: classed),
+                            .shieldedTipPending("p", payment: classed), .walletOperation("fold", payment: classed)] {
+                XCTAssertNil(Coordinator.blockedBeforeSpend(
+                    Coordinator.CoordinatorError.transferFailed(blocked), spendCalled: false, lockHeld: false),
+                    "\(blocked)")
+            }
+        }
         // Not a blocking code: it stays as it came.
         XCTAssertNil(Coordinator.blockedBeforeSpend(PlatformWalletError.walletOperation(
             "own", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), spendCalled: false, lockHeld: false))
