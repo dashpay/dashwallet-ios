@@ -1087,6 +1087,17 @@ struct GiftCardDetailsSheet: View {
             }
         }
         .background(Color.dash.primaryBackground)
+        .accessibilityHidden(viewModel.uiState.showsSupportAddress)
+        .overlay {
+            if viewModel.uiState.showsSupportAddress {
+                CardsRelaySupportAddressDialog(
+                    onCopy: {
+                        viewModel.showsSupportAddress = false
+                        CardsRelaySupportAddressDialog.copyAddress()
+                    },
+                    onClose: { viewModel.showsSupportAddress = false })
+            }
+        }
         .onAppear {
             viewModel.startObserving()
             showBackButton = shouldShowBackButton

@@ -113,7 +113,7 @@ enum CardsRelayLog {
     private static func orderTokens(_ order: CardsRelayOrder) -> [String] {
         var tokens = ["order=\(clean(order.id))", "status=\(name(of: order.status))"]
         if let reason = order.reason { tokens.append("reason=\(name(of: reason))") }
-        if let txId = order.refund?.txId { tokens.append("refundTx=\(cleanTxId(txId))") }
+        if let txId = order.givenRefundTxId { tokens.append("refundTx=\(cleanTxId(txId))") }
         if let txId = order.partialRefund?.details?.txId { tokens.append("partialRefundTx=\(cleanTxId(txId))") }
         return tokens
     }

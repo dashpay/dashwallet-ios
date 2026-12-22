@@ -21,7 +21,6 @@ import DashUIKit
 struct GiftCardDetailsView: View {
     @StateObject private var viewModel: GiftCardDetailsViewModel
     @State private var showHowToUse = false
-    @State private var showsSupportAddress = false
     @State private var originalBrightness: CGFloat = -1
     @Binding var backNavigationRequested: Bool
     var onShowBackButton: (Bool) -> Void
@@ -92,17 +91,6 @@ struct GiftCardDetailsView: View {
             }
         }
         .background(Color.dash.primaryBackground)
-        .accessibilityHidden(showsSupportAddress)
-        .overlay {
-            if showsSupportAddress {
-                CardsRelaySupportAddressDialog(
-                    onCopy: {
-                        showsSupportAddress = false
-                        CardsRelaySupportAddressDialog.copyAddress()
-                    },
-                    onClose: { showsSupportAddress = false })
-            }
-        }
         .onAppear {
             guard !isPreview else { return }
             if shouldObserve {
@@ -122,6 +110,9 @@ struct GiftCardDetailsView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             viewModel.appActivityChanged(isActive: false)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            viewModel.appActivityChanged(isActive: false)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             viewModel.appActivityChanged(isActive: true)
         }
@@ -132,7 +123,8 @@ struct GiftCardDetailsView: View {
             merchantHeaderSection
             giftCardInfoSection
             transactionDetailsSection
-                .disabled(viewModel.uiState.isOnItsWay && viewModel.uiState.transaction == nil)
+                .disabled((viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil)
+                    && viewModel.uiState.transaction == nil)
             if viewModel.uiState.showsContactSupport {
                 contactSupportSection
             }
@@ -184,7 +176,7 @@ struct GiftCardDetailsView: View {
 
     private var contactSupportSection: some View {
         detailsRow(String(localized: "Contact Support", comment: "Wallet preparation support")) {
-            Task { showsSupportAddress = await !viewModel.contactCardsRelaySupport() }
+            Task { await viewModel.contactCardsRelaySupport() }
         }
     }
 

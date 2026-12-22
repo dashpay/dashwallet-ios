@@ -72,6 +72,9 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
     private var metadata: [Data: TxRowMetadata] = [:]
     /// A named transaction is not in the wallet yet, so its new transactions are worth a look.
     private var isAwaitingPayment = false
+    /// A load is reading; a wallet save that lands meanwhile is told to the next one, which `load` starts itself.
+    private var isLoading = false
+    private var wasSavedWhileLoading = false
     /// A load that has not started; later requests join it.
     private var queued: Task<Void, Never>?
     private var last: Task<Void, Never>?
@@ -91,7 +94,7 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
             .store(in: &cancellableBag)
         center.publisher(for: .NSManagedObjectContextDidSave)
             .sink { [weak self] _ in
-                if self?.awaitsPayment == true { self?.enqueue() }
+                if self?.shouldLoadAfterSave() == true { self?.enqueue() }
             }
             .store(in: &cancellableBag)
         enqueue()
@@ -102,9 +105,14 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
         await enqueue().value
     }
 
-    private var awaitsPayment: Bool {
+    /// Whether a wallet save is worth a load now: while one is reading it is kept for after it.
+    private func shouldLoadAfterSave() -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        if isLoading {
+            wasSavedWhileLoading = true
+            return false
+        }
         return isAwaitingPayment
     }
 
@@ -125,7 +133,18 @@ final class CardsRelayRefundMetadataProvider: MetadataProvider, @unchecked Senda
     }
 
     private func load() async {
-        lock.withLock { queued = nil }
+        lock.withLock {
+            queued = nil
+            isLoading = true
+            wasSavedWhileLoading = false
+        }
+        defer {
+            let isSaved = lock.withLock { () -> Bool in
+                isLoading = false
+                return wasSavedWhileLoading
+            }
+            if isSaved { enqueue() }
+        }
         var loaded: [Data: TxRowMetadata] = [:]
         var isAwaiting = false
         guard let current = await labels() else {

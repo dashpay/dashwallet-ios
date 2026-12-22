@@ -132,6 +132,32 @@ final class CardsRelayRefundMetadataProviderTests: XCTestCase {
         XCTAssertNotNil(provider.availableMetadata[refundTx])
     }
 
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+
+        func next() -> Int { lock.withLock { value += 1; return value } }
+
+        var count: Int { lock.withLock { value } }
+    }
+
+    func testAWalletSaveDuringALoadIsNotMissed() async throws {
+        let loads = Counter()
+        let provider = CardsRelayRefundMetadataProvider(
+            labels: {
+                _ = loads.next()
+                try? await Task.sleep(for: .milliseconds(300))
+                return []
+            },
+            merchantName: { _ in nil }, isIncoming: { _ in nil }, center: center)
+        withExtendedLifetime(provider) {}
+        try await waitFor { loads.count == 1 }
+
+        center.post(name: .NSManagedObjectContextDidSave, object: nil)
+
+        try await waitFor { loads.count == 2 }
+    }
+
     func testAPurchaseWithNoMerchantNameIsNotTitled() async {
         label(refundTx)
         source.incoming = [refundTx: true]

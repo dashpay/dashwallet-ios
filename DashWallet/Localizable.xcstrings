@@ -135439,6 +135439,9 @@
     "Contact Support for help." : {
       "comment" : "DashSpend"
     },
+    "Contact Support if it stays like this." : {
+      "comment" : "DashSpend"
+    },
     "Contacts" : {
       "comment" : "DashPay Contacts\nMain tab bar",
       "localizations" : {
@@ -515570,6 +515573,15 @@
         }
       }
     },
+    "Tell the cashier that you'd like to pay with a gift card and share the card number." : {
+      "comment" : "DashSpend"
+    },
+    "Tell the cashier that you'd like to pay with a gift card and show the barcode and share the pin." : {
+      "comment" : "DashSpend"
+    },
+    "Tell the cashier that you'd like to pay with a gift card and show the barcode." : {
+      "comment" : "DashSpend"
+    },
     "Temporarily unavailable" : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -582560,6 +582572,9 @@
           }
         }
       }
+    },
+    "This purchase can't be shown right now" : {
+      "comment" : "DashSpend"
     },
     "This QR code is not a DashConnect QR code." : {
       "comment" : "DashConnect error",

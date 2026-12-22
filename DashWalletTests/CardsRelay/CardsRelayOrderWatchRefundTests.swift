@@ -208,10 +208,15 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
 
     func testAKeptRefundIdIsNamedWithoutAnAnswer() async throws {
         try await store.record(refunded(txId: givenText), payment: payment, walletId: wallet, network: .testnet)
-        orders.answers = [.failure(.connectionFailed)]
+        try db.run("UPDATE cardsrelay_order_reads SET refundLabelTxId = NULL, refundLabelBasis = NULL")
+        orders.answers = [.failure(.noSession)]
+        let watch = makeWatch()
 
-        _ = await makeWatch().checkOnce()
+        let next = await watch.checkOnce()
 
+        XCTAssertEqual(next, .stop)
+        XCTAssertEqual(orders.calls, [], "named from what is kept, with no request")
+        XCTAssertNil(watch.condition, "and no sign-in asked for")
         let label = try await label()
         XCTAssertEqual(label, .init(txId: given, basis: .txid))
     }
@@ -248,6 +253,7 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
 
     func testACheckStoppedWhileNamingAKeptIdSendsNoRequest() async throws {
         try await store.record(refunded(txId: givenText), payment: payment, walletId: wallet, network: .testnet)
+        try db.run("UPDATE cardsrelay_order_reads SET refundLabelTxId = NULL, refundLabelBasis = NULL")
         let watch = makeWatch()
         var check: Task<CardsRelayOrderWatch.Next, Never>?
         let observer = duringTheNextStoreWrite { check?.cancel() }
@@ -317,6 +323,8 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
 
     func testACheckStoppedBeforeItsWriteStartsNone() async throws {
         try await store.record(refunded(txId: givenText), payment: payment, walletId: wallet, network: .testnet)
+        // The app ended before the name was written (older answers, or a write that was lost).
+        try db.run("UPDATE cardsrelay_order_reads SET refundLabelTxId = NULL, refundLabelBasis = NULL")
         let watch = makeWatch()
         var check: Task<CardsRelayOrderWatch.Next, Never>?
         context.onRead = { check?.cancel() }
@@ -328,7 +336,7 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
         XCTAssertEqual(orders.calls, [])
     }
 
-    func testANameThatCannotBeWrittenIsTriedAgainWithoutAskingAgain() async throws {
+    func testAnIdWhoseNameCannotBeWrittenIsKeptAndNamedLaterWithoutAskingAgain() async throws {
         try await saveOrder()
         orders.answers = [.success(refunded(txId: givenText))]
         try db.run("""
@@ -336,13 +344,16 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
             """)
         let watch = makeWatch()
         var next = await watch.checkOnce()
-        XCTAssertEqual(next, .after(2))
+        XCTAssertEqual(next, .after(2), "the name is tried again")
+        let kept = try await stored()
+        XCTAssertEqual(kept?.refundTxId, givenText, "the answer is kept")
+        XCTAssertNil(kept?.refundLabel)
         try db.run("DROP TRIGGER nolabel")
 
         next = await watch.checkOnce()
 
         XCTAssertEqual(next, .stop)
-        XCTAssertEqual(orders.calls.count, 1)
+        XCTAssertEqual(orders.calls.count, 1, "named from what is kept")
         let label = try await label()
         XCTAssertEqual(label, .init(txId: given, basis: .txid))
     }
@@ -362,6 +373,17 @@ final class CardsRelayOrderWatchRefundTests: CardsRelayOrderWatchTestCase {
         let label = try await label()
         XCTAssertNil(label)
         XCTAssertTrue(logged("reason=walletWiped"))
+    }
+
+    func testAKeptIdThatCannotBeReadIsNotAskedAboutEither() async throws {
+        try await store.record(refunded(txId: "not-a-transaction"), payment: payment, walletId: wallet,
+                               network: .testnet)
+        orders.answers = [.failure(.noSession)]
+
+        let next = await makeWatch().checkOnce()
+
+        XCTAssertEqual(next, .stop)
+        XCTAssertEqual(orders.calls, [])
     }
 
     func testAnOrderThatIsNotRefundedNamesNone() async throws {

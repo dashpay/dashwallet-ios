@@ -164,6 +164,7 @@ actor CardsRelayOrderStore {
                 requiringSavedOrder: Bool = false) throws -> CardsRelayOrderRead {
         var previous: CardsRelayOrderRead?
         var current: CardsRelayOrderRead?
+        var isLabelChanged = false
         try connection.transaction {
             if requiringSavedOrder, try connection.scalar(Schema.table.filter(Schema.txId == payment).count) == 0 {
                 throw StoreError.orderNotInExpectedState
@@ -185,17 +186,39 @@ actor CardsRelayOrderStore {
                 Reads.stateReadAt <- Self.seconds(now()),
                 Reads.cards <- cardsJSON,
                 Reads.cardsReceivedAt <- receivedAt.map(Self.seconds),
-                Reads.refundTxId <- order.refund?.txId ?? previous?.refundTxId,
+                Reads.refundTxId <- order.givenRefundTxId ?? previous?.refundTxId,
                 Reads.refundAmount <- order.refund?.cryptoAmount.text ?? previous?.refundAmount,
                 Reads.refundSentAt <- sentAt.map(Self.seconds),
                 Reads.refundLabelTxId <- previous?.refundLabel?.txId,
                 Reads.refundLabelBasis <- previous?.refundLabel?.basis.rawValue))
+            // The id CardsRelay gives takes the label at once, in this transaction: no reader sees it next to a label
+            // by fit, and an app that ends here has lost nothing.
+            if CardsRelayOrderState(status: order.status.wire, reason: order.reason?.wire) == .refunded,
+               let text = order.givenRefundTxId {
+                // All or nothing, and never the answer with it: a name that cannot be written leaves the answer kept
+                // and is written later from what is kept.
+                do {
+                    try connection.savepoint("refund_label") {
+                        if let given = CardsRelayTransactionId.wire(of: text) {
+                            isLabelChanged = try applyLabel(given, of: payment, basis: .txid).isChanged
+                        } else if try read(payment: payment)?.refundLabel?.basis == .fit {
+                            try setLabel(nil, of: payment)
+                            isLabelChanged = true
+                        }
+                    }
+                } catch {
+                    isLabelChanged = false
+                    // Said once per answer, with no id: the name is written later from what is kept.
+                    DWLogger.log(CardsRelayLog.prefix + "store reason=labelNotWritten")
+                }
+            }
             current = try read(payment: payment)
         }
         guard let current else { throw StoreError.unreadableOrder }
         var unchanged = previous
         unchanged?.stateReadAt = current.stateReadAt
-        if unchanged != current { signalReadsChange() }
+        // A label that moved from another order changes that order's title too.
+        if unchanged != current || isLabelChanged { signalReadsChange() }
         return current
     }
 
@@ -204,34 +227,39 @@ actor CardsRelayOrderStore {
     /// - Returns: whether that payment's order now carries this transaction.
     @discardableResult
     func label(_ refundTx: Data, asRefundOf payment: Data, basis: CardsRelayRefundLabel.Basis) throws -> Bool {
-        var isNamed = false
-        var isChanged = false
+        var result = (isNamed: false, isChanged: false)
         try connection.transaction {
-            guard let own = try read(payment: payment) else { return }
-            let holder = try reads(Reads.table.filter(Reads.refundLabelTxId == refundTx && Reads.txId != payment)).first
-            let label = CardsRelayRefundLabel(txId: refundTx, basis: basis)
-            switch basis {
-            case .txid:
-                if holder?.refundLabel?.basis == .txid {
-                    // The first order keeps it; this one's fit is not the transaction CardsRelay gave.
-                    if own.refundLabel?.basis == .fit {
-                        try setLabel(nil, of: payment)
-                        isChanged = true
-                    }
-                    return
-                }
-                if let holder { try setLabel(nil, of: holder.txId) }
-            case .fit:
-                let isFree = try holder == nil && !refundTransactionsTaken(from: payment).contains(refundTx)
-                guard own.refundLabel == nil, isFree else { return }
-            }
-            isNamed = true
-            guard own.refundLabel != label else { return }
-            try setLabel(label, of: payment)
-            isChanged = true
+            result = try applyLabel(refundTx, of: payment, basis: basis)
         }
-        if isChanged { signalReadsChange() }
-        return isNamed
+        if result.isChanged { signalReadsChange() }
+        return result.isNamed
+    }
+
+    /// The write rules of `label`, inside a transaction of the caller.
+    private func applyLabel(_ refundTx: Data, of payment: Data,
+                            basis: CardsRelayRefundLabel.Basis) throws -> (isNamed: Bool, isChanged: Bool) {
+        guard let own = try read(payment: payment) else { return (false, false) }
+        let holder = try reads(Reads.table.filter(Reads.refundLabelTxId == refundTx && Reads.txId != payment)).first
+        let label = CardsRelayRefundLabel(txId: refundTx, basis: basis)
+        var isChanged = false
+        switch basis {
+        case .txid:
+            if holder?.refundLabel?.basis == .txid {
+                // The first order keeps it; this one's fit is not the transaction CardsRelay gave.
+                if own.refundLabel?.basis == .fit {
+                    try setLabel(nil, of: payment)
+                    isChanged = true
+                }
+                return (false, isChanged)
+            }
+            if let holder { try setLabel(nil, of: holder.txId) }
+        case .fit:
+            let isFree = try holder == nil && !refundTransactionsTaken(from: payment).contains(refundTx)
+            guard own.refundLabel == nil, isFree else { return (false, false) }
+        }
+        guard own.refundLabel != label else { return (true, false) }
+        try setLabel(label, of: payment)
+        return (true, true)
     }
 
     /// Takes back a name given by fit; a name by CardsRelay's id stays.
@@ -301,8 +329,10 @@ actor CardsRelayOrderStore {
         var txIds: [Data] = []
         var deletedReads = false
         try connection.transaction {
-            txIds = try connection.prepareRowIterator(orders.select(Schema.txId)).map { $0[Schema.txId] }
-                .compactMap { $0 }
+            // Also the payments that were read and have no saved order: their purchase rows and caches go too.
+            let read = try connection.prepareRowIterator(ofWallet.select(Reads.txId)).map { $0[Reads.txId] }
+            let ordered = try connection.prepareRowIterator(orders.select(Schema.txId)).compactMap { $0[Schema.txId] }
+            txIds = Array(Set(ordered + read))
             deletedReads = try connection.scalar(ofWallet.count) > 0
             for txId in txIds where try deletePurchaseRows(txId) { deletedReads = true }
             try connection.run(ofWallet.delete())

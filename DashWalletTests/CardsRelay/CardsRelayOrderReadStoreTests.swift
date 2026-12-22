@@ -228,6 +228,52 @@ final class CardsRelayOrderReadStoreTests: XCTestCase {
         XCTAssertNotNil(kept)
     }
 
+    func testTheIdCardsRelayGivesNamesThePaymentInTheSameWrite() async throws {
+        try await record(.fixture(status: .rejected, reason: .refunded))
+        try await store.label(Data(repeating: 9, count: 32), asRefundOf: payment, basis: .fit)
+
+        let read = try await record(.fixture(status: .rejected, reason: .refunded,
+                                             refund: .fixture(txId: refundTxText)))
+
+        XCTAssertEqual(read.refundLabel, .init(txId: refundTx, basis: .txid))
+    }
+
+    func testAnIdThatCannotBeReadTakesTheNameByFitAwayInTheSameWrite() async throws {
+        try await record(.fixture(status: .rejected, reason: .refunded))
+        try await store.label(refundTx, asRefundOf: payment, basis: .fit)
+
+        let read = try await record(.fixture(status: .rejected, reason: .refunded,
+                                             refund: .fixture(txId: "not-a-transaction")))
+
+        XCTAssertNil(read.refundLabel)
+    }
+
+    func testAnIdGivenWithoutTheRestOfTheRefundIsKeptAndNamed() async throws {
+        var order = CardsRelayOrder.fixture(status: .rejected, reason: .refunded)
+        order.refundTxId = refundTxText
+
+        let read = try await record(order)
+
+        XCTAssertEqual(read.refundTxId, refundTxText)
+        XCTAssertEqual(read.refundLabel, .init(txId: refundTx, basis: .txid))
+    }
+
+    func testAnIdIsNotANameWhileTheOrderIsNotRefunded() async throws {
+        let read = try await record(.fixture(status: .rejected, reason: .refundPending,
+                                             refund: .fixture(txId: refundTxText)))
+        XCTAssertNil(read.refundLabel)
+    }
+
+    func testAWalletsDeletionAlsoTellsThePaymentsThatWereOnlyRead() async throws {
+        var deleted: [[Data]] = []
+        store = CardsRelayOrderStore(connection: db, now: { [now] in now }, purchaseRowsDeleted: { deleted.append($0) })
+        try await record(.fixture(), wallet: wallet)
+
+        try await store.deleteOrders(ofWallet: wallet)
+
+        XCTAssertEqual(deleted, [[payment]])
+    }
+
     func testAWalletWithOnlyReadsIsListedAndDeleted() async throws {
         try await record(.fixture(), wallet: otherWallet)
         let wallets = try await store.walletsWithOrders()

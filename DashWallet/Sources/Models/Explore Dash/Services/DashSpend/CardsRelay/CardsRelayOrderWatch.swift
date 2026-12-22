@@ -192,13 +192,11 @@ final class CardsRelayOrderWatch: ObservableObject {
             note(.walletNotActive, orderId: orderId)
             return .after(pace)
         }
-        // A refund id kept without its name (the app ended in between) needs no answer to be named.
-        if wasRefunded, let read, read.refundTxId != nil {
-            _ = await commit { watch in
-                await watch.labelRefund(read, address: nil)
-                return .stop
-            }
-            guard !Task.isCancelled else { return .stop }
+        // A refund id kept without its name needs no answer: it is named by the one path that names a kept refund, and
+        // that decides before anything is asked.
+        if wasRefunded, let read, read.refundTxId != nil, read.refundLabel?.basis != .txid {
+            state = .refundKept(unnamed: (read, nil))
+            return await commit { await $0.finishNaming(read, nil) }
         }
         if let left = wait.remaining {
             note(.askedToWait, orderId: orderId)

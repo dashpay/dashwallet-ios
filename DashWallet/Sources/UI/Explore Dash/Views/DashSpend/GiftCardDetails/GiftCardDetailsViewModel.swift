@@ -57,6 +57,8 @@ struct GiftCardDetailsUIState {
     var isOnItsWay: Bool = false
     /// The order state and the card of a CardsRelay purchase; `nil` for the other providers.
     var cardsRelay: CardsRelayCardState?
+    /// The support address dialog, shown by the sheet over its whole height, header included.
+    var showsSupportAddress = false
     /// Every state of a CardsRelay purchase offers support, with or without a card.
     var showsContactSupport: Bool { cardsRelay != nil }
 }
@@ -122,6 +124,11 @@ class GiftCardDetailsViewModel: ObservableObject {
     /// Read when the card screen opens, before anything is loaded.
     private let openedUnder: CardsRelayCallContext
     private var isCardViewShown = false
+    /// Kept here too: an event before the CardsRelay branch exists is told to it when it is made.
+    private let appIsActive: () -> Bool
+    private var isAppActive: Bool
+    /// Counts the times the card view was shown, so an answer meant for an earlier visit is told from this one.
+    private var cardViewVisits = 0
     /// The card value in USD, for the support draft.
     private var purchaseAmount: Decimal = 0
 
@@ -137,9 +144,12 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     init(txId: Data, shouldLoadTransaction: Bool = true, giftCardsDAO: GiftCardsDAO = GiftCardsDAOImpl.shared,
          cardsRelayScreen: ((Data, CardsRelayCallContext) -> CardsRelayCardScreen)? = nil,
-         callContext: CardsRelayCallContextSource = LiveCardsRelayCallContextSource()) {
+         callContext: CardsRelayCallContextSource = LiveCardsRelayCallContextSource(),
+         appIsActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active }) {
         self.txId = txId
         openedUnder = callContext.current()
+        self.appIsActive = appIsActive
+        isAppActive = appIsActive()
         makeCardsRelayScreen = cardsRelayScreen ?? {
             DashSpendRepositoryFactory.shared.cardsRelayCardScreen(payment: $0, openedUnder: $1)
         }
@@ -191,22 +201,36 @@ class GiftCardDetailsViewModel: ObservableObject {
     /// The card view is on screen: only then is a CardsRelay order checked.
     func cardViewAppeared() {
         isCardViewShown = true
+        cardViewVisits += 1
+        // Read again: an activity event before the view listened for them is not lost.
+        isAppActive = appIsActive()
+        cardsRelay?.setAppActive(isAppActive)
         cardsRelay?.appear()
     }
 
     /// The card view is gone or covered by the payment's transaction details.
     func cardViewDisappeared() {
         isCardViewShown = false
+        showsSupportAddress = false
         cardsRelay?.disappear()
     }
 
     func appActivityChanged(isActive: Bool) {
+        isAppActive = isActive
         cardsRelay?.setAppActive(isActive)
     }
 
-    /// - Returns: `false` when the device cannot open an email draft.
-    func contactCardsRelaySupport() async -> Bool {
-        await cardsRelay?.contactSupport(merchant: uiState.merchantName, amount: purchaseAmount) ?? false
+    var showsSupportAddress: Bool {
+        get { uiState.showsSupportAddress }
+        set { uiState.showsSupportAddress = newValue }
+    }
+
+    /// Opens the email draft to support, or shows the address when the device has no mail app. A card view left
+    /// meanwhile shows nothing.
+    func contactCardsRelaySupport() async {
+        let visit = cardViewVisits
+        let isOpened = await cardsRelay?.contactSupport(merchant: uiState.merchantName, amount: purchaseAmount) ?? false
+        if !isOpened, isCardViewShown, visit == cardViewVisits { showsSupportAddress = true }
     }
 
     private func observeCardsRelay() {
@@ -218,6 +242,7 @@ class GiftCardDetailsViewModel: ObservableObject {
             uiState.cardsRelay = state
             if !state.cards.isEmpty { uiState.isOnItsWay = false }
         }
+        screen.setAppActive(isAppActive)
         if isCardViewShown { screen.appear() }
     }
 

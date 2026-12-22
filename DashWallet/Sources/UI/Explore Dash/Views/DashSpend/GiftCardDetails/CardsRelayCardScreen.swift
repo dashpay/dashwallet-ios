@@ -25,6 +25,8 @@ struct CardsRelayCardState: Equatable {
     /// `nil` once a card is stored, and until the stored read was looked at.
     var order: CardsRelayOrderState?
     var isTakingLonger = false
+    /// The stored read of this purchase could not be read, and nothing was shown yet: nothing is claimed of the order.
+    var isUnreadable = false
     var notice: CardsRelayOrderWatch.Condition?
     var cards: [CardsRelayStoredCard] = []
     /// Given by CardsRelay for a refunded order, else `nil`.
@@ -40,6 +42,10 @@ struct CardsRelayCardState: Equatable {
     /// pay.
     var message: Message? {
         // `order` is `nil` until the stored read was looked at: nothing is said of an order not read yet.
+        if isUnreadable, cards.isEmpty, order == nil {
+            return Message(title: String(localized: "This purchase can't be shown right now", comment: "DashSpend"),
+                           lines: [String(localized: "Contact Support if it stays like this.", comment: "DashSpend")])
+        }
         guard cards.isEmpty, let order else { return nil }
         let lines = [order.detail(takingLonger: isTakingLonger)].compactMap { $0 }
         switch notice {
@@ -86,6 +92,27 @@ struct CardsRelayCardContent {
 
     /// A redeem link is the way to use the card on its own; otherwise a cashier takes a number or a barcode.
     var showsCashierInstructions: Bool { link == nil && (number != nil || barcode != nil) }
+
+    /// What the cashier is asked for, from what the card carries. `nil` for a number and a PIN: the usual text.
+    var cashierInstruction: String? {
+        switch (number != nil, pin != nil, barcode != nil) {
+        case (true, true, _): return nil
+        case (_, true, true):
+            return String(localized: """
+                          Tell the cashier that you'd like to pay with a gift card and show the barcode and \
+                          share the pin.
+                          """, comment: "DashSpend")
+        case (_, false, true):
+            return String(localized: "Tell the cashier that you'd like to pay with a gift card and show the barcode.",
+                          comment: "DashSpend")
+        case (true, false, false):
+            return String(localized: """
+                          Tell the cashier that you'd like to pay with a gift card and share the card number.
+                          """, comment: "DashSpend")
+        case (false, _, false):
+            return nil
+        }
+    }
 
     init(_ card: CardsRelayStoredCard) {
         func present(_ text: String?) -> String? { text?.isEmpty == false ? text : nil }
@@ -299,8 +326,8 @@ final class CardsRelayCardScreen: ObservableObject {
         do {
             show(try await store.read(payment: payment))
         } catch {
-            // A read that fails keeps what the screen shows; with nothing shown yet, the card is on its way.
-            if state.order == nil, state.cards.isEmpty { show(nil) }
+            // A read that fails keeps what the screen shows; with nothing shown yet, nothing is said of the order.
+            if state.order == nil, state.cards.isEmpty { state.isUnreadable = true }
         }
     }
 

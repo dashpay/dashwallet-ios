@@ -151,7 +151,7 @@ struct GiftCardDetailsInfoCard: View {
             }
 
             if content.showsCashierInstructions {
-                cashierInstructionsRow
+                cashierInstructionsRow(text: content.cashierInstruction)
             }
         }
         .padding(.horizontal, 14)
@@ -187,11 +187,25 @@ struct GiftCardDetailsInfoCard: View {
     private func cardsRelayLink(_ content: CardsRelayCardContent) -> some View {
         switch content.link {
         case .open(let url):
-            textValueRow(
-                title: String(localized: "Redeem page", comment: "DashSpend"),
-                value: "",
-                actionConfig: (String(localized: "See card details", comment: "DashSpend"),
-                               { onOpenClaimLink(url.absoluteString) }))
+            // The title and its action on one line: a value row would put the action under an empty value.
+            HStack {
+                Text(String(localized: "Redeem page", comment: "DashSpend"))
+                    .font(.subheadMedium)
+                    .foregroundColor(.dash.tertiaryText)
+
+                Spacer()
+
+                Button(action: { onOpenClaimLink(url.absoluteString) }) {
+                    Text(String(localized: "See card details", comment: "DashSpend"))
+                        .font(.footnote)
+                        .fontWeight(.medium)
+                        .foregroundColor(.dash.blue)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 12)
         case .text(let text):
             cardValueRow(title: String(localized: "Redeem link", comment: "DashSpend"), value: text,
                          onCopy: { onCopy(text) })
@@ -297,17 +311,17 @@ struct GiftCardDetailsInfoCard: View {
                 refundRows
 
                 if !isOnItsWay {
-                    cashierInstructionsRow
+                    cashierInstructionsRow()
                 }
             }
             .padding(.horizontal, 14)
         }
     }
 
-    private var cashierInstructionsRow: some View {
+    private func cashierInstructionsRow(text: String? = nil) -> some View {
         multilineValueRow(
             title: String(localized: "Cashier instructions", comment: "DashSpend"),
-            value: String(
+            value: text ?? String(
                 localized: """
                 Tell the cashier that you'd like to pay with a gift card and share the card number and pin.
                 """,

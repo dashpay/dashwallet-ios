@@ -138,7 +138,23 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         try db.run("DROP TABLE cardsrelay_order_reads")
         let screen = makeScreen()
         try await settle()
-        XCTAssertEqual(screen.state.message?.title, "Your gift card is on its way")
+        XCTAssertEqual(screen.state.message?.title, "This purchase can't be shown right now")
+        XCTAssertFalse(try XCTUnwrap(screen.state.message).lines.joined().contains("on its way"))
+    }
+
+    func testTheCashierIsAskedForWhatTheCardCarries() throws {
+        func content(number: String? = nil, pin: String? = nil, barcode: String? = nil) -> CardsRelayCardContent {
+            CardsRelayCardContent(CardsRelayStoredCard(redeemType: nil, number: number, pin: pin, barcodeValue: barcode,
+                                                       barcodeFormat: "code128", redeemUrl: nil,
+                                                       redeemUrlChallenge: nil))
+        }
+        XCTAssertNil(content(number: "1", pin: "2").cashierInstruction, "the usual text for a number and a PIN")
+        let barcodeAndPin = try XCTUnwrap(content(pin: "2", barcode: "123").cashierInstruction)
+        XCTAssertTrue(barcodeAndPin.hasSuffix("show the barcode and share the pin."))
+        XCTAssertFalse(barcodeAndPin.contains("card number"))
+        XCTAssertTrue(try XCTUnwrap(content(number: "1").cashierInstruction).hasSuffix("share the card number."))
+        XCTAssertTrue(try XCTUnwrap(content(barcode: "123").cashierInstruction).hasSuffix("show the barcode."))
+        XCTAssertFalse(try XCTUnwrap(content(number: "1").cashierInstruction).contains("pin"))
     }
 
     func testNothingIsSaidBeforeTheStoredReadWasLookedAt() {
@@ -456,6 +472,8 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         override func fetchPiggyCardsGiftCardInfo() async {}
     }
 
+    private var isAppActive = true
+
     private func details(provider: String, made: @escaping () -> Void) async throws -> Details {
         let db = db!
         let dao = GiftCardsDAOImpl(connection: { db })
@@ -465,10 +483,28 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
                               cardsRelayScreen: { [unowned self] _, _ in
                                   made()
                                   return makeScreen()
-                              })
+                              },
+                              appIsActive: { [unowned self] in isAppActive })
         details.startObserving()
         try await settle()
         return details
+    }
+
+    func testAnInactiveAppStartsNoCheckEvenIfTheBranchIsMadeAfterTheEvent() async throws {
+        try await saveOrder()
+        isAppActive = false
+        let details = try await details(provider: "CardsRelay") {}
+        details.cardViewAppeared()
+        try await settle()
+        XCTAssertEqual(orders.calls, [])
+        // The app became active before the view listened for it: appearing again reads the state.
+        isAppActive = true
+        details.cardViewDisappeared()
+        details.cardViewAppeared()
+        try await settle()
+        XCTAssertEqual(orders.calls.count, 1)
+        details.cardViewDisappeared()
+        details.stopObserving()
     }
 
     func testTheDetailsOfACardsRelayPurchaseShowItsOrderAndCheckWhileTheCardViewIsShown() async throws {
@@ -482,6 +518,29 @@ final class CardsRelayCardScreenTests: CardsRelayOrderWatchTestCase {
         XCTAssertEqual(details.uiState.cardsRelay?.order, .underpaid)
         XCTAssertTrue(details.uiState.isOnItsWay)
         details.cardViewDisappeared()
+        details.stopObserving()
+    }
+
+    func testTheSupportAddressIsShownOnlyWhileTheCardViewIs() async throws {
+        try await saveOrder()
+        canOpen = false
+        let details = try await details(provider: "CardsRelay") {}
+        details.cardViewAppeared()
+        await details.contactCardsRelaySupport()
+        XCTAssertTrue(details.showsSupportAddress)
+
+        details.cardViewDisappeared()
+        XCTAssertFalse(details.showsSupportAddress, "left with the card view")
+
+        await details.contactCardsRelaySupport()
+        XCTAssertFalse(details.showsSupportAddress, "a late answer shows nothing over another screen")
+
+        details.cardViewAppeared()
+        await details.contactCardsRelaySupport()
+        XCTAssertTrue(details.showsSupportAddress)
+        canOpen = true
+        await details.contactCardsRelaySupport()
+        XCTAssertTrue(details.showsSupportAddress, "a second tap that opens a draft leaves the dialog")
         details.stopObserving()
     }
 

@@ -127,7 +127,11 @@ extension CardsRelayAPI {
         return try await perform(.order, context, requestedId: checked, outcome: { .order($0) }, work: { baseURL in
             guard Self.isResourceId(id) else { throw CardsRelayError.invalidInput(inputs: ["id"]) }
             try Self.check(context, is: expecting)
-            let (status, body) = try await self.signedIn(context) { .order(baseURL: baseURL, accessToken: $0, id: id) }
+            var renewal = RenewalState()
+            let (status, body) = try await self.signedIn(
+                context, renewal: &renewal, beforeSend: self.stillExpected(context, expecting)) {
+                .order(baseURL: baseURL, accessToken: $0, id: id)
+            }
             return try Self.decodeOrder(status: status, body: body)
         })
     }
@@ -142,7 +146,9 @@ extension CardsRelayAPI {
                                  work: { baseURL in
             guard Self.isTransactionId(txid) else { throw CardsRelayError.invalidInput(inputs: ["txid"]) }
             try Self.check(context, is: expecting)
-            let (status, body) = try await self.signedIn(context) {
+            var renewal = RenewalState()
+            let (status, body) = try await self.signedIn(
+                context, renewal: &renewal, beforeSend: self.stillExpected(context, expecting)) {
                 .orderByTransaction(baseURL: baseURL, accessToken: $0, txid: txid)
             }
             return try Self.decodeOrder(status: status, body: body)
@@ -199,6 +205,18 @@ extension CardsRelayAPI {
             try await coordinator.sessionRefusedAfterRepeat(credential, for: walletId)
         } catch let ended as CardsRelayError {
             throw Refused(error: ended, code: refused.code, messageLength: refused.messageLength)
+        }
+    }
+
+    /// Asked right before each send of an order read, the repeat after a renewal included: the session load and the
+    /// renewal take time in which the caller can be stopped or the wallet or network can be switched. A stopped caller,
+    /// or another wallet or network than the one expected, sends nothing.
+    private func stillExpected(_ context: CardsRelayCallContext,
+                               _ expecting: CardsRelaySessionKey?) -> () throws -> Void {
+        { [callContext] in
+            guard !Task.isCancelled else { throw CancellationError() }
+            guard expecting != nil else { return }
+            for current in [context, callContext.current()] { try Self.check(current, is: expecting) }
         }
     }
 
