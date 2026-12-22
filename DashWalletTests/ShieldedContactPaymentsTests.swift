@@ -141,15 +141,19 @@ final class ShieldedContactPaymentsTests: XCTestCase {
     }
 
     /// Without a decided identity, or for a wallet without one, no row is of the identity active now.
-    func testWithoutADecidedIdentityNoRowEnters() {
+    /// A Shielded row does not depend on an identity: it is listed as History names it, also while no identity is
+    /// decided (an offline launch) or the wallet has none; an Identity Shielded row needs the decided identity.
+    func testWithoutADecidedIdentityOnlyShieldedRowsEnter() {
+        let shielded = row(1, contact: alice, account: 0)
+        let identityRow = row(2, contact: alice, account: base + 1)
         let undecided = ShieldedContactPayments()
-        undecided.replace(with: [row(1, contact: alice)], generation: undecided.generation)
-        XCTAssertTrue(undecided.rows.isEmpty)
+        undecided.replace(with: [shielded, identityRow], generation: undecided.generation)
+        XCTAssertEqual(undecided.rows(for: alice).map(\.id), [shielded.id])
 
         let none = ShieldedContactPayments()
         none.identityDidChange(to: .resolved(nil))
-        none.replace(with: [row(1, contact: alice)], generation: none.generation)
-        XCTAssertTrue(none.rows.isEmpty)
+        none.replace(with: [shielded, identityRow], generation: none.generation)
+        XCTAssertEqual(none.rows(for: alice).map(\.id), [shielded.id])
     }
 
     /// When identity B replaces A, B's account is the one that counts, and A's no longer.

@@ -58,10 +58,12 @@ final class ShieldedContactPayments: ObservableObject {
     /// Passes dropped for an older scope, this session.
     private(set) var droppedPasses = 0
 
-    /// One History pass that started at `generation`: its Sent rows named for a contact, paid from the Shielded or
-    /// Identity Shielded account of `identity`, replace the last pass's whole; every other row (received, unnamed, an
-    /// own transfer, another wallet's or another identity's) never enters. Without a decided identity no row enters.
-    /// A pass from an older scope is dropped.
+    /// One History pass that started at `generation`: its Sent rows named for a contact, paid from the wallet's
+    /// Shielded account or from the Identity Shielded account of `identity`, replace the last pass's whole; every other
+    /// row (received, unnamed, an own transfer, another identity's) never enters. A Shielded row does not depend on an
+    /// identity: it enters as History names it, also while no identity is decided; an Identity Shielded row needs the
+    /// decided identity's own account. The pass is the live wallet's, and one from an older scope (another wallet, a
+    /// stop) is dropped by its generation.
     func replace(with items: [ShieldedActivityItem], generation: Int) {
         guard generation == self.generation else {
             droppedPasses += 1
@@ -74,16 +76,18 @@ final class ShieldedContactPayments: ObservableObject {
         case .resolved(let resolved): scope = resolved
         }
         let attributed = items.compactMap { item -> AttributedRow? in
-            guard item.kind == .sent, let id = item.contactIdentityId,
-                  let scope, Self.isAccount(of: scope, item) else { return nil }
+            guard item.kind == .sent, let id = item.contactIdentityId, Self.isListed(item, identity: scope)
+            else { return nil }
             return AttributedRow(contactIdentityId: id, item: item)
         }
         if attributed != rows { rows = attributed }
     }
 
-    /// Whether `item` was paid from the wallet of `scope`, by its Shielded account or the identity's own account.
-    private static func isAccount(of scope: IdentityShieldedScope, _ item: ShieldedActivityItem) -> Bool {
-        item.walletId == scope.walletId
+    /// Whether `item` is the active identity's: with a decided identity, paid in its wallet from the Shielded account
+    /// or its own Identity Shielded account; without one, from the Shielded account of the pass's (live) wallet.
+    private static func isListed(_ item: ShieldedActivityItem, identity scope: IdentityShieldedScope?) -> Bool {
+        guard let scope else { return item.accountIndex == ShieldedOwnTransferPairing.shieldedAccount }
+        return item.walletId == scope.walletId
             && (item.accountIndex == ShieldedOwnTransferPairing.shieldedAccount
                 || item.accountIndex == IdentityShieldedAccountStore.accountBase + scope.identityIndex)
     }
