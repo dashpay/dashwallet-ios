@@ -24,17 +24,44 @@ import SwiftUI
 struct ContactPayChoiceSheet: View {
     @ObservedObject var viewModel: ContactPayChoiceViewModel
     let onClose: () -> Void
+    /// Only the rows, as the host measures them before presenting (`naturalHeight(of:width:)`).
+    var rowsOnly = false
 
     var body: some View {
-        DashUIKit.BottomSheet.selfSizing(
-            title: viewModel.title,
-            showBackButton: .constant(false),
-            isDismissalEnabled: .constant(true),
-            onClose: onClose,
-            // The body at its own height: the sheet publishes its natural height from the first render, and its host
-            // scrolls it only when it does not fit (`ContactPayChoiceSheetHost`).
-            content: { sheetBody })
-            .task { await viewModel.open() }
+        if rowsOnly {
+            sheetBody
+        } else {
+            // The header (title, Close) stays pinned; only the rows scroll, and only when the sheet cannot show them
+            // all. The sheet's height is the header plus the rows at their natural height, which does not depend on
+            // the height the sheet offers, so the detent catching up never shrinks it (`ContactPayChoiceSheetHost`).
+            DashUIKit.BottomSheet(
+                title: viewModel.title,
+                showBackButton: .constant(false),
+                isDismissalEnabled: .constant(true),
+                onClose: onClose,
+                fillsHeight: true,
+                content: { scrollingRows })
+                .task { await viewModel.open() }
+        }
+    }
+
+    /// The rows in a scroll view that bounces only when they do not fit; they publish the sheet's height.
+    private var scrollingRows: some View {
+        ScrollView {
+            sheetBody.background(GeometryReader { (proxy: GeometryProxy) in
+                Color.clear.preference(
+                    key: DashUIKit.BottomSheetHeightPreferenceKey.self,
+                    value: CappedSheetBody<EmptyView>.headerHeight + proxy.size.height)
+            })
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// The sheet's natural height at `width`: the header plus the rows.
+    static func naturalHeight(of viewModel: ContactPayChoiceViewModel, width: CGFloat) -> CGFloat {
+        let rows = UIHostingController(rootView: ContactPayChoiceSheet(viewModel: viewModel, onClose: {}, rowsOnly: true))
+            .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CappedSheetBody<EmptyView>.headerHeight + rows
     }
 
     private var sheetBody: some View {

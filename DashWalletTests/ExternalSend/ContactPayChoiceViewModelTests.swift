@@ -17,6 +17,7 @@
 
 @testable import dashpay
 import SwiftDashSDK
+import SwiftUI
 import XCTest
 
 #if DASHPAY
@@ -172,6 +173,17 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         vm.chooseShielded()
         vm.chooseCore()
         XCTAssertEqual(picked, ["shielded"])
+    }
+
+    /// The sheet's natural height is its pinned header plus its rows (`ContactPayChoiceSheetHost` sizes the detent to
+    /// it); an answer with Check again is no shorter than Checking.
+    func testTheSheetsNaturalHeightIsTheHeaderPlusTheRows() async {
+        reader.answer = .couldNotBeChecked
+        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        let checking = ContactPayChoiceSheet.naturalHeight(of: vm, width: 390)
+        XCTAssertGreaterThan(checking, CappedSheetBody<SwiftUI.EmptyView>.headerHeight)
+        await vm.open()
+        XCTAssertGreaterThanOrEqual(ContactPayChoiceSheet.naturalHeight(of: vm, width: 390), checking)
     }
 
     /// Close ends the sheet's choices: a row tapped while it closes opens nothing.

@@ -88,11 +88,8 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
         payChoice.onClose = { [weak self] in self?.dismiss(animated: true) }
         let sheet = ContactPayChoiceSheet(viewModel: payChoice, onClose: payChoice.close)
         let width = view.bounds.width
-        let measure: (CGFloat) -> CGFloat = { width in
-            UIHostingController(rootView: sheet)
-                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        }
-        let host = ContactPayChoiceSheetHost(rootView: AnyView(sheet), initialHeight: measure(width), measure: measure)
+        let host = ContactPayChoiceSheetHost(
+            rootView: AnyView(sheet), initialHeight: ContactPayChoiceSheet.naturalHeight(of: payChoice, width: width))
         host.view.backgroundColor = UIColor(Color.dash.primaryBackground)
         present(host, animated: true)
     }
@@ -120,30 +117,17 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
 
 #endif
 
-/// The pay choice's sheet, sized to its content's natural height (`SelfSizingSheetDetent`), again whenever the content
-/// changes (Checking, the read's answer, Check again, the text size). The content scrolls only when that height does
-/// not fit the sheet; no bound is derived from the sheet's own size, so the detent catching up never shrinks it.
+/// The pay choice's sheet, sized to the height its content publishes (`SelfSizingSheetDetent`): the header plus the
+/// rows at their natural height, again whenever they change (Checking, the read's answer, Check again, the text size,
+/// the sheet's width). The rows scroll only when the sheet clamps at its maximum.
 final class ContactPayChoiceSheetHost: UIHostingController<AnyView> {
     private var detent: SelfSizingSheetDetent?
-    /// The content's natural height at a width: measured again at the sheet's own width as it appears (a page sheet on
-    /// iPad is narrower than the screen it was measured on).
-    private let measure: ((CGFloat) -> CGFloat)?
     var measuredHeight: CGFloat { detent?.measuredHeight ?? 0 }
 
-    init(rootView: AnyView, initialHeight: CGFloat, measure: ((CGFloat) -> CGFloat)? = nil) {
-        self.measure = measure
+    init(rootView: AnyView, initialHeight: CGFloat) {
         super.init(rootView: rootView)
-        self.rootView = AnyView(
-            ScrollView { rootView }
-                .scrollBounceBehavior(.basedOnSize)
-                .reportsSheetHeight { [weak self] in self?.detent })
+        self.rootView = AnyView(rootView.reportsSheetHeight { [weak self] in self?.detent })
         detent = SelfSizingSheetDetent(controller: self, initialHeight: initialHeight)
-    }
-
-    override func viewIsAppearing(_ animated: Bool) {
-        super.viewIsAppearing(animated)
-        guard let measure, view.bounds.width > 0 else { return }
-        detent?.contentHeightDidChange(measure(view.bounds.width), animated: false)
     }
 
     @available(*, unavailable)
