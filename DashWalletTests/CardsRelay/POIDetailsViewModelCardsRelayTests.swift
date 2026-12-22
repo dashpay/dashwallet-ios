@@ -1563,7 +1563,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.ctx))
     }
 
-    // AC-10: devnet
+    // AC-10: mainnet and devnet
 
     func testAMainnetSnapshotHasTheCardsRelayRow() async {
         let mainnet = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false)
