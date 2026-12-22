@@ -183,10 +183,11 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
     }
 
     /// The loaded wallet that `scope` names, active or not; `nil` when the
-    /// app runs on another network.
+    /// app runs on another network or devnet.
     private func wallet(of scope: AppSignScope) -> ManagedPlatformWallet? {
         let host = SwiftDashSDKHost.shared
-        guard host.runningNetwork == WalletEnvironment.network, let wallets = host.manager?.wallets else { return nil }
+        guard host.runningNetwork == WalletEnvironment.network, self.scope(on: network)?.endpoint == scope.endpoint,
+              let wallets = host.manager?.wallets else { return nil }
         let store = UserDefaultsDashConnectStore(network: network)
         return wallets.values.first {
             store.pinned(toWalletIdHex: $0.walletId.hexEncodedString()).scopeKey == scope.storeKey
