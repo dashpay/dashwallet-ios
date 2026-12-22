@@ -60,6 +60,23 @@ final class ContactPayChoiceSheetHostTests: XCTestCase {
         window.isHidden = true
     }
 
+    /// As it appears, the host measures its content again at its own width (a page sheet on iPad is narrower than
+    /// the screen it was seeded on).
+    func testTheHostMeasuresItsContentAgainAtItsOwnWidth() {
+        var widths: [CGFloat] = []
+        let host = ContactPayChoiceSheetHost(rootView: AnyView(EmptyView()), initialHeight: 260, measure: { width in
+            widths.append(width)
+            return width == 320 ? 300 : 260
+        })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 700))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        XCTAssertEqual(widths.last, 320)
+        XCTAssertEqual(host.measuredHeight, 300)
+        window.isHidden = true
+    }
+
     func testThePresentedSheetHasOneDetentSizedToItsContent() {
         let host = ContactPayChoiceSheetHost(rootView: AnyView(EmptyView()), initialHeight: 260)
         XCTAssertEqual(host.sheetPresentationController?.detents.count, 1)

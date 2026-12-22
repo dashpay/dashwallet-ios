@@ -108,9 +108,7 @@ final class IdentityShieldedAccountStore: ObservableObject {
     static let accountBase: UInt32 = 0x4000_0000
 
     @Published private(set) var state: IdentityShieldedState = .unresolved
-    /// Published: History names a contact payment from the records of this scope's identity (pay-contact-shielded
-    /// AC-18), so it reads again when the scope changes.
-    @Published private(set) var scope: IdentityShieldedScope?
+    private(set) var scope: IdentityShieldedScope?
     /// Whether the sync owner has decided the scope (an identity's, or none); `markUnresolved` takes it back.
     private(set) var isResolved = false
 

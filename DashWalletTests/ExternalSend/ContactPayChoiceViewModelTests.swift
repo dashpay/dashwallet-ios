@@ -173,5 +173,21 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         vm.chooseCore()
         XCTAssertEqual(picked, ["shielded"])
     }
+
+    /// Close ends the sheet's choices: a row tapped while it closes opens nothing.
+    func testARowTappedAfterCloseDoesNothing() async {
+        reader.answer = .payable(review)
+        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        var events: [String] = []
+        vm.onCore = { events.append("core") }
+        vm.onShielded = { events.append("shielded") }
+        vm.onClose = { events.append("close") }
+        await vm.open()
+        vm.close()
+        vm.chooseCore()
+        vm.chooseShielded()
+        vm.close()
+        XCTAssertEqual(events, ["close"])
+    }
 }
 #endif

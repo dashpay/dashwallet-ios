@@ -24,10 +24,6 @@ import SwiftUI
 struct ContactPayChoiceSheet: View {
     @ObservedObject var viewModel: ContactPayChoiceViewModel
     let onClose: () -> Void
-    /// The sheet as its host measures it before presenting: the body at its own height, not inside the scroll cap,
-    /// whose height is read only after a render. So the first detent already holds the body, and no overflow is read
-    /// while the sheet is shorter than its content.
-    var measuresNaturalHeight = false
 
     var body: some View {
         DashUIKit.BottomSheet.selfSizing(
@@ -35,13 +31,9 @@ struct ContactPayChoiceSheet: View {
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(true),
             onClose: onClose,
-            content: {
-                if measuresNaturalHeight {
-                    sheetBody
-                } else {
-                    CappedSheetBody { sheetBody }
-                }
-            })
+            // The body at its own height: the sheet publishes its natural height from the first render, and its host
+            // scrolls it only when it does not fit (`ContactPayChoiceSheetHost`).
+            content: { sheetBody })
             .task { await viewModel.open() }
     }
 

@@ -351,23 +351,7 @@ class HomeViewModel: ObservableObject {
                 liveScope: SwiftDashSDKWalletSource.liveOwnershipScope(walletId:))
                 .sink { [weak self] in self?.txReloadRequests.send() }
                 .store(in: &cancellableBag)
-            // A contact payment's row is named from the records of the scope's identity (pay-contact-shielded AC-18):
-            // a read made before the scope was set, or under another identity, is read again once it changes.
-            Self.scopeReloads(store: coordinator.identityShielded)
-                .sink { [weak self] in self?.txReloadRequests.send() }
-                .store(in: &cancellableBag)
         }
-    }
-
-    /// Fires on every change of `store`'s scope after the first value: the records that name a contact payment are
-    /// the scope's identity's (pay-contact-shielded AC-18).
-    @MainActor
-    static func scopeReloads(store: IdentityShieldedAccountStore) -> AnyPublisher<Void, Never> {
-        store.$scope
-            .removeDuplicates()
-            .dropFirst()
-            .map { _ in () }
-            .eraseToAnyPublisher()
     }
 
     /// The coordinator's events History's ownership answers follow: completed sync passes, shielded wallet binds and

@@ -1373,23 +1373,6 @@ final class IdentityShieldedAccountTests: XCTestCase {
         XCTAssertEqual(store.scope, makeScope(identity: 1, index: 0))
     }
 
-    /// History names a contact payment from the records of the scope's identity (pay-contact-shielded AC-18): it
-    /// reads again on every change of the scope, not on its first value or an equal one.
-    func testHistoryReadsAgainWhenTheScopeChanges() async {
-        let store = makeStore(FakeSDK())
-        var reloads = 0
-        let cancellable = HomeViewModel.scopeReloads(store: store).sink { reloads += 1 }
-        defer { cancellable.cancel() }
-        XCTAssertEqual(reloads, 0)
-        store.setScope(scopeA)
-        XCTAssertEqual(reloads, 1, "a read made before the scope was set names nothing")
-        store.setScope(scopeA)
-        XCTAssertEqual(reloads, 1)
-        store.setScope(scopeB)
-        XCTAssertEqual(reloads, 2, "another identity's records")
-        await settle()
-    }
-
     /// The coordinator hands the identity's store the figure it publishes for the identity's account:
     /// held with no amount before two passes, then the read made while held plus the figure.
     func testTheCoordinatorGivesTheStoreTheFigureItPublishes() async throws {

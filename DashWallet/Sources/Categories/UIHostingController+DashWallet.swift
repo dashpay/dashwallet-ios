@@ -65,11 +65,16 @@ final class SelfSizingSheetDetent {
 
     /// A new height out of layout resizes the sheet. No height, or a sub-point change, leaves it as it is: the
     /// resolver rounds to the same detent anyway, and re-entering `animateChanges` on every pass makes it twitch.
-    func contentHeightDidChange(_ height: CGFloat) {
+    /// `animated: false` is for a correction before the sheet is on screen (`viewIsAppearing`).
+    func contentHeightDidChange(_ height: CGFloat, animated: Bool = true) {
         guard height > 0, abs(height - measuredHeight) > 0.5 else { return }
         measuredHeight = height
         guard let sheet = controller?.sheetPresentationController else { return }
-        sheet.animateChanges { sheet.invalidateDetents() }
+        if animated {
+            sheet.animateChanges { sheet.invalidateDetents() }
+        } else {
+            sheet.invalidateDetents()
+        }
     }
 
     /// The content is measured without the home-indicator strip, so the strip is added back; never above what the

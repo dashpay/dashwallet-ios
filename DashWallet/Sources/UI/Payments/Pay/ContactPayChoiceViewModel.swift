@@ -58,6 +58,7 @@ final class ContactPayChoiceViewModel: ObservableObject {
     /// The host's next step for each way: Core's existing payment, or Send for a shielded payment.
     var onCore: (() -> Void)?
     var onShielded: (() -> Void)?
+    var onClose: (() -> Void)?
 
     private let reader: ContactRecipientReading
     private var didOpen = false
@@ -86,8 +87,15 @@ final class ContactPayChoiceViewModel: ObservableObject {
         await read()
     }
 
-    /// One choice per sheet: the sheet closes on it, so a second tap while it closes opens nothing more.
+    /// One choice per sheet: the sheet closes on it, or on Close, so a tap while it closes opens nothing more.
     private var hasChosen = false
+
+    /// Close ends the sheet's choices too.
+    func close() {
+        guard !hasChosen else { return }
+        hasChosen = true
+        onClose?()
+    }
 
     func chooseCore() {
         guard !hasChosen else { return }
