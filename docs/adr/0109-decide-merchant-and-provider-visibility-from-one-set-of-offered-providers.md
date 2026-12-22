@@ -84,9 +84,16 @@ still matches» and change what AC-11 allows for CTX and PiggyCards.
 1. A provider option matches only an active row.
 2. A gift card merchant with no active offered provider is absent from list and search.
 3. A provider subset narrows the list with «Pay with Dash» checked too.
-4. The list's discount label and the «Discount» sort use the active rows of the providers in the filter (the checked
-   ones, or all offered when none is checked), falling back to the merchant's own value when it has no such row.
-5. «Flexible» / «Fixed» read the card type of those same rows, with the same fallback.
+4. The list's discount label and the «Discount» sort use the shown entries of the providers in the filter (the
+   checked ones, or all offered when none is checked), falling back to the merchant's own value when it has none.
+5. «Flexible» / «Fixed» read the card type of those same entries, with the same fallback.
+
+The shown entry is one active row with savings and card type per merchant and provider: the row
+`CardsRelayEntryPicker` keeps for CardsRelay, the highest savings (then the first) for the others. SQL selects it
+once per query; the same «active with savings and type» condition decides matching and visibility.
+
+Measured on the testnet v5 database (median of 10, simulator): the «Discount» sort stays within 110% of #1731;
+a page under «Flexible» or «Fixed» takes about 62 ms against 39 ms.
 
 Cost: a merchant whose only entry is disabled cannot be opened, so its «Temporarily unavailable» row is seen only
 on merchants that also have an active provider. It returns with the next explore database that enables the entry.

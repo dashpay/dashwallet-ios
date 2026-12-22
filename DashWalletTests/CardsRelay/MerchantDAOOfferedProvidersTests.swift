@@ -3,8 +3,10 @@
 //  DashWalletTests
 //
 //  AC-01, AC-05, AC-10, AC-11: `MerchantDAO` takes one `OfferedGiftCardProviders` snapshot per public call,
-//  hides a gift card merchant whose provider rows all name a known provider that is not offered, attaches only
+//  hides a gift card merchant with provider rows of known providers and no active offered one, attaches only
 //  the rows of offered providers (in row-id order, with the enabled mark), and keeps one CardsRelay entry.
+//  MO-1183: a provider option matches only an active entry, also beside «Pay with Dash»; the card type filter,
+//  the discount sort and the list label read the shown entries of the providers in the filter.
 //
 //  Builds without `PIGGYCARDS_ENABLED` (the `dashwallet` target) must keep develop's hiding of PiggyCards-only
 //  merchants. The test target cannot compile that path (it imports the `dashpay` host app, which defines the
@@ -252,6 +254,25 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(all.map { $0.merchantId }, ["a", "b"])
         XCTAssertEqual(all.map { MerchantItemCell.listSavingsText(for: $0) },
                        [900, 500].map { MerchantItemCell.listSavingsText(basisPoints: $0) })
+    }
+
+    func testCardTypeAndDiscountSortReadTheShownEntryOfSeveral() throws {
+        // CardsRelay is shown by its `min-max` entry with the lowest savings, CTX by its best one.
+        try addMerchant("cr")
+        try add("cr", "CardsRelay", savings: 900, denominations: "fixed")
+        try add("cr", "CardsRelay", savings: 800, denominations: "min-max")
+        try add("cr", "CardsRelay", savings: 200, denominations: "min-max")
+        try addMerchant("other")
+        try add("other", "CardsRelay", savings: 500)
+        try addMerchant("ctx")
+        try add("ctx", "CTX", savings: 100, denominations: "min-max")
+        try add("ctx", "CTX", savings: 300, denominations: "fixed")
+
+        XCTAssertEqual(try listed([.cardsRelay], sortBy: .discount).map { $0.merchantId }, ["other", "cr"])
+        XCTAssertEqual(try listed([.cardsRelay], type: .fixed).map { $0.merchantId }, ["other"])
+        XCTAssertEqual(try listed([.cardsRelay], type: .flexible).map { $0.merchantId }, ["cr"])
+        XCTAssertEqual(try listed([.ctx], type: .fixed).map { $0.merchantId }, ["ctx"])
+        XCTAssertEqual(try listed([.ctx], type: .flexible).map { $0.merchantId }, [])
     }
 
     func testSearchFindsACardsRelayOnlyMerchantByNameOnTestnetOnly() throws {

@@ -138,12 +138,11 @@ class MerchantDAO: PointOfUseDAO {
             // Closest locations first; merchants without coordinates (online) go last.
             let distanceOrdering = Expression<Bool>(literal: "minDistanceSq IS NULL, minDistanceSq ASC")
             let nameOrdering = name.collate(.nocase).asc
-            // The best discount among the active entries of the providers in the filter; a merchant with none of
+            // The best discount among the shown entries of the providers in the filter; a merchant with none of
             // those (a Dash merchant, no provider row) keeps its merchant-level one. The inner MAX belongs to the
             // subquery, so the outer query still has its single MIN.
             let filterProviders = Self.providersInFilter(paymentMethods, offered: offered)
-            let filterList = Self.sqlList(filterProviders.flatMap { $0.exploreIds })
-            let discountOrdering = Expression<Int?>(literal: "COALESCE((SELECT MAX(g.savingsPercentage) FROM gift_card_providers g WHERE g.merchantId = merchant.merchantId AND g.active = 1 AND lower(g.provider) IN (\(filterList))), merchant.savingsPercentage)").desc
+            let discountOrdering = Expression<Int?>(literal: "COALESCE((SELECT MAX(shown.savingsPercentage) FROM gift_card_providers shown WHERE shown.merchantId = merchant.merchantId AND shown.rowid IN (\(Self.shownEntryRowIds(of: filterProviders)))), merchant.savingsPercentage)").desc
 
             if let sortBy {
                 switch sortBy {
@@ -205,11 +204,38 @@ class MerchantDAO: PointOfUseDAO {
         return checked.isEmpty ? offered.providers : checked
     }
 
-    /// Dash merchants, and gift card merchants with an active entry of `providerList` of this card type. A merchant
+    /// A provider row an entry can be shown from: enabled, with the savings and card type the enrichment needs.
+    private static let usableEntry = "active = 1 AND savingsPercentage IS NOT NULL AND denominationsType IS NOT NULL"
+
+    /// The row ids of the entries the merchants are shown with: one usable row per merchant and provider of
+    /// `providers`, the one `CardsRelayEntryPicker` keeps for CardsRelay and `Merchant.entry(for:)` returns for
+    /// the others. The bare `rowid` beside `MIN` is the one of the row with the smallest key. No window function:
+    /// it made the discount sort and the card type filter half as slow again.
+    private static func shownEntryRowIds(of providers: Set<GiftCardProvider>) -> String {
+        providers.map { provider -> String in
+            let bestSavings = "-savingsPercentage * 1000000"
+            let key: String
+            switch provider {
+            case .cardsRelay:
+                key = "(denominationsType != 'min-max') * 100000000000 + savingsPercentage * 1000000"
+            case .ctx:
+                key = bestSavings
+            #if PIGGYCARDS_ENABLED
+            case .piggyCards:
+                key = bestSavings
+            #endif
+            }
+            return "SELECT id FROM (SELECT rowid AS id, MIN(\(key) + rowid) FROM gift_card_providers WHERE lower(provider) IN (\(sqlList(provider.exploreIds))) AND \(usableEntry) GROUP BY merchantId)"
+        }
+        .sorted()
+        .joined(separator: " UNION ALL ")
+    }
+
+    /// Dash merchants, and gift card merchants with a shown entry of `providers` of this card type. A merchant
     /// with no such entry at all (no provider row, unknown provider text) is read by its merchant-level type.
-    private static func denominationFilter(_ type: String, providerList: String) -> Expression<Bool> {
-        let entries = "SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(providerList)) AND active = 1"
-        return Expression<Bool>(literal: "(paymentMethod = 'dash' OR merchantId IN (\(entries) AND lower(denominationsType) = '\(type)') OR (merchantId NOT IN (\(entries)) AND denominationsType = '\(type)'))")
+    private static func denominationFilter(_ type: String, providers: Set<GiftCardProvider>) -> Expression<Bool> {
+        let shown = "SELECT merchantId FROM gift_card_providers WHERE rowid IN (\(shownEntryRowIds(of: providers)))"
+        return Expression<Bool>(literal: "(paymentMethod = 'dash' OR merchantId IN (\(shown) AND denominationsType = '\(type)') OR (merchantId NOT IN (\(shown)) AND denominationsType = '\(type)'))")
     }
 
     /// Builds the shared WHERE clause for merchant queries: name search, merchant types,
@@ -260,7 +286,7 @@ class MerchantDAO: PointOfUseDAO {
             let isSubset = checkedOptions.count < providerOptions.count
             if isSubset && !checkedOptions.isEmpty {
                 let providerList = Self.sqlList(checkedOptions.compactMap { $0.giftCardProvider }.flatMap { $0.exploreIds })
-                var providerFilter = Expression<Bool>(literal: "merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(providerList)) AND active = 1)")
+                var providerFilter = Expression<Bool>(literal: "merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(providerList)) AND \(Self.usableEntry))")
                 if methods.contains(PointOfUseListFilters.SpendingOptions.dash) {
                     providerFilter = paymentMethodColumn == "dash" || providerFilter
                 }
@@ -278,16 +304,16 @@ class MerchantDAO: PointOfUseDAO {
         // stays. The ids are app constants, quoted as literals.
         let offeredList = Self.sqlList(offered.offeredExploreIds)
         let knownList = Self.sqlList(offered.offeredExploreIds.union(offered.notOfferedExploreIds))
-        queryFilter = queryFilter && Expression<Bool>(literal: "(merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(knownList))) OR merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) NOT IN (\(knownList)) OR (lower(provider) IN (\(offeredList)) AND active = 1)))")
+        queryFilter = queryFilter && Expression<Bool>(literal: "(merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(knownList))) OR merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) NOT IN (\(knownList)) OR (lower(provider) IN (\(offeredList)) AND \(Self.usableEntry))))")
 
         // Add denomination type filter (only applies to gift card merchants)
         if let denominationType = denominationType {
-            let filterList = Self.sqlList(Self.providersInFilter(paymentMethods, offered: offered).flatMap { $0.exploreIds })
+            let filterProviders = Self.providersInFilter(paymentMethods, offered: offered)
             switch denominationType {
             case .fixed:
-                queryFilter = queryFilter && Self.denominationFilter("fixed", providerList: filterList)
+                queryFilter = queryFilter && Self.denominationFilter("fixed", providers: filterProviders)
             case .flexible:
-                queryFilter = queryFilter && Self.denominationFilter("min-max", providerList: filterList)
+                queryFilter = queryFilter && Self.denominationFilter("min-max", providers: filterProviders)
             case .both:
                 // No additional filter needed - include all
                 break
