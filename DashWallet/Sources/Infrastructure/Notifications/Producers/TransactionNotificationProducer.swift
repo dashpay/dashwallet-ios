@@ -141,7 +141,7 @@ final class TransactionNotificationProducer {
     }
 
     private let pending = PendingAccounting()
-    private let deferredRows: (Set<Data>) -> [ObservedTransaction]
+    private let deferredRows: ([Data: Set<Data>]) -> TransactionObserver.DeferredLookup?
     private let dispatcher: NotificationDispatcher
     private let store: NotifiedEventStoring
     /// Recent rows, given a `firstSeen` floor (epoch seconds) and a row
@@ -170,7 +170,7 @@ final class TransactionNotificationProducer {
     init(dispatcher: NotificationDispatcher,
          store: NotifiedEventStoring,
          rowSource: @escaping (UInt64, Int) -> [ObservedTransaction] = TransactionNotificationProducer.defaultRowSource,
-         deferredRows: @escaping (Set<Data>) -> [ObservedTransaction] = TransactionObserver.fetchDeferred,
+         deferredRows: @escaping ([Data: Set<Data>]) -> TransactionObserver.DeferredLookup? = TransactionObserver.fetchDeferred,
          platformActivitySource: @escaping (Date, Int) -> [PlatformAddressActivityRecord] =
              TransactionNotificationProducer.defaultPlatformActivitySource,
          appState: AppStateProvider = UIApplicationStateProvider(),
@@ -291,13 +291,13 @@ final class TransactionNotificationProducer {
 
         // Keep the original cutoff until delivery is settled. Overlapping
         // scans can observe the same key; the dispatcher serializes dedup.
-        func processPending(_ row: ObservedTransaction, key: PendingKey, since floor: Date) async {
+        func processRow(_ row: ObservedTransaction, pendingKey: PendingKey? = nil, since floor: Date) async {
             let outcome = await process(row, cutoff: max(earliest, floor))
             outcomes[outcome, default: 0] += 1
             if outcome == .retryable {
                 coreCovered = false
-            } else {
-                await pending.finish(key)
+            } else if let pendingKey {
+                await pending.finish(pendingKey)
             }
         }
 
@@ -317,11 +317,11 @@ final class TransactionNotificationProducer {
                         continue
                     }
                     if let original = retries[key] {
-                        await processPending(row, key: key, since: min(cutoff, original))
+                        await processRow(row, pendingKey: key, since: min(cutoff, original))
                         continue
                     }
                 }
-                outcomes[await process(row, cutoff: cutoff), default: 0] += 1
+                await processRow(row, since: cutoff)
             }
             scanned += rows.count
             fetches += 1
@@ -333,11 +333,19 @@ final class TransactionNotificationProducer {
         }
 
         let missing = Set(retries.keys).subtracting(seen)
-        if !missing.isEmpty {
-            for row in deferredRows(Set(missing.map(\.txid))) {
-                guard let wallet = row.wrapped.snapshotWalletId else { continue }
-                let key = PendingKey(wallet: wallet, txid: row.txid)
-                guard missing.contains(key), let original = retries[key] else { continue }
+        var byWallet: [Data: Set<Data>] = [:]
+        for key in missing { byWallet[key.wallet, default: []].insert(key.txid) }
+        if !missing.isEmpty, let lookup = deferredRows(byWallet) {
+            for key in missing where key.wallet == lookup.walletId {
+                guard let original = retries[key] else { continue }
+                if lookup.undecodable.contains(key.txid) {
+                    coreCovered = false
+                    continue
+                }
+                guard let row = lookup.rows[key.txid] else {
+                    await pending.finish(key)
+                    continue
+                }
                 guard let stamp = Self.freshnessStamp(for: row), stamp >= earliest else {
                     await pending.finish(key)
                     continue
@@ -346,9 +354,11 @@ final class TransactionNotificationProducer {
                     coreCovered = false
                     continue
                 }
-                await processPending(row, key: key, since: original)
+                await processRow(row, pendingKey: key, since: original)
                 scanned += 1
             }
+        } else if !missing.isEmpty {
+            coreCovered = false
         }
 
         if scanned > 0 {

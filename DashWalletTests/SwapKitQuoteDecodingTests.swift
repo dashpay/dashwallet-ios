@@ -1519,7 +1519,7 @@ final class BuySwapOrderTests: XCTestCase {
         XCTAssertTrue(pending().isEmpty)
     }
 
-    func testStrictPayoutWaitsForEarlierReceiptBeforeNamingALookAlike() {
+    func testPayoutWaitsForEarlierReceiptBeforeNamingALookAlike() {
         let wallet = Data(repeating: 1, count: 32)
         let order = buyOrder(status: .pending, expected: "1")
         func receipt(_ byte: UInt8, age: UInt64) -> PersistentTransaction {
@@ -1535,19 +1535,40 @@ final class BuySwapOrderTests: XCTestCase {
             row.walletAccounting = [PersistentTransactionAccounting(
                 walletId: wallet, txid: row.txid, netAmount: 100_000_000, direction: 0, fee: nil, transaction: row)]
         }
-        let first = receipt(1, age: 120)
+        let first = receipt(1, age: 9_000)
         let later = receipt(2, age: 60)
-        func match() -> PayoutResolution<Transaction> {
+        func match(_ orders: [SwapOrder]) -> PayoutResolution<Transaction> {
             let pool = [later, first].map { Transaction(persistentTransaction: $0, walletId: wallet) }
-            return SwapBuyTransactionMatcher.walletResolution(among: [order], in: pool, strict: true)
+            return SwapBuyTransactionMatcher.walletResolution(among: orders, in: pool)
         }
         resolve(later)
-        let held = match()
+        let held = match([order])
         XCTAssertTrue(held.contested.contains(order.id))
         XCTAssertNil(held.assigned[order.id])
         XCTAssertFalse(held.unshared.contains(order.id))
+
+        // Only A can claim the first row, even with the two-hour slack.
+        // B can claim the later one and cannot be expired as unpaid.
+        let a = buyOrder(id: "A", status: .completed, expected: "1",
+                         finalisedSecondsAgo: 30, createdSecondsAgo: 10_000)
+        let b = buyOrder(id: "B", status: .pending, expected: "1", createdSecondsAgo: 300)
+        for orders in [[a, b], [b, a]] {
+            let ambiguous = match(orders)
+            XCTAssertTrue(ambiguous.assigned.isEmpty)
+            XCTAssertEqual(ambiguous.contested, [a.id, b.id])
+            XCTAssertNil(ambiguous.datedInTime[a.id])
+            XCTAssertTrue(ambiguous.unassigned.contains { $0.txHashData == later.txid })
+        }
         resolve(first)
-        XCTAssertEqual(match().assigned[order.id]?.txHashData, first.txid)
+        XCTAssertEqual(match([order]).assigned[order.id]?.txHashData, first.txid)
+
+        // If the earlier row was a send, the completed order gets the
+        // only receipt and the active order is no longer contested.
+        first.walletAccounting = [PersistentTransactionAccounting(
+            walletId: wallet, txid: first.txid, netAmount: -100_000_000, direction: 1, fee: 0, transaction: first)]
+        let settled = match([a, b])
+        XCTAssertEqual(settled.assigned[a.id]?.txHashData, later.txid)
+        XCTAssertFalse(settled.contested.contains(b.id))
     }
 
     func testTheStoresTimeIsTheRowsCreationTime() {

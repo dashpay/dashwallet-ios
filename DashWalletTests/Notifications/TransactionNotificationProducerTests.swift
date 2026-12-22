@@ -119,6 +119,63 @@ final class TransactionNotificationProducerTests: XCTestCase {
 
     // MARK: Posting and classification
 
+    func testAttendedReceiptWaitsForFirstObservedPaymentAtTheAddress() {
+        let wallet = Data(repeating: 1, count: 32)
+        func candidate(_ byte: UInt8, direction: UInt32?) -> ObservedTransaction {
+            let txid = Data(repeating: byte, count: 32)
+            let row = PersistentTransaction(txid: txid, transactionData: Data())
+            let output = PersistentTxo(transaction: row, vout: 0, amount: 100, address: "receive")
+            output.walletId = wallet
+            row.outputs = [output]
+            if let direction {
+                row.walletAccounting = [PersistentTransactionAccounting(
+                    walletId: wallet, txid: txid, netAmount: direction == 0 ? 100 : -100,
+                    direction: direction, fee: nil, transaction: row)]
+            }
+            return ObservedTransaction(txid: txid, txidHexDisplay: row.txidHex,
+                                       outputs: [.init(address: "receive", amount: 100)],
+                                       timestamp: Self.referenceNow, blockHeight: 0, minedAt: nil,
+                                       ownOutputAddresses: ["receive"], context: 0,
+                                       wrapped: Transaction(persistentTransaction: row, walletId: wallet))
+        }
+        let pending = candidate(1, direction: nil)
+        let later = candidate(2, direction: 0)
+        var session = ReceivedAtAddressTransactionFilter.Session(filter: .init(address: "receive"))
+        XCTAssertTrue(session.matches(newestFirst: [pending]).isEmpty)
+        XCTAssertTrue(session.matches(newestFirst: [later, pending]).isEmpty)
+        var outgoing = session
+        let first = candidate(1, direction: 0)
+        XCTAssertEqual(session.matches(newestFirst: [later, first]).first?.txid, first.txid)
+        XCTAssertEqual(outgoing.matches(newestFirst: [later, candidate(1, direction: 1)]).first?.txid, later.txid)
+    }
+
+    func testConfirmedAbsenceEndsDeferredLookupForThisWallet() async {
+        let wallet = Data(repeating: 3, count: 32)
+        let id = Data(repeating: 4, count: 32)
+        let row = PersistentTransaction(txid: id, transactionData: Data())
+        let pending = ObservedTransaction(txid: id, txidHexDisplay: row.txidHex, outputs: [],
+                                          timestamp: Self.referenceNow, blockHeight: 0, minedAt: nil,
+                                          ownOutputAddresses: [], context: 0,
+                                          wrapped: Transaction(persistentTransaction: row, walletId: wallet))
+        var recent = [pending]
+        var reads = 0
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { _, _ in recent },
+            deferredRows: { _ in
+                reads += 1
+                return .init(walletId: wallet)
+            },
+            platformActivitySource: { _, _ in [] }, appState: appState, now: { Self.referenceNow })
+        let initial = await subject.scanAndNotify()
+        XCTAssertFalse(initial)
+        recent = []
+        let covered = await subject.scanAndNotify()
+        XCTAssertTrue(covered)
+        await subject.scanAndNotify()
+        XCTAssertEqual(reads, 1)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+    }
+
     func testDeferredReceiptRetriesOnlyForOriginalWalletAfterFreshnessWindow() async {
         let start = Self.referenceNow
         var clock = start
@@ -133,11 +190,16 @@ final class TransactionNotificationProducerTests: XCTestCase {
                                 wrapped: Transaction(persistentTransaction: row, walletId: id))
         }
         var current = observed(wallet)
-        var retry: [ObservedTransaction] = []
+        var retry: TransactionObserver.DeferredLookup? = nil
+        var lookups = 0
         let subject = TransactionNotificationProducer(
             dispatcher: dispatcher, store: store,
             rowSource: { floor, _ in floor <= row.firstSeen ? [current] : [] },
-            deferredRows: { ids in ids.contains(row.txid) ? retry : [] },
+            deferredRows: { byWallet in
+                lookups += 1
+                XCTAssertEqual(byWallet[wallet], Set([row.txid]))
+                return retry
+            },
             platformActivitySource: { _, _ in [] }, appState: appState,
             watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
         let covered = await subject.scanAndNotify(since: start)
@@ -155,11 +217,17 @@ final class TransactionNotificationProducerTests: XCTestCase {
             output.walletId = id
             return output
         }
-        retry = [observed(other)]
-        await subject.scanAndNotify()
+        let unavailable = await subject.scanAndNotify()
+        XCTAssertFalse(unavailable)
+        retry = .init(walletId: wallet, undecodable: [row.txid])
+        let undecodable = await subject.scanAndNotify()
+        XCTAssertFalse(undecodable)
+        retry = .init(walletId: other, rows: [row.txid: observed(other)])
+        let foreign = await subject.scanAndNotify()
+        XCTAssertTrue(foreign)
         XCTAssertTrue(client.addedRequests.isEmpty)
         current = observed(wallet)
-        retry = [current]
+        retry = .init(walletId: wallet, rows: [row.txid: current])
 
         // A wide catch-up sees the resolved row directly. A failed
         // submission must not advance its boundary or forget the key.
@@ -179,7 +247,9 @@ final class TransactionNotificationProducerTests: XCTestCase {
         client.authorizationStatusValue = .authorized
         let delivered = await subject.scanAndNotify()
         XCTAssertTrue(delivered)
+        let finished = lookups
         await subject.scanAndNotify()
+        XCTAssertEqual(lookups, finished)
         XCTAssertEqual(client.addedRequests.map(\.identifier), [expectedId(txidByte: 7)])
     }
 
@@ -324,6 +394,20 @@ final class TransactionNotificationProducerTests: XCTestCase {
     }
 
     // MARK: Catch-up window
+
+    func testCatchUpRetriesOrdinaryReceiptAfterSubmissionFailure() async {
+        let boundary = Self.referenceNow.addingTimeInterval(-3600)
+        rows = [makeRow(txidByte: 0x31, age: 1800, minedAge: 1800)]
+        client.addError = NSError(domain: "test.add", code: 1)
+        let failed = await producer.scanAndNotify(since: boundary)
+        XCTAssertFalse(failed)
+        client.addError = nil
+        let delivered = await producer.scanAndNotify(since: boundary)
+        let duplicate = await producer.scanAndNotify(since: boundary)
+        XCTAssertTrue(delivered)
+        XCTAssertTrue(duplicate)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), [expectedId(txidByte: 0x31)])
+    }
 
     func testCatchUpWithoutABoundaryKeepsTheFreshnessWindow() async {
         rows = [makeRow(txidByte: 0x10, age: 11 * 60, minedAge: 11 * 60),

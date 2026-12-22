@@ -82,6 +82,36 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
             address: address)
     }
 
+    /// One attended session, including rescans after accounting arrives.
+    /// Keep only identities in the current window. A later receipt cannot
+    /// take the first one's slot until the SDK rules it out as a payment.
+    struct Session {
+        let filter: ReceivedAtAddressTransactionFilter
+        private var order: [Data] = []
+
+        init(filter: ReceivedAtAddressTransactionFilter) {
+            self.filter = filter
+        }
+
+        mutating func matches(newestFirst rows: [ObservedTransaction]) -> [ObservedTransaction] {
+            var candidates: [Data: ObservedTransaction] = [:]
+            var known = Set(order)
+            for tx in rows.reversed() where tx.ownOutputAddresses.contains(filter.address) {
+                guard filter.matches(tx) || (tx.wrapped.isAwaitingAccounting &&
+                    tx.outputs.contains { $0.address == filter.address && $0.amount > 0 }) else { continue }
+                candidates[tx.txid] = tx
+                if known.insert(tx.txid).inserted { order.append(tx.txid) }
+            }
+            order.removeAll { candidates[$0] == nil }
+            var matches: [ObservedTransaction] = []
+            for id in order {
+                guard let tx = candidates[id], filter.matches(tx) else { break }
+                matches.append(tx)
+            }
+            return matches
+        }
+    }
+
     static func matches(
         direction: TransactionDirection,
         ownOutputAddresses: [String],

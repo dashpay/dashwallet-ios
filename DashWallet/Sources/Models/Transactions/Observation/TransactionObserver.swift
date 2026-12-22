@@ -147,17 +147,30 @@ public final class TransactionObserver {
             firstSeenAtOrAfter: firstSeenAtOrAfter)
     }
 
-    /// Revisit only previously fresh payments, even after they leave the
-    /// ordinary scan window. Recheck membership against the current wallet.
-    static func fetchDeferred(_ txids: Set<Data>) -> [ObservedTransaction] {
-        guard !txids.isEmpty, let host = resolveHostHandles() else { return [] }
+    struct DeferredLookup {
+        let walletId: Data
+        var rows: [Data: ObservedTransaction] = [:]
+        var undecodable: Set<Data> = []
+    }
+
+    /// Only absence from a successful read of the original wallet is final.
+    /// A failed host/store read returns nil. A bad row does not hide its peers.
+    static func fetchDeferred(_ byWallet: [Data: Set<Data>]) -> DeferredLookup? {
+        guard let host = resolveHostHandles() else { return nil }
+        var result = DeferredLookup(walletId: host.walletId)
+        guard let txids = byWallet[host.walletId], !txids.isEmpty else { return result }
         let context = ModelContext(host.container)
         let descriptor = FetchDescriptor<PersistentTransaction>(
             predicate: #Predicate { txids.contains($0.txid) })
-        return ((try? context.fetch(descriptor)) ?? []).compactMap { row in
-            guard SwiftDashSDKWalletSource.isWalletMember(row, walletId: host.walletId) else { return nil }
-            return ObservedTransaction(row: row, walletId: host.walletId, network: host.network)
+        guard let rows = try? context.fetch(descriptor) else { return nil }
+        for row in rows where SwiftDashSDKWalletSource.isWalletMember(row, walletId: host.walletId) {
+            if let tx = ObservedTransaction(row: row, walletId: host.walletId, network: host.network) {
+                result.rows[row.txid] = tx
+            } else {
+                result.undecodable.insert(row.txid)
+            }
         }
+        return result
     }
 
     /// Active-wallet transaction IDs without consensus decoding. Receive
@@ -331,8 +344,7 @@ public final class TransactionObserver {
 
         return Deferred {
             var seen = Set<ObservationKey>()
-            return self.matchingTransactions(filters: filters, after: after)
-                .filter { !excludingTxids.contains($0.txid) }
+            return self.matchingTransactions(filters: filters, after: after, excludingTxids: excludingTxids)
                 .filter { seen.insert(ObservationKey(txid: $0.txid, context: $0.context)).inserted }
         }
         .eraseToAnyPublisher()
@@ -340,17 +352,24 @@ public final class TransactionObserver {
 
     private func matchingTransactions(
         filters: [TransactionFilter],
-        after: Date
+        after: Date,
+        excludingTxids: Set<Data>
     ) -> AnyPublisher<ObservedTransaction, Never> {
         let floor = Self.matchFloor(after: after)
+        var session: ReceivedAtAddressTransactionFilter.Session?
+        if filters.count == 1, let filter = filters.first as? ReceivedAtAddressTransactionFilter {
+            session = .init(filter: filter)
+        }
         return NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
-            .map { _ in () }
-            .prepend(()) // immediate initial scan
+            .map { _ in floor }
+            .prepend(floor) // immediate initial scan
             .receive(on: RunLoop.main)
-            .flatMap { _ in
-                Self.fetchObserved(fetchLimit: Self.rescanFetchLimit, firstSeenAtOrAfter: floor)
-                    .filter { tx in filters.contains { $0.matches(tx) } }
-                    .publisher
+            .flatMap { floor -> Publishers.Sequence<[ObservedTransaction], Never> in
+                let rows = Self.fetchObserved(fetchLimit: Self.rescanFetchLimit, firstSeenAtOrAfter: floor)
+                    .filter { !excludingTxids.contains($0.txid) }
+                let matches = session?.matches(newestFirst: rows)
+                    ?? rows.filter { tx in filters.contains { $0.matches(tx) } }
+                return matches.publisher
             }
             .eraseToAnyPublisher()
     }

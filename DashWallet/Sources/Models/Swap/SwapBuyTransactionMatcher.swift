@@ -34,8 +34,8 @@ extension Transaction: SwapPayoutCandidate {}
 struct PayoutResolution<T> {
     /// Order id → the transaction that pays it out.
     var assigned: [String: T] = [:]
-    /// Unassigned orders competing for a transaction, plus (on strict reads)
-    /// those whose possible payout still lacks wallet accounting.
+    /// Unassigned orders competing for a transaction, including orders
+    /// whose possible payout still lacks wallet accounting.
     var contested: Set<String> = []
     /// The completed ones of `contested` for which the wallet holds at least as many
     /// transactions they fit as there are completed orders fitting those: each can have
@@ -180,24 +180,16 @@ enum SwapBuyTransactionMatcher {
                   ? SwiftDashSDKWalletSource.fetchRecentOrFail(firstSeenSince: cutoff)
                   : SwiftDashSDKWalletSource.fetchRecent(firstSeenSince: cutoff),
               snapshot.walletId.hexEncodedString() == walletId else { return nil }
-        return walletResolution(among: claimants, in: snapshot.transactions, strict: strict)
+        return walletResolution(among: claimants, in: snapshot.transactions)
     }
 
+    /// Strictness governs store read failures only. The history labeller
+    /// and tracker must agree on assignments for the same wallet snapshot.
     static func walletResolution(
-        among orders: [SwapOrder], in transactions: [Transaction], strict: Bool
+        among orders: [SwapOrder], in transactions: [Transaction]
     ) -> PayoutResolution<Transaction> {
-        var result = payoutResolution(among: orders, in: transactions)
-        guard strict else { return result }
-        // Keep ranked candidates reserved, but don't persist a look-alike
-        // or conclude absence while a possible payout is still unclassified.
-        for id in pendingPayouts(among: orders, in: transactions) {
-            result.assigned[id] = nil
-            result.contested.insert(id)
-            result.unshared.remove(id)
-            result.takenByName.remove(id)
-            result.datedInTime[id] = nil
-        }
-        return result
+        payoutResolution(among: orders, in: transactions,
+                         pending: pendingPayouts(among: orders, in: transactions))
     }
 
     static func pendingPayouts(among orders: [SwapOrder], in transactions: [Transaction]) -> Set<String> {
@@ -274,7 +266,8 @@ enum SwapBuyTransactionMatcher {
     /// `orders`.
     static func payoutResolution<T: SwapPayoutCandidate>(
         among orders: [SwapOrder],
-        in transactions: [T]
+        in transactions: [T],
+        pending: Set<String> = []
     ) -> PayoutResolution<T> {
         guard !transactions.isEmpty else { return PayoutResolution() }
         let claimants = orders
@@ -285,7 +278,7 @@ enum SwapBuyTransactionMatcher {
         var free: [String: T] = [:]
         for tx in transactions { free[tx.txHashHexString.lowercased()] = tx }
         var assigned: [String: T] = [:]
-        var contested = Set<String>()
+        var contested = pending
         /// Transactions held back from every order because it is not settled whose they are.
         var withheld: [T] = []
         func withhold(_ txIds: some Sequence<String>) {
@@ -332,7 +325,8 @@ enum SwapBuyTransactionMatcher {
         // The orders whose hash is established as their payout come first: an older
         // record can carry the same hash without it being its own.
         for claimant in claimants.filter(\.namesItsPayout) + claimants.filter({ !$0.namesItsPayout }) {
-            guard let recorded = claimant.outboundTxHash?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            guard !pending.contains(claimant.id),
+                  let recorded = claimant.outboundTxHash?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
                   let tx = free[recorded],
                   claimant.namesItsPayout
                       ? isNamedPayout(tx, for: claimant)
@@ -350,9 +344,10 @@ enum SwapBuyTransactionMatcher {
         // others left.
         let isOwed: (SwapOrder) -> Bool = { $0.status.isActive || (!$0.isLegacyRecord && $0.hasDepositOnRecord) }
         for var tier in [completed, open.filter(isOwed), open.filter { !isOwed($0) }] {
-            // An order that fits a held-back transaction is part of that open question: it
-            // takes nothing, and what else it fits is held back with it.
-            while let index = tier.firstIndex(where: { fits($0, anyOf: withheld) }) {
+            // Reserve ambiguous receipts before assigning the tier. Every
+            // other order that fits one inherits the uncertainty, including
+            // lower tiers that would otherwise treat it as an absent payout.
+            while let index = tier.firstIndex(where: { pending.contains($0.id) || fits($0, anyOf: withheld) }) {
                 let order = tier.remove(at: index)
                 contested.insert(order.id)
                 withhold(fitting(order))
@@ -405,7 +400,7 @@ enum SwapBuyTransactionMatcher {
         }
         var datedInTime: [String: [String]] = [:]
         let namedTxIds = Set(takenByName.values)
-        for order in claimants where !order.namesItsPayout && latestPayoutDate(for: order) != nil {
+        for order in claimants where !pending.contains(order.id) && !order.namesItsPayout && latestPayoutDate(for: order) != nil {
             let othersByName = takenByName[order.id].map { namedTxIds.subtracting([$0]) } ?? namedTxIds
             let txIds = earliestFirst(
                 matchingTransactions(for: order, in: transactions).filter { isDatedInTime($0, for: order) },
