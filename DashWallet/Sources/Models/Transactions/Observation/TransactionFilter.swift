@@ -16,6 +16,7 @@
 //
 
 import Foundation
+import SwiftDashSDK
 
 /// Source-neutral transaction view that transaction filters match on.
 ///
@@ -59,6 +60,8 @@ struct ObservedTransaction {
     /// FFI → TransactionDirection mapping (including the outgoing → moved
     /// fee-only promotion).
     let wrapped: Transaction
+    /// Captured with the store that supplied the row. Synthetic rows can omit it.
+    var network: SwiftDashSDK.Network?
 
     var direction: TransactionDirection { wrapped.direction }
 }
@@ -90,6 +93,7 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
         private var order: [Data] = []
         private var emitted: Set<Data> = []
         private var walletId: Data?
+        private var network: SwiftDashSDK.Network?
 
         init(filter: ReceivedAtAddressTransactionFilter) {
             self.filter = filter
@@ -103,7 +107,7 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
             var matches: [ObservedTransaction] = []
             var known = Set(order)
             for tx in rows.reversed() {
-                if let walletId, tx.wrapped.snapshotWalletId != walletId { continue }
+                if let walletId, tx.wrapped.snapshotWalletId != walletId || tx.network != network { continue }
                 // Only new receipts compete for the first slot. A newer
                 // pending row cannot delay an earlier receipt's confirmations.
                 if emitted.contains(tx.txid) {
@@ -113,6 +117,7 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
                 if !known.contains(tx.txid) {
                     guard isCandidate(tx) else { continue }
                     walletId = tx.wrapped.snapshotWalletId
+                    network = tx.network
                     known.insert(tx.txid)
                     order.append(tx.txid)
                 }
@@ -123,7 +128,8 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
             if !missing.isEmpty, let walletId {
                 // A failed read or a different active wallet cannot establish
                 // that the first payment disappeared. Retry on the next save.
-                if let lookup = deferredRows([walletId: missing]), lookup.walletId == walletId {
+                if let lookup = deferredRows([walletId: missing]),
+                   lookup.walletId == walletId, lookup.network == network {
                     for id in missing {
                         if let tx = lookup.rows[id] { candidates[id] = tx }
                     }

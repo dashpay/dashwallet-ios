@@ -51,7 +51,7 @@ struct PayoutResolution<T> {
     /// first, then nearest in amount. Includes promotions after backfill.
     var datedInTime: [String: [String]] = [:]
     /// Owned outputs seen in time but still awaiting wallet accounting.
-    /// These have lower priority in the order's bounded candidate list.
+    /// They use a separate reserve so neither group displaces the other.
     var pendingInTime: [String: [String]] = [:]
     /// Ids of the orders that were given the transaction their recorded hash names
     /// without that hash being established as their payout yet
@@ -218,7 +218,10 @@ enum SwapBuyTransactionMatcher {
                 let withinDeadline = date.timeIntervalSince1970 <= deadline
                 guard withinDeadline || remembered.contains(hash) else { continue }
                 pending.insert(order.id)
-                if withinDeadline { inTime[hash] = date }
+                // Include remembered arrivals even after a restore changes
+                // their dates. This also repairs a legacy writer's flattened
+                // list when the wallet can still identify provisional rows.
+                inTime[hash] = date
             }
             if !inTime.isEmpty {
                 arrivals[order.id] = inTime.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map { $0.key }

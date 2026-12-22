@@ -63,6 +63,7 @@ extension ObservedTransaction {
         let mined = UInt64(row.blockTimestamp)
         minedAt = mined == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(mined))
         wrapped = Transaction(persistentTransaction: row, walletId: walletId)
+        self.network = network
     }
 }
 
@@ -149,6 +150,7 @@ public final class TransactionObserver {
 
     struct DeferredLookup {
         let walletId: Data
+        var network: Network?
         var rows: [Data: ObservedTransaction] = [:]
         var undecodable: Set<Data> = []
     }
@@ -157,7 +159,7 @@ public final class TransactionObserver {
     /// A failed host/store read returns nil. A bad row does not hide its peers.
     static func fetchDeferred(_ byWallet: [Data: Set<Data>]) -> DeferredLookup? {
         guard let host = resolveHostHandles() else { return nil }
-        var result = DeferredLookup(walletId: host.walletId)
+        var result = DeferredLookup(walletId: host.walletId, network: host.network)
         guard let txids = byWallet[host.walletId], !txids.isEmpty else { return result }
         let context = ModelContext(host.container)
         let descriptor = FetchDescriptor<PersistentTransaction>(
@@ -385,6 +387,9 @@ public final class TransactionObserver {
                 logger.error("🅾 OBSERVER :: unsupported network — empty scan")
                 return nil
             }
+            // The selected network can change before the old container is
+            // detached. Never label a read from that store as the new network.
+            guard SwiftDashSDKHost.shared.runningNetwork == network else { return nil }
             return HostHandles(container: container, walletId: walletId, network: network)
         }
 

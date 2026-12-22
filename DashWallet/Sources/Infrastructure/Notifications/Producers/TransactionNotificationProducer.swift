@@ -18,6 +18,7 @@
 import Combine
 import CoreData
 import Foundation
+import SwiftDashSDK
 import UIKit
 import UserNotifications
 
@@ -120,6 +121,7 @@ final class TransactionNotificationProducer {
     /// remains bounded even if backfill takes longer than its ten-minute window.
     private struct PendingKey: Hashable {
         let wallet: Data
+        let network: SwiftDashSDK.Network?
         let txid: Data
     }
 
@@ -296,6 +298,11 @@ final class TransactionNotificationProducer {
             outcomes[outcome, default: 0] += 1
             if outcome == .retryable {
                 coreCovered = false
+                // A fully accounted receipt can fail on its first submission
+                // too. Retain the original cutoff beyond the next scan window.
+                if let pendingKey, let stamp = Self.freshnessStamp(for: row) {
+                    await pending.remember(pendingKey, stamp: stamp, cutoff: floor)
+                }
             } else if let pendingKey {
                 await pending.finish(pendingKey)
             }
@@ -306,7 +313,7 @@ final class TransactionNotificationProducer {
             let foreground = appState.isApplicationActive
             for row in rows {
                 if let wallet = row.wrapped.snapshotWalletId {
-                    let key = PendingKey(wallet: wallet, txid: row.txid)
+                    let key = PendingKey(wallet: wallet, network: row.network, txid: row.txid)
                     seen.insert(key)
                     if row.wrapped.isAwaitingAccounting {
                         if foreground { await rememberForegroundObservation(row, since: earliest) }
@@ -318,10 +325,8 @@ final class TransactionNotificationProducer {
                         }
                         continue
                     }
-                    if let original = retries[key] {
-                        await processRow(row, pendingKey: key, since: min(cutoff, original))
-                        continue
-                    }
+                    await processRow(row, pendingKey: key, since: min(cutoff, retries[key] ?? cutoff))
+                    continue
                 }
                 await processRow(row, since: cutoff)
             }
@@ -341,7 +346,7 @@ final class TransactionNotificationProducer {
             for key in missing {
                 // The catch-up boundary is shared. A lookup can settle only
                 // the active wallet's entries, even if its own page is empty.
-                guard key.wallet == lookup.walletId else {
+                guard key.wallet == lookup.walletId, key.network == lookup.network else {
                     coreCovered = false
                     continue
                 }

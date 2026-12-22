@@ -117,6 +117,9 @@ actor NotifiedEventStore: NotifiedEventStoring {
     /// every persistence signal cannot admit the same id again and repeat the
     /// banner for as long as the database keeps failing.
     private var admittedWithoutRecord: Set<String> = []
+    /// The notification center rejected these submissions, but deleting
+    /// the provisional claims failed. They cannot count as delivered.
+    private var failedRollbacks: Set<String> = []
 
     init(connection: Connection, now: @escaping () -> Date = Date.init) {
         self.connection = connection
@@ -170,6 +173,9 @@ actor NotifiedEventStore: NotifiedEventStoring {
         // cannot go stale before the insert.
         var shouldPost = false
         try connection.transaction {
+            if failedRollbacks.contains(id) {
+                try connection.run(S.table.filter(S.colId == id).delete())
+            }
             let exists = try connection.scalar(S.table.filter(S.colId == id).count) > 0
             guard !exists else { return }
             // A foreground scan may have recorded the marker while the
@@ -189,6 +195,9 @@ actor NotifiedEventStore: NotifiedEventStoring {
                 S.colSeenAt <- seenAt))
             shouldPost = !suppressed
         }
+        // Only a committed claim clears the retry. A failed insert also
+        // rolls back the deletion of the previous claim.
+        failedRollbacks.remove(id)
         // A failing database earlier in this process may have admitted
         // this id with no row behind it. The insert just made is that
         // missing record, not a new event — the banner already went out,
@@ -208,12 +217,15 @@ actor NotifiedEventStore: NotifiedEventStoring {
             // happened. `insert(or: .ignore)` leaves an id that was posted
             // earlier untouched; its seen state is the lifecycle's to manage.
             let stamp = epochSeconds(now())
+            // A failed submission is not a posted event. A subsequent
+            // foreground observation settles that claim as seen.
             try connection.run(S.table.insert(
-                or: .ignore,
+                or: failedRollbacks.contains(id) ? .replace : .ignore,
                 S.colId <- id,
                 S.colTopic <- topic.rawValue,
                 S.colCreatedAt <- stamp,
                 S.colSeenAt <- stamp))
+            failedRollbacks.remove(id)
         } catch {
             logger.error("NotifiedEventStore: consume failed: \(error)")
         }
@@ -221,6 +233,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
 
     func contains(id: String) async throws -> Bool {
         typealias S = NotifiedEventSchema
+        if failedRollbacks.contains(id) { return false }
         return try connection.scalar(S.table.filter(S.colId == id).count) > 0
     }
 
@@ -233,7 +246,9 @@ actor NotifiedEventStore: NotifiedEventStoring {
         admittedWithoutRecord.remove(id)
         do {
             try connection.run(S.table.filter(S.colId == id).delete())
+            failedRollbacks.remove(id)
         } catch {
+            failedRollbacks.insert(id)
             logger.error("NotifiedEventStore: unmark(\(id, privacy: .public)) failed: \(error)")
         }
     }
@@ -241,7 +256,9 @@ actor NotifiedEventStore: NotifiedEventStoring {
     func unseenCount() async -> Int {
         typealias S = NotifiedEventSchema
         do {
-            return try connection.scalar(S.table.filter(S.colSeenAt == nil).count)
+            let unseen = S.table.filter(S.colSeenAt == nil)
+            guard !failedRollbacks.isEmpty else { return try connection.scalar(unseen.count) }
+            return try connection.scalar(unseen.filter(!Array(failedRollbacks).contains(S.colId)).count)
         } catch {
             logger.error("NotifiedEventStore: unseenCount failed: \(error)")
             return 0

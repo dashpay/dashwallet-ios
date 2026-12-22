@@ -204,6 +204,24 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(released.first?.txid, later.txid)
     }
 
+    func testAttendedReceiptIgnoresAnotherNetworkWithTheSameWallet() {
+        let wallet = Data(repeating: 1, count: 32)
+        var first = candidate(1, direction: nil)
+        first.network = .mainnet
+        var later = candidate(2, direction: 0)
+        later.network = .mainnet
+        var session = ReceivedAtAddressTransactionFilter.Session(filter: .init(address: "receive"))
+        XCTAssertTrue(session.matches(newestFirst: [first]).isEmpty)
+        let foreign = session.matches(newestFirst: [later]) { _ in
+            .init(walletId: wallet, network: .testnet)
+        }
+        XCTAssertTrue(foreign.isEmpty)
+        let same = session.matches(newestFirst: [later]) { _ in
+            .init(walletId: wallet, network: .mainnet)
+        }
+        XCTAssertEqual(same.map(\.txid), [later.txid])
+    }
+
     func testForegroundPendingReceiptStaysSilentAfterBackfillAndRelaunch() async {
         appState.isApplicationActive = true
         rows = [candidate(3, direction: nil)]
@@ -304,6 +322,43 @@ final class TransactionNotificationProducerTests: XCTestCase {
         await subject.scanAndNotify()
         XCTAssertEqual(reads, 1)
         XCTAssertTrue(client.addedRequests.isEmpty)
+    }
+
+    func testAccountedReceiptRetriesAfterFailedClaimAndNetworkSwitch() async {
+        var clock = Self.referenceNow
+        let wallet = Data(repeating: 1, count: 32)
+        var receipt = candidate(8, direction: 0, wallet: wallet)
+        receipt.network = .mainnet
+        var recent = [receipt]
+        var lookup = TransactionObserver.DeferredLookup(walletId: wallet, network: .testnet)
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { _, _ in recent },
+            deferredRows: { ids in
+                XCTAssertEqual(ids[wallet], Set([receipt.txid]))
+                return lookup
+            },
+            platformActivitySource: { _, _ in [] }, appState: appState,
+            watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
+
+        client.onAuthorizationStatus = { [weak self] in
+            self?.store.markerReadError = NSError(domain: "test.claim", code: 1)
+        }
+        let failed = await subject.scanAndNotify()
+        XCTAssertFalse(failed)
+        client.onAuthorizationStatus = nil
+        store.markerReadError = nil
+
+        // The same seed on Testnet has the same wallet id. Its empty
+        // transaction table says nothing about the Mainnet receipt.
+        recent = []
+        clock = clock.addingTimeInterval(TransactionNotificationProducer.freshnessWindow + 1)
+        let switched = await subject.scanAndNotify()
+        XCTAssertFalse(switched)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        lookup = .init(walletId: wallet, network: .mainnet, rows: [receipt.txid: receipt])
+        let delivered = await subject.scanAndNotify()
+        XCTAssertTrue(delivered)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), [expectedId(txidByte: 8)])
     }
 
     func testDeferredReceiptRetriesOnlyForOriginalWalletAfterFreshnessWindow() async {

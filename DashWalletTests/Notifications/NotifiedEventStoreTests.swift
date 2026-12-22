@@ -205,6 +205,36 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertTrue(marked)
     }
 
+    func testFailedRollbackDoesNotCountOrSuppressTheRetry() async throws {
+        let db = try Connection(.inMemory)
+        try AddNotifiedEventsTable().migrateDatabase(db)
+        let recovering = NotifiedEventStore(connection: db)
+        _ = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        _ = await recovering.markIfNew(id: "tx.posted", topic: .transactions)
+        try db.execute("""
+            CREATE TRIGGER reject_delete BEFORE DELETE ON notified_events
+            BEGIN SELECT RAISE(ABORT, 'delete failed'); END;
+            """)
+        await recovering.unmark(id: "tx.failed")
+        let count = await recovering.unseenCount()
+        XCTAssertEqual(count, 1)
+        let recorded = try await recovering.contains(id: "tx.failed")
+        XCTAssertFalse(recorded)
+        do {
+            _ = try await recovering.markIfNew(id: "tx.failed", topic: .transactions, suppressedBy: "marker")
+            XCTFail("An unsuccessful cleanup must leave the guarded claim retryable")
+        } catch {
+            // Retry once DELETE is available.
+        }
+        try db.execute("DROP TRIGGER reject_delete")
+        let retried = try await recovering.markIfNew(id: "tx.failed", topic: .transactions, suppressedBy: "marker")
+        let duplicate = await recovering.markIfNew(id: "tx.failed", topic: .transactions)
+        let finalCount = await recovering.unseenCount()
+        XCTAssertTrue(retried)
+        XCTAssertFalse(duplicate)
+        XCTAssertEqual(finalCount, 2)
+    }
+
     func testUnmarkOfAbsentIdIsNoOp() async {
         _ = await store.markIfNew(id: "tx.kept", topic: .transactions)
 

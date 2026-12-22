@@ -315,12 +315,15 @@ extension SwapOrder {
         isBuy && dashShapedOutHash != nil && (!isLegacyRecord || payoutNamedAt != nil)
     }
 
-    /// How many transactions `payoutCandidates` keeps.
+    /// Keep the original eight resolved matches and a separately bounded
+    /// reserve for arrivals first observed without wallet accounting.
     static let maximumPayoutCandidates = 8
+    static let maximumPendingPayoutCandidates = 8
 
     // Two spaces separate the resolved and pending groups. Older builds
     // split on spaces and ignore empty fields, so every id remains usable.
-    // A list rewritten by such a build has one group, all treated as resolved.
+    // A legacy rewrite flattens the groups. The next wallet observation
+    // can identify which of those hashes still await accounting.
     private static let candidateBoundary = "  "
 
     private var candidateGroups: (resolved: [String], pending: [String]) {
@@ -358,17 +361,22 @@ extension SwapOrder {
     func payoutCandidates(adding txIds: [String], pending: [String] = []) -> String? {
         guard !txIds.isEmpty || !pending.isEmpty else { return nil }
         let groups = candidateGroups
-        var kept = groups.resolved
+        let resolved = Set(txIds)
+        let provisional = Set(pending).subtracting(resolved)
+        let recovered = groups.pending.isEmpty ? groups.resolved.filter { provisional.contains($0) } : []
+        var kept = groups.resolved.filter { !recovered.contains($0) }
         // Promote existing arrivals before admitting newly seen matches.
         // A restored row may sort last because its timestamp changed.
-        let resolved = Set(txIds)
         for id in groups.pending.filter({ resolved.contains($0) }) + txIds {
             guard kept.count < Self.maximumPayoutCandidates else { break }
             if !kept.contains(id) { kept.append(id) }
         }
         var waiting: [String] = []
-        for id in groups.pending + pending {
-            guard kept.count + waiting.count < Self.maximumPayoutCandidates else { break }
+        // A full resolved group cannot erase an original arrival. If a
+        // backfilled id cannot move up, it stays eligible from the reserve.
+        // The matcher always checks direction and amount against the live row.
+        for id in groups.pending + recovered + pending {
+            guard waiting.count < Self.maximumPendingPayoutCandidates else { break }
             if !kept.contains(id) && !waiting.contains(id) { waiting.append(id) }
         }
         var encoded = kept.joined(separator: " ")
