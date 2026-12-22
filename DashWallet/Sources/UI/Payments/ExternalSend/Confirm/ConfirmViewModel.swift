@@ -85,6 +85,9 @@ final class ConfirmViewModel: ObservableObject {
     @Published private(set) var hasAddressCaution = false
     /// The payer acknowledged the caution on this Confirm; a new Confirm asks again (OD-31).
     @Published private(set) var isCautionAcknowledged = false
+    /// The shielded address the reviewed contact payment pays, encoded for the active network, while the caution is
+    /// shown: the address it asks the payer to check (AC-12); nil otherwise.
+    @Published private(set) var cautionAddress: String?
     /// After a contact payment's Max: «Stays on <source>» with what stays, «cannot be moved» for an unmovable rest
     /// that feature 1 judged on a sweep of the payment plan's input; a plain amount when feature 1 did not judge it,
     /// judged another input or found nothing staying while more credits are read (AC-06, SCR-07); nil when nothing
@@ -165,10 +168,13 @@ final class ConfirmViewModel: ObservableObject {
 
     /// The address, short, or whole once expanded (`toggleRecipient`); an Identity ID shows its username (or "Your
     /// identity"), a link its label and a payment request its merchant before it. A contact shows its title, and its
-    /// username on a line of its own, so neither breaks mid-word (SCR-07).
+    /// username on a line of its own, so neither breaks mid-word (SCR-07); with the changed-address caution, expanded,
+    /// also the address the payment pays, on a line of its own (`cautionAddress`).
     var toText: String {
         if case .dashPayContact(let target) = request.destination.type {
-            return SendAmountViewModel.contactTitle(of: target) + "\n" + target.shownUsername
+            let contact = SendAmountViewModel.contactTitle(of: target) + "\n" + target.shownUsername
+            guard isRecipientExpanded, let cautionAddress else { return contact }
+            return contact + "\n" + cautionAddress
         }
         return named(isRecipientExpanded
             ? SendAmountViewModel.fullAddress(of: request.destination)
@@ -214,10 +220,12 @@ final class ConfirmViewModel: ObservableObject {
         }
     }
 
-    /// What VoiceOver reads for the To row: the whole recipient, expanded or not; a contact's name, then its username.
+    /// What VoiceOver reads for the To row: the whole recipient, expanded or not; a contact's name, then its username,
+    /// then, with the changed-address caution, the address the payment pays.
     var toAccessibilityValue: String {
         if case .dashPayContact(let target) = request.destination.type {
-            return SendAmountViewModel.contactTitle(of: target) + ", " + target.shownUsername
+            let contact = SendAmountViewModel.contactTitle(of: target) + ", " + target.shownUsername
+            return cautionAddress.map { contact + ", " + $0 } ?? contact
         }
         return named(SendAmountViewModel.fullAddress(of: request.destination))
     }
@@ -403,7 +411,13 @@ final class ConfirmViewModel: ObservableObject {
             // A contact payment shows the plan's figures: what arrives (a Max's sweep rounded down) and the fee that
             // makes up the plan's debit rounded up (SCR-07).
             if request.isContactPayment { contactAmountDuffs = result.recipientAmount }
-            if case .changed = result.contactRecipientChange { hasAddressCaution = true }
+            if case .changed = result.contactRecipientChange {
+                hasAddressCaution = true
+                cautionAddress = result.contactPayment.flatMap { review in
+                    Bech32m.shieldedDisplayAddress(
+                        raw43: review.expectedRecipient.address, mainnet: WalletEnvironment.isMainnet)
+                }
+            }
             stays = result.contactStays
             staysRow = result.contactStays?.row(sourceName: fromText)
             warningItems = makeWarnings(reserveCheck: reserveCheck)

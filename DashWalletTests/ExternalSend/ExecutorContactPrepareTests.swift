@@ -621,6 +621,41 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(payments.reviews.first?.expectedRecipient, review.recipient)
     }
 
+    // MARK: - Confirm's To row with the changed-address caution (AC-12)
+
+    /// The caution asks the payer to check the new address: the expanded To row shows the address the payment pays,
+    /// encoded for the active network, on a line of its own, and VoiceOver reads it, expanded or not. Without the
+    /// caution the row stays the contact's name and username.
+    func testTheChangedAddressCautionShowsTheAddressThePaymentPays() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let address = try XCTUnwrap(Bech32m.shieldedDisplayAddress(
+            raw43: review.recipient.address, mainnet: WalletEnvironment.isMainnet))
+        let previous = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                            address: Data(repeating: 0xD5, count: 43))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: review.recipient, change: .changed(previous: previous), unresolved: false))
+        let changed = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await changed.start()
+        XCTAssertTrue(changed.hasAddressCaution)
+        XCTAssertEqual(changed.cautionAddress, address)
+        let target = try XCTUnwrap(ContactTarget(contact: contact))
+        let title = SendAmountViewModel.contactTitle(of: target)
+        XCTAssertEqual(changed.toText, title + "\n" + target.shownUsername, "collapsed: the contact only")
+        XCTAssertEqual(changed.toAccessibilityValue, title + ", " + target.shownUsername + ", " + address)
+        changed.toggleRecipient()
+        XCTAssertEqual(changed.toText, title + "\n" + target.shownUsername + "\n" + address)
+
+        reader.answer = .payable(review)
+        let unchanged = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await unchanged.start()
+        unchanged.toggleRecipient()
+        XCTAssertFalse(unchanged.hasAddressCaution)
+        XCTAssertNil(unchanged.cautionAddress)
+        XCTAssertFalse(unchanged.toText.contains(address))
+        XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
+    }
+
     // MARK: - The record History names the payment by
 
     func testASentPaymentRecordsWhomItPaidAtTheAddressItPaid() async throws {
