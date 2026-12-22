@@ -1834,9 +1834,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// The lock a failure's wallet class says holds the money (`PlatformPaymentDelivery.lockHeld`): a Core to
     /// Shielded asset lock, the only two-step route that reaches here. nil for any other class.
     static func heldLock(classedBy failure: Error) -> HeldAssetLock? {
-        guard let walletError = AssetLockInputLimit.innermost(failure) as? PlatformWalletError,
-              case .lockHeld(let outPoint)? = walletError.delivery
-        else { return nil }
+        guard case .lockHeld(let outPoint)? = SpendFailureProof.rustClass(of: failure)?.delivery else { return nil }
         return HeldAssetLock(
             fundingTypeRaw: ShieldedTransferCoordinator.shieldedAssetLockFundingType,
             txidWire: outPoint.txid, vout: outPoint.vout)

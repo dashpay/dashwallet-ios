@@ -860,18 +860,36 @@ final class ExternalSendExecutorTests: XCTestCase {
                 return XCTFail("\(classed.delivery as Any): \(SendOutcome(error: read))")
             }
         }
-        // Every reader sees through the wrapper: one SendOutcome reading, and a blocking refusal under it is an earlier
-        // payment (decision 5), as unwrapped.
+        // Readers of Rust's class see through the coordinator's read wrappers (`SpendFailureProof.rustClass`); readers
+        // of the case keep the wrapper (`innermost`): a blocking refusal under it is not rewritten (issue C2), a held
+        // lock under it is still the lock.
         guard case .inFlight = SendOutcome(error: Coordinator.CoordinatorError.drainPreviewUnreadable(
             PlatformWalletError.walletOperation("preview", payment: .maybeSent))) else {
             return XCTFail("a wrapped maybe-sent preview failure reads in progress")
         }
         XCTAssertTrue(isNotSent(SendOutcome(error: Coordinator.CoordinatorError.drainPreviewUnreadable(
             PlatformWalletError.coreInsufficientFunds("preview"))), "balanceChanged"))
-        guard case Coordinator.CoordinatorError.shieldedSweepWaiting(nil)? = Coordinator.blockedBeforeSpend(
+        XCTAssertNil(Coordinator.blockedBeforeSpend(
             Coordinator.CoordinatorError.drainPreviewUnreadable(PlatformWalletError.shieldedTipPending("p", payment: notSent)),
-            spendCalled: false, lockHeld: false) else {
-            return XCTFail("a blocking refusal under the preview wrapper is an earlier payment")
+            spendCalled: false, lockHeld: false))
+        let wrappers: [(Error) -> Coordinator.CoordinatorError] = [
+            Coordinator.CoordinatorError.drainPreviewUnreadable, Coordinator.CoordinatorError.platformShieldPreflightFailed,
+        ]
+        for wrapper in wrappers {
+            let lockHeldUnder = wrapper(PlatformWalletError.walletOperation(
+                "held", payment: PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)))
+            XCTAssertNotNil(LiveCoreTwoStepSend.heldLock(classedBy: lockHeldUnder), "\(lockHeldUnder)")
+            XCTAssertFalse(Coordinator.drainNotSentProvesNothingSent(
+                wrapper(PlatformWalletError.walletOperation("maybe", payment: .maybeSent))))
+            XCTAssertFalse(Coordinator.failureProvesNothingSent(lockHeldUnder, spendCalled: false, lockHeld: false,
+                                                                proven: nil))
+            guard case .inFlight = SendOutcome(error: wrapper(
+                PlatformWalletError.walletOperation("maybe", payment: .maybeSent))) else {
+                return XCTFail("a wrapped maybe-sent failure reads in progress")
+            }
+            // The case readers keep the wrapper: a too-many-inputs read is not a refusal to combine coins.
+            let tooMany = wrapper(PlatformWalletError.assetLockTooManyInputs("n", payment: notSent))
+            XCTAssertFalse(AssetLockInputLimit.isTooManyInputs(tooMany), "\(tooMany)")
         }
         let unclassified = PlatformWalletError.coreInsufficientFunds("preview")
         let read = LiveCoreTwoStepSend.verdictRead(

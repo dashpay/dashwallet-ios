@@ -269,11 +269,7 @@ enum AssetLockInputLimit {
     /// recipient-mismatch refusal through it too.
     static func innermost(_ error: Error) -> Error {
         switch error {
-        // The coordinator's wrappers of an SDK failure: a transfer's, and the ones it read before acting on them (a
-        // drain preview, a Platform shield preflight). Every reader of Rust's class sees through them here.
-        case ShieldedTransferCoordinator.CoordinatorError.transferFailed(let underlying),
-             ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(let underlying),
-             ShieldedTransferCoordinator.CoordinatorError.platformShieldPreflightFailed(let underlying):
+        case ShieldedTransferCoordinator.CoordinatorError.transferFailed(let underlying):
             return innermost(underlying)
         case let wrapped as DWIdentityRegistrationCoordinator.CoordinatorError:
             switch wrapped {
@@ -456,7 +452,7 @@ enum AssetLockFeeQuote {
 /// screen shows it in progress (ADR-0040).
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
-        if let delivery = classedDelivery(of: error), delivery != .notSent { return false }
+        if let delivery = rustClass(of: error)?.delivery, delivery != .notSent { return false }
         guard afterSpendCall else { return true }
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError:
@@ -468,12 +464,30 @@ enum SpendFailureProof {
         }
     }
 
-    /// The class Rust gave the failure, when it gave one (under the coordinator's wrappers too, `innermost`).
-    private static func classedDelivery(of error: Error) -> PlatformPaymentDelivery? {
+    /// What Rust says about a failed payment, and nothing about which refusal it is: readers of the class use this,
+    /// readers of the case use `AssetLockInputLimit.innermost`.
+    struct RustClass {
+        /// nil when Rust gave no class.
+        let delivery: PlatformPaymentDelivery?
+        let isRetryable: Bool
+        let mayBeBlockedByAnotherPayment: Bool
+    }
+
+    /// The class of the SDK failure `error` carries, through every wrapper of the coordinators: the ones `innermost`
+    /// unwraps and the failed reads the coordinator wraps (a drain preview, a Platform shield preflight), whose case
+    /// readers keep the wrapper. nil for a failure that is not the SDK's.
+    static func rustClass(of error: Error) -> RustClass? {
         switch AssetLockInputLimit.innermost(error) {
-        case let refusal as PlatformWalletError: return refusal.delivery
-        case let refusal as AssetLockInputLimit.TooManyInputsError: return refusal.delivery
-        default: return nil
+        case let refusal as PlatformWalletError:
+            return RustClass(delivery: refusal.delivery, isRetryable: refusal.isRetryable,
+                             mayBeBlockedByAnotherPayment: refusal.mayBeBlockedByAnotherPayment)
+        case let refusal as AssetLockInputLimit.TooManyInputsError:
+            return RustClass(delivery: refusal.delivery, isRetryable: false, mayBeBlockedByAnotherPayment: false)
+        case ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(let underlying),
+             ShieldedTransferCoordinator.CoordinatorError.platformShieldPreflightFailed(let underlying):
+            return rustClass(of: underlying)
+        default:
+            return nil
         }
     }
 }

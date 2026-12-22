@@ -1643,9 +1643,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// as a payment that may have left (a resumed lock), or another payment may have caused the refusal; those prove
     /// nothing, as everywhere (`SpendFailureProof`).
     nonisolated static func drainNotSentProvesNothingSent(_ error: Error?) -> Bool {
-        guard let refusal = error.flatMap({ AssetLockInputLimit.innermost($0) as? PlatformWalletError }) else { return true }
-        let classedSent = refusal.delivery.map { $0 != .notSent } ?? false
-        return !classedSent && !refusal.mayBeBlockedByAnotherPayment
+        guard let rust = error.flatMap(SpendFailureProof.rustClass(of:)) else { return true }
+        let classedSent = rust.delivery.map { $0 != .notSent } ?? false
+        return !classedSent && !rust.mayBeBlockedByAnotherPayment
     }
 
     /// The failure a drain the wallet reports not sent ends with. More final
