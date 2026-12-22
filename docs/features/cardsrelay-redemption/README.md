@@ -19,8 +19,8 @@ appeared and nothing was said about a payment that was too small, an order that 
   15 s, and never faster than CardsRelay asks. It stops on a card and on a refunded answer, and a stored card is never
   asked about again. The order is asked about only under its own wallet and network.
 - **Refund payment:** the incoming payment is titled «Gift card refund · merchant» in the history, by the transaction
-  CardsRelay names, or, when it names none, by the one incoming payment that fits the order's refund address, time and amount (the paid
-  amount less at most a network fee).
+  CardsRelay names, or, when it names none, by the one incoming payment that fits the order's refund address, time and amount (what arrived
+  at that address is the paid amount less at most a network fee).
 - **Contact Support** is on every state and opens an email draft with the order, payment, merchant, amount, state or code,
   app version and sign-in email. It never holds a card number or PIN. Without a mail app a dialog gives the address.
 - **CTX and PiggyCards** look and behave as before.

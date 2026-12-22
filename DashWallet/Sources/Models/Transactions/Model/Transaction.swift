@@ -75,6 +75,8 @@ class Transaction: TransactionDataItem, Identifiable {
         /// intentionally keeps its existing net-change presentation.
         let ownedInputAmount: UInt64
         let ownedOutputAmount: UInt64
+        /// What each of the wallet's own output addresses received, in duffs.
+        let ownedAmountByAddress: [String: UInt64]
         /// External recipient addresses of a *sent* tx. Persisted rows can't
         /// recover these (persistence stores owned outputs only), so this is
         /// always empty for them; only synthetic snapshots populate it, from
@@ -103,6 +105,8 @@ class Transaction: TransactionDataItem, Identifiable {
             } ?? p.outputs
             ownedInputAmount = Self.totalAmount(ownedInputs)
             ownedOutputAmount = Self.totalAmount(ownedOutputs)
+            ownedAmountByAddress = Dictionary(grouping: ownedOutputs.filter { !$0.address.isEmpty }, by: \.address)
+                .mapValues(Self.totalAmount)
             externalSentAddresses = []
         }
 
@@ -126,6 +130,7 @@ class Transaction: TransactionDataItem, Identifiable {
             inputCount = 0
             ownedInputAmount = 0
             ownedOutputAmount = 0
+            ownedAmountByAddress = [:]
             self.externalSentAddresses = externalSentAddresses
         }
 
@@ -248,6 +253,9 @@ class Transaction: TransactionDataItem, Identifiable {
             return snapshot.netAmount >= 0 ? .received : .sent
         }
     }()
+
+    /// What each of the wallet's own addresses received in this transaction, in duffs.
+    var receivedAmountByAddress: [String: UInt64] { snapshot.ownedAmountByAddress }
 
     var outputReceiveAddresses: [String] { _outputReceiveAddresses }
     private lazy var _outputReceiveAddresses: [String] = {

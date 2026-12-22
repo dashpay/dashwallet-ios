@@ -43,8 +43,8 @@ struct LiveCardsRelayRefundWallet: CardsRelayRefundWallet {
                       firstSeenSince: own.date.addingTimeInterval(-Self.slack))
             else { return nil }
             let incoming = recent.transactions.filter { $0.direction == .received }.map {
-                CardsRelayRefundFit.IncomingPayment(txId: $0.txHashData, amount: $0.dashAmount, date: $0.date,
-                                                    addresses: $0.outputReceiveAddresses)
+                CardsRelayRefundFit.IncomingPayment(txId: $0.txHashData, date: $0.date,
+                                                    received: $0.receivedAmountByAddress)
             }
             return CardsRelayWalletPayments(paidAmount: own.dashAmount, paidAt: own.date, incoming: incoming)
         }.value

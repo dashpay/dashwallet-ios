@@ -27,12 +27,10 @@ enum CardsRelayRefundFit {
     struct IncomingPayment: Equatable {
         /// Wire order.
         let txId: Data
-        /// What the wallet received, in duffs.
-        let amount: UInt64
         /// The wallet's time of the transaction.
         let date: Date
-        /// The wallet's addresses it arrived at.
-        let addresses: [String]
+        /// What each of the wallet's addresses received in it, in duffs.
+        let received: [String: UInt64]
     }
 
     /// - Parameters:
@@ -43,8 +41,10 @@ enum CardsRelayRefundFit {
                            taken: Set<Data>) -> Data? {
         guard let refundAddress, !refundAddress.isEmpty else { return nil }
         let fits = incoming.filter {
-            $0.addresses.contains(refundAddress) && $0.date > paidAt && $0.amount <= paidAmount
-                && paidAmount - $0.amount <= maxRefundFee && !taken.contains($0.txId)
+            // Only what arrived at the refund address counts: the transaction's other outputs are not the refund.
+            guard let amount = $0.received[refundAddress] else { return false }
+            return $0.date > paidAt && amount <= paidAmount && paidAmount - amount <= maxRefundFee
+                && !taken.contains($0.txId)
         }
         return fits.count == 1 ? fits[0].txId : nil
     }

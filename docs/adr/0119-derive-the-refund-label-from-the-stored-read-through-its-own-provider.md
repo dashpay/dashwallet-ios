@@ -22,7 +22,7 @@ A refund arrives as an incoming transaction with its own txid. History titles co
 
 ## Decision outcome
 
-**Chosen:** option 1. A `CardsRelayRefundMetadataProvider` publishes a title naming the merchant's gift card refund for the labelled transaction, only when that transaction is incoming; it loads at launch and looks again when the wallet stores new transactions while a named transaction id is still unseen. The fit rule of AC-14 is a pure function (the amount is the paid one less at most a network fee) run when a refunded answer carries no transaction id and no name is given yet; it never picks a transaction CardsRelay gave for another order, and a transaction id wins over a name given by fit. A refund row opens the normal transaction details.
+**Chosen:** option 1. A `CardsRelayRefundMetadataProvider` publishes a title naming the merchant's gift card refund for the labelled transaction, only when that transaction is incoming; it loads at launch and looks again when the wallet stores new transactions while a named transaction id is still unseen. The fit rule of AC-14 is a pure function (what arrived at the refund address is the paid amount less at most a network fee) run when a refunded answer carries no transaction id and no name is given yet; it never picks a transaction CardsRelay gave for another order, and a transaction id wins over a name given by fit. A refund row opens the normal transaction details.
 
 ## Consequences
 

@@ -17,6 +17,7 @@
 //  limitations under the License.
 
 @testable import dashpay
+import SwiftDashSDK
 import XCTest
 
 /// AC-14: the one incoming payment that may be named a refund without CardsRelay's transaction id.
@@ -27,8 +28,8 @@ final class CardsRelayRefundFitTests: XCTestCase {
 
     private func incoming(_ byte: UInt8 = 1, amount: UInt64 = 1_000_000, after: TimeInterval = 60,
                           addresses: [String] = ["yRefundAddressFixture"]) -> CardsRelayRefundFit.IncomingPayment {
-        .init(txId: Data(repeating: byte, count: 32), amount: amount, date: paidAt.addingTimeInterval(after),
-              addresses: addresses)
+        .init(txId: Data(repeating: byte, count: 32), date: paidAt.addingTimeInterval(after),
+              received: Dictionary(uniqueKeysWithValues: addresses.map { ($0, amount) }))
     }
 
     private func fit(_ candidates: [CardsRelayRefundFit.IncomingPayment], address: String? = "yRefundAddressFixture",
@@ -50,6 +51,31 @@ final class CardsRelayRefundFitTests: XCTestCase {
     func testAnUnrelatedSmallerPaymentIsNotNamed() {
         XCTAssertNil(fit([incoming(amount: paid - CardsRelayRefundFit.maxRefundFee - 1)]))
         XCTAssertNil(fit([incoming(amount: 1)]))
+    }
+
+    func testOnlyWhatArrivedAtTheRefundAddressIsCompared() {
+        func payment(toRefundAddress: UInt64, elsewhere: UInt64) -> CardsRelayRefundFit.IncomingPayment {
+            .init(txId: Data(repeating: 1, count: 32), date: paidAt.addingTimeInterval(60),
+                  received: ["yRefundAddressFixture": toRefundAddress, "yOtherAddress": elsewhere])
+        }
+        XCTAssertNil(fit([payment(toRefundAddress: 1, elsewhere: paid - 1)]),
+                     "the total fits, the refund output does not")
+        XCTAssertEqual(fit([payment(toRefundAddress: paid, elsewhere: paid)]), Data(repeating: 1, count: 32),
+                       "the total is over the payment, the refund output fits")
+    }
+
+    /// The fit reads what the wallet's own outputs paid to each address.
+    func testAStoredTransactionGivesTheAmountOfEachOwnAddress() {
+        let wallet = Data(repeating: 9, count: 32)
+        let row = PersistentTransaction(txid: Data(repeating: 7, count: 32), transactionData: Data(), firstSeen: 1)
+        row.outputs = [(0, 300, "yA", wallet), (1, 200, "yA", wallet), (2, 50, "yB", wallet),
+                       (3, 900, "yA", Data(repeating: 8, count: 32))].map { vout, amount, address, owner in
+            let output = PersistentTxo(transaction: row, vout: UInt32(vout), amount: UInt64(amount), address: address)
+            output.walletId = owner
+            return output
+        }
+        XCTAssertEqual(Transaction(persistentTransaction: row, walletId: wallet).receivedAmountByAddress,
+                       ["yA": 500, "yB": 50])
     }
 
     func testTwoPaymentsThatFitNameNone() {
