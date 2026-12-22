@@ -62,6 +62,7 @@ flow, a durable session and the session's lifecycle on top of it.
 
 ## Operational notes
 
-- No database migration. New Keychain service `org.dash.cardsrelay.session`; two UserDefaults keys
-  (`cardsRelaySession.v1.retiredRecordIds`, `.installSwept`), kept through a full wipe on purpose.
+- No database migration. New Keychain service `org.dash.cardsrelay.session`; four UserDefaults keys
+  (`cardsRelaySession.v1.retiredRecordIds`, `.retiredAccountDigests`, `.installSwept`, `.installId`),
+  kept through a full wipe on purpose.
 - Rollback: revert the PRs. Stored CardsRelay sessions are then simply never read.
