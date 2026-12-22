@@ -61,8 +61,8 @@ final class NotificationDispatcherTests: XCTestCase {
 
     func testSecondPostWithSameIdIsDropped() async {
         await dispatcher.post(makeNotification(id: "tx.duplicate"))
-        await dispatcher.post(makeNotification(id: "tx.duplicate"))
-
+        let duplicate = await dispatcher.postResult(makeNotification(id: "tx.duplicate"))
+        XCTAssertEqual(duplicate, .duplicate)
         XCTAssertEqual(client.addedRequests.count, 1)
     }
 

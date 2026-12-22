@@ -132,11 +132,11 @@ final class TransactionNotificationProducerTests: XCTestCase {
                                 ownOutputAddresses: [], context: 1,
                                 wrapped: Transaction(persistentTransaction: row, walletId: id))
         }
-        let initial = observed(wallet)
+        var current = observed(wallet)
         var retry: [ObservedTransaction] = []
         let subject = TransactionNotificationProducer(
             dispatcher: dispatcher, store: store,
-            rowSource: { floor, _ in floor <= row.firstSeen ? [initial] : [] },
+            rowSource: { floor, _ in floor <= row.firstSeen ? [current] : [] },
             deferredRows: { ids in ids.contains(row.txid) ? retry : [] },
             platformActivitySource: { _, _ in [] }, appState: appState,
             watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
@@ -158,10 +158,29 @@ final class TransactionNotificationProducerTests: XCTestCase {
         retry = [observed(other)]
         await subject.scanAndNotify()
         XCTAssertTrue(client.addedRequests.isEmpty)
-        retry = [observed(wallet)]
+        current = observed(wallet)
+        retry = [current]
+
+        // A wide catch-up sees the resolved row directly. A failed
+        // submission must not advance its boundary or forget the key.
+        client.addError = NSError(domain: "test.add", code: 1)
+        let failed = await subject.scanAndNotify(since: start)
+        XCTAssertFalse(failed)
+        XCTAssertEqual(store.unmarkedIds, [expectedId(txidByte: 7)])
+        XCTAssertTrue(client.addedRequests.isEmpty)
+
+        // Ordinary scans now have only the deferred lookup. Keep its
+        // original cutoff through a permission gate, then deliver once.
+        client.addError = nil
+        client.authorizationStatusValue = .notDetermined
+        let gated = await subject.scanAndNotify()
+        XCTAssertFalse(gated)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        client.authorizationStatusValue = .authorized
+        let delivered = await subject.scanAndNotify()
+        XCTAssertTrue(delivered)
         await subject.scanAndNotify()
-        await subject.scanAndNotify()
-        XCTAssertEqual(client.addedRequests.count, 1)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), [expectedId(txidByte: 7)])
     }
 
     func testReceivedRowPostsWithTransactionIdentityAndCopy() async {

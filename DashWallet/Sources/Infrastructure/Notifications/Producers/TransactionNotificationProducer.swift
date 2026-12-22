@@ -130,13 +130,13 @@ final class TransactionNotificationProducer {
             if entries[key] == nil { entries[key] = (stamp, cutoff) }
         }
 
-        func take(_ key: PendingKey) -> Date? {
-            entries.removeValue(forKey: key)?.cutoff
+        func finish(_ key: PendingKey) {
+            entries.removeValue(forKey: key)
         }
 
-        func outstanding(since floor: Date) -> Set<PendingKey> {
+        func outstanding(since floor: Date) -> [PendingKey: Date] {
             entries = entries.filter { $0.value.stamp >= floor }
-            return Set(entries.keys)
+            return entries.mapValues { $0.cutoff }
         }
     }
 
@@ -288,6 +288,19 @@ final class TransactionNotificationProducer {
         var offset = 0
         var fetches = 0
         var coreCovered = true
+
+        // Keep the original cutoff until delivery is settled. Overlapping
+        // scans can observe the same key; the dispatcher serializes dedup.
+        func processPending(_ row: ObservedTransaction, key: PendingKey, since floor: Date) async {
+            let outcome = await process(row, cutoff: max(earliest, floor))
+            outcomes[outcome, default: 0] += 1
+            if outcome == .retryable {
+                coreCovered = false
+            } else {
+                await pending.finish(key)
+            }
+        }
+
         while true {
             let rows = rowSource(floor, offset)
             for row in rows {
@@ -298,15 +311,17 @@ final class TransactionNotificationProducer {
                         if let stamp = Self.freshnessStamp(for: row), stamp >= cutoff {
                             await pending.remember(key, stamp: stamp, cutoff: cutoff)
                             coreCovered = false
+                        } else if retries[key] != nil {
+                            coreCovered = false
                         }
                         continue
                     }
-                    let prior = retries.contains(key) ? await pending.take(key) : nil
-                    let effective = max(earliest, min(cutoff, prior ?? cutoff))
-                    outcomes[await process(row, cutoff: effective), default: 0] += 1
-                } else {
-                    outcomes[await process(row, cutoff: cutoff), default: 0] += 1
+                    if let original = retries[key] {
+                        await processPending(row, key: key, since: min(cutoff, original))
+                        continue
+                    }
                 }
+                outcomes[await process(row, cutoff: cutoff), default: 0] += 1
             }
             scanned += rows.count
             fetches += 1
@@ -317,22 +332,21 @@ final class TransactionNotificationProducer {
             offset += rows.count
         }
 
-        let missing = retries.subtracting(seen)
+        let missing = Set(retries.keys).subtracting(seen)
         if !missing.isEmpty {
             for row in deferredRows(Set(missing.map(\.txid))) {
                 guard let wallet = row.wrapped.snapshotWalletId else { continue }
                 let key = PendingKey(wallet: wallet, txid: row.txid)
-                guard missing.contains(key) else { continue }
+                guard missing.contains(key), let original = retries[key] else { continue }
                 guard let stamp = Self.freshnessStamp(for: row), stamp >= earliest else {
-                    _ = await pending.take(key)
+                    await pending.finish(key)
                     continue
                 }
                 guard !row.wrapped.isAwaitingAccounting else {
                     coreCovered = false
                     continue
                 }
-                guard let original = await pending.take(key) else { continue }
-                outcomes[await process(row, cutoff: max(earliest, original)), default: 0] += 1
+                await processPending(row, key: key, since: original)
                 scanned += 1
             }
         }
@@ -469,9 +483,8 @@ final class TransactionNotificationProducer {
         /// Suppressed because the app is frontmost (and consumed, so a
         /// later scan cannot resurrect it).
         case appActive = "app-active"
-        /// The dispatcher declined it — permission gate or already notified;
-        /// it logs the reason itself.
-        case dropped
+        case duplicate
+        case retryable
     }
 
     @discardableResult
@@ -506,8 +519,11 @@ final class TransactionNotificationProducer {
             return .appActive
         }
 
-        guard await dispatcher.post(notification) else { return .dropped }
-        return .posted
+        switch await dispatcher.postResult(notification) {
+        case .posted: return .posted
+        case .duplicate: return .duplicate
+        case .retryable: return .retryable
+        }
     }
 
     /// Sends a received payment's copy to the Apple Watch, once per id per

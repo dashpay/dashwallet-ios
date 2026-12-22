@@ -86,6 +86,16 @@ final class NotificationDispatcher {
     /// producers' watch bridge) key off this.
     @discardableResult
     func post(_ notification: AppNotification) async -> Bool {
+        await postResult(notification) == .posted
+    }
+
+    enum PostResult: Sendable, Equatable {
+        case posted, duplicate, retryable
+    }
+
+    /// A duplicate is settled. Permission and submission failures leave
+    /// the event eligible for a later scan.
+    func postResult(_ notification: AppNotification) async -> PostResult {
         let state = await permissions.effectiveState()
         guard state == .on else {
             // Dropped before the dedup mark on purpose: for
@@ -94,7 +104,7 @@ final class NotificationDispatcher {
             // suppress the event forever — it stays postable for the
             // post-grant catch-up scan instead.
             DWLogger.log("NotificationDispatcher: dropped \(notification.id) — permission state \(state)")
-            return false
+            return .retryable
         }
         // Serialized end to end: the mark, the count it implies, and the
         // request that carries that count must not interleave with another
@@ -102,7 +112,7 @@ final class NotificationDispatcher {
         return await submissions.run { [store, client] in
             guard await store.markIfNew(id: notification.id, topic: notification.topic) else {
                 DWLogger.log("NotificationDispatcher: dropped \(notification.id) — already notified")
-                return false
+                return .duplicate
             }
             // The just-marked event is unseen, so the count includes it.
             let unseen = await store.unseenCount()
@@ -134,14 +144,14 @@ final class NotificationDispatcher {
             do {
                 try await client.add(request)
                 DWLogger.log("NotificationDispatcher: posted \(notification.id) (topic \(notification.topic.rawValue))")
-                return true
+                return .posted
             } catch {
                 logger.warning("NotificationDispatcher: failed to post \(notification.id, privacy: .public): \(error)")
                 // Roll the dedup mark back: nothing was delivered, so a retry
                 // post must be able to reach the center. (The mark stays
                 // before `add` above — it is the concurrent-duplicate guard.)
                 await store.unmark(id: notification.id)
-                return false
+                return .retryable
             }
         }
     }
