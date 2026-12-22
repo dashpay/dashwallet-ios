@@ -269,7 +269,11 @@ enum AssetLockInputLimit {
     /// recipient-mismatch refusal through it too.
     static func innermost(_ error: Error) -> Error {
         switch error {
-        case ShieldedTransferCoordinator.CoordinatorError.transferFailed(let underlying):
+        // The coordinator's wrappers of an SDK failure: a transfer's, and the ones it read before acting on them (a
+        // drain preview, a Platform shield preflight). Every reader of Rust's class sees through them here.
+        case ShieldedTransferCoordinator.CoordinatorError.transferFailed(let underlying),
+             ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(let underlying),
+             ShieldedTransferCoordinator.CoordinatorError.platformShieldPreflightFailed(let underlying):
             return innermost(underlying)
         case let wrapped as DWIdentityRegistrationCoordinator.CoordinatorError:
             switch wrapped {
@@ -464,15 +468,11 @@ enum SpendFailureProof {
         }
     }
 
-    /// The class Rust gave the failure, when it gave one, also under the coordinator's wrappers of an SDK failure it
-    /// read before acting on it (a drain preview, a Platform shield preflight).
+    /// The class Rust gave the failure, when it gave one (under the coordinator's wrappers too, `innermost`).
     private static func classedDelivery(of error: Error) -> PlatformPaymentDelivery? {
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError: return refusal.delivery
         case let refusal as AssetLockInputLimit.TooManyInputsError: return refusal.delivery
-        case ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(let underlying),
-             ShieldedTransferCoordinator.CoordinatorError.platformShieldPreflightFailed(let underlying):
-            return classedDelivery(of: underlying)
         default: return nil
         }
     }

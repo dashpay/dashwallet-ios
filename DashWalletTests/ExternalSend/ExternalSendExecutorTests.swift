@@ -860,6 +860,19 @@ final class ExternalSendExecutorTests: XCTestCase {
                 return XCTFail("\(classed.delivery as Any): \(SendOutcome(error: read))")
             }
         }
+        // Every reader sees through the wrapper: one SendOutcome reading, and a blocking refusal under it is an earlier
+        // payment (decision 5), as unwrapped.
+        guard case .inFlight = SendOutcome(error: Coordinator.CoordinatorError.drainPreviewUnreadable(
+            PlatformWalletError.walletOperation("preview", payment: .maybeSent))) else {
+            return XCTFail("a wrapped maybe-sent preview failure reads in progress")
+        }
+        XCTAssertTrue(isNotSent(SendOutcome(error: Coordinator.CoordinatorError.drainPreviewUnreadable(
+            PlatformWalletError.coreInsufficientFunds("preview"))), "balanceChanged"))
+        guard case Coordinator.CoordinatorError.shieldedSweepWaiting(nil)? = Coordinator.blockedBeforeSpend(
+            Coordinator.CoordinatorError.drainPreviewUnreadable(PlatformWalletError.shieldedTipPending("p", payment: notSent)),
+            spendCalled: false, lockHeld: false) else {
+            return XCTFail("a blocking refusal under the preview wrapper is an earlier payment")
+        }
         let unclassified = PlatformWalletError.coreInsufficientFunds("preview")
         let read = LiveCoreTwoStepSend.verdictRead(
             unclassified, sentNothing: SpendFailureProof.sentNothing(unclassified, afterSpendCall: false))
