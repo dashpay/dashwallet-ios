@@ -1095,6 +1095,9 @@ final class SendAmountViewModel: ObservableObject {
     /// found nothing with a reason.
     var isFeeRetryOffered: Bool {
         guard !isDrainWaitingForSync, !isPayViaCoreVisible else { return false }
+        // A contact refusal on the line decides first, whatever the state: Try again only under a Continue refusal
+        // the next Continue can clear.
+        if refusalMessage != nil, contactContinueRefusal?.canContinue != true { return false }
         if state == .withdrawalRefused || state == .maxUnavailable { return true }
         guard state == .feeFailed, !isFeeFailureDialogPresented else { return false }
         if let refusal = contactContinueRefusal { return refusal.canContinue }

@@ -361,6 +361,76 @@ final class ExternalSendHostOriginTests: XCTestCase {
         presented.window.isHidden = true
     }
 
+    // MARK: - A success screen that leaves without its Close
+
+    private func presentObserved(over base: UIViewController) -> (controller: UIViewController, lefts: Reports2) {
+        let controller = UIViewController()
+        let lefts = Reports2()
+        LeftForGoodObserver.attach(to: controller) { lefts.count += 1 }
+        base.present(controller, animated: false)
+        return (controller, lefts)
+    }
+
+    private final class Reports2 {
+        var count = 0
+    }
+
+    /// Dismissed from the root below it, the observed controller reports its leave once.
+    func testASuccessScreenDismissedFromBelowIsReportedLeftOnce() async {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let base = UIViewController()
+        window.rootViewController = base
+        window.makeKeyAndVisible()
+        let observed = presentObserved(over: base)
+        await mainTurns()
+        XCTAssertEqual(observed.lefts.count, 0)
+        base.dismiss(animated: true)
+        await waitUntil { observed.lefts.count > 0 }
+        await mainTurns()
+        XCTAssertEqual(observed.lefts.count, 1)
+        window.isHidden = true
+    }
+
+    /// A screen it presents over itself (a share sheet) is no leave.
+    func testAScreenOverTheSuccessScreenIsNoLeave() async {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let base = UIViewController()
+        window.rootViewController = base
+        window.makeKeyAndVisible()
+        let observed = presentObserved(over: base)
+        await mainTurns()
+        let sheet = UIViewController()
+        sheet.modalPresentationStyle = .fullScreen
+        observed.controller.present(sheet, animated: false)
+        await mainTurns()
+        observed.controller.dismiss(animated: false)
+        await mainTurns()
+        XCTAssertNotNil(base.presentedViewController)
+        XCTAssertEqual(observed.lefts.count, 0)
+        window.isHidden = true
+    }
+
+    /// A host whose send success screen is taken off by a dismissal from below still reports ended, then settled, once.
+    func testASendSuccessScreenDismissedFromBelowReportsTheHostsEnd() async {
+        let details = SendSuccessDetails(
+            amountDuffs: 150_000_000, isAmountEstimate: false, amountAccessibilityText: "1.5 Dash",
+            fiatText: nil, fromText: "Shielded balance", toText: "alice",
+            feeText: "~ 0.0001 DASH", feeAccessibilityText: "about 0.0001 Dash",
+            date: Date(timeIntervalSince1970: 1_796_000_000), dateText: "29 November 2026 at 10:13")
+        let presented = presentHost(origin: .root)
+        let reports = record(presented.host)
+        let finish = ExternalSendFlow.Finish.success(.sendDetails(details), txidWire: nil, callbackURL: nil)
+        presented.flow.onFinish?(finish)
+        await waitUntil { presented.host.presentedViewController != nil }
+        await mainTurns()
+        XCTAssertEqual(reports.events, [], "nothing before the screen leaves")
+        presented.base.dismiss(animated: false)
+        await waitUntil { reports.events.count >= 2 }
+        await mainTurns()
+        XCTAssertEqual(reports.events, [.ended(finish), .settled])
+        presented.window.isHidden = true
+    }
+
     private struct Presented {
         let window: UIWindow
         let base: UIViewController

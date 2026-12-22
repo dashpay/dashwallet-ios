@@ -534,6 +534,9 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
             guard let self else { return }
             let controller = makeController()
             Self.presentsTransactionDetails(controller)
+            // A success screen taken off the screen without its Close (a screen below dismissed everything: a link, a
+            // wallet switch) still ends the host's end: the host under it sees no disappearance of its own.
+            LeftForGoodObserver.attach(to: controller) { [weak self] in self?.settle() }
             self.present(controller, animated: true)
         }
         if let presented = presentedViewController {
@@ -955,3 +958,29 @@ enum DetachedSendOutcomes {
     }
     #endif
 }
+
+/// Calls `onLeft` once when the controller it is attached to leaves the screen for good: it is no longer presented
+/// (its own Close, or a dismissal of the screens below it). A screen it presents over itself (a share sheet) is not
+/// a leave.
+final class LeftForGoodObserver: UIViewController {
+    private var onLeft: (() -> Void)?
+
+    static func attach(to controller: UIViewController, onLeft: @escaping () -> Void) {
+        let observer = LeftForGoodObserver()
+        observer.onLeft = onLeft
+        controller.addChild(observer)
+        observer.view.isHidden = true
+        observer.view.isUserInteractionEnabled = false
+        controller.view.addSubview(observer.view)
+        observer.didMove(toParent: controller)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard let parent, parent.presentingViewController == nil || parent.isBeingDismissed else { return }
+        let onLeft = onLeft
+        self.onLeft = nil
+        onLeft?()
+    }
+}
+

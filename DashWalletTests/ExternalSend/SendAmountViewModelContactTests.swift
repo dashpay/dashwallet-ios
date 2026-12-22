@@ -103,6 +103,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
     @MainActor
     private final class MaxPlanner: SendMaxPlanning {
         var plan: SendMaxPlan?
+        /// The reason a Max with no plan gives (`maxNotice`).
+        var unavailableReason: String?
         private(set) var routes: [SendRoute] = []
         /// Runs while the Max is planned, as anything that happens meanwhile.
         var whilePlanning: (@MainActor () -> Void)?
@@ -110,7 +112,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
             routes.append(route)
             await whilePlanning?()
-            return plan.map { .planned($0) } ?? .unavailable(reason: nil)
+            return plan.map { .planned($0) } ?? .unavailable(reason: unavailableReason)
         }
         func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
             -> SendFundingCheck {
@@ -590,6 +592,37 @@ final class SendAmountViewModelContactTests: XCTestCase {
             XCTAssertFalse(vm.isFeeRetryOffered, "\(source)")
             XCTAssertFalse(vm.isContinueEnabled, "\(source)")
             XCTAssertEqual(vm.amountText, "", "\(source)")
+        }
+    }
+
+    /// A contact refusal on the line decides Try again first, whatever the state: with Shielded at 0 and a Max that
+    /// found nothing with a reason (`.maxUnavailable`), Try again shows only under a Continue refusal the next Continue
+    /// can clear.
+    func testAContactRefusalDecidesTryAgainAlsoWhenTheLineReadsMaxUnavailable() async throws {
+        balances.shielded = 0
+        maxPlanner.plan = nil
+        maxPlanner.unavailableReason = "Nothing to send."
+        let vm = try makeVM()
+        await vm.load()
+        await vm.pickSource(.shielded, facts: pickFacts)
+        await vm.tapMax()
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertTrue(vm.isFeeRetryOffered, "no contact refusal: the Max lookup's own Try again")
+
+        for refusal in [ContactPrepareRefusal.earlierPaymentMayArrive, .notEstablished, .usernameMoved, .nameGone,
+                        .notActiveOnNetwork] {
+            XCTAssertFalse(refusal.canContinue, "\(refusal)")
+            vm.confirmReportedContactRefusal(refusal)
+            XCTAssertEqual(vm.state, .maxUnavailable, "\(refusal)")
+            XCTAssertEqual(vm.amountErrorMessage, refusal.message, "\(refusal)")
+            XCTAssertFalse(vm.isFeeRetryOffered, "\(refusal)")
+        }
+
+        for refusal in [ContactPrepareRefusal.couldNotBeChecked, .notPublished] {
+            XCTAssertTrue(refusal.canContinue, "\(refusal)")
+            vm.confirmReportedContactRefusal(refusal)
+            XCTAssertEqual(vm.state, .maxUnavailable, "\(refusal)")
+            XCTAssertTrue(vm.isFeeRetryOffered, "\(refusal)")
         }
     }
 
