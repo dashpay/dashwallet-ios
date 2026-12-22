@@ -505,7 +505,8 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// Authenticates and prepares the send while Send stays on screen, and opens Confirm only once that is over, so
-    /// the authentication prompt is never presented while the Confirm sheet animates in. Any prepare that did not
+    /// the authentication prompt is never presented while the Confirm sheet animates in (a contact payment asks on
+    /// Confirm's tap instead, over the sheet already up: ADR-0093). Any prepare that did not
     /// succeed keeps the holder on Send: a fee that could not be read shows there with Send's Try again, so no retry
     /// authenticates over an open sheet. Only the latest preparation can open Confirm: one the flow has left is
     /// cancelled, which discards its send.
@@ -717,6 +718,10 @@ private final class PreparedSendRecorder: ExternalSendExecuting {
 
     /// Sends running now in any flow, counted until the executor returns.
     private(set) static var runningSends = 0
+
+    func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool {
+        await base.authorizeSend(prepared)
+    }
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         lastSent = prepared

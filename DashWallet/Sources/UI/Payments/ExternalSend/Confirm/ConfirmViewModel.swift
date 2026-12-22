@@ -19,9 +19,9 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
-/// SCR-06 Confirm and SCR-08 Sending: prepares the exact send (which authenticates), shows From, To, the fee (exact or
-/// an estimate, by route), the total and every warning for the pair, and sends on the Confirm tap. Nothing is broadcast
-/// before it.
+/// SCR-06 Confirm and SCR-08 Sending: prepares the exact send (which authenticates, except a contact payment's, which
+/// authenticates on the Confirm tap), shows From, To, the fee (exact or an estimate, by route), the total and every
+/// warning for the pair, and sends on the Confirm tap. Nothing is broadcast before it.
 @MainActor
 final class ConfirmViewModel: ObservableObject {
     enum State: Equatable {
@@ -33,7 +33,8 @@ final class ConfirmViewModel: ObservableObject {
     /// Why the sheet closes back onto Send, which keeps everything the holder entered.
     enum BackToSend: Equatable {
         case cancelled
-        /// Authentication was cancelled or failed: nothing was prepared.
+        /// Authentication was cancelled or failed: nothing was prepared, or, for a contact payment's check on the Confirm
+        /// tap, nothing was sent and its plan was dropped (AC-11).
         case authenticationNotCompleted
         /// The binding fee no longer fits the balance: Send recomputes Max.
         case balanceNotEnough
@@ -45,7 +46,7 @@ final class ConfirmViewModel: ObservableObject {
         /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
         /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
         case amountRefused(ShieldedRefusal)
-        /// Continue for a contact was refused after the PIN, with nothing held or recorded (pay-contact-shielded).
+        /// Continue for a contact was refused, with nothing held or recorded (pay-contact-shielded).
         case contactRefused(ContactPrepareRefusal)
         /// A contact payment's plan no longer held at Confirm, with nothing sent: Send reviews a new plan for the
         /// same amount (AC-14).
@@ -295,6 +296,15 @@ final class ConfirmViewModel: ObservableObject {
     func confirm() async {
         guard isConfirmEnabled, let prepared else { return }
         state = .sending
+        // A contact payment asks for the PIN or biometrics here, for the whole debit this sheet shows (ADR-0093). Not
+        // given: nothing is sent, the plan is dropped and the payer is back on Send, where Continue reads the
+        // recipient and plans again (AC-11).
+        guard await executor.authorizeSend(prepared) else {
+            self.prepared = nil
+            executor.discard(prepared)
+            backToSend(.authenticationNotCompleted)
+            return
+        }
         self.prepared = nil
         prepared.onSlowNetwork = { [weak self] in
             guard let self, !self.isSendFinished else { return }

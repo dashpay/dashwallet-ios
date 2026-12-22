@@ -1075,6 +1075,8 @@ private final class FakeExecutor: ExternalSendExecuting {
         }
     }
 
+    func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool { true }
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         sentCalls += 1
         lastSent = prepared

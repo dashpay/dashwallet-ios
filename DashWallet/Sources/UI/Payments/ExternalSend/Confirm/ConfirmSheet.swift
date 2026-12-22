@@ -330,6 +330,7 @@ private final class PreviewExecutor: ExternalSendExecuting {
         throw ExternalSendError.feeUnavailable
     }
 
+    func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool { true }
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome { .sent }
     func discard(_ prepared: PreparedExternalSend) {}
 }

@@ -3141,6 +3141,8 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// When set, a send reports that it waits on the network before it answers.
     var reportsSlowNetwork = false
 
+    func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool { true }
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         onSend?()
         if reportsSlowNetwork { prepared.onSlowNetwork?() }

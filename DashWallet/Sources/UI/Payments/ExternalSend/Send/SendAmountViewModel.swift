@@ -329,8 +329,8 @@ final class SendAmountViewModel: ObservableObject {
     /// Feature 1's refusal of the amount from the contact payment's source, Shielded or Identity Shielded (AC-08):
     /// set by every contact check of an amount, cleared when the source is read again.
     @Published private var contactPlanRefusal: String?
-    /// Continue's refusal for a contact, reported after the PIN: when Continue can help, shown until a new amount,
-    /// a planned Max, a source, the next Continue or a return to Send; for the rest of this screen when it cannot.
+    /// Continue's refusal for a contact: when Continue can help, shown until a new amount, a planned Max, a source,
+    /// the next Continue or a return to Send; for the rest of this screen when it cannot.
     @Published private var contactContinueRefusal: ContactPrepareRefusal?
     /// Send's own reason why a contact's Max has no plan, before any Continue (`.notActiveOnNetwork`, AC-17): set by a
     /// contact check of a Max with no plan, cleared by the next check that answers and when the source is read again.
@@ -982,7 +982,7 @@ final class SendAmountViewModel: ObservableObject {
         await rereadSource()
     }
 
-    /// Continue for a contact was refused after the PIN: the refusal shows on the error line, with the contact, the
+    /// Continue for a contact was refused: the refusal shows on the error line, with the contact, the
     /// source and the amount kept (AC-06, AC-07, AC-20).
     func confirmReportedContactRefusal(_ refusal: ContactPrepareRefusal) {
         contactContinueRefusal = refusal

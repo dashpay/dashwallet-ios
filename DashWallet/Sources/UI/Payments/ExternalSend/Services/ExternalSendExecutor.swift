@@ -338,7 +338,7 @@ protocol ShieldedSpendPlanning {
     func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend
 }
 
-/// A contact payment refused at Continue, after the PIN, with nothing held or recorded, or,
+/// A contact payment refused at Continue, which asks for no PIN, with nothing held or recorded, or,
 /// for `.notActiveOnNetwork`, on Send before any PIN when a Max cannot be planned (AC-17). The payer stays on Send with
 /// the contact and the source kept, and the amount kept at Continue; on Send that Max leaves no amount.
 enum ContactPrepareRefusal: Error, Equatable {
@@ -765,6 +765,9 @@ final class PreparedExternalSend {
     private var plan: Plan?
     /// Whether a `send` took the plan, as opposed to `discard`.
     private var planTakenBySend = false
+    /// A contact payment's PIN or biometric check on Confirm's Send was given, for its whole debit
+    /// (`ExternalSendExecuting.authorizeSend`); its send hands nothing to the SDK without it.
+    fileprivate(set) var isSendAuthorized = false
 
     init(route: SendRoute, amount: UInt64, recipientAmount: UInt64? = nil, recipientIsQuote: Bool = false,
          fee: UInt64, isRounded: Bool = false, isAmountRounded: Bool = false, assetLockMinerFee: UInt64 = 0,
@@ -827,11 +830,17 @@ protocol ExternalSendExecuting: AnyObject {
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
         destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend
+    /// Confirm's Send asks for the PIN or biometrics here, right before `send`, on a route that asks on Confirm (a
+    /// contact payment, ADR-0093), for the whole debit Confirm showed; every other route asked at Continue. False when
+    /// the check was cancelled or failed: nothing may be sent. A send its own checks already refuse asks nothing and
+    /// answers true, for `send` to report the refusal.
+    func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome
     func discard(_ prepared: PreparedExternalSend)
 }
 
-/// Authenticates on Continue, prepares the exact send with its binding fee, and broadcasts only in `send`.
+/// Authenticates on Continue (a contact payment on Confirm's Send, `authorizeSend`), prepares the exact send with its
+/// binding fee, and broadcasts only in `send`.
 /// Every route with a source is wired; Identity to Shielded and Identity to its own identity have no route (ADR-0041).
 @MainActor
 final class ExternalSendExecutor: ExternalSendExecuting {
@@ -1010,9 +1019,21 @@ final class ExternalSendExecutor: ExternalSendExecuting {
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return try await prepareRouted(
                 route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+        // A contact payment asks for no PIN at Continue: Confirm's Send asks for the plan's whole debit
+        // (`authorizeSend`, ADR-0093).
         case .shieldedToContact, .identityShieldedToContact:
-            try await authenticateOnContinue(route: route, amount: amount)
             return try await prepareContact(route: route, destination: destination, amount: amount, isMax: isMax)
+        }
+    }
+
+    func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool {
+        switch prepared.route {
+        case .shieldedToContact, .identityShieldedToContact:
+            return await authorizeContactPayment(prepared)
+        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return true
         }
     }
 
@@ -1245,7 +1266,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
-    /// A contact payment at Continue, after the PIN: the identity's scope bound, still established, the recipient read
+    /// A contact payment at Continue, with no PIN: the identity's scope bound, still established, the recipient read
     /// fresh, the plan, the minimum against the plan's fee, then for a Max what stays, in that order. Nothing is held
     /// or recorded; every refusal keeps the contact, the source and the amount (a Max stays Max). The recipient this
     /// payment pays is the one read here, never the pay choice's.
@@ -1714,21 +1735,56 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Contact payment
 
-    /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the Continue's
-    /// authentication. The scope is checked to be unchanged first, then the contact to be still established. Whom it
-    /// pays is written before it is handed over (AC-18).
+    /// The PIN or biometric check of a contact payment, on Confirm's Send, for the plan's whole debit: what arrives
+    /// and its fee, rounded up to duffs as Confirm's total, so the biometric spending limit counts the fee too
+    /// (ADR-0093, AC-11). The checks that can already refuse the payment run first (`contactPaymentRefusal`), so one
+    /// that cannot go out asks nothing; `send` runs them again after the check.
+    private func authorizeContactPayment(_ prepared: PreparedExternalSend) async -> Bool {
+        guard let review = prepared.contactPayment, !prepared.sendTookPlan, isStillPreparedFor(prepared),
+              await contactPaymentRefusal(review, route: prepared.route) == nil else { return true }
+        let authentication = await AuthenticationGate.authenticate(
+            biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
+            spendAmount: IdentityShieldedCreditsDisplay.duffsRoundedUp(review.plan.totalDebited), prompt: prompt)
+        switch authentication {
+        case .ok:
+            prepared.isSendAuthorized = true
+            return true
+        case .cancelled, .failed, .timedOut:
+            DWLogger.log("Contact payment: the check of Confirm's Send was not given (\(authentication)), nothing sent")
+            return false
+        }
+    }
+
+    /// What refuses a reviewed contact payment before anything is handed over, checked before Confirm's PIN and again
+    /// at the send: another identity, wallet or network (a changed scope before a contact that is no longer
+    /// established), a contact no longer established, a source held after a transfer (its planned notes are not
+    /// there to spend: back to Send, as the coordinator's gate answers, AC-14, AC-15). nil when none does.
+    private func contactPaymentRefusal(_ review: ContactPaymentReview, route: SendRoute) async -> SendDecision? {
+        guard contactScope() == review.scope else {
+            return SendDecision(.notSent(.contactScopeChanged), cause: "scopeChanged")
+        }
+        guard contacts.isEstablished(contactIdentityId: review.contactIdentityId) else {
+            return SendDecision(.notSent(.contactNotEstablished), cause: "contactNotEstablished")
+        }
+        guard await balances.sourceBalance(of: route.source) != .held else {
+            return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld")
+        }
+        return nil
+    }
+
+    /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the check of Confirm's Send
+    /// (`authorizeSend`): never without it. The refusals checked before that check are checked again first
+    /// (`contactPaymentRefusal`); the coordinator checks the scope and its gate again too. Whom it pays is written
+    /// before it is handed over (AC-18).
     private func runContactPayment(
         _ prepared: PreparedExternalSend, to destination: Destination
     ) async -> SendDecision {
         guard let review = prepared.contactPayment else {
             return SendDecision(.notSent(.failed), cause: "noContactPayment")
         }
-        // Another identity, wallet or network is a changed scope before it is a contact that is no longer established.
-        guard contactScope() == review.scope else {
-            return SendDecision(.notSent(.contactScopeChanged), cause: "scopeChanged")
-        }
-        guard contacts.isEstablished(contactIdentityId: review.contactIdentityId) else {
-            return SendDecision(.notSent(.contactNotEstablished), cause: "contactNotEstablished")
+        if let refusal = await contactPaymentRefusal(review, route: prepared.route) { return refusal }
+        guard prepared.isSendAuthorized else {
+            return SendDecision(.notSent(.failed), cause: "notAuthorized")
         }
         recordContactPayment(review, to: destination)
         let sender = contactPayments()
