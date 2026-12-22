@@ -1205,6 +1205,13 @@ final class BuySwapOrderTests: XCTestCase {
         XCTAssertEqual(order.pendingPayoutIds, Set(pending))
         XCTAssertNil(order.payoutCandidates(adding: [], pending: pending))
 
+        // A restored transaction can sort after a full page of new matches.
+        var restored = order
+        let newMatches = pending.map { "new" + $0 }
+        restored.payoutCandidates = restored.payoutCandidates(adding: newMatches + ["p7"])
+        XCTAssertEqual(restored.inTimePayoutIds, Set(newMatches.dropLast()).union(["p7"]))
+        XCTAssertTrue(restored.pendingPayoutIds.isEmpty)
+
         // A subsequent read brings a new match and resolves one existing id.
         order.payoutCandidates = order.payoutCandidates(adding: ["aa", "p0"], pending: pending)
         XCTAssertEqual(order.inTimePayoutIds, Set(pending.dropLast()).union(["aa"]))

@@ -345,11 +345,16 @@ extension SwapOrder {
         guard !txIds.isEmpty || !pending.isEmpty else { return nil }
         let tokens = candidateTokens
         var kept = tokens.filter { !$0.hasPrefix("?") }
+        // Promote existing arrivals before admitting newly seen matches.
+        // A restored row may sort last because its timestamp changed.
+        let previous = pendingPayoutTokens
+        let resolved = Set(txIds)
+        kept.append(contentsOf: previous.filter { resolved.contains($0) })
         for id in txIds {
             guard kept.count < Self.maximumPayoutCandidates else { break }
             if !kept.contains(id) { kept.append(id) }
         }
-        for id in pendingPayoutTokens + pending {
+        for id in previous + pending {
             guard kept.count < Self.maximumPayoutCandidates else { break }
             if !kept.contains(id) && !kept.contains("?" + id) { kept.append("?" + id) }
         }

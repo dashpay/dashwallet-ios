@@ -119,25 +119,26 @@ final class TransactionNotificationProducerTests: XCTestCase {
 
     // MARK: Posting and classification
 
-    func testAttendedReceiptWaitsForFirstObservedPaymentAtTheAddress() {
-        let wallet = Data(repeating: 1, count: 32)
-        func candidate(_ byte: UInt8, direction: UInt32?) -> ObservedTransaction {
-            let txid = Data(repeating: byte, count: 32)
-            let row = PersistentTransaction(txid: txid, transactionData: Data())
-            let output = PersistentTxo(transaction: row, vout: 0, amount: 100, address: "receive")
-            output.walletId = wallet
-            row.outputs = [output]
-            if let direction {
-                row.walletAccounting = [PersistentTransactionAccounting(
-                    walletId: wallet, txid: txid, netAmount: direction == 0 ? 100 : -100,
-                    direction: direction, fee: nil, transaction: row)]
-            }
-            return ObservedTransaction(txid: txid, txidHexDisplay: row.txidHex,
-                                       outputs: [.init(address: "receive", amount: 100)],
-                                       timestamp: Self.referenceNow, blockHeight: 0, minedAt: nil,
-                                       ownOutputAddresses: ["receive"], context: 0,
-                                       wrapped: Transaction(persistentTransaction: row, walletId: wallet))
+    private func candidate(_ byte: UInt8, direction: UInt32?,
+                           wallet: Data = Data(repeating: 1, count: 32)) -> ObservedTransaction {
+        let txid = Data(repeating: byte, count: 32)
+        let row = PersistentTransaction(txid: txid, transactionData: Data())
+        let output = PersistentTxo(transaction: row, vout: 0, amount: 100, address: "receive")
+        output.walletId = wallet
+        row.outputs = [output]
+        if let direction {
+            row.walletAccounting = [PersistentTransactionAccounting(
+                walletId: wallet, txid: txid, netAmount: direction == 0 ? 100 : -100,
+                direction: direction, fee: nil, transaction: row)]
         }
+        return ObservedTransaction(txid: txid, txidHexDisplay: row.txidHex,
+                                   outputs: [.init(address: "receive", amount: 100)],
+                                   timestamp: Self.referenceNow, blockHeight: 0, minedAt: nil,
+                                   ownOutputAddresses: ["receive"], context: 0,
+                                   wrapped: Transaction(persistentTransaction: row, walletId: wallet))
+    }
+
+    func testAttendedReceiptWaitsForFirstObservedPaymentAtTheAddress() {
         let pending = candidate(1, direction: nil)
         let later = candidate(2, direction: 0)
         var session = ReceivedAtAddressTransactionFilter.Session(filter: .init(address: "receive"))
@@ -147,6 +148,77 @@ final class TransactionNotificationProducerTests: XCTestCase {
         let first = candidate(1, direction: 0)
         XCTAssertEqual(session.matches(newestFirst: [later, first]).first?.txid, first.txid)
         XCTAssertEqual(outgoing.matches(newestFirst: [later, candidate(1, direction: 1)]).first?.txid, later.txid)
+    }
+
+    func testAttendedReceiptKeepsItsPlaceOutsideTheNewestPage() {
+        let wallet = Data(repeating: 1, count: 32)
+        let other = Data(repeating: 2, count: 32)
+        let pending = candidate(1, direction: nil)
+        let later = candidate(2, direction: 0)
+        var session = ReceivedAtAddressTransactionFilter.Session(filter: .init(address: "receive"))
+        XCTAssertTrue(session.matches(newestFirst: [pending]).isEmpty)
+
+        // The pending row drops out of the scan. Neither a read failure
+        // nor a successful read of a different wallet proves its absence.
+        let page = [later] + Array(repeating: makeRow(), count: 199)
+        XCTAssertTrue(session.matches(newestFirst: page) { _ in nil }.isEmpty)
+        XCTAssertTrue(session.matches(newestFirst: page) { _ in .init(walletId: other) }.isEmpty)
+        XCTAssertTrue(session.matches(newestFirst: page) { _ in
+            .init(walletId: wallet, undecodable: [pending.txid])
+        }.isEmpty)
+        XCTAssertTrue(session.matches(newestFirst: page) { ids in
+            XCTAssertEqual(ids, [wallet: Set([pending.txid])])
+            return .init(walletId: wallet, rows: [pending.txid: pending])
+        }.isEmpty)
+
+        var absent = session
+        var outgoing = session
+        let first = candidate(1, direction: 0)
+        let matched = session.matches(newestFirst: page) { _ in
+            .init(walletId: wallet, rows: [first.txid: first])
+        }
+        XCTAssertEqual(matched.map(\.txid), [first.txid, later.txid])
+        let cleared = absent.matches(newestFirst: page) { _ in .init(walletId: wallet) }
+        XCTAssertEqual(cleared.first?.txid, later.txid)
+        let sent = candidate(1, direction: 1)
+        let released = outgoing.matches(newestFirst: page) { _ in
+            .init(walletId: wallet, rows: [sent.txid: sent])
+        }
+        XCTAssertEqual(released.first?.txid, later.txid)
+    }
+
+    func testForegroundPendingReceiptStaysSilentAfterBackfillAndRelaunch() async {
+        appState.isApplicationActive = true
+        rows = [candidate(3, direction: nil)]
+        await producer.scanAndNotify()
+        XCTAssertNil(store.events[expectedId(txidByte: 3)])
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertTrue(watchBodies.isEmpty)
+
+        appState.isApplicationActive = false
+        rows = [candidate(3, direction: 0)]
+        let restarted = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { [weak self] _, _ in self?.rows ?? [] },
+            platformActivitySource: { _, _ in [] }, appState: appState,
+            watchBridge: { [weak self] in self?.watchBodies.append($0) },
+            fiatFormatter: { _ in "" }, now: { Self.referenceNow })
+        await restarted.scanAndNotify()
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertEqual(store.events[expectedId(txidByte: 3)]?.seen, true)
+        XCTAssertEqual(watchBodies.count, 1)
+    }
+
+    func testForegroundPendingSenderDoesNotSuppressAnotherWalletReceipt() async {
+        appState.isApplicationActive = true
+        rows = [candidate(4, direction: nil)]
+        await producer.scanAndNotify()
+        appState.isApplicationActive = false
+        rows = [candidate(4, direction: 1)]
+        await producer.scanAndNotify()
+        XCTAssertNil(store.events[expectedId(txidByte: 4)])
+        rows = [candidate(4, direction: 0, wallet: Data(repeating: 2, count: 32))]
+        await producer.scanAndNotify()
+        XCTAssertEqual(client.addedRequests.map(\.identifier), [expectedId(txidByte: 4)])
     }
 
     func testConfirmedAbsenceEndsDeferredLookupForThisWallet() async {

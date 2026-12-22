@@ -42,6 +42,16 @@ final class NotifiedEventStoreTests: XCTestCase {
         store = try NotifiedEventStore.inMemory(now: { clock.now })
     }
 
+    func testReadingForegroundMarkerDoesNotClaimAnEventOrChangeTheBadge() async {
+        let absent = await store.contains(id: "marker")
+        XCTAssertFalse(absent)
+        await store.consume(id: "marker", topic: .transactions)
+        let present = await store.contains(id: "marker")
+        let count = await store.unseenCount()
+        XCTAssertTrue(present)
+        XCTAssertEqual(count, 0)
+    }
+
     func testMarkIfNewIsTrueOnceThenFalse() async {
         let first = await store.markIfNew(id: "tx.abc", topic: .transactions)
         let second = await store.markIfNew(id: "tx.abc", topic: .transactions)

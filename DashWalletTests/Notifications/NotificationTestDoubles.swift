@@ -110,6 +110,10 @@ final class InMemoryNotifiedEventStore: NotifiedEventStoring {
         }
     }
 
+    func contains(id: String) async -> Bool {
+        events[id] != nil
+    }
+
     func unmark(id: String) async {
         unmarkedIds.append(id)
         events.removeValue(forKey: id)

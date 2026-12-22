@@ -303,11 +303,13 @@ final class TransactionNotificationProducer {
 
         while true {
             let rows = rowSource(floor, offset)
+            let foreground = appState.isApplicationActive
             for row in rows {
                 if let wallet = row.wrapped.snapshotWalletId {
                     let key = PendingKey(wallet: wallet, txid: row.txid)
                     seen.insert(key)
                     if row.wrapped.isAwaitingAccounting {
+                        if foreground { await rememberForegroundObservation(row, since: earliest) }
                         if let stamp = Self.freshnessStamp(for: row), stamp >= cutoff {
                             await pending.remember(key, stamp: stamp, cutoff: cutoff)
                             coreCovered = false
@@ -351,6 +353,7 @@ final class TransactionNotificationProducer {
                     continue
                 }
                 guard !row.wrapped.isAwaitingAccounting else {
+                    if appState.isApplicationActive { await rememberForegroundObservation(row, since: earliest) }
                     coreCovered = false
                     continue
                 }
@@ -411,12 +414,30 @@ final class TransactionNotificationProducer {
     private func consumeShownRows() async {
         let cutoff = Self.catchUpCutoff(now: now(), boundary: catchUpBoundary())
         for row in rowSource(Self.firstSeenFloor(for: cutoff), 0) {
+            if row.wrapped.isAwaitingAccounting {
+                await rememberForegroundObservation(row, since: cutoff)
+                continue
+            }
             guard row.wrapped.direction == .received,
                   !isShieldedWithdrawalPayout(row),
                   row.wrapped.dashAmount > 0 else { continue }
             await store.consume(id: Self.notificationId(for: row),
                                 topic: .transactions)
         }
+    }
+
+    // A shared transaction may be a send for this wallet and a receipt for
+    // another. Do not consume the global notification id until the SDK has
+    // classified it. The seen marker survives a relaunch and never badges.
+    private static func foregroundMarker(for tx: ObservedTransaction) -> String? {
+        guard let wallet = tx.wrapped.snapshotWalletId else { return nil }
+        return "foreground-core.\(wallet.base64EncodedString()).\(tx.txidHexDisplay)"
+    }
+
+    private func rememberForegroundObservation(_ tx: ObservedTransaction, since cutoff: Date) async {
+        guard let stamp = Self.freshnessStamp(for: tx), stamp >= cutoff,
+              let marker = Self.foregroundMarker(for: tx) else { return }
+        await store.consume(id: marker, topic: .transactions)
     }
 
     /// The Platform half of a scan: incoming payments recorded against the
@@ -524,7 +545,11 @@ final class TransactionNotificationProducer {
         // is still consumed in the store, so a later scan (relaunch,
         // background refresh) cannot post a payment the user watched
         // arrive.
-        if appState.isApplicationActive {
+        var foreground = appState.isApplicationActive
+        if !foreground, let marker = Self.foregroundMarker(for: tx) {
+            foreground = await store.contains(id: marker)
+        }
+        if foreground {
             await store.consume(id: notification.id, topic: notification.topic)
             return .appActive
         }

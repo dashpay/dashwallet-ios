@@ -83,32 +83,68 @@ struct ReceivedAtAddressTransactionFilter: TransactionFilter {
     }
 
     /// One attended session, including rescans after accounting arrives.
-    /// Keep only identities in the current window. A later receipt cannot
-    /// take the first one's slot until the SDK rules it out as a payment.
+    /// Keep blocked identities in observation order. A busy wallet can push
+    /// them out of the newest page before the SDK classifies the first one.
     struct Session {
         let filter: ReceivedAtAddressTransactionFilter
         private var order: [Data] = []
+        private var walletId: Data?
 
         init(filter: ReceivedAtAddressTransactionFilter) {
             self.filter = filter
         }
 
-        mutating func matches(newestFirst rows: [ObservedTransaction]) -> [ObservedTransaction] {
+        mutating func matches(
+            newestFirst rows: [ObservedTransaction],
+            deferredRows: ([Data: Set<Data>]) -> TransactionObserver.DeferredLookup? = TransactionObserver.fetchDeferred
+        ) -> [ObservedTransaction] {
             var candidates: [Data: ObservedTransaction] = [:]
             var known = Set(order)
-            for tx in rows.reversed() where tx.ownOutputAddresses.contains(filter.address) {
-                guard filter.matches(tx) || (tx.wrapped.isAwaitingAccounting &&
-                    tx.outputs.contains { $0.address == filter.address && $0.amount > 0 }) else { continue }
+            for tx in rows.reversed() {
+                if let walletId, tx.wrapped.snapshotWalletId != walletId { continue }
+                if !known.contains(tx.txid) {
+                    guard isCandidate(tx) else { continue }
+                    walletId = tx.wrapped.snapshotWalletId
+                    known.insert(tx.txid)
+                    order.append(tx.txid)
+                }
                 candidates[tx.txid] = tx
-                if known.insert(tx.txid).inserted { order.append(tx.txid) }
             }
-            order.removeAll { candidates[$0] == nil }
+
+            let missing = known.subtracting(candidates.keys)
+            if !missing.isEmpty, let walletId {
+                // A failed read or a different active wallet cannot establish
+                // that the first payment disappeared. Retry on the next save.
+                if let lookup = deferredRows([walletId: missing]), lookup.walletId == walletId {
+                    for id in missing {
+                        if let tx = lookup.rows[id] { candidates[id] = tx }
+                    }
+                    order.removeAll { missing.contains($0) && candidates[$0] == nil && !lookup.undecodable.contains($0) }
+                }
+            }
+
             var matches: [ObservedTransaction] = []
+            var blocked: [Data] = []
             for id in order {
-                guard let tx = candidates[id], filter.matches(tx) else { break }
-                matches.append(tx)
+                guard let tx = candidates[id] else {
+                    blocked.append(id)
+                    continue
+                }
+                guard isCandidate(tx) else { continue }
+                if blocked.isEmpty && filter.matches(tx) {
+                    matches.append(tx)
+                } else {
+                    blocked.append(id)
+                }
             }
+            order = blocked
             return matches
+        }
+
+        private func isCandidate(_ tx: ObservedTransaction) -> Bool {
+            guard tx.ownOutputAddresses.contains(filter.address) else { return false }
+            return filter.matches(tx) || (tx.wrapped.isAwaitingAccounting &&
+                tx.outputs.contains { $0.address == filter.address && $0.amount > 0 })
         }
     }
 
