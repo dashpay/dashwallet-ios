@@ -111,6 +111,25 @@ final class FakeAppSignPlatform: AppSignPlatform {
     }
 }
 
+/// Holds back what waits at it until it is opened, also when that is
+/// cancelled, as a submit is once the wait for it ended.
+@MainActor
+final class AppSignTestGate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+}
+
 @MainActor
 final class AppSignServiceTests: XCTestCase {
     private var platform: FakeAppSignPlatform!
@@ -217,7 +236,7 @@ final class AppSignServiceTests: XCTestCase {
         now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt) + 60)
         platform.knowsItsWallet = false
         let service = service()
-        guard case .signedBefore(let found) = try await service.open(try request(service)) else { return XCTFail("signed again") }
+        guard case .signedBefore(let found, _) = try await service.open(try request(service)) else { return XCTFail("signed again") }
         XCTAssertEqual(found.state, .sent)
         XCTAssertEqual(platform.calls, calls, "nothing is read from Platform for it")
     }
@@ -446,8 +465,8 @@ final class AppSignServiceTests: XCTestCase {
         platform.outcomes = [.pending, .confirmed]
         _ = try await approve(service())
         XCTAssertEqual(platform.refreshed, [])
-        let (request, found) = try await reopen()
-        _ = try await service().resume(request, record: found)
+        let (scope, found) = try await reopen()
+        _ = try await service().resume(found, scope: scope)
         for _ in 0 ..< 100 where platform.refreshed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
     }
@@ -518,14 +537,14 @@ final class AppSignServiceTests: XCTestCase {
 
     // MARK: - The same request again
 
-    private func reopen() async throws -> (AppSignUri, AppSignRecord) {
+    private func reopen() async throws -> (AppSignScope, AppSignRecord) {
         let service = service()
         let request = try request(service)
-        guard case .signedBefore(let record) = try await service.open(request) else {
+        guard case .signedBefore(let record, let scope) = try await service.open(request) else {
             XCTFail("not found")
             throw AppTransitionError.invalid(message: "")
         }
-        return (request, record)
+        return (scope, record)
     }
 
     func testAPendingRequestSendsTheSameBytesAlsoAfterItsExpiry() async throws {
@@ -533,8 +552,8 @@ final class AppSignServiceTests: XCTestCase {
         _ = try await approve(service())
         now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt) + 1000)
 
-        let (request, found) = try await reopen()
-        let outcome = try await service().resume(request, record: found)
+        let (scope, found) = try await reopen()
+        let outcome = try await service().resume(found, scope: scope)
 
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(platform.calls, ["review", "authorize", "sign 3", "submit", "submit"])
@@ -545,9 +564,9 @@ final class AppSignServiceTests: XCTestCase {
 
     func testAConfirmedRequestIsNeverSentAgain() async throws {
         _ = try await approve(service())
-        let (request, found) = try await reopen()
+        let (scope, found) = try await reopen()
         XCTAssertEqual(found.state, .confirmed)
-        let outcome = try await service().resume(request, record: found)
+        let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(platform.submitted.count, 1)
     }
@@ -555,8 +574,8 @@ final class AppSignServiceTests: XCTestCase {
     func testARequestThatWasNotSentIsSentAsTheFirstCopy() async throws {
         platform.outcomes = [.notSent, .confirmed]
         _ = try await approve(service())
-        let (request, found) = try await reopen()
-        _ = try await service().resume(request, record: found)
+        let (scope, found) = try await reopen()
+        _ = try await service().resume(found, scope: scope)
         XCTAssertEqual(platform.submitted.map(\.mayHaveBeenSent), [false, false])
         XCTAssertEqual(platform.calls.filter { $0.hasPrefix("sign") }.count, 1)
     }
@@ -566,9 +585,9 @@ final class AppSignServiceTests: XCTestCase {
         platform.outcomes = [.insufficientCredits, .confirmed]
         _ = try await approve(service())
         XCTAssertEqual(record?.state, .signed)
-        let (request, found) = try await reopen()
+        let (scope, found) = try await reopen()
         XCTAssertNil(found.neverSentIn)
-        let outcome = try await service().resume(request, record: found)
+        let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(platform.submitted.map(\.mayHaveBeenSent), [false, true])
         XCTAssertEqual(Set(platform.submitted.map(\.bytes)).count, 1)
@@ -582,9 +601,9 @@ final class AppSignServiceTests: XCTestCase {
             platform.outcomes = [.notSent, .notSent]
             _ = try await approve(service())
             if isRestarted { launch = UUID() }
-            let (request, found) = try await reopen()
+            let (scope, found) = try await reopen()
             XCTAssertEqual(service().mayHaveBeenSent(found), isRestarted)
-            let outcome = try await service().resume(request, record: found)
+            let outcome = try await service().resume(found, scope: scope)
             XCTAssertEqual(platform.submitted.map(\.mayHaveBeenSent), [false, isRestarted])
             XCTAssertEqual(outcome, isRestarted ? .pending : .notSent)
         }
@@ -593,8 +612,8 @@ final class AppSignServiceTests: XCTestCase {
     func testNotSentSaysNothingAboutAnEarlierCopy() async throws {
         platform.outcomes = [.pending, .notSent]
         _ = try await approve(service())
-        let (request, found) = try await reopen()
-        let outcome = try await service().resume(request, record: found)
+        let (scope, found) = try await reopen()
+        let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .pending)
         XCTAssertEqual(record?.state, .sent)
     }
@@ -610,9 +629,9 @@ final class AppSignServiceTests: XCTestCase {
             scope: platform.scope(on: .testnet)!, now: now))
 
         launch = UUID()
-        let (request, found) = try await reopen()
+        let (scope, found) = try await reopen()
         XCTAssertEqual(found.state, .signed)
-        let outcome = try await service().resume(request, record: found)
+        let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(platform.calls, ["submit"])
         XCTAssertEqual(platform.submitted.first?.bytes, signed)
@@ -659,9 +678,9 @@ final class AppSignServiceTests: XCTestCase {
         defaults = UserDefaults(suiteName: restarted)
         defaults.setPersistentDomain(try XCTUnwrap(stored), forName: restarted)
         platform = FakeAppSignPlatform()
-        let (request, found) = try await reopen()
+        let (scope, found) = try await reopen()
         XCTAssertEqual(found.state, .sent)
-        let outcome = try await service().resume(request, record: found)
+        let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(platform.calls, ["submit"], "nothing is signed again")
         XCTAssertEqual(platform.submitted.first?.bytes, AppSignVector.transition + [0xFF])
@@ -719,12 +738,12 @@ final class AppSignServiceTests: XCTestCase {
     func testAConfirmationOfAnEarlierSendIsTheAnswer() async throws {
         platform.outcomes = [.pending, .pending]
         _ = try await approve(service())
-        let (request, found) = try await reopen()
+        let (scope, found) = try await reopen()
         platform.whileSubmitting = { [unowned self] in
             // The first send is confirmed while the second one waits.
             store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found, in: launch) }
         }
-        let outcome = try await service().resume(request, record: found)
+        let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .confirmed)
         XCTAssertEqual(record?.state, .confirmed)
     }
@@ -732,12 +751,12 @@ final class AppSignServiceTests: XCTestCase {
     func testAConfirmationOfAnEarlierSendIsTheAnswerAlsoWithoutOneToTheLastSend() async throws {
         platform.outcomes = [.pending]
         _ = try await approve(service())
-        let (request, found) = try await reopen()
+        let (scope, found) = try await reopen()
         platform.whileSubmitting = { [unowned self] in
             store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, of: found, in: launch) }
         }
         platform.submitError = URLError(.networkConnectionLost)
-        let outcome = try await service().resume(request, record: found)
+        let outcome = try await service().resume(found, scope: scope)
         XCTAssertEqual(outcome, .confirmed)
     }
 
@@ -887,21 +906,31 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertNil(record?.neverSentIn)
     }
 
-    /// The wallet changed after the record was found: what the other wallet
-    /// signed and never sent stays with its user.
-    func testARecordOfAnotherWalletIsNotSentInItsPlace() async throws {
-        platform.outcomes = [.pending, .notSent]
-        _ = try await approve(service())
-        let (request, found) = try await reopen()
-        platform.walletIdHex = "bb"
-        now = now.addingTimeInterval(5)
-        _ = try await approve(service())
-        XCTAssertEqual(record?.state, .signed)
+    /// The wallet or the chain changed after the record was found. What the
+    /// other one has of the request, sent or not, does not take its place.
+    func testARecordOfAnotherWalletOrChainDoesNotTakeThePlaceOfTheOneFound() async throws {
+        let changes: [(FakeAppSignPlatform) -> Void] = [{ $0.walletIdHex = "bb" }, { $0.endpoint = "https://other.example" }]
+        for change in changes {
+            for outcome in [AppTransitionOutcome.notSent, .confirmed] {
+                try await setUp()
+                platform.outcomes = [.pending, outcome]
+                _ = try await approve(service())
+                let (scope, found) = try await reopen()
+                change(platform)
+                now = now.addingTimeInterval(5)
+                _ = try await approve(service())
+                let other = record
 
-        let outcome = try await service().resume(request, record: found)
-        XCTAssertEqual(outcome, .pending)
-        XCTAssertEqual(platform.submitted.count, 2)
-        XCTAssertEqual(record?.state, .signed)
+                do {
+                    let result = try await service().resume(found, scope: scope)
+                    XCTFail("\(result)")
+                } catch {
+                    XCTAssertEqual(error as? AppSignService.Interruption, .changed)
+                }
+                XCTAssertEqual(platform.submitted.count, 2)
+                XCTAssertEqual(record, other)
+            }
+        }
     }
 
     // MARK: - The store

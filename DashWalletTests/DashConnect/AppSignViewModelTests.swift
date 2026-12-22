@@ -228,8 +228,8 @@ final class AppSignViewModelTests: XCTestCase {
     /// A result can take most of a minute: the sheet lets go once the signed
     /// bytes are stored, and what comes of them is found under the same link.
     func testTheSheetMayBeClosedWhileTheRequestIsSent() async {
-        var mayAnswer = false
-        platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+        let answer = AppSignTestGate()
+        platform.whileSubmitting = { await answer.wait() }
         let viewModel = viewModel()
         viewModel.receive(AppSignVector.uri, carrier: .link)
         _ = await waitForApproval(viewModel)
@@ -245,7 +245,7 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(closed, 1)
         XCTAssertEqual(opened, [])
 
-        mayAnswer = true
+        answer.open()
         let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
         let hash = AppSignRecord.hash(of: AppSignVector.transition)
         for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!)?.state != .confirmed {
@@ -259,15 +259,15 @@ final class AppSignViewModelTests: XCTestCase {
     }
 
     func testASwipeWhileTheRequestIsSentStopsNothing() async {
-        var mayAnswer = false
-        platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+        let answer = AppSignTestGate()
+        platform.whileSubmitting = { await answer.wait() }
         let viewModel = viewModel()
         viewModel.receive(AppSignVector.uri, carrier: .link)
         _ = await waitForApproval(viewModel)
         viewModel.approve()
         await wait(for: viewModel) { $0.phase == .sending }
         viewModel.decline(asksToReturn: false)
-        mayAnswer = true
+        answer.open()
         await wait(for: viewModel) { $0.phase == .finished(.confirmed) }
         XCTAssertEqual(opened, [])
     }
@@ -530,8 +530,8 @@ final class AppSignViewModelTests: XCTestCase {
         for (outcome, expected, status) in cases {
             try? await setUp()
             platform.outcomes = [outcome]
-            var mayAnswer = false
-            platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+            let answer = AppSignTestGate()
+            platform.whileSubmitting = { await answer.wait() }
             let viewModel = viewModel(timeout: .milliseconds(50))
             viewModel.receive(AppSignVector.uri, carrier: .link)
             _ = await waitForApproval(viewModel)
@@ -539,7 +539,7 @@ final class AppSignViewModelTests: XCTestCase {
             let result = await waitForResult(viewModel)
             XCTAssertEqual(result, .pending)
 
-            mayAnswer = true
+            answer.open()
             let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
             let hash = AppSignRecord.hash(of: AppSignVector.transition)
             for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!) != nil {
@@ -564,8 +564,8 @@ final class AppSignViewModelTests: XCTestCase {
         for (outcome, expected, status) in cases {
             try? await setUp()
             platform.outcomes = [outcome]
-            var mayAnswer = false
-            platform.whileSubmitting = { while !mayAnswer { try? await Task.sleep(for: .milliseconds(10)) } }
+            let answer = AppSignTestGate()
+            platform.whileSubmitting = { await answer.wait() }
             var first: AppSignViewModel? = viewModel(timeout: .milliseconds(50))
             first?.receive(AppSignVector.uri, carrier: .link)
             _ = await waitForApproval(first!)
@@ -576,7 +576,7 @@ final class AppSignViewModelTests: XCTestCase {
             XCTAssertEqual(closed, 1)
             first = nil
 
-            mayAnswer = true
+            answer.open()
             let store = AppSignRecordStore(defaults: defaults, refusals: refusals)
             let hash = AppSignRecord.hash(of: AppSignVector.transition)
             for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!) != nil {

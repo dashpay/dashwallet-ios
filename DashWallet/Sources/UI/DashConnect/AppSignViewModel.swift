@@ -177,8 +177,8 @@ final class AppSignViewModel: ObservableObject {
                     self.note = note
                 case .otherIdentity(let id):
                     phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id))
-                case .signedBefore(let record):
-                    await resume(request, record: record)
+                case .signedBefore(let record, let scope):
+                    await resume(record, scope: scope)
                 case .refusedBefore(let outcome):
                     phase = .finished(Self.result(of: outcome))
                 }
@@ -321,8 +321,8 @@ final class AppSignViewModel: ObservableObject {
         task = Task {
             do {
                 switch try await service.open(request) {
-                case .signedBefore(let record):
-                    await resume(request, record: record)
+                case .signedBefore(let record, let scope):
+                    await resume(record, scope: scope)
                 case .refusedBefore(let outcome):
                     phase = .finished(Self.result(of: outcome))
                 // The record is gone, as after a reset. While a copy may be
@@ -351,7 +351,7 @@ final class AppSignViewModel: ObservableObject {
         }
     }
 
-    private func resume(_ request: AppSignUri, record: AppSignRecord) async {
+    private func resume(_ record: AppSignRecord, scope: AppSignScope) async {
         switch record.state {
         case .confirmed:
             phase = .finished(.alreadyDone)
@@ -366,7 +366,7 @@ final class AppSignViewModel: ObservableObject {
         case .signed, .sent:
             phase = .sending
             do {
-                await finish(try await service.resume(request, record: record), signedBy: record.identityId)
+                await finish(try await service.resume(record, scope: scope), signedBy: record.identityId)
             } catch {
                 // The wallet is not running: an earlier copy may still be out.
                 phase = .finished(service.mayHaveBeenSent(record) ? .pending : .notSent)

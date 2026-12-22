@@ -13,8 +13,9 @@ final class AppSignService {
         case review(AppTransitionReview, AppSignContext, [UInt32: AppSignIdentityKey])
         /// Another identity of this wallet has to sign it.
         case otherIdentity(Data)
-        /// Signed before; only its bytes may be sent, never new ones.
-        case signedBefore(AppSignRecord)
+        /// Signed before, in the scope; only its bytes may be sent, never new
+        /// ones.
+        case signedBefore(AppSignRecord, AppSignScope)
         /// Signed before in this run of the app, and refused by Platform.
         case refusedBefore(AppTransitionOutcome)
     }
@@ -134,7 +135,7 @@ final class AppSignService {
     }
 
     private func answeredBefore(_ hash: Data, scope: AppSignScope) throws -> Opening? {
-        if let record = try signedBefore(hash, scope: scope) { return .signedBefore(record) }
+        if let record = try signedBefore(hash, scope: scope) { return .signedBefore(record, scope) }
         return store.refusal(of: hash, scope: scope).map(Opening.refusedBefore)
     }
 
@@ -292,10 +293,11 @@ final class AppSignService {
         record.mayHaveBeenSent(in: launch)
     }
 
-    /// Sends a request that was signed before again.
-    func resume(_ request: AppSignUri, record: AppSignRecord) async throws -> AppTransitionOutcome {
-        _ = try await platform.context()
-        guard let scope = platform.scope(on: request.network) else { throw Interruption.changed }
+    /// Sends a request that was signed before again, for the wallet and chain
+    /// `record` was found in and no other: what another one has of the request
+    /// says nothing about this one.
+    func resume(_ record: AppSignRecord, scope: AppSignScope) async throws -> AppTransitionOutcome {
+        guard try await platform.context().scope == scope else { throw Interruption.changed }
         return await send(record, scope: scope)
     }
 
