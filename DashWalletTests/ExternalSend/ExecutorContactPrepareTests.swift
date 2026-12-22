@@ -453,6 +453,28 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(exact.fee, 114_141)
     }
 
+    /// A figure rounded from the plan's credits is an estimate on Confirm, as on #1358's Shielded routes
+    /// (`prepareShielded`): the amount when what arrives is not whole duffs, the fee and total when either is not.
+    func testAPlanWithCreditRemaindersIsMarkedAnEstimateAndWholeDuffsAreExact() async throws {
+        let typed = try await prepare()
+        XCTAssertFalse(typed.isRounded)
+        XCTAssertFalse(typed.isAmountRounded)
+
+        sourcePlans.outcome = .failed
+        sourcePlans.spendable = 2_114_141_300
+        planner.sweepCredits = 2_000_000_600
+        planner.feeCredits = 114_140_700
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            let max = try await prepare(route: route, isMax: true)
+            XCTAssertTrue(max.isRounded, "\(route)")
+            XCTAssertTrue(max.isAmountRounded, "\(route)")
+        }
+        // Only the fee has a remainder: the amount is exact, fee and total are not.
+        let feeOnly = try await prepare()
+        XCTAssertTrue(feeOnly.isRounded)
+        XCTAssertFalse(feeOnly.isAmountRounded)
+    }
+
     /// A Max carries what feature 1 says stays on the paying account when its sweep spent the payment plan's input
     /// and found something staying, otherwise the rest read against that plan; an amount asks nothing (AC-06, SCR-07).
     func testAMaxCarriesWhatStaysOnThePayingAccount() async throws {

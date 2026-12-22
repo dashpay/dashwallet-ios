@@ -1279,11 +1279,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         DWLogger.log("\(line) prepared")
         // Confirm's figures are the plan's: the total its debit rounded up, the amount what arrives rounded down, the
-        // fee their difference (SCR-07); a Max sweep need not be whole duffs.
+        // fee their difference (SCR-07); a Max sweep need not be whole duffs. A figure rounded from the plan's credits
+        // is marked an estimate, by the same rule as `prepareShielded`'s.
         let shown = IdentityShieldedPlanDuffs(
             amountCredits: plan.recipientCredits, totalDebitedCredits: plan.totalDebitedCredits)
+        let perDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        let isAmountRounded = plan.recipientCredits % perDuff != 0
+        let feeCredits = plan.totalDebitedCredits - min(plan.recipientCredits, plan.totalDebitedCredits)
         let prepared = PreparedExternalSend(
             route: route, amount: isMax ? shown.amount : amount, recipientAmount: shown.amount, fee: shown.fee,
+            isRounded: feeCredits % perDuff != 0 || isAmountRounded, isAmountRounded: isAmountRounded,
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
         let contactPlan = IdentityShieldedSpendPlan(plannedContactSpend: plan)
         prepared.contactPayment = ContactPaymentReview(
