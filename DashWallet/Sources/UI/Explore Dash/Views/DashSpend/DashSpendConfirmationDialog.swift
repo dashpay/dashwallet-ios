@@ -40,6 +40,8 @@ struct DashSpendConfirmationDialog: View {
     let isWaiting: Bool
     /// A negative `discount` reads as a premium (CardsRelay); otherwise it stays a discount with its sign.
     var readsAsPremium: Bool = false
+    /// The seconds until Confirm turns on; `nil` when it is on.
+    var confirmSecondsLeft: Int?
     /// The most height the dialog may take; `nil` for its natural height. When the content
     /// is taller, the details scroll and the buttons stay in place below them.
     var maxHeight: CGFloat? = nil
@@ -59,6 +61,15 @@ struct DashSpendConfirmationDialog: View {
         let sign = discount < 0 && !readsAsPremium ? "-" : ""
         return sign + PercentageFormatter.formatUpToTwoDecimals(percent: abs(discount * 100)) + "%"
     }
+
+    /// The countdown is the button's own text, so the sheet keeps its height when the wait ends.
+    var confirmText: String {
+        guard let confirmSecondsLeft else { return String(localized: "Confirm", comment: "DashSpend") }
+        return String(localized: "Confirm in \(confirmSecondsLeft) s",
+                      comment: "DashSpend: the button is off for this many seconds")
+    }
+
+    var isConfirmEnabled: Bool { confirmSecondsLeft == nil }
 
     /// The «You pay» row: the snapshot's price.
     var formattedYouPay: String {
@@ -102,7 +113,8 @@ struct DashSpendConfirmationDialog: View {
         } buttons: {
             VStack(spacing: 10) {
                 DashButton(
-                    text: String(localized: "Confirm", comment: "DashSpend"),
+                    text: confirmText,
+                    isEnabled: isConfirmEnabled,
                     isLoading: isWaiting,
                     action: onConfirm
                 )
@@ -333,6 +345,20 @@ private extension String {
     DashSpendConfirmationDialogPreview(price: 10, discount: 0, youPay: 10, quantities: [10: 1])
 }
 
+#Preview("Order wait, 10 s left") {
+    DashSpendConfirmationDialogPreview(price: 25, discount: 0.035, youPay: 24.13, quantities: [25: 1],
+                                       confirmSecondsLeft: 10)
+}
+
+#Preview("Order wait, 1 s left") {
+    DashSpendConfirmationDialogPreview(price: 25, discount: 0.035, youPay: 24.13, quantities: [25: 1],
+                                       confirmSecondsLeft: 1)
+}
+
+#Preview("Order wait over") {
+    DashSpendConfirmationDialogPreview(price: 25, discount: 0.035, youPay: 24.13, quantities: [25: 1])
+}
+
 #Preview("CTX cart") {
     DashSpendConfirmationDialogPreview(price: 100, discount: 0.10, youPay: 90, quantities: [50: 1, 25: 2])
 }
@@ -343,6 +369,7 @@ private struct DashSpendConfirmationDialogPreview: View {
     let youPay: Decimal
     let quantities: [Decimal: Int]
     var readsAsPremium = false
+    var confirmSecondsLeft: Int?
     @State private var isPresented = true
 
     var body: some View {
@@ -367,6 +394,7 @@ private struct DashSpendConfirmationDialogPreview: View {
                     quantities: quantities,
                     isWaiting: false,
                     readsAsPremium: readsAsPremium,
+                    confirmSecondsLeft: confirmSecondsLeft,
                     onConfirm: {},
                     onCancel: {}
                 )

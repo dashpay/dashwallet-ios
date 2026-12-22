@@ -42,8 +42,19 @@ foreground reaches nothing. Spec §8 left open whether the details are also read
 
 **Chosen:** Option 1, with no timer. A state the wallet checks never write makes «only a successful read enables
 Pay» true by construction, instead of relying on every present and future writer of `error` to respect an ownership
-rule. The owner closed spec §8's first question: re-read on every appearance and on network return only; a denomination
+rule. One exception came with the purchase (owner, 2026-12-21, cardsrelay-purchase AC-09): a read that fails
+once the Confirm sheet was opened, whatever closed it, gives a fourth state, `kept(offer)`. The form and the choice stay and Pay is off, except to repeat the
+very card whose order at CardsRelay is unknown, while the last answer still offers its amount; that repeat places no new order, and its quote is checked before any Dash
+is sent. Confirm asks again: when the repeat ran out, or a read failed while the sheet was open and there is no unknown order to repeat, nothing is ordered and a dialog says so. The form
+stays through every failed read until one succeeds, and the network coming back reads again in this state too. A read under way does
+not replace this state with `loading`, so the reason and the repeat stay available meanwhile. Whether the form is kept follows from
+the sheet having been opened, never from what started the read; that
+holds after Cancel too, where cardsrelay-amount showed the notice alone (owner, 2026-12-21). An answer without a form, «sold out» or «unavailable», is not kept: a read that
+fails after it is an ordinary failed read. The owner closed spec §8's first question: re-read on every appearance and on network return only; a denomination
 sold out while the screen stays open is refused by CardsRelay when MO-1189 creates the order.
+
+One read is not a re-read of the screen: a Confirm tapped while the state is `loading` makes one itself, inside the
+purchase, and places a new order only when it succeeds; an unknown order may still be repeated. It is the only read that runs while a purchase runs.
 
 ## Consequences
 

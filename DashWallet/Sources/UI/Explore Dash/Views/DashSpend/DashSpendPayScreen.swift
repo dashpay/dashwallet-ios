@@ -34,6 +34,12 @@ struct DashSpendPayScreen: View {
     /// A recorded purchase whose payment outcome is unknown, shown with a notice before
     /// its gift card details.
     @State private var pendingPurchase: PendingPurchase?
+    /// A CardsRelay purchase that ended with nothing sent.
+    @State private var cardsRelayDialog: CardsRelayPurchaseDialog?
+    /// The device has no app for the support draft: the address is shown instead.
+    @State private var showsSupportAddress = false
+    /// Contact Support was tapped and the device has not answered yet whether it opened the draft.
+    @State private var isOpeningSupportDraft = false
     @State private var errorMessage = ""
     @State private var errorTitle = ""
     @State private var quantities: [Decimal: Int] = [:]
@@ -41,11 +47,14 @@ struct DashSpendPayScreen: View {
     @State private var isPurchaseSheetOnScreen = false
     @State private var outcomeSpeech = CardsRelayOutcomeSpeech()
     let onPurchaseSuccess: ((Data) -> Void)?
+    /// Called when the screen closes because the CardsRelay session ended during a purchase.
+    let onSessionEnded: (() -> Void)?
 
     init(
         merchant: ExplorePointOfUse,
         provider: GiftCardProvider = .ctx,
         justAuthenticated: Bool = false,
+        onSessionEnded: (() -> Void)? = nil,
         onPurchaseSuccess: ((Data) -> Void)? = nil
     ) {
         self.merchant = merchant
@@ -54,6 +63,7 @@ struct DashSpendPayScreen: View {
         self.justAuthenticated = justAuthenticated
         self.showConfirmToast = false
         self.onPurchaseSuccess = onPurchaseSuccess
+        self.onSessionEnded = onSessionEnded
     }
 
     fileprivate init(previewViewModel: DashSpendPayViewModel) {
@@ -81,6 +91,7 @@ struct DashSpendPayScreen: View {
         self.justAuthenticated = false
         self.showConfirmToast = false
         self.onPurchaseSuccess = nil
+        self.onSessionEnded = nil
     }
 
     var body: some View {
@@ -117,8 +128,8 @@ struct DashSpendPayScreen: View {
                     )
                 }
             }
-            // The notice covers the form on screen; VoiceOver must not reach Pay behind it.
-            .accessibilityHidden(pendingPurchase != nil)
+            // A dialog covers the form on screen; VoiceOver must not reach Pay behind it.
+            .accessibilityHidden(isPurchaseDialogUp)
             overlays
         }
         .background(Color.dash.primaryBackground)
@@ -146,7 +157,8 @@ struct DashSpendPayScreen: View {
             if !isCovered { announceIfHeard(outcomeSpeech.uncovered(notice: viewModel.cardsRelayNotice)) }
         }
         .onChange(of: viewModel.isUserSignedIn) { isSignedIn in
-            if !isSignedIn {
+            // How a purchase ended is read first; the dialog that says it closes the screen itself.
+            if !isSignedIn, viewModel.closesOnSignOut, !(provider == .cardsRelay && isPurchaseDialogUp) {
                 presentationMode.wrappedValue.dismiss()
             }
         }
@@ -161,10 +173,16 @@ struct DashSpendPayScreen: View {
         }
     }
 
+    /// Whether a dialog that ends a purchase is up. The error dialogs of CTX and PiggyCards are left as they were.
+    private var isPurchaseDialogUp: Bool {
+        pendingPurchase != nil || cardsRelayDialog != nil || isOpeningSupportDraft || showsSupportAddress
+            || (provider == .cardsRelay && (showErrorDialog || showCustomErrorDialog))
+    }
+
     /// Whether the purchase sheet or a dialog of this screen covers the form.
     private var isFormCovered: Bool {
         viewModel.purchaseSheet != nil || isPurchaseSheetOnScreen || showErrorDialog || showCustomErrorDialog
-            || pendingPurchase != nil
+            || isPurchaseDialogUp
     }
 
     private func announceIfHeard(_ message: String?) {
@@ -212,7 +230,10 @@ struct DashSpendPayScreen: View {
                 heading: errorTitle,
                 textBlock1: errorMessage,
                 positiveButtonText: String(localized: "OK", comment: ""),
-                positiveButtonAction: { showErrorDialog = false }
+                positiveButtonAction: {
+                    showErrorDialog = false
+                    closeIfSignedOutOfCardsRelay()
+                }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.dash.backgroundOverlay)
@@ -237,6 +258,40 @@ struct DashSpendPayScreen: View {
             .edgesIgnoringSafeArea(.all)
         }
 
+        if let cardsRelayDialog {
+            CardsRelayPurchaseFailedDialog(
+                dialog: cardsRelayDialog,
+                onClose: {
+                    self.cardsRelayDialog = nil
+                    viewModel.purchaseDialogDidClose(cardsRelayDialog)
+                    closeIfSignedOutOfCardsRelay()
+                },
+                onContactSupport: { draft in
+                    self.cardsRelayDialog = nil
+                    isOpeningSupportDraft = true
+                    Task {
+                        showsSupportAddress = await !viewModel.contactCardsRelaySupport(draft)
+                        isOpeningSupportDraft = false
+                        if !showsSupportAddress { closeIfSignedOutOfCardsRelay() }
+                    }
+                }
+            )
+        }
+
+        if showsSupportAddress {
+            CardsRelaySupportAddressDialog(
+                onCopy: {
+                    showsSupportAddress = false
+                    copySupportAddress()
+                    closeIfSignedOutOfCardsRelay()
+                },
+                onClose: {
+                    showsSupportAddress = false
+                    closeIfSignedOutOfCardsRelay()
+                }
+            )
+        }
+
         if showCustomErrorDialog {
             LegacyModalDialog(
                 style: .error,
@@ -244,7 +299,10 @@ struct DashSpendPayScreen: View {
                 heading: errorTitle,
                 textBlock1: errorMessage,
                 positiveButtonText: String(localized: "Close", comment: ""),
-                positiveButtonAction: { showCustomErrorDialog = false },
+                positiveButtonAction: {
+                    showCustomErrorDialog = false
+                    closeIfSignedOutOfCardsRelay()
+                },
                 negativeButtonText: viewModel.contactSupportButtonText,
                 negativeButtonAction: {
                     showCustomErrorDialog = false
@@ -261,8 +319,8 @@ struct DashSpendPayScreen: View {
     /// what is bought: the typed amount in Single, the cart in Multiple.
     private func handlePayAction(_ mode: DashSpendMode) {
         // A purchase whose payment outcome is unknown is waiting for its notice to be read:
-        // no second order from this screen.
-        guard pendingPurchase == nil else { return }
+        // no second order from this screen. No dialog may be answered by the form behind it either.
+        guard !isPurchaseDialogUp else { return }
         if !viewModel.isUserSignedIn { showSignInError(); return }
 
         // The price, discount and Dash amount are captured here, so the sheet shows the same
@@ -284,6 +342,7 @@ struct DashSpendPayScreen: View {
                 // A higher price was declined or could not be shown, or this was a second
                 // tap on Confirm. Nothing was sent and there is nothing to report; the view
                 // model logged which.
+                closeIfSignedOutOfCardsRelay()
             } catch DashSpendError.paymentStatusUnknown(let txId, let reason) {
                 // Paid, order placed, acceptance verdict missing. The purchase is already
                 // recorded, so route to the card details exactly like a confirmed purchase —
@@ -297,14 +356,36 @@ struct DashSpendPayScreen: View {
                     presentationMode.wrappedValue.dismiss()
                     onPurchaseSuccess?(txId)
                 }
+            } catch DashSpendError.cardsRelaySessionEnded {
+                // The merchant details say why; nothing of the choice is kept.
+                presentationMode.wrappedValue.dismiss()
+                onSessionEnded?()
             } catch {
                 showPurchaseError(error)
             }
         }
     }
 
+    /// A CardsRelay session that ended while a purchase ran, or under its dialog, did not close the screen then.
+    /// It gives no reason: another wallet or network with no session of its own looks the same here.
+    private func closeIfSignedOutOfCardsRelay() {
+        guard viewModel.closesAfterStoppedPurchase else { return }
+        presentationMode.wrappedValue.dismiss()
+    }
+
+    private func copySupportAddress() {
+        UIPasteboard.general.string = CardsRelaySupportDraft.supportEmail
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?
+            .rootViewController?.topController().view
+            .dw_showInfoHUD(withText: String(localized: "Copied", comment: ""))
+    }
+
     private func showPurchaseError(_ error: Error) {
         DashSpendPayViewModel.logPurchaseFailure(error)
+        if case DashSpendError.cardsRelayPurchaseFailed(let dialog) = error {
+            cardsRelayDialog = dialog
+            return
+        }
         if let error = error as? DashSpendError {
             errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
             errorMessage = error.errorDescription ?? String(localized: "Error", comment: "")
@@ -391,6 +472,55 @@ extension DashSpendPayScreen {
         var text = AttributedString(message)
         text.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+/// SCR-06: a CardsRelay purchase ended with nothing sent.
+private struct CardsRelayPurchaseFailedDialog: View {
+    let dialog: CardsRelayPurchaseDialog
+    let onClose: () -> Void
+    let onContactSupport: (CardsRelaySupportDraft) -> Void
+
+    var body: some View {
+        LegacyModalDialog(
+            style: .error,
+            icon: .system("exclamationmark.triangle.fill"),
+            heading: String(localized: "Purchase Failed", comment: "DashSpend"),
+            textBlock1: dialog.text,
+            positiveButtonText: String(localized: "Close", comment: ""),
+            positiveButtonAction: onClose,
+            negativeButtonText: dialog.support.map { _ in
+                String(localized: "Contact Support", comment: "Wallet preparation support")
+            },
+            negativeButtonAction: dialog.support.map { draft in { onContactSupport(draft) } }
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.dash.backgroundOverlay)
+        .edgesIgnoringSafeArea(.all)
+    }
+}
+
+/// SCR-10: the support address, for a device that cannot open an email draft.
+private struct CardsRelaySupportAddressDialog: View {
+    let onCopy: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        LegacyModalDialog(
+            style: .warning,
+            icon: .system("exclamationmark.triangle.fill"),
+            heading: String(localized: "Contact Support", comment: "Wallet preparation support"),
+            textBlock1: String(
+                localized: "Your device can't open an email draft. Write to \(CardsRelaySupportDraft.supportEmail).",
+                comment: "DashSpend: the argument is an email address"),
+            positiveButtonText: String(localized: "Copy address", comment: "DashSpend: copies the support email"),
+            positiveButtonAction: onCopy,
+            negativeButtonText: String(localized: "Close", comment: ""),
+            negativeButtonAction: onClose
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.dash.backgroundOverlay)
+        .edgesIgnoringSafeArea(.all)
     }
 }
 
@@ -482,6 +612,7 @@ private struct DashSpendPurchaseSheet: View {
                 quantities: snapshot.quantities.isEmpty ? nil : snapshot.quantities,
                 isWaiting: isWaiting,
                 readsAsPremium: viewModel.readsAsPremium(snapshot.discount),
+                confirmSecondsLeft: isWaiting ? nil : viewModel.confirmSecondsLeft,
                 maxHeight: contentHeightLimit,
                 onConfirm: { onConfirm(snapshot) },
                 onCancel: { viewModel.dismissPurchaseSheet() }
@@ -523,6 +654,48 @@ private struct DashSpendPurchaseSheet: View {
     DashSpendCardsRelayNoticePreview(notice: .couldNotLoad)
 }
 
+#Preview("CardsRelay declined, with support") {
+    CardsRelayPurchaseFailedDialog(
+        dialog: CardsRelayPurchaseDialog(
+            text: "CardsRelay declined this order. Nothing was sent. Please contact support.",
+            support: CardsRelaySupportDraft(merchant: "Mock Number", amount: 25, code: "ORDER_REFUSED")),
+        onClose: {}, onContactSupport: { _ in })
+}
+
+#Preview("CardsRelay outside the limits, Close only") {
+    CardsRelayPurchaseFailedDialog(
+        dialog: CardsRelayPurchaseDialog(
+            text: "This amount can't be bought right now. Please choose an amount from $5 to $200.",
+            readsMerchantAgain: true),
+        onClose: {}, onContactSupport: { _ in })
+}
+
+#Preview("CardsRelay failed, largest text") {
+    CardsRelayPurchaseFailedDialog(
+        dialog: CardsRelayPurchaseDialog(
+            text: "New CardsRelay orders are paused because earlier ones were not paid. Please contact support.",
+            support: CardsRelaySupportDraft(merchant: "Mock Number", amount: 25, code: "UNPAID_ORDERS_BLOCK")),
+        onClose: {}, onContactSupport: { _ in })
+        .environment(\.dynamicTypeSize, .accessibility5)
+}
+
+#Preview("No mail app") {
+    CardsRelaySupportAddressDialog(onCopy: {}, onClose: {})
+}
+
+#Preview("Confirmation pending") {
+    LegacyModalDialog(
+        style: .warning,
+        icon: .system("exclamationmark.triangle.fill"),
+        heading: String(localized: "Confirmation pending", comment: "Gift card payment result unknown"),
+        textBlock1: WalletSendService.unknownBroadcastOutcomeNotice,
+        positiveButtonText: String(localized: "OK", comment: ""),
+        positiveButtonAction: {}
+    )
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color.dash.backgroundOverlay)
+}
+
 /// A notice body with fixed values, for the previews.
 private struct DashSpendCardsRelayNoticePreview: View {
     let notice: CardsRelayNotice
@@ -555,6 +728,11 @@ private struct DashSpendCardsRelayNoticePreview: View {
 #Preview("CardsRelay insufficient funds") {
     DashSpendFixedContentPreview(quantities: [25: 1], card: .previewCard(soldOut: nil),
                                  walletRefusal: DashSpendError.insufficientFunds)
+}
+
+#Preview("CardsRelay kept after a failed read") {
+    DashSpendFixedContentPreview(quantities: [25: 1], card: .previewCard(soldOut: nil),
+                                 walletRefusal: DashSpendError.customError(CardsRelayNotice.couldNotLoad.message))
 }
 
 #Preview("CardsRelay range") {
@@ -651,11 +829,13 @@ extension DashSpendPayViewModel.Dependencies {
         return DashSpendPayViewModel.Dependencies(ctx: session, piggyCards: session, cardsRelay: session,
                                                   cardsRelayCatalogue: catalogue,
                                                   payments: DashSpendPreviewPayments(),
-                                                  purchases: DashSpendPreviewPurchases())
+                                                  purchases: DashSpendPreviewPurchases(),
+                                                  makeCardsRelayPurchase: { fatalError("previews buy nothing") })
         #else
         return DashSpendPayViewModel.Dependencies(ctx: session, cardsRelay: session, cardsRelayCatalogue: catalogue,
                                                   payments: DashSpendPreviewPayments(),
-                                                  purchases: DashSpendPreviewPurchases())
+                                                  purchases: DashSpendPreviewPurchases(),
+                                                  makeCardsRelayPurchase: { fatalError("previews buy nothing") })
         #endif
     }
 }

@@ -218,6 +218,18 @@ class POIDetailsViewController: UIViewController {
                                                    textBlock1: text,
                                                    positiveButtonText: String(localized: "Dismiss", comment: ""),
                                                    onAnswer: onAnswer) != nil
+        case .purchaseSessionEnded:
+            let text = String(localized: """
+                Your CardsRelay session ended before the purchase was finished. Nothing was sent. Please sign in again \
+                to buy this card.
+                """, comment: "DashSpend")
+            return await presenter.showModalDialog(style: .warning,
+                                                   icon: .system("exclamationmark.triangle.fill"),
+                                                   heading: String(localized: "Your session expired",
+                                                                   comment: "DashSpend"),
+                                                   textBlock1: text,
+                                                   positiveButtonText: String(localized: "Dismiss", comment: ""),
+                                                   onAnswer: onAnswer) != nil
         case .signOutProblem:
             return await presenter.presentModalDialog(onAnswer: onAnswer) {
                 cardsRelaySignOutProblemDialog(answer: $0)
@@ -552,12 +564,15 @@ extension POIDetailsViewController {
     private func showDashSpendPayScreen(provider: GiftCardProvider, justAuthenticated: Bool = false) {
         performAfterDismissingDetailsSheetIfNeeded { [weak self] in
             guard let self = self else { return }
+            // Held by the screen, not read through `self`: these details can be gone when the purchase ends.
+            let showPurchased = self.onGiftCardPurchased
 
             let hostingController = UIHostingController(
-                rootView: DashSpendPayScreen(merchant: self.pointOfUse, provider: provider, justAuthenticated: justAuthenticated) { [weak self] txId in
+                rootView: DashSpendPayScreen(
+                    merchant: self.pointOfUse, provider: provider, justAuthenticated: justAuthenticated,
+                    onSessionEnded: { [weak self] in self?.requestDialog(.purchaseSessionEnded) },
                     // Navigate back to home and show gift card details
-                    self?.onGiftCardPurchased?(txId)
-                }
+                    onPurchaseSuccess: { txId in showPurchased?(txId) })
             )
 
             self.navigationController?.pushViewController(hostingController, animated: true)
@@ -742,6 +757,8 @@ private struct POIDetailsViewControllerRepresentable: UIViewControllerRepresenta
 enum DetailsDialog: Equatable {
     /// The providers whose session ended; one dialog names none of them.
     case sessionExpired(Set<GiftCardProvider>)
+    /// The CardsRelay session ended during a purchase, which closed its screen with nothing sent.
+    case purchaseSessionEnded
     case signOutProblem
     case connectionError
 }
@@ -760,7 +777,12 @@ final class DetailsDialogQueue {
 
     func request(_ dialog: DetailsDialog) {
         switch dialog {
-        case .sessionExpired(let providers):
+        case .sessionExpired(var providers):
+            if (!isShownAnswered && showing == .purchaseSessionEnded) || waiting.contains(.purchaseSessionEnded) {
+                // The purchase's dialog says it for CardsRelay.
+                providers.remove(.cardsRelay)
+                if providers.isEmpty { return }
+            }
             // The shown dialog's text names no provider: the user reads it for this one too, and a put-back keeps it.
             if !isShownAnswered, case .sessionExpired(let shown) = showing {
                 showing = .sessionExpired(shown.union(providers))
@@ -770,6 +792,20 @@ final class DetailsDialogQueue {
                case .sessionExpired(let queued) = waiting[index] {
                 waiting[index] = .sessionExpired(queued.union(providers))
                 return
+            }
+            waiting.append(.sessionExpired(providers))
+            return
+        case .purchaseSessionEnded:
+            if !isShownAnswered {
+                if showing == dialog { return }
+                if case .sessionExpired(let shown) = showing, shown.contains(.cardsRelay) { return }
+            }
+            if waiting.contains(dialog) { return }
+            // The purchase's text replaces the usual one for CardsRelay; another provider keeps its own dialog.
+            waiting = waiting.compactMap { queued in
+                guard case .sessionExpired(let providers) = queued else { return queued }
+                let others = providers.subtracting([.cardsRelay])
+                return others.isEmpty ? nil : .sessionExpired(others)
             }
         case .signOutProblem, .connectionError:
             if (!isShownAnswered && showing == dialog) || waiting.contains(dialog) { return }

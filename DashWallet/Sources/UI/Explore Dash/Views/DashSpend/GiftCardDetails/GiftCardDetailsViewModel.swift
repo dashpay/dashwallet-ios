@@ -53,6 +53,21 @@ struct GiftCardDetailsUIState {
     var canRetryLoading: Bool = false
     var provider: String? = nil
     var cards: [GiftCardDetailsCardItem] = []
+    /// A CardsRelay purchase with no card yet: the sheet says that it is on its way and asks no provider for it.
+    var isOnItsWay: Bool = false
+}
+
+/// The provider a stored purchase was made with, read from its `provider` text.
+private enum GiftCardSource {
+    case ctx, piggyCards, cardsRelay
+
+    init(_ provider: String?) {
+        switch provider {
+        case "PiggyCards": self = .piggyCards
+        case GiftCardProvider.cardsRelay.displayName: self = .cardsRelay
+        default: self = .ctx // also a purchase stored before the provider was
+        }
+    }
 }
 
 private struct GiftCardOrderMetadata: Codable {
@@ -76,10 +91,12 @@ class GiftCardDetailsViewModel: ObservableObject {
     private var cancellableBag = Set<AnyCancellable>()
     private lazy var ctxSpendRepository = CTXSpendRepository.shared
     private lazy var piggyCardsRepository = PiggyCardsRepository.shared
-    private lazy var giftCardsDAO = GiftCardsDAOImpl.shared
+    private let giftCardsDAO: GiftCardsDAO
     private lazy var customIconDAO = IconBitmapDAOImpl.shared
     private lazy var txMetadataDAO = TransactionMetadataDAOImpl.shared
     private var tickerTimer: Timer?
+    /// These details open right after a CardsRelay payment: its transaction is looked for again, once.
+    private var mayWaitForTransaction: Bool
     /// Polls served since the ticker started, successful or not — drives the "still working on
     /// it" copy. Counting failures alone (as this once did) never reached the threshold while
     /// CTX was healthily answering "not fulfilled yet", so the hint never appeared.
@@ -104,8 +121,10 @@ class GiftCardDetailsViewModel: ObservableObject {
         return formatter
     }()
 
-    init(txId: Data, shouldLoadTransaction: Bool = true) {
+    init(txId: Data, shouldLoadTransaction: Bool = true, giftCardsDAO: GiftCardsDAO = GiftCardsDAOImpl.shared) {
         self.txId = txId
+        self.giftCardsDAO = giftCardsDAO
+        mayWaitForTransaction = shouldLoadTransaction
         if shouldLoadTransaction {
             loadTransaction()
         }
@@ -154,17 +173,18 @@ class GiftCardDetailsViewModel: ObservableObject {
         stopTicker()
     }
 
-    private func loadTransaction() {
-        Task.detached { [weak self] in
-            guard let self = self else { return }
-
-            let transaction = SwiftDashSDKWalletSource.fetch(txid: self.txId)
-
-            await MainActor.run {
-                if let tx = transaction {
-                    self.uiState.purchaseDate = tx.date
-                    self.uiState.transaction = tx
+    /// - Parameter attempts: how often to look, a second apart: a payment that has just gone out may not be stored yet.
+    private func loadTransaction(attempts: Int = 1) {
+        Task.detached { [weak self, txId] in
+            for attempt in 1 ... attempts {
+                if attempt > 1 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                guard self != nil else { return }
+                guard let transaction = SwiftDashSDKWalletSource.fetch(txid: txId) else { continue }
+                await MainActor.run { [weak self] in
+                    self?.uiState.purchaseDate = transaction.date
+                    self?.uiState.transaction = transaction
                 }
+                return
             }
         }
     }
@@ -188,6 +208,11 @@ class GiftCardDetailsViewModel: ObservableObject {
             self.uiState.isClaimLink = isClaimLink
             self.uiState.barcodeImage = barcodeImage
             self.uiState.cards = displayCards
+            self.uiState.isOnItsWay = GiftCardSource(card.provider) == .cardsRelay && displayCards.isEmpty
+            if self.uiState.isOnItsWay, self.uiState.transaction == nil, self.mayWaitForTransaction {
+                self.mayWaitForTransaction = false
+                self.loadTransaction(attempts: 15)
+            }
 
             if shouldStartPolling(for: card, hasDisplayCards: !displayCards.isEmpty) {
                 self.startTicker()
@@ -200,14 +225,17 @@ class GiftCardDetailsViewModel: ObservableObject {
     private func shouldStartPolling(for card: GiftCard, hasDisplayCards: Bool) -> Bool {
         guard card.note != nil else { return false }
 
-        if card.provider == "PiggyCards" {
+        switch GiftCardSource(card.provider) {
+        case .cardsRelay:
+            return false // TODO(MO-1191): the card is read from CardsRelay
+        case .piggyCards:
             if let note = card.note, decodeOrderMetadata(from: note).cards?.isEmpty == false {
                 return false
             }
             return !hasDisplayCards
+        case .ctx:
+            return card.number == nil
         }
-
-        return card.number == nil
     }
 
     private func startTicker() {
@@ -304,7 +332,7 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     private func fetchGiftCardInfo() async {
         guard let giftCard = await giftCardsDAO.get(byTxId: txId),
-              giftCard.note != nil else {
+              giftCard.note != nil, GiftCardSource(giftCard.provider) != .cardsRelay else {
             stopTicker()
             return
         }
@@ -320,14 +348,15 @@ class GiftCardDetailsViewModel: ObservableObject {
         let txIdHex = txId.map { String(format: "%02x", $0) }.joined()
         DWLogger.log("DashSpend: Fetching gift card - Provider: \(providerName), TxId: \(txIdHex)")
 
-        if giftCard.provider == "PiggyCards" {
+        if GiftCardSource(giftCard.provider) == .piggyCards {
             await fetchPiggyCardsGiftCardInfo()
         } else {
             await fetchCTXGiftCardInfo()
         }
     }
 
-    private func fetchCTXGiftCardInfo() async {
+    // Internal, so a test can count what is asked of each provider.
+    func fetchCTXGiftCardInfo() async {
         guard let giftCard = await giftCardsDAO.get(byTxId: txId) else {
             stopTicker()
             return
@@ -417,7 +446,7 @@ class GiftCardDetailsViewModel: ObservableObject {
         }
     }
 
-    private func fetchPiggyCardsGiftCardInfo() async {
+    func fetchPiggyCardsGiftCardInfo() async {
         guard let giftCard = await giftCardsDAO.get(byTxId: txId),
               let note = giftCard.note else {
             stopTicker()
@@ -812,6 +841,19 @@ extension GiftCardDetailsViewModel {
             hasBeenPollingForLongTime: true,
             provider: "CTX",
             cards: []
+        )
+        return viewModel
+    }
+
+    static func previewOnItsWayCard() -> GiftCardDetailsViewModel {
+        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        viewModel.uiState = GiftCardDetailsUIState(
+            merchantName: "Mock Number",
+            formattedPrice: "$25.00",
+            merchantIcon: UIImage(systemName: "cart.fill"),
+            purchaseDate: Date(timeIntervalSince1970: 1_713_657_600),
+            provider: "CardsRelay",
+            isOnItsWay: true
         )
         return viewModel
     }

@@ -66,11 +66,12 @@ struct DashSpendFixedContent: View {
                 quantities: $quantities,
                 actionEnabled: actionEnabled,
                 inProgress: viewModel.isProcessingPayment,
-                error: viewModel.error,
+                error: viewModel.formError,
                 showCost: viewModel.showsCostLine(cart: quantities),
                 costMessage: viewModel.costMessage,
                 inventoryLimits: viewModel.denominationInventory.reduce(into: [:]) { $0[Decimal($1.key)] = $1.value },
                 totalCap: viewModel.cartTotalCap,
+                isListLocked: viewModel.locksAmount,
                 onContinue: onAction,
                 onReset: { quantities.removeAll() }
             )
