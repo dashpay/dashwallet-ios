@@ -400,7 +400,9 @@ enum SwapBuyTransactionMatcher {
         }
         var datedInTime: [String: [String]] = [:]
         let namedTxIds = Set(takenByName.values)
-        for order in claimants where !pending.contains(order.id) && !order.namesItsPayout && latestPayoutDate(for: order) != nil {
+        // Pending accounting holds the assignment, but a resolved receipt
+        // can already establish that it arrived before the order's deadline.
+        for order in claimants where !order.namesItsPayout && latestPayoutDate(for: order) != nil {
             let othersByName = takenByName[order.id].map { namedTxIds.subtracting([$0]) } ?? namedTxIds
             let txIds = earliestFirst(
                 matchingTransactions(for: order, in: transactions).filter { isDatedInTime($0, for: order) },

@@ -1556,9 +1556,11 @@ final class BuySwapOrderTests: XCTestCase {
             let ambiguous = match(orders)
             XCTAssertTrue(ambiguous.assigned.isEmpty)
             XCTAssertEqual(ambiguous.contested, [a.id, b.id])
-            XCTAssertNil(ambiguous.datedInTime[a.id])
+            XCTAssertEqual(ambiguous.datedInTime, [a.id: [later.txidHex.lowercased()]])
             XCTAssertTrue(ambiguous.unassigned.contains { $0.txHashData == later.txid })
         }
+        var remembered = a
+        remembered.payoutCandidates = a.payoutCandidates(adding: match([a, b]).datedInTime[a.id] ?? [])
         resolve(first)
         XCTAssertEqual(match([order]).assigned[order.id]?.txHashData, first.txid)
 
@@ -1569,6 +1571,13 @@ final class BuySwapOrderTests: XCTestCase {
         let settled = match([a, b])
         XCTAssertEqual(settled.assigned[a.id]?.txHashData, later.txid)
         XCTAssertFalse(settled.contested.contains(b.id))
+
+        // A restore can move both timestamps beyond A's deadline. The
+        // evidence collected during the hold still protects A's claim.
+        later.firstSeen = UInt64(now.timeIntervalSince1970) + 10_800
+        later.createdAt = Date(timeIntervalSince1970: TimeInterval(later.firstSeen))
+        XCTAssertNil(match([a]).assigned[a.id])
+        XCTAssertEqual(match([remembered]).assigned[a.id]?.txHashData, later.txid)
     }
 
     func testTheStoresTimeIsTheRowsCreationTime() {
