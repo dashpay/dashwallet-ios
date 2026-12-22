@@ -1549,6 +1549,32 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertNotEqual(harness.flow.step, .sendFailed(content), "no sheet opens for a host that is gone")
     }
 
+    /// Every outcome of a detached flow ends it: a return to Send from a running send (a contact payment's plan that
+    /// no longer held, or its Confirm check not given) has no Send to go back to, so it ends the flow as not sent and
+    /// the host that holds the flow hears its end.
+    func testAReturnToSendAfterItsHostLeftEndsTheFlowAsNotSent() async throws {
+        for reason in [ConfirmViewModel.BackToSend.planChanged, .authenticationNotCompleted] {
+            let harness = makeHarness()
+            harness.executor.holdsSend = true
+            let confirm = try await openConfirm(harness)
+            let sending = Task { await confirm.confirm() }
+            for _ in 0 ..< 200 where !harness.executor.isHoldingSend { await Task.yield() }
+            XCTAssertTrue(harness.flow.isSending)
+            harness.flow.detach()
+
+            confirm.onBackToSend?(reason)
+
+            guard case .failedAfterLeaving(let content) = harness.finishes.all.first else {
+                return XCTFail("\(reason): expected failedAfterLeaving, got \(harness.finishes.all)")
+            }
+            XCTAssertEqual(harness.finishes.all.count, 1, "\(reason)")
+            XCTAssertEqual(content.reason, NotSentReason.failed.localizedMessage, "\(reason)")
+            harness.executor.releaseSend()
+            await sending.value
+            XCTAssertEqual(harness.finishes.all.count, 1, "the flow ended once")
+        }
+    }
+
     /// A lock held while the host was gone: no sheet opens for it; a Toast says to finish it from the transaction
     /// details.
     func testALockHeldAfterItsHostLeftIsReportedAsAToast() async throws {

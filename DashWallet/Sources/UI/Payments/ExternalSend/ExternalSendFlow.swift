@@ -523,9 +523,13 @@ final class ExternalSendFlow: ObservableObject {
             request: request, recipient: recipient, executor: recorder, balances: balances, converter: converter)
         confirm.onBackToSend = { [weak self] reason in
             guard let self, !isEnded else { return }
-            // Only preparation sends Confirm back; a running send reports an outcome instead, so a detached flow has
-            // nothing to go back to.
-            if isDetached { return DWLogger.log("External send: a detached flow ignored a return to Send") }
+            // A detached flow has no Send to go back to, and its host holds it until it finishes: a return from a
+            // running send (a contact payment's plan that no longer held, or its Confirm check not given) ends it as
+            // not sent, as every other outcome of a detached flow ends it.
+            if isDetached {
+                DWLogger.log("External send: a detached flow's return to Send (\(reason)) ends it as not sent")
+                return route(.notSent(.failed), request: request, sentDetails: nil)
+            }
             confirmViewModel = nil
             step = .send
             Self.report(reason, to: sendViewModel)
