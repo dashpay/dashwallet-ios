@@ -1565,6 +1565,13 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     // AC-10: devnet
 
+    func testAMainnetSnapshotHasTheCardsRelayRow() async {
+        let mainnet = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false)
+        let only = await detailsViewModel(entries: [Entry(id: "cardsrelay", percent: 10)], offered: mainnet)
+        XCTAssertEqual(only.sortedProviders, [.cardsRelay])
+        XCTAssertTrue(only.showsProviderBlock)
+    }
+
     func testADevnetSnapshotHasNoCardsRelayRowEvenWhenTheMerchantListsOne() async {
         let devnet = OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: false)
         let withCTX = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5), Entry(id: "cardsrelay", percent: 10)],
