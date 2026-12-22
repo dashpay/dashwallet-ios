@@ -155,7 +155,10 @@ struct SendOutcomeRouter {
                     ? String(localized: "Nothing was sent now", comment: "External send")
                     : String(localized: "Send failed", comment: "External send"),
                 reason: reason.localizedMessage,
-                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "External send"),
+                // An earlier payment may be this same one and may already have paid: no claim about the balance.
+                info: reason == .earlierPaymentMayArrive
+                    ? String(localized: "This payment was not sent. The earlier one may still take money from your \(request.route.source.title) balance.", comment: "External send")
+                    : String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "External send"),
                 offersRetry: reason.offersRetry))
         }
     }

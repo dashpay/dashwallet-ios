@@ -87,7 +87,10 @@ private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> s
     let content = SendFailedContent(
         title: reason == .earlierPaymentMayArrive ? "Nothing was sent now" : "Send failed",
         reason: reason.localizedMessage,
-        info: "Nothing was sent. Your money is still in your \(source) balance.", offersRetry: reason.offersRetry)
+        info: reason == .earlierPaymentMayArrive
+            ? "This payment was not sent. The earlier one may still take money from your \(source) balance."
+            : "Nothing was sent. Your money is still in your \(source) balance.",
+        offersRetry: reason.offersRetry)
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { SendFailedSheet(content: content, onClose: {}, onRetry: {}) }
 }

@@ -586177,6 +586177,9 @@
         }
       }
     },
+    "This payment was not sent. The earlier one may still take money from your %@ balance." : {
+      "comment" : "External send"
+    },
     "This payment was not started. Try again once the other one finishes." : {
       "comment" : "External send"
     },
