@@ -19,8 +19,8 @@
 import Foundation
 
 /// One log line per CardsRelay call, built from an allow-list of fields (AC-26). Nothing is
-/// read by reflection: tokens, login codes, card fields, addresses, URIs, limits and CardsRelay's
-/// message text (only its length) can never reach the line.
+/// read by reflection: the fields for tokens, login codes, card data, addresses, URIs, limits and CardsRelay's
+/// message text (only its length) are never written. Ids are written as received if `clean` accepts them.
 enum CardsRelayLog {
     enum Call: String {
         case sendLoginCode, verifyLoginCode, refreshToken, merchant, placeOrder, order, orderByTransaction, signOut
@@ -39,8 +39,8 @@ enum CardsRelayLog {
     /// Stands for a value the line does not take as it is (see `clean`, `cleanCode`, `cleanInputName`).
     static let unreadable = "<unreadable>"
 
-    /// Every free value of a line (an id, a code, a hash, an unrecognised text) passes this; nothing else can
-    /// break the line or carry text of the server into it.
+    /// Resource ids and payment/refund transaction ids pass this check; error codes and input names have the
+    /// narrower `cleanCode` and `cleanInputName`. Nothing accepted here can break the line.
     static func clean(_ value: String) -> String {
         let allowed = value.unicodeScalars.allSatisfy { scalar in
             switch scalar {
@@ -76,8 +76,8 @@ enum CardsRelayLog {
         return value
     }
 
-    /// `requestedId` names the id a read by id asked for; it is written for a failure only, a success names the
-    /// id the answer carries.
+    /// `requestedId` names the id a read by id asked for; it is written for a failure only. An order success
+    /// names the id the answer carries, a merchant success names none.
     static func line(call: Call, network: WalletEnvironment.NetworkKind, outcome: Outcome,
                      paymentTxId: String? = nil, requestedId: String? = nil) -> String {
         var tokens = ["call=\(call.rawValue)", "network=\(name(of: network))"]
