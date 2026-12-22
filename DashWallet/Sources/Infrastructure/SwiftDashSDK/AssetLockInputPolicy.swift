@@ -464,11 +464,15 @@ enum SpendFailureProof {
         }
     }
 
-    /// The class Rust gave the failure, when it gave one.
+    /// The class Rust gave the failure, when it gave one, also under the coordinator's wrappers of an SDK failure it
+    /// read before acting on it (a drain preview, a Platform shield preflight).
     private static func classedDelivery(of error: Error) -> PlatformPaymentDelivery? {
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError: return refusal.delivery
         case let refusal as AssetLockInputLimit.TooManyInputsError: return refusal.delivery
+        case ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(let underlying),
+             ShieldedTransferCoordinator.CoordinatorError.platformShieldPreflightFailed(let underlying):
+            return classedDelivery(of: underlying)
         default: return nil
         }
     }

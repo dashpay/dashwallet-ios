@@ -851,7 +851,9 @@ final class ExternalSendExecutorTests: XCTestCase {
         // keeps it in progress, an unclassified one sent nothing.
         for classed in [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false),
                         PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)] {
-            let failure = PlatformWalletError.walletOperation("preview", payment: classed)
+            // As the preview re-read throws it (`previewAgain`): wrapped as unreadable.
+            let failure = Coordinator.CoordinatorError.drainPreviewUnreadable(
+                PlatformWalletError.walletOperation("preview", payment: classed))
             let read = LiveCoreTwoStepSend.verdictRead(
                 failure, sentNothing: SpendFailureProof.sentNothing(failure, afterSpendCall: false))
             guard case .inFlight = SendOutcome(error: read) else {
