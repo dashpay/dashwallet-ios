@@ -201,7 +201,7 @@ final class AppSignViewModelTests: XCTestCase {
         mayAnswer = true
         let store = AppSignRecordStore(defaults: defaults)
         let hash = AppSignRecord.hash(of: AppSignVector.transition)
-        for _ in 0 ..< 500 where store.record(of: hash, scopeKey: platform.scopeKey(on: .testnet)!)?.state != .confirmed {
+        for _ in 0 ..< 500 where store.record(of: hash, scope: platform.scope(on: .testnet)!)?.state != .confirmed {
             try? await Task.sleep(for: .milliseconds(10))
         }
         let reopened = self.viewModel()

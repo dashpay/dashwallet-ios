@@ -83,8 +83,8 @@ struct AppSignRecordStore {
         self.defaults = defaults
     }
 
-    func record(of transitionHash: Data, scopeKey: String) -> AppSignRecord? {
-        guard let stored = defaults.data(forKey: Self.key(transitionHash, scopeKey)) else { return nil }
+    func record(of transitionHash: Data, scope: AppSignScope) -> AppSignRecord? {
+        guard let stored = defaults.data(forKey: Self.key(transitionHash, scope)) else { return nil }
         do {
             return try PropertyListDecoder().decode(AppSignRecord.self, from: stored)
         } catch {
@@ -96,17 +96,17 @@ struct AppSignRecordStore {
 
     /// Whether something is stored for the request that `record` cannot
     /// read: it may be a signed copy, so the request must not be signed.
-    func hasUnreadableRecord(of transitionHash: Data, scopeKey: String) -> Bool {
-        defaults.object(forKey: Self.key(transitionHash, scopeKey)) != nil
-            && record(of: transitionHash, scopeKey: scopeKey) == nil
+    func hasUnreadableRecord(of transitionHash: Data, scope: AppSignScope) -> Bool {
+        defaults.object(forKey: Self.key(transitionHash, scope)) != nil
+            && record(of: transitionHash, scope: scope) == nil
     }
 
     /// Stores a newly signed request. False when it could not be: it must
     /// not be sent then.
-    func insert(_ record: AppSignRecord, scopeKey: String, now: Date) -> Bool {
+    func insert(_ record: AppSignRecord, scope: AppSignScope, now: Date) -> Bool {
         DashConnectStores.excludingWipe {
-            removeExpired(scopeKey: scopeKey, now: now)
-            return write(record, scopeKey: scopeKey)
+            removeExpired(scope: scope, now: now)
+            return write(record, scope: scope)
         }
     }
 
@@ -114,22 +114,22 @@ struct AppSignRecordStore {
     /// Does nothing without one: a wipe may have taken it.
     @discardableResult
     func update(
-        _ transitionHash: Data, scopeKey: String, _ change: (AppSignRecord) -> AppSignRecord?
+        _ transitionHash: Data, scope: AppSignScope, _ change: (AppSignRecord) -> AppSignRecord?
     ) -> AppSignRecord? {
         DashConnectStores.excludingWipe {
-            guard let record = record(of: transitionHash, scopeKey: scopeKey) else { return nil }
+            guard let record = record(of: transitionHash, scope: scope) else { return nil }
             guard let changed = change(record) else {
-                defaults.removeObject(forKey: Self.key(transitionHash, scopeKey))
+                defaults.removeObject(forKey: Self.key(transitionHash, scope))
                 return nil
             }
-            guard changed == record || write(changed, scopeKey: scopeKey) else { return nil }
+            guard changed == record || write(changed, scope: scope) else { return nil }
             return changed
         }
     }
 
-    private func write(_ record: AppSignRecord, scopeKey: String) -> Bool {
+    private func write(_ record: AppSignRecord, scope: AppSignScope) -> Bool {
         do {
-            defaults.set(try PropertyListEncoder().encode(record), forKey: Self.key(record.transitionHash, scopeKey))
+            defaults.set(try PropertyListEncoder().encode(record), forKey: Self.key(record.transitionHash, scope))
             // Waits until the write has left this process, so that a kill
             // right after it does not lose it.
             return defaults.synchronize()
@@ -140,8 +140,8 @@ struct AppSignRecordStore {
         }
     }
 
-    private func removeExpired(scopeKey: String, now: Date) {
-        let prefix = scopeKey + Self.keyInfix
+    private func removeExpired(scope: AppSignScope, now: Date) {
+        let prefix = scope.storeKey + Self.keyInfix
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
             guard let stored = defaults.data(forKey: key),
                   let record = try? PropertyListDecoder().decode(AppSignRecord.self, from: stored),
@@ -151,7 +151,8 @@ struct AppSignRecordStore {
         }
     }
 
-    private static func key(_ transitionHash: Data, _ scopeKey: String) -> String {
-        scopeKey + keyInfix + transitionHash.hexEncodedString()
+    private static func key(_ transitionHash: Data, _ scope: AppSignScope) -> String {
+        let chain = scope.endpoint.map { AppSignRecord.hash(of: Data($0.utf8)).prefix(8).hexEncodedString() + "." } ?? ""
+        return scope.storeKey + keyInfix + chain + transitionHash.hexEncodedString()
     }
 }

@@ -35,15 +35,16 @@ final class FakeAppSignPlatform: AppSignPlatform {
     /// Whether a wallet is known before the SDK runs.
     var knowsItsWallet = true
 
-    func scopeKey(on network: DashConnectNetwork) -> String? {
+    func scope(on network: DashConnectNetwork) -> AppSignScope? {
         guard knowsItsWallet else { return nil }
-        return "\(UserDefaultsDashConnectStore.keyPrefix)\(network.rawValue).\(walletIdHex)"
+        return AppSignScope(
+            storeKey: "\(UserDefaultsDashConnectStore.keyPrefix)\(network.rawValue).\(walletIdHex)", endpoint: endpoint)
     }
 
     func context() async throws -> AppSignContext {
         if let contextError { throw contextError }
         knowsItsWallet = true
-        return AppSignContext(scopeKey: scopeKey(on: network)!, walletIdHex: walletIdHex, endpoint: endpoint, identityId: identityId)
+        return AppSignContext(scope: scope(on: network)!, walletIdHex: walletIdHex, identityId: identityId)
     }
 
     func review(_ transition: Data) async throws -> AppTransitionReview {
@@ -65,8 +66,8 @@ final class FakeAppSignPlatform: AppSignPlatform {
         return SignedAppTransition(signedBytes: transition + [0xFF], transactionId: Data(repeating: 9, count: 32))
     }
 
-    func submit(_ signed: Data, mayHaveBeenSent: Bool, scopeKey: String) async throws -> AppTransitionOutcome {
-        guard self.scopeKey(on: network) == scopeKey else { return .notSent }
+    func submit(_ signed: Data, mayHaveBeenSent: Bool, scope: AppSignScope) async throws -> AppTransitionOutcome {
+        guard self.scope(on: network) == scope else { return .notSent }
         calls.append("submit")
         submitted.append((signed, mayHaveBeenSent))
         await whileSubmitting()
@@ -133,7 +134,7 @@ final class AppSignServiceTests: XCTestCase {
     }
 
     private var record: AppSignRecord? {
-        store.record(of: AppSignRecord.hash(of: AppSignVector.transition), scopeKey: platform.scopeKey(on: .testnet)!)
+        store.record(of: AppSignRecord.hash(of: AppSignVector.transition), scope: platform.scope(on: .testnet)!)
     }
 
     private func assertRefused(
@@ -435,7 +436,7 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertTrue(store.insert(
             AppSignRecord(transitionHash: hash, transactionId: Data(count: 32), identityId: FakeAppSignPlatform.active,
                           network: "t", signedAt: now, signedTransition: signed, state: .signed),
-            scopeKey: platform.scopeKey(on: .testnet)!, now: now))
+            scope: platform.scope(on: .testnet)!, now: now))
 
         let (request, found) = try await reopen()
         XCTAssertEqual(found.state, .signed)
@@ -470,7 +471,7 @@ final class AppSignServiceTests: XCTestCase {
 
     func testARecordThatDoesNotReadStopsASecondSignature() async throws {
         let hash = AppSignRecord.hash(of: AppSignVector.transition)
-        defaults.set(Data([0]), forKey: platform.scopeKey(on: .testnet)! + AppSignRecordStore.keyInfix + hash.hexEncodedString())
+        defaults.set(Data([0]), forKey: platform.scope(on: .testnet)!.storeKey + AppSignRecordStore.keyInfix + hash.hexEncodedString())
         let service = service()
         await assertRefused(.pending) { _ = try await service.open(try request(service)) }
         XCTAssertEqual(platform.calls, [])
@@ -486,10 +487,10 @@ final class AppSignServiceTests: XCTestCase {
     func testSignedBytesAreNotSentOnAnotherNetwork() async throws {
         platform.outcomes = [.pending]
         _ = try await approve(service())
-        let scopeKey = try XCTUnwrap(platform.scopeKey(on: .testnet))
+        let scope = try XCTUnwrap(platform.scope(on: .testnet))
         let found = try XCTUnwrap(record)
         platform.network = .mainnet
-        let outcome = await service().send(found, scopeKey: scopeKey)
+        let outcome = await service().send(found, scope: scope)
         XCTAssertEqual(outcome, .pending)
         XCTAssertEqual(platform.submitted.count, 1)
         XCTAssertEqual(record?.state, .sent)
@@ -508,7 +509,7 @@ final class AppSignServiceTests: XCTestCase {
         let (request, found) = try await reopen()
         platform.whileSubmitting = { [unowned self] in
             // The first send is confirmed while the second one waits.
-            store.update(found.transitionHash, scopeKey: platform.scopeKey(on: .testnet)!) { $0.settled(by: .confirmed, ofAttempt: 1) }
+            store.update(found.transitionHash, scope: platform.scope(on: .testnet)!) { $0.settled(by: .confirmed, ofAttempt: 1) }
         }
         let outcome = try await service().resume(request, record: found)
         XCTAssertEqual(outcome, .confirmed)
@@ -537,6 +538,26 @@ final class AppSignServiceTests: XCTestCase {
         }
         XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.contains(AppSignRecordStore.keyInfix) })
         XCTAssertFalse(platform.calls.contains("submit"))
+    }
+
+    /// Two devnets of one name are two chains: what was signed on one says
+    /// nothing about the other, and is not sent there.
+    func testADevnetReachedElsewhereIsAnotherChain() async throws {
+        platform.endpoint = "https://one.example"
+        platform.outcomes = [.pending]
+        _ = try await approve(service())
+        let scope = try XCTUnwrap(platform.scope(on: .testnet)), found = try XCTUnwrap(record)
+
+        platform.endpoint = "https://two.example"
+        XCTAssertNil(record)
+        let outcome = await service().send(found, scope: scope)
+        XCTAssertEqual(outcome, .pending)
+        XCTAssertEqual(platform.submitted.count, 1)
+
+        platform.endpoint = "https://one.example"
+        XCTAssertEqual(record?.state, .sent)
+        DashConnectStores.removeAll(walletIdHex: platform.walletIdHex, in: defaults)
+        XCTAssertNil(record)
     }
 
     // MARK: - The store
@@ -571,15 +592,15 @@ final class AppSignServiceTests: XCTestCase {
     }
 
     func testOldConfirmedRecordsAreForgottenAndOpenOnesAreNot() {
-        let scopeKey = platform.scopeKey(on: .testnet)!
+        let scope = platform.scope(on: .testnet)!
         func record(_ id: UInt8, _ state: AppSignRecord.State, daysAgo: Double) -> AppSignRecord {
             AppSignRecord(transitionHash: Data([id]), transactionId: Data(), identityId: Data(), network: "t",
                           signedAt: now.addingTimeInterval(-daysAgo * 86400), signedTransition: nil, state: state)
         }
         for old in [record(1, .confirmed, daysAgo: 31), record(2, .sent, daysAgo: 31), record(3, .confirmed, daysAgo: 29)] {
-            XCTAssertTrue(store.insert(old, scopeKey: scopeKey, now: old.signedAt))
+            XCTAssertTrue(store.insert(old, scope: scope, now: old.signedAt))
         }
-        XCTAssertTrue(store.insert(record(4, .signed, daysAgo: 0), scopeKey: scopeKey, now: now))
-        XCTAssertEqual((1 ... 4).map { store.record(of: Data([$0]), scopeKey: scopeKey) != nil }, [false, true, true, true])
+        XCTAssertTrue(store.insert(record(4, .signed, daysAgo: 0), scope: scope, now: now))
+        XCTAssertEqual((1 ... 4).map { store.record(of: Data([$0]), scope: scope) != nil }, [false, true, true, true])
     }
 }

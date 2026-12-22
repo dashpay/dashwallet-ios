@@ -86,15 +86,15 @@ final class AppSignService {
     /// found first: its expiry limits signing, not sending again.
     func open(_ request: AppSignUri) async throws -> Opening {
         let hash = AppSignRecord.hash(of: request.transition)
-        if let scopeKey = platform.scopeKey(on: request.network),
-           let record = try signedBefore(hash, scopeKey: scopeKey) {
+        if let scope = platform.scope(on: request.network),
+           let record = try signedBefore(hash, scope: scope) {
             return .signedBefore(record)
         }
         try requireValid(request)
 
         let context = try await platform.context()
         // No wallet may have been open before that.
-        if let record = try signedBefore(hash, scopeKey: context.scopeKey) { return .signedBefore(record) }
+        if let record = try signedBefore(hash, scope: context.scope) { return .signedBefore(record) }
         let review = try await reviewed(request)
         guard review.transitionHash == hash else { throw Self.invalid }
         guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId) }
@@ -103,9 +103,9 @@ final class AppSignService {
 
     /// The record of a request signed before. A stored one that does not read
     /// refuses the request: it may be a signed copy.
-    private func signedBefore(_ hash: Data, scopeKey: String) throws -> AppSignRecord? {
-        if let record = store.record(of: hash, scopeKey: scopeKey) { return record }
-        guard store.hasUnreadableRecord(of: hash, scopeKey: scopeKey) else { return nil }
+    private func signedBefore(_ hash: Data, scope: AppSignScope) throws -> AppSignRecord? {
+        if let record = store.record(of: hash, scope: scope) { return record }
+        guard store.hasUnreadableRecord(of: hash, scope: scope) else { return nil }
         throw AppConnect.Refusal(.pending, String(
             localized: "This wallet signed this request before and cannot read what came of it. Check in the app whether it went through.",
             comment: "DashConnect sign: the stored record of a signed request does not read"))
@@ -131,14 +131,14 @@ final class AppSignService {
             try await sign(request, review: review, context: context)
         }
         onStored()
-        return await send(record, scopeKey: context.scopeKey)
+        return await send(record, scope: context.scope)
     }
 
     private func sign(
         _ request: AppSignUri, review: AppTransitionReview, context: AppSignContext
     ) async throws -> AppSignRecord {
         // Two sheets, or a double tap: whoever came first signed it.
-        if let record = try signedBefore(review.transitionHash, scopeKey: context.scopeKey) { return record }
+        if let record = try signedBefore(review.transitionHash, scope: context.scope) { return record }
         try requireValid(request)
         try await requireUnchanged(context)
 
@@ -171,7 +171,7 @@ final class AppSignService {
             transitionHash: review.transitionHash, transactionId: signed.transactionId,
             identityId: review.ownerId, network: request.network.rawValue, signedAt: now(),
             signedTransition: signed.signedBytes, state: .signed)
-        guard store.insert(record, scopeKey: context.scopeKey, now: now()) else { throw Interruption.notStored }
+        guard store.insert(record, scope: context.scope, now: now()) else { throw Interruption.notStored }
         Self.logger.info("🔗 DASHCONNECT :: sign request signed and stored")
         return record
     }
@@ -197,11 +197,11 @@ final class AppSignService {
 
     /// Sends the stored bytes of `record`, for the first time or again, and
     /// keeps what came of it. Never signs.
-    func send(_ record: AppSignRecord, scopeKey: String) async -> AppTransitionOutcome {
+    func send(_ record: AppSignRecord, scope: AppSignScope) async -> AppTransitionOutcome {
         var mayHaveBeenSent = false
         // Before the bytes are handed over: a kill in between must leave a
         // record that says a copy may be out.
-        let marked = store.update(record.transitionHash, scopeKey: scopeKey) { stored in
+        let marked = store.update(record.transitionHash, scope: scope) { stored in
             guard stored.state != .confirmed else { return stored }
             mayHaveBeenSent = stored.mayHaveBeenSent
             var stored = stored
@@ -219,10 +219,10 @@ final class AppSignService {
         // The answer is stored where it arrives, so one that comes after the
         // wait for it ended still counts.
         let executor = makeExecutor { _ in
-            let outcome = try await platform.submit(bytes, mayHaveBeenSent: isResend, scopeKey: scopeKey)
+            let outcome = try await platform.submit(bytes, mayHaveBeenSent: isResend, scope: scope)
                 .considering(mayHaveBeenSent: isResend)
             await MainActor.run {
-                let kept = store.update(record.transitionHash, scopeKey: scopeKey) {
+                let kept = store.update(record.transitionHash, scope: scope) {
                     $0.settled(by: outcome, ofAttempt: attempt)
                 }
                 // An earlier send of the same bytes may have been confirmed
@@ -245,8 +245,8 @@ final class AppSignService {
     /// Sends a request that was signed before again.
     func resume(_ request: AppSignUri, record: AppSignRecord) async throws -> AppTransitionOutcome {
         _ = try await platform.context()
-        guard let scopeKey = platform.scopeKey(on: request.network) else { throw Interruption.changed }
-        return await send(record, scopeKey: scopeKey)
+        guard let scope = platform.scope(on: request.network) else { throw Interruption.changed }
+        return await send(record, scope: scope)
     }
 
     // MARK: - Refusals

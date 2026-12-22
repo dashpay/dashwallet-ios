@@ -9,14 +9,19 @@ extension AppTransitionOutcome {
     }
 }
 
-/// The wallet, network and identity a request is answered for.
-struct AppSignContext: Equatable {
+/// The wallet and the chain a signed request belongs to.
+struct AppSignScope: Equatable {
     /// Names the wallet and the network, as the DashConnect stores do.
-    let scopeKey: String
-    let walletIdHex: String
+    let storeKey: String
     /// Where a devnet's quorums are read from, which tells two devnets of one
     /// name apart; `nil` on any other network.
     let endpoint: String?
+}
+
+/// The wallet, network and identity a request is answered for.
+struct AppSignContext: Equatable {
+    let scope: AppSignScope
+    let walletIdHex: String
     /// The active identity; `nil` when the wallet has none.
     let identityId: Data?
 }
@@ -38,7 +43,7 @@ struct AppSignIdentityKey: Equatable {
 protocol AppSignPlatform: AnyObject {
     /// Names the active wallet on `network`, from settings alone; `nil`
     /// without a wallet.
-    func scopeKey(on network: DashConnectNetwork) -> String?
+    func scope(on network: DashConnectNetwork) -> AppSignScope?
     /// The network the wallet is on.
     var network: DashConnectNetwork { get }
     /// The active wallet and identity, once the SDK runs and the identity is
@@ -52,9 +57,9 @@ protocol AppSignPlatform: AnyObject {
     /// Sends nothing.
     func sign(_ transition: Data, keyId: UInt32) async throws -> SignedAppTransition
     /// Sends exactly `signed` and waits for the result, which can take a
-    /// little over a minute. `scopeKey` names the wallet and network it was
+    /// little over a minute. `scope` names the wallet and chain it was
     /// signed for: under any other, it is not sent.
-    func submit(_ signed: Data, mayHaveBeenSent: Bool, scopeKey: String) async throws -> AppTransitionOutcome
+    func submit(_ signed: Data, mayHaveBeenSent: Bool, scope: AppSignScope) async throws -> AppTransitionOutcome
     /// Reads an identity of the wallet again after a transition of it was
     /// confirmed.
     func refresh(identity identityId: Data) async

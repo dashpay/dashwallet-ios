@@ -18,8 +18,10 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
 
     var network: DashConnectNetwork { PlatformDashConnectDataSource.currentEnvironmentNetwork() }
 
-    func scopeKey(on network: DashConnectNetwork) -> String? {
-        UserDefaultsDashConnectStore(network: network).scopeKey
+    func scope(on network: DashConnectNetwork) -> AppSignScope? {
+        UserDefaultsDashConnectStore(network: network).scopeKey.map {
+            AppSignScope(storeKey: $0, endpoint: network == .devnet ? DevnetConfiguration.quorumURL : nil)
+        }
     }
 
     // MARK: - The wallet
@@ -63,10 +65,9 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
     func context() async throws -> AppSignContext {
         let deadline = ContinuousClock.now + Self.startTimeout
         while true {
-            if let runtime = runtime(), let scopeKey = scopeKey(on: network) {
+            if let runtime = runtime(), let scope = scope(on: network) {
                 return AppSignContext(
-                    scopeKey: scopeKey, walletIdHex: runtime.wallet.walletId.hexEncodedString(),
-                    endpoint: network == .devnet ? DevnetConfiguration.quorumURL : nil,
+                    scope: scope, walletIdHex: runtime.wallet.walletId.hexEncodedString(),
                     identityId: runtime.identityId)
             }
             guard ContinuousClock.now < deadline else { throw AppTransitionError.readFailed(message: "The wallet is not running") }
@@ -133,10 +134,10 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
     }
 
     /// An error the SDK throws here means that nothing was sent.
-    func submit(_ signed: Data, mayHaveBeenSent: Bool, scopeKey: String) async throws -> AppTransitionOutcome {
+    func submit(_ signed: Data, mayHaveBeenSent: Bool, scope: AppSignScope) async throws -> AppTransitionOutcome {
         // Another network would refuse it for good, and that says nothing
         // about the one it was signed for.
-        guard self.scopeKey(on: network) == scopeKey else { return .notSent }
+        guard self.scope(on: network) == scope else { return .notSent }
         do {
             return try await requireRuntime().wallet.submitAppTransition(signed, mayHaveBeenSent: mayHaveBeenSent)
         } catch let error as CancellationError {
