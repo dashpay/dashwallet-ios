@@ -170,14 +170,26 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
         }
     }
 
-    func refresh(identity identityId: Data) async {
-        guard let wallet = runtime()?.wallet else { return }
+    func refresh(identity identityId: Data, scope: AppSignScope) async throws {
         do {
+            guard let wallet = wallet(of: scope) else { throw AppTransitionError.readFailed(message: "The wallet is not loaded") }
             try await wallet.refreshIdentity(identityId: identityId)
         } catch {
             Self.logger.warning(
                 "🔗 DASHCONNECT :: identity not read again: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+            throw error
         }
         await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork()
+    }
+
+    /// The loaded wallet that `scope` names, active or not; `nil` when the
+    /// app runs on another network.
+    private func wallet(of scope: AppSignScope) -> ManagedPlatformWallet? {
+        let host = SwiftDashSDKHost.shared
+        guard host.runningNetwork == WalletEnvironment.network, let wallets = host.manager?.wallets else { return nil }
+        let store = UserDefaultsDashConnectStore(network: network)
+        return wallets.values.first {
+            store.pinned(toWalletIdHex: $0.walletId.hexEncodedString()).scopeKey == scope.storeKey
+        }
     }
 }

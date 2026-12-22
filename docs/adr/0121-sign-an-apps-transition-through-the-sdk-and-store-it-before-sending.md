@@ -75,8 +75,8 @@ signed bytes before it sends them and only ever sends those again.
   it is not, the decoded fields are on the sheet, unfolded, and Approve is offered only once their end
   has been on screen.
 - **A key that the request turns off** is described from the wallet's own copy of the identity, since the
-  transition only has its number. When that copy lacks the key, the identity is read again, and without
-  its details the request is not offered.
+  transition only has its number. The identity is read from Platform first, as the key may have been added
+  or its limits raised on another device. If that fails or the key stays unknown, the request is not offered.
 - **Another identity of the wallet** is named, and the user switches to it with a button. Nothing
   switches by itself, and the wallet stays on that identity afterwards.
 - **The sheet is its own**, over the tab bar on any tab, and not part of the Connections page: signing

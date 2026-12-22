@@ -66,8 +66,10 @@ protocol AppSignPlatform: AnyObject {
     /// little over a minute. `scope` names the wallet and chain it was
     /// signed for: under any other, it is not sent.
     func submit(_ signed: Data, mayHaveBeenSent: Bool, scope: AppSignScope) async throws -> AppTransitionOutcome
-    /// Reads an identity of the wallet and its keys again.
-    func refresh(identity identityId: Data) async
+    /// Reads an identity and its keys again, for the wallet that `scope`
+    /// names, which need not be the active one any more. Throws when Platform
+    /// could not be read or that wallet is not loaded.
+    func refresh(identity identityId: Data, scope: AppSignScope) async throws
     /// The name the wallet shows for an identity it holds.
     func name(ofIdentity identityId: Data) -> String?
     /// The keys on an identity the wallet holds, by id.

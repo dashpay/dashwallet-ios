@@ -30,6 +30,8 @@ final class FakeAppSignPlatform: AppSignPlatform {
 
     private(set) var calls: [String] = []
     private(set) var refreshed: [Data] = []
+    private(set) var refreshedScopes: [AppSignScope] = []
+    var refreshError: Error?
     private(set) var reviewedHashes: [Data] = []
     private(set) var submitted: [(bytes: Data, mayHaveBeenSent: Bool)] = []
 
@@ -85,8 +87,10 @@ final class FakeAppSignPlatform: AppSignPlatform {
         return outcomes.isEmpty ? .confirmed : outcomes.removeFirst()
     }
 
-    func refresh(identity identityId: Data) async {
+    func refresh(identity identityId: Data, scope: AppSignScope) async throws {
         refreshed.append(identityId)
+        refreshedScopes.append(scope)
+        if let refreshError { throw refreshError }
         if let keysAfterRefresh { identityKeys = keysAfterRefresh }
     }
 
@@ -238,9 +242,33 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
     }
 
-    func testAKnownKeyToTurnOffNeedsNoSecondRead() async throws {
+    /// Its limits may have been raised on another device.
+    func testAKnownKeyToTurnOffIsShownAsPlatformHasItNow() async throws {
+        turnOffKeyFour()
+        func key(budget: UInt64) -> AppSignIdentityKey {
+            AppSignIdentityKey(purpose: .authentication, securityLevel: .high, bounds: nil, totalBudget: budget, expiresAt: nil)
+        }
+        platform.identityKeys = [4: key(budget: 1)]
+        platform.keysAfterRefresh = [4: key(budget: 2)]
+        let service = service()
+        guard case .review(_, _, let keys) = try await service.open(try request(service)) else { return XCTFail("not open") }
+        XCTAssertEqual(keys, [4: key(budget: 2)])
+    }
+
+    func testAKnownKeyToTurnOffIsNotOfferedWhenPlatformCannotBeRead() async throws {
         turnOffKeyFour()
         platform.identityKeys = [4: Self.transferKey]
+        platform.refreshError = URLError(.networkConnectionLost)
+        let service = service()
+        do {
+            _ = try await service.open(try request(service))
+            XCTFail("offered")
+        } catch {
+            XCTAssertNil(error as? AppConnect.Refusal, "may be tried again")
+        }
+    }
+
+    func testNothingIsReadAgainForAnotherRequest() async throws {
         let service = service()
         guard case .review = try await service.open(try request(service)) else { return XCTFail("not open") }
         XCTAssertEqual(platform.refreshed, [])
@@ -720,6 +748,29 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(outcome, .pending)
         for _ in 0 ..< 200 where platform.refreshed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
+    }
+
+    func testALateConfirmationReadsTheIdentityForTheWalletThatSigned() async throws {
+        let scope = platform.scope(on: .testnet)!
+        platform.whileSubmitting = { [unowned self] in platform.walletIdHex = "bb" }
+        _ = try await approve(service())
+        for _ in 0 ..< 200 where platform.refreshed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(platform.refreshedScopes, [scope])
+    }
+
+    /// Both signatures are of one transition with one nonce: the request is
+    /// done, and saying anything else would have the user ask for it again.
+    func testAConfirmationOfASignatureBeforeAWipeIsAlsoOneOfTheNext() async throws {
+        platform.whileSubmitting = { [unowned self] in
+            platform.whileSubmitting = {}
+            DashConnectStores.removeAllWallets(in: defaults, refusals: refusals)
+            now = now.addingTimeInterval(5)
+            platform.outcomes = [.pending, .confirmed]
+            _ = try? await approve(service())
+        }
+        let outcome = try await approve(service())
+        XCTAssertEqual(outcome, .confirmed)
+        XCTAssertEqual(record?.state, .confirmed)
     }
 
     func testAWipeDuringTheSignatureLeavesNothingBehind() async throws {
