@@ -24,6 +24,9 @@ private struct InternalTransferConfirmation: Identifiable {
     /// Core-funded routes: the asset lock's miner fee the sheet shows, which
     /// the SDK takes as the lock's fee ceiling.
     let coreAssetLockFeeDuffs: UInt64?
+    /// `.platformToCore`: the transition fee the SDK reported for the amount,
+    /// which the withdrawal is held to.
+    let platformFeeLimitCredits: UInt64?
     let isFullShieldedSweep: Bool
     let platformShieldAmountWasMax: Bool
     let coreShieldedDrain: CoreShieldedDrainConfirmation?
@@ -179,6 +182,7 @@ struct InternalTransferScreen: View {
                 localized: "Wait until the chain is fully synced to make transfers",
                 comment: "Transfer blocked during a restored wallet's initial sync"))
         .sheet(item: $confirmation, onDismiss: {
+            viewModel.recheckPlatformWithdrawalAmount()
             guard leavesAfterConfirmation else { return }
             leavesAfterConfirmation = false
             onCompleted()
@@ -193,6 +197,7 @@ struct InternalTransferScreen: View {
                 totalDuffs: submission.totalDuffs,
                 coreToPlatformLockDuffs: submission.coreToPlatformLockDuffs,
                 coreAssetLockFeeDuffs: submission.coreAssetLockFeeDuffs,
+                platformFeeLimitCredits: submission.platformFeeLimitCredits,
                 isFullShieldedSweep: submission.isFullShieldedSweep,
                 platformShieldAmountWasMax: submission.platformShieldAmountWasMax,
                 coreShieldedDrain: submission.coreShieldedDrain,
@@ -285,6 +290,7 @@ struct InternalTransferScreen: View {
                 totalDuffs: viewModel.confirmTotalDuffs,
                 coreToPlatformLockDuffs: viewModel.coreToPlatformLockValueDuffs,
                 coreAssetLockFeeDuffs: viewModel.coreAssetLockFeeDuffs,
+                platformFeeLimitCredits: viewModel.platformWithdrawalFeeLimitCredits,
                 isFullShieldedSweep: viewModel.isFullShieldedSweep,
                 platformShieldAmountWasMax: viewModel.platformShieldAmountWasMax,
                 coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,

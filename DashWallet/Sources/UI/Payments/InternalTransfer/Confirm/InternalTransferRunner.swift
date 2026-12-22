@@ -42,6 +42,9 @@ struct InternalTransferRequest: Equatable {
     /// passed to the SDK as the lock's fee ceiling. `nil` fails the transfer
     /// closed.
     var coreAssetLockFeeDuffs: UInt64? = nil
+    /// `.platformToCore`: the transition fee the user confirmed, passed to
+    /// the SDK as the withdrawal's fee limit. `nil` fails the transfer closed.
+    var platformFeeLimitCredits: UInt64? = nil
     /// Shielded reverse routes only: execute the note-aware Max plan.
     let isFullShieldedSweep: Bool
     /// Frozen with the submitted amount, so a capacity refresh only rewrites
@@ -457,7 +460,8 @@ final class InternalTransferRunner: ObservableObject {
                 maxFeeDuffs: request.coreAssetLockFeeDuffs)
         case .platformToCore:
             await coordinator.performPlatformWithdraw(
-                amountCredits: request.creditsAmount)
+                amountCredits: request.creditsAmount,
+                maxFeeCredits: request.platformFeeLimitCredits)
         }
     }
 

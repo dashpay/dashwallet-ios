@@ -310,29 +310,31 @@ final class SendViewModel: ObservableObject {
         frozenCoreDrainSubmission = CoreDrainSubmission(
             confirmation: confirmation, dashDuffs: dashDuffs, fiatText: fiatAmountString)
     }
-    /// What the Platform → Core confirm sheet shows and submits: the amount
-    /// the SDK accepted and the fee it reported for it, taken together at
-    /// Continue. The sheet must not read them live — a rate change under a
-    /// typed fiat amount would put an unchecked amount on it.
+    /// What the Platform → Core and Platform → Platform confirm sheets show
+    /// and submit: the amount the SDK accepted and the fee it reported for
+    /// it, taken together at Continue. The sheet must not read them live — a
+    /// rate change under a typed fiat amount would put an unchecked amount
+    /// on it.
     struct PlatformWithdrawalSubmission {
         let dashDuffs: Int64
         let creditsAmount: UInt64
         let fiatText: String
-        let feeCredits: UInt64
+        /// The Platform fee the spend is held to.
+        let feeLimitCredits: UInt64
     }
 
     private(set) var frozenPlatformWithdrawal: PlatformWithdrawalSubmission?
 
-    /// Freezes the Platform → Core submission. `false` when that route is
-    /// active and the SDK has not accepted exactly the amount on screen now;
-    /// the sheet must not open then.
+    /// Freezes the Platform → Core or Platform → Platform submission.
+    /// `false` when such a route is active and the SDK has not accepted
+    /// exactly the amount on screen now; the sheet must not open then.
     func freezePlatformWithdrawal() -> Bool {
-        guard route == .platformToCore else {
+        guard checkedPlatformSpend != nil else {
             frozenPlatformWithdrawal = nil
             return true
         }
         let credits = creditsPreview
-        guard let fee = PlatformWithdrawalAmountPolicy.feeCredits(
+        guard let fee = PlatformWithdrawalAmountPolicy.feeLimitCredits(
             requestedCredits: credits, state: withdrawalAmountState)
         else {
             frozenPlatformWithdrawal = nil
@@ -343,8 +345,16 @@ final class SendViewModel: ObservableObject {
         }
         frozenPlatformWithdrawal = PlatformWithdrawalSubmission(
             dashDuffs: dashDuffs, creditsAmount: credits, fiatText: fiatAmountString,
-            feeCredits: fee)
+            feeLimitCredits: fee)
         return true
+    }
+
+    /// Asks the SDK again about the amount on screen. After a confirmation
+    /// closes: a spend it refused over its fee limit leaves an answer that
+    /// no longer holds.
+    func recheckPlatformSpendAmount() {
+        guard checkedPlatformSpend != nil else { return }
+        withdrawalAmountChecker.retry()
     }
 
     /// The Core → Shielded lock's miner fee, quoted once at Continue
@@ -460,21 +470,25 @@ final class SendViewModel: ObservableObject {
     /// falls back to the balance envelope alone.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
-    /// The SDK's answer about withdrawing the whole Platform balance
-    /// (Platform → Core), asked for the maximum it carries — same semantics
-    /// as the internal transfer's: Max fills from it.
+    /// The SDK's answer about spending the whole Platform balance (Platform
+    /// → Core or Platform → Platform), asked for the maximum it carries —
+    /// same semantics as the internal transfer's: Max fills from it.
     @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalMaxProbe = .idle
     private var preflightTask: Task<Void, Never>?
-    /// The balance the probe was asked about; a changed balance asks again.
+    /// The balance and the transfer destination the probe was asked about;
+    /// a change of either asks again.
     private var withdrawalMaxProbeBalance: UInt64?
+    private var withdrawalMaxProbeDestination: String?
 
-    /// The SDK's answer about withdrawing the amount on screen (Platform →
-    /// Core) — same semantics as the internal transfer's: anything but a
-    /// positive answer for exactly this amount keeps Continue closed.
+    /// The SDK's answer about spending the amount on screen (Platform → Core
+    /// or Platform → Platform) — same semantics as the internal transfer's:
+    /// anything but a positive answer for exactly this amount keeps Continue
+    /// closed.
     @Published private(set) var withdrawalAmountState: PlatformWithdrawalAmountCheckState = .idle
     private lazy var withdrawalAmountChecker = PlatformWithdrawalAmountChecker(
-        preflight: { amountCredits in
-            try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
+        preflight: { request in
+            try await Self.askPlatformSpend(
+                amountCredits: request.amountCredits, transferDestination: request.transferDestination)
         },
         onChange: { [weak self] state in
             guard let self, self.withdrawalAmountState != state else { return }
@@ -483,8 +497,8 @@ final class SendViewModel: ObservableObject {
                 self.updateWithdrawalMaxNotice(to: nil)
             }
         })
-    /// The line Max put under the amount when it had no Platform → Core
-    /// maximum to fill. Kept so the answers that arrive later can take it
+    /// The line Max put under the amount when it had no Platform → Core or
+    /// Platform → Platform maximum to fill. Kept so the answers that arrive later can take it
     /// down or replace it, and only while it is still the line on screen.
     private var withdrawalMaxNotice: String?
 
@@ -1251,23 +1265,67 @@ final class SendViewModel: ObservableObject {
     private func routeDidChange() {
         clearShieldedMaxSelection()
         refreshShieldedSpendCeiling()
+        // A probe still out was asked about the previous route's spend.
+        preflightTask?.cancel()
+        preflightTask = nil
+        withdrawalMaxProbe = .idle
         refreshWithdrawalPreflight()
         refreshShieldPreflight()
     }
 
+    /// The spend from Platform addresses the SDK is asked about on the
+    /// active route; `nil` on every other route.
+    private var checkedPlatformSpend: PlatformWithdrawalAmountPolicy.Subject? {
+        switch route {
+        case .platformToCore: return .withdrawal
+        case .platformToPlatform: return .transfer
+        default: return nil
+        }
+    }
+
+    /// The address a Platform → Platform transfer is asked about; `nil` on
+    /// every other route.
+    private var checkedTransferDestination: String? {
+        route == .platformToPlatform ? trimmedAddress : nil
+    }
+
+    /// Asks the SDK about `amountCredits`: a transfer to
+    /// `transferDestination`, or, without one, a withdrawal that delivers it
+    /// to a Core address.
+    private static func askPlatformSpend(
+        amountCredits: UInt64, transferDestination: String?
+    ) async throws -> PlatformWithdrawalAmountCheck {
+        if let transferDestination {
+            return try await PlatformWithdrawalAmountCheck.transferPreflight(
+                destination: transferDestination, amountCredits: amountCredits)
+        }
+        return try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
+    }
+
+    /// Shown when the SDK could not be asked about the active Platform spend.
+    private var platformSpendPreflightUnavailableMessage: String {
+        checkedPlatformSpend == .transfer
+            ? String(
+                localized: "Could not check this amount against your Platform balance. Sync and try again.",
+                comment: "Send from Platform: the transfer preflight failed")
+            : InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage
+    }
+
     private func refreshWithdrawalPreflight() {
-        guard route == .platformToCore else {
+        guard let subject = checkedPlatformSpend else {
             preflightTask?.cancel()
             preflightTask = nil
             return
         }
         guard preflightTask == nil else { return }
         let balance = platformCredits
+        let destination = checkedTransferDestination
         withdrawalMaxProbeBalance = balance
+        withdrawalMaxProbeDestination = destination
         let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
         withdrawalMaxProbe = .asking
         preflightTask = Task { [weak self] in
-            let result = try? await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amount)
+            let result = try? await Self.askPlatformSpend(amountCredits: amount, transferDestination: destination)
             guard let self, !Task.isCancelled else { return }
             self.withdrawalMaxProbe = result.map { .answered($0) } ?? .failed
             self.preflightTask = nil
@@ -1276,7 +1334,8 @@ final class SendViewModel: ObservableObject {
                     probe: self.withdrawalMaxProbe,
                     amountState: self.withdrawalAmountState,
                     noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(self.source),
-                    unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
+                    unavailableMessage: self.platformSpendPreflightUnavailableMessage,
+                    subject: subject))
             }
         }
     }
@@ -1547,31 +1606,6 @@ final class SendViewModel: ObservableObject {
     /// `FEE_RESERVE_CREDITS`) — see `InternalTransferViewModel`.
     private static let shieldSelectionReserveCredits: UInt64 = 1_000_000_000
 
-    /// Conservative Platform credit-transfer fee headroom, matching the
-    /// "Max fee: ~0.001 DASH" the transfer executor states (0.001 DASH =
-    /// 1e8 credits). The metered fee is deducted from the source balance on
-    /// top of the sent amount.
-    private static let platformTransferFeeReserveCredits: UInt64 = 100_000_000
-
-    /// What a Platform → Platform transfer must leave for its fee. With
-    /// credits on the wallet's own post-quantum addresses, or on a network
-    /// that can credit them (protocol 16 or later, or unproved), it is not known:
-    /// Max is then not offered, a typed amount is held to the balance only,
-    /// and the SDK refuses, before it signs, an amount its own reserve does
-    /// not leave room for.
-    private var platformTransferReserve: OwnPlatformFunds.TransferReserve {
-        OwnPlatformFunds.transferReserve(
-            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
-            verifiedVersion: verifiedProtocolVersion,
-            classicalReserveCredits: Self.platformTransferFeeReserveCredits)
-    }
-
-    /// Whether the confirmation of a Platform → Platform transfer has no fee
-    /// figure to show.
-    var isPlatformTransferFeeUnknown: Bool {
-        route == .platformToPlatform && platformTransferReserve == .unknown
-    }
-
     /// `message`, followed by how much of the Platform balance a move to
     /// Shielded cannot reach, when there is such a part.
     private func withNotShieldableNote(_ message: String) -> String {
@@ -1584,22 +1618,15 @@ final class SendViewModel: ObservableObject {
     /// amount. `nil` = requirement unavailable → callers fail closed.
     private var feeReserveCredits: UInt64? {
         switch route {
-        case .coreToCore, .coreToShielded, .platformToCore, .platformToShielded, nil:
+        case .coreToCore, .coreToShielded, .platformToCore, .platformToPlatform, .platformToShielded, nil:
             // L1 send fees are handled by the payment processor; the
             // asset-lock shield's pool fee is duff-denominated and enforced
             // in the route branches (`canContinue`, Max) directly, mirroring
-            // the internal transfer; the platform withdrawal's fees are
-            // checked by the SDK's amount preflight; the platform
-            // shield's headroom is governed by the SDK preflight
-            // (`platformShieldCapacity`) in its route branches.
+            // the internal transfer; the platform withdrawal's and the
+            // platform transfer's fees are checked by the SDK's amount
+            // preflight; the platform shield's headroom is governed by the
+            // SDK preflight (`platformShieldCapacity`) in its route branches.
             return 0
-        case .platformToPlatform:
-            // An unknown reserve holds nothing back here: the classical
-            // figure is not a bound on it, and the SDK's own check decides.
-            switch platformTransferReserve {
-            case .known(let credits): return credits
-            case .unknown: return 0
-            }
         case .shieldedToCore:
             // Worst-case note selection for a bundle the size limit actually
             // admits, and the Core fee — same as the internal transfer's reserve.
@@ -1616,16 +1643,9 @@ final class SendViewModel: ObservableObject {
         }
     }
 
-    private func creditsMinusFeeReserve(_ balanceCredits: UInt64) -> UInt64 {
-        guard let fee = feeReserveCredits else { return 0 }
-        return TransferSpendAmountPolicy.spendableCredits(
-            balanceCredits: balanceCredits,
-            feeReserveCredits: fee)
-    }
-
-    /// The most one Platform → Core withdrawal can carry, in duffs: the
-    /// latest maximum the SDK's amount planner reported; `nil` until it
-    /// reported one.
+    /// The most one Platform → Core withdrawal or Platform → Platform
+    /// transfer can carry, in duffs: the latest maximum the SDK reported;
+    /// `nil` until it reported one.
     var platformWithdrawableDuffs: UInt64? {
         PlatformWithdrawalAmountPolicy.latestMaximumDuffs(
             probe: withdrawalMaxProbe, amountState: withdrawalAmountState)
@@ -1638,21 +1658,23 @@ final class SendViewModel: ObservableObject {
         #if DEBUG
         if isPreviewInstance { return }
         #endif
-        // Max was asked about another balance: ask again.
-        if route == .platformToCore, preflightTask == nil,
-           let asked = withdrawalMaxProbeBalance, asked != platformCredits {
+        // Max was asked about another balance or destination: ask again.
+        let destination = checkedTransferDestination
+        if checkedPlatformSpend != nil, preflightTask == nil,
+           let asked = withdrawalMaxProbeBalance,
+           asked != platformCredits || withdrawalMaxProbeDestination != destination {
             withdrawalMaxProbe = .idle
             refreshWithdrawalPreflight()
         }
         let credits = creditsPreview
         // Whether the balance covers the amount is the SDK's call: it reads
         // the balances on chain, and the figure held here can be behind.
-        guard route == .platformToCore, credits > 0 else {
+        guard checkedPlatformSpend != nil, credits > 0 else {
             withdrawalAmountChecker.update(nil)
             return
         }
-        withdrawalAmountChecker.update(
-            .init(amountCredits: credits, balanceCredits: platformCredits))
+        withdrawalAmountChecker.update(.init(
+            amountCredits: credits, balanceCredits: platformCredits, transferDestination: destination))
     }
 
     /// Only Core-funded routes during a restored wallet's first sync block.
@@ -1794,16 +1816,6 @@ final class SendViewModel: ObservableObject {
                 requestedDuffs: dashDuffsUnsigned,
                 spendableDuffs: ceilingDuffs)
 
-        case .platformToPlatform:
-            guard let reserve = feeReserveCredits else {
-                return Self.feeEstimateUnavailableMessage
-            }
-            return TransferSpendAmountPolicy.insufficientBalanceMessage(
-                balanceName: balanceName,
-                requestedCredits: creditsPreview,
-                balanceCredits: platformCredits,
-                feeReserveCredits: reserve)
-
         case .platformToShielded:
             // Stay quiet while the preflight is still resolving: Continue is
             // disabled, but the amount is not yet known to be unaffordable.
@@ -1858,7 +1870,7 @@ final class SendViewModel: ObservableObject {
                 balanceCredits: shieldedBalance,
                 feeReserveCredits: reserve)
 
-        case .platformToCore:
+        case .platformToCore, .platformToPlatform:
             // The SDK's answer for this amount: quiet while it is still
             // being asked, the SDK's limits or reason when it refuses. When
             // the call itself failed, the balance envelope explains it where
@@ -1872,7 +1884,8 @@ final class SendViewModel: ObservableObject {
                     requestedCredits: creditsPreview,
                     balanceCredits: platformCredits,
                     feeReserveCredits: 0),
-                unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+                unavailableMessage: platformSpendPreflightUnavailableMessage,
+                subject: route == .platformToPlatform ? .transfer : .withdrawal)
         }
     }
 
@@ -1951,17 +1964,13 @@ final class SendViewModel: ObservableObject {
             // policy as the internal transfer.
             guard let lockDuffs = coreToShieldedLockDuffs else { return false }
             return lockDuffs <= coreSpendableDuffs && coreToShieldedLockMinerFeeDuffs != nil
-        case .platformToPlatform:
-            guard let reserve = feeReserveCredits else { return false }
-            return platformCredits >= reserve
-                && creditsPreview <= platformCredits - reserve
         case .platformToShielded:
             // The SDK preflight is the sole affordability authority (the
             // aggregate Platform balance is not); nil capacity fails closed.
             return PlatformShieldAmountPolicy.canSubmit(
                 requestedCredits: creditsPreview,
                 capacity: platformShieldCapacity)
-        case .platformToCore:
+        case .platformToCore, .platformToPlatform:
             // The SDK planned exactly this amount; anything else fails closed.
             return PlatformWithdrawalAmountPolicy.canSubmit(
                 requestedCredits: creditsPreview, state: withdrawalAmountState)
@@ -1990,21 +1999,14 @@ final class SendViewModel: ObservableObject {
             shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")
             return
         }
-        // Platform → Core looks its maximum up first: with none known the tap
-        // must leave the amount as it is, and clearing the selection would
-        // already change it (an earlier Max keeps its exact duffs behind a
-        // rounded fiat text).
+        // Platform → Core and Platform → Platform look their maximum up
+        // first: with none known the tap must leave the amount as it is, and
+        // clearing the selection would already change it (an earlier Max
+        // keeps its exact duffs behind a rounded fiat text).
         var platformWithdrawalMaximum: UInt64?
-        if route == .platformToCore {
-            guard let maximum = platformWithdrawalMaximumForMax() else { return }
+        if let subject = checkedPlatformSpend {
+            guard let maximum = platformWithdrawalMaximumForMax(subject: subject) else { return }
             platformWithdrawalMaximum = maximum
-        }
-        if route == .platformToPlatform, platformTransferReserve == .unknown {
-            // Nothing reports the fee of a transfer that may spend
-            // post-quantum addresses, so no largest amount is offered and the
-            // amount on screen stays as it is.
-            shieldedMaxNotice = OwnPlatformFunds.transferMaxUnavailableMessage
-            return
         }
         clearShieldedMaxSelection()
         let sourceDuffs: UInt64
@@ -2021,8 +2023,6 @@ final class SendViewModel: ObservableObject {
             // `spendable − fee`. The recipient is fixed at confirm.
             coreDrainMax.select()
             return
-        case .platformToPlatform:
-            sourceDuffs = creditsMinusFeeReserve(platformCredits) / 1000
         case .platformToShielded:
             // Max = the SDK preflight's executable capacity, floored to
             // whole duffs (never round a credit ceiling up to an amount the
@@ -2044,7 +2044,7 @@ final class SendViewModel: ObservableObject {
                 shieldedMaxNotice = withNotShieldableNote(
                     InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
             }
-        case .platformToCore:
+        case .platformToCore, .platformToPlatform:
             guard let platformWithdrawalMaximum else { return }
             sourceDuffs = platformWithdrawalMaximum
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
@@ -2086,11 +2086,11 @@ final class SendViewModel: ObservableObject {
         applyMaxAmountText(sourceDuffs)
     }
 
-    /// The amount Max fills on Platform → Core: the latest maximum the SDK's
-    /// amount planner reported. `nil` when none is known; the reason is then
+    /// The amount Max fills on Platform → Core and Platform → Platform: the
+    /// latest maximum the SDK reported. `nil` when none is known; the reason is then
     /// on screen, the question is asked again for the next tap, and the
     /// caller must leave the amount and the current Max selection untouched.
-    private func platformWithdrawalMaximumForMax() -> UInt64? {
+    private func platformWithdrawalMaximumForMax(subject: PlatformWithdrawalAmountPolicy.Subject) -> UInt64? {
         // Read before the retry below, which clears the answer it is read
         // from.
         let knownMaximum = platformWithdrawableDuffs
@@ -2101,7 +2101,8 @@ final class SendViewModel: ObservableObject {
             let notice = PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
                 probe: withdrawalMaxProbe,
                 noReasonMessage: InternalTransferViewModel.feeReserveExceedsBalanceMessage(source),
-                unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage)
+                unavailableMessage: platformSpendPreflightUnavailableMessage,
+                subject: subject)
             shieldedMaxNotice = notice
             withdrawalMaxNotice = notice
             if preflightTask == nil {

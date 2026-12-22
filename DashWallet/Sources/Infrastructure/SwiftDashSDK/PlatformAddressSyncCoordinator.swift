@@ -735,16 +735,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// The returned `[UpdatedBalance]` rows, which never name a post-quantum
     /// address, are applied to SwiftData alongside the Rust persister.
     ///
-    /// `feeShownAsUnknown` is what the confirmation the user approved said
-    /// about the fee. A confirmation that named the classical figure is
-    /// refused, before anything is signed, when the stored balances now show
-    /// credits on post-quantum addresses or `verifiedVersion` is one at which
-    /// the network can credit them.
+    /// `maxFeeCredits` is the fee the confirmation showed
+    /// (`preflightTransfer`'s `feeReserve`). The SDK selects the inputs
+    /// again when the transfer runs; a selection that would keep more for
+    /// the fee throws `PlatformWalletError.addressFeeAboveLimit` before
+    /// anything is signed.
     public func transfer(
         destination: String,
         amount: UInt64,
-        feeShownAsUnknown: Bool,
-        verifiedVersion: UInt32?
+        maxFeeCredits: UInt64
     ) async throws {
         guard isRunning,
               let addressWallet = platformAddressWallet,
@@ -760,15 +759,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard let senderAccountIndex = OwnPlatformFunds.transferAccount(
             classical: classicalFunds, postQuantum: postQuantumFunds)
         else { throw SendError.noFundedAddress }
-        let postQuantumCredits = postQuantumFunds.reduce(UInt64(0)) { total, row in
-            let sum = total.addingReportingOverflow(row.balance)
-            return sum.overflow ? .max : sum.partialValue
-        }
-        guard OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: feeShownAsUnknown,
-            postQuantumCredits: postQuantumCredits,
-            verifiedVersion: verifiedVersion)
-        else { throw SendError.balanceChangedSinceConfirmation }
 
         let signer = KeychainSigner(
             modelContainer: container,
@@ -783,11 +773,38 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let updated = try await addressWallet.transferWithP2pqkh(
             accountIndex: senderAccountIndex,
             destinations: [PlatformAddressDestinationCredit(destination: recipient, credits: amount)],
+            maxFeeCredits: maxFeeCredits,
             signer: signer)
 
         applyUpdatedBalances(updated, context: context)
 
         Task { await self.syncNow() }
+    }
+
+    /// Preflight of `transfer(destination:amount:maxFeeCredits:)`, from the
+    /// account it spends: whether the SDK can fund `amount` to `destination`,
+    /// the fee it would keep on top, and the most it could send there. The
+    /// SDK counts the classical and the post-quantum addresses; nothing is
+    /// signed.
+    public func preflightTransfer(
+        destination: String,
+        amount: UInt64
+    ) async throws -> ManagedPlatformAddressWallet.TransferPreflight {
+        guard isRunning,
+              let addressWallet = platformAddressWallet,
+              let container = modelContainer,
+              let walletId = wallet?.walletId,
+              let network = runningNetwork
+        else { throw SendError.coordinatorNotReady }
+        let recipient = try Self.outsideRecipient(bech32m: destination, isMainnet: network == .mainnet)
+        try refreshOwnFunds(container: container, walletId: walletId, network: network)
+        guard let accountIndex = OwnPlatformFunds.transferAccount(
+            classical: classicalFunds, postQuantum: postQuantumFunds)
+        else { throw SendError.noFundedAddress }
+        return try await addressWallet.preflightTransferWithP2pqkh(
+            accountIndex: accountIndex,
+            destinations: [PlatformAddressDestinationCredit(destination: recipient, credits: amount)],
+            signer: KeychainSigner(modelContainer: container, network: network))
     }
 
     /// The destination of a transfer to someone else's address: any Platform
@@ -903,11 +920,16 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// receives `amountCredits − WithdrawalCoreFee.feeCredits`. The SDK
     /// chooses the paying addresses among both types and reserves the
     /// transition fee on top of the amount; an amount the account cannot
-    /// meet throws before anything is signed. The L1 payout arrives
-    /// asynchronously once the chain processes the withdrawal.
+    /// meet throws before anything is signed. `maxFeeCredits` is the
+    /// transition fee the confirmation was shown for
+    /// (`preflightWithdrawal`'s `estimatedFee`): a plan that would keep more
+    /// throws `PlatformWalletError.addressFeeAboveLimit` before anything is
+    /// signed. The L1 payout arrives asynchronously once the chain processes
+    /// the withdrawal.
     public func withdrawToCore(
         amountCredits: UInt64,
-        address coreAddress: String
+        address coreAddress: String,
+        maxFeeCredits: UInt64
     ) async throws {
         guard isRunning,
               let addressWallet = platformAddressWallet,
@@ -928,6 +950,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             coreAddress: coreAddress,
             amountCredits: amountCredits,
             coreFeePerByte: WithdrawalCoreFee.ratePerByte,
+            maxFeeCredits: maxFeeCredits,
             signer: signer)
 
         applyUpdatedBalances(updated, context: context)
@@ -2116,8 +2139,6 @@ extension PlatformAddressSyncCoordinator {
     public enum SendError: LocalizedError {
         case coordinatorNotReady
         case noFundedAddress
-        /// The stored balances no longer match the fee the confirmation showed.
-        case balanceChangedSinceConfirmation
         case invalidDestination
         case p2shNotSupported
         case noPlatformReceiveAddress
@@ -2135,10 +2156,6 @@ extension PlatformAddressSyncCoordinator {
                 return String(
                     localized: "No funded Platform address has enough balance to cover this amount plus fees.",
                     comment: "")
-            case .balanceChangedSinceConfirmation:
-                return String(
-                    localized: "Your Platform balance changed while you were confirming. Nothing was sent. Go back, check the fee and confirm again.",
-                    comment: "Send from Platform: the balance changed between the confirmation and sending")
             case .invalidDestination:
                 return String(
                     localized: "Destination address is not a valid Platform bech32m address.",

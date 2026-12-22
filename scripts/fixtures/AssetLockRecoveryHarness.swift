@@ -14,6 +14,7 @@ enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
+    case addressFeeAboveLimit(feeCredits: UInt64, maxFeeCredits: UInt64, payment: Int? = nil)
 }
 /// Stands in for `PlatformRefusal`'s extractor the copied
 /// `AssetLockFailureStore` calls.
@@ -108,7 +109,12 @@ final class ShieldedTransferCoordinator {
     enum CoordinatorError: Error {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
+        case platformFeeRose(feeCredits: UInt64)
         var errorDescription: String? { "Authentication cancelled" }
+    }
+    var raisedPlatformFeeCredits: UInt64? {
+        guard case CoordinatorError.platformFeeRose(let feeCredits)? = lastFailure else { return nil }
+        return feeCredits
     }
     enum Phase: Equatable {
         case idle, signing, locking, proving, broadcasting, success, submittedUnconfirmed, failed(String)
@@ -240,7 +246,15 @@ final class ShieldedTransferCoordinator {
     var confirmations: Int { submittedCeilings.count }
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     func onCancel() { cancellations += 1 }
-    func submit(lockMinerFeeDuffs: UInt64?) { submittedCeilings.append(lockMinerFeeDuffs) }
+    /// The Platform fee of a spend from Platform addresses: the one shown,
+    /// the one a refusal raised it to, and the one every submission carried.
+    var platformFeeLimit: UInt64?
+    var raisedPlatformFeeCredits: UInt64?
+    var submittedPlatformFees: [UInt64?] = []
+    func submit(lockMinerFeeDuffs: UInt64?, platformFeeCredits: UInt64?) {
+        submittedCeilings.append(lockMinerFeeDuffs)
+        submittedPlatformFees.append(platformFeeCredits)
+    }
     // SEND_RETRY
 }
 

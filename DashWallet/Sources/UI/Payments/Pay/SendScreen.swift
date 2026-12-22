@@ -586,6 +586,7 @@ struct ExternalSendAmountScreen: View {
         }
         #endif
         .sheet(isPresented: $showConfirm, onDismiss: {
+            viewModel.recheckPlatformSpendAmount()
             guard didCompleteSend else { return }
             didCompleteSend = false
             onSendCompleted()
@@ -600,8 +601,7 @@ struct ExternalSendAmountScreen: View {
                     creditsAmount: viewModel.frozenPlatformWithdrawal?.creditsAmount ?? viewModel.creditsPreview,
                     fiatText: viewModel.frozenCoreDrainSubmission?.fiatText
                         ?? viewModel.frozenPlatformWithdrawal?.fiatText ?? viewModel.fiatAmountString,
-                    withdrawalFeeCredits: viewModel.frozenPlatformWithdrawal?.feeCredits,
-                    platformTransferFeeUnknown: viewModel.isPlatformTransferFeeUnknown,
+                    platformFeeLimitCredits: viewModel.frozenPlatformWithdrawal?.feeLimitCredits,
                     isFullShieldedSweep: viewModel.isFullShieldedSweep,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
                     confirmedLockMinerFeeDuffs: viewModel.frozenCoreLockMinerFeeDuffs,
@@ -1259,13 +1259,10 @@ struct SendConfirmSheet: View {
     let dashDuffs: Int64
     let creditsAmount: UInt64
     let fiatText: String
-    /// The fee the SDK reported for this amount, shown on the sheet — only
-    /// meaningful for `.platformToCore`.
-    var withdrawalFeeCredits: UInt64? = nil
-    /// `.platformToPlatform`: nothing reports the fee before sending
-    /// (`SendViewModel.isPlatformTransferFeeUnknown`), so the sheet names no
-    /// figure for it.
-    var platformTransferFeeUnknown: Bool = false
+    /// `.platformToCore` and `.platformToPlatform`: the Platform fee the SDK
+    /// reported for this amount at Continue. The sheet shows it (a
+    /// withdrawal's with the Core fee) and the spend is held to it.
+    var platformFeeLimitCredits: UInt64? = nil
     var isFullShieldedSweep: Bool = false
     /// `.coreToShielded` Max: the whole eligible Core balance drains into the
     /// recipient's address through the SDK wallet drain. `dashDuffs` and
@@ -1286,6 +1283,10 @@ struct SendConfirmSheet: View {
     /// The higher miner fee the SDK reported when it refused this lock, taken
     /// on Try again: the user retries with the fee the sheet then shows.
     @State private var raisedLockMinerFeeDuffs: UInt64?
+
+    /// The higher Platform fee the SDK reported when it refused this
+    /// transfer or withdrawal, taken on Try again as the lock's fee is.
+    @State private var raisedPlatformFeeCredits: UInt64?
 
     private var isCoreDrain: Bool { coreShieldedDrain != nil }
 
@@ -1496,8 +1497,7 @@ struct SendConfirmSheet: View {
             summaryRow(
                 label: String(localized: "Network fee", comment: ""),
                 value: networkFeeString)
-            if let breakdown = coreShieldedDrain?.feeBreakdownText
-                ?? (platformTransferFeeUnknown ? OwnPlatformFunds.transferFeeUnknownNote : nil) {
+            if let breakdown = coreShieldedDrain?.feeBreakdownText {
                 Text(breakdown)
                     .font(.footnote)
                     .foregroundColor(.dash.secondaryText)
@@ -1566,11 +1566,15 @@ struct SendConfirmSheet: View {
             let credits = fee.partialValue.multipliedReportingOverflow(by: 1000)
             return fee.overflow || credits.overflow ? nil : credits.partialValue
         case .platformToPlatform:
-            // Credit transfer: the metered transition fee. The executor
-            // states ~0.001 DASH as the conservative max.
-            return 100_000_000
+            // The most the transfer can be charged, on top of the amount.
+            return platformFeeLimit.flatMap {
+                PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: $0, subject: .transfer)
+            }
         case .platformToCore:
-            return withdrawalFeeCredits
+            // The most the transition can be charged, and the Core fee.
+            return platformFeeLimit.flatMap {
+                PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: $0, subject: .withdrawal)
+            }
         case .platformToShielded:
             // The Type 15 shield is an output-only bundle padded to exactly
             // 2 actions, charged the flat base fee — same number the Rust
@@ -1590,10 +1594,30 @@ struct SendConfirmSheet: View {
     }
 
     private var networkFeeString: String {
-        if platformTransferFeeUnknown { return OwnPlatformFunds.transferFeeUnknownText }
         guard let credits = networkFeeCredits else { return "—" }
         let dash = Decimal(credits) / Self.creditsPerDash
-        return "~ " + CurrencyExchanger.shared.fiatAmountString(for: dash)
+        let fiat = CurrencyExchanger.shared.fiatAmountString(for: dash)
+        return isPlatformAddressSpend ? Self.upTo(fiat) : "~ " + fiat
+    }
+
+    /// A transfer or a withdrawal from Platform addresses: its fee is a limit
+    /// the SDK holds the spend to, so the figures are shown as "up to".
+    private var isPlatformAddressSpend: Bool {
+        route == .platformToPlatform || route == .platformToCore
+    }
+
+    private static func upTo(_ amount: String) -> String {
+        String(
+            localized: "Up to \(amount)",
+            comment: "Send from Platform confirmation: the fee or the total is a limit; the placeholder is an amount with its currency")
+    }
+
+    /// The Platform fee this confirmation is made with: the one frozen at
+    /// Continue, or the higher one the SDK reported on a refusal, which the
+    /// sheet shows with it.
+    private var platformFeeLimit: UInt64? {
+        guard isPlatformAddressSpend else { return nil }
+        return coordinator.raisedPlatformFeeCredits ?? raisedPlatformFeeCredits ?? platformFeeLimitCredits
     }
 
     /// What actually leaves the source balance. Core→Shielded charges the
@@ -1609,22 +1633,18 @@ struct SendConfirmSheet: View {
             guard let total = Int64(exactly: drain.candidateBalanceDuffs) else { return "—" }
             return "≈ " + total.formattedDashAmount
         }
-        if route == .platformToCore {
-            // The transition fee the SDK reported is paid on top of the
-            // amount, from the same Platform balance.
+        if isPlatformAddressSpend {
+            // The fee is paid on top of the amount, from the same Platform
+            // balance, and is at most the figure shown.
             guard let amountDuffs = UInt64(exactly: dashDuffs),
-                  let feeCredits = withdrawalFeeCredits,
+                  let feeCredits = networkFeeCredits,
                   let total = PlatformWithdrawalAmountPolicy.totalDuffs(
                       amountDuffs: amountDuffs, feeCredits: feeCredits),
                   let signedTotal = Int64(exactly: total)
             else { return "—" }
-            return signedTotal.formattedDashAmount
+            return Self.upTo(signedTotal.formattedDashAmount)
         }
-        guard route == .coreToShielded else {
-            return platformTransferFeeUnknown
-                ? OwnPlatformFunds.transferTotalWithUnknownFee(amount: dashDuffs.formattedDashAmount)
-                : dashDuffs.formattedDashAmount
-        }
+        guard route == .coreToShielded else { return dashDuffs.formattedDashAmount }
         guard let lockDuffs = coreLockDuffs, let minerFeeDuffs = coreLockMinerFeeDuffs else { return "—" }
         let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
         guard !total.overflow, let signedTotal = Int64(exactly: total.partialValue) else { return "—" }
@@ -1750,12 +1770,13 @@ struct SendConfirmSheet: View {
     // MARK: - Actions
 
     private func confirm() {
-        submit(lockMinerFeeDuffs: coreLockMinerFeeDuffs)
+        submit(lockMinerFeeDuffs: coreLockMinerFeeDuffs, platformFeeCredits: platformFeeLimit)
     }
 
     /// `lockMinerFeeDuffs`: the Core → Shielded lock's fee ceiling, the miner
-    /// fee the sheet shows as this confirmation is made.
-    private func submit(lockMinerFeeDuffs: UInt64?) {
+    /// fee the sheet shows as this confirmation is made. `platformFeeCredits`:
+    /// the same for a transfer or a withdrawal from Platform addresses.
+    private func submit(lockMinerFeeDuffs: UInt64?, platformFeeCredits: UInt64?) {
         Task {
             switch route {
             case .coreToShielded:
@@ -1776,7 +1797,7 @@ struct SendConfirmSheet: View {
                 await coordinator.performPlatformSend(
                     destination: destinationAddress,
                     amountCredits: creditsAmount,
-                    feeShownAsUnknown: platformTransferFeeUnknown)
+                    maxFeeCredits: platformFeeCredits)
             case .platformToShielded:
                 guard let destinationRaw43 else {
                     coordinator.reset()
@@ -1788,6 +1809,7 @@ struct SendConfirmSheet: View {
             case .platformToCore:
                 await coordinator.performPlatformWithdraw(
                     amountCredits: creditsAmount,
+                    maxFeeCredits: platformFeeCredits,
                     toCoreAddress: destinationAddress)
             case .shieldedToCore:
                 await coordinator.performWithdraw(
@@ -1835,8 +1857,11 @@ struct SendConfirmSheet: View {
         // shows now, the one the SDK reported.
         let lockMinerFeeDuffs = coreLockMinerFeeDuffs
         if let raised = coordinator.raisedAssetLockFeeDuffs { raisedLockMinerFeeDuffs = raised }
+        // The same for a spend from Platform addresses refused over its fee.
+        let platformFeeCredits = platformFeeLimit
+        if let raised = coordinator.raisedPlatformFeeCredits { raisedPlatformFeeCredits = raised }
         coordinator.reset()
-        submit(lockMinerFeeDuffs: lockMinerFeeDuffs)
+        submit(lockMinerFeeDuffs: lockMinerFeeDuffs, platformFeeCredits: platformFeeCredits)
     }
 
     /// Continues the recorded lock to the same recipient. Never starts a
@@ -1879,7 +1904,7 @@ struct SyncGateNote: View {
         dashDuffs: 150_000_000,
         creditsAmount: 150_000_000_000,
         fiatText: "$45.00",
-        withdrawalFeeCredits: 28_600_000,
+        platformFeeLimitCredits: 28_600_000,
         onCancel: {},
         onCompleted: {})
 }
