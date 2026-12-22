@@ -487,6 +487,8 @@ struct ShieldedActivityDetailsView: View {
             Text(item.title)
                 .font(.headline)
                 .foregroundColor(.dash.primaryText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
                 .padding(.top, 12)
 
             DashAmount(amount: item.signedDashAmount, font: .title2, showDirection: item.showsDirectionSign)
@@ -1093,6 +1095,10 @@ private func ownTransferRowPreview(
 }
 #Preview("Details - sent to a contact from Identity Shielded") {
     ShieldedActivityDetailsView(item: ShieldedActivityItem(previewSentTo: "Alice", account: 0x4000_0000))
+}
+#Preview("Details - sent to a contact with a long name") {
+    ShieldedActivityDetailsView(
+        item: ShieldedActivityItem(previewSentTo: "Alexandria Montgomery-Wellington of the Northern Shores"))
 }
 #Preview("Details - sent to an unnamed address") {
     ShieldedActivityDetailsView(item: ShieldedActivityItem(previewSentTo: nil))

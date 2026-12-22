@@ -142,13 +142,36 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
         XCTAssertEqual(vm.shielded, .checking)
         vm.chooseShielded()
-        vm.chooseCore()
-        XCTAssertEqual(picked, ["core"], "Shielded cannot be chosen while checking; Core can")
+        XCTAssertEqual(picked, [], "Shielded cannot be chosen while checking")
         reader.release()
         await opening.value
         XCTAssertEqual(vm.shielded, .payable)
         vm.chooseShielded()
-        XCTAssertEqual(picked, ["core", "shielded"])
+        XCTAssertEqual(picked, ["shielded"])
+
+        let checking = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        checking.onCore = { picked.append("core") }
+        reader.hold = true
+        let second = Task { await checking.open() }
+        for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
+        checking.chooseCore()
+        XCTAssertEqual(picked, ["shielded", "core"], "Core can be chosen while checking")
+        reader.release()
+        await second.value
+    }
+
+    /// One choice per sheet: the sheet closes on it, so a second tap while it closes opens nothing more.
+    func testASecondTapAfterAChoiceDoesNothing() async {
+        reader.answer = .payable(review)
+        let vm = ContactPayChoiceViewModel(contact: contact(), reader: reader)
+        var picked: [String] = []
+        vm.onCore = { picked.append("core") }
+        vm.onShielded = { picked.append("shielded") }
+        await vm.open()
+        vm.chooseShielded()
+        vm.chooseShielded()
+        vm.chooseCore()
+        XCTAssertEqual(picked, ["shielded"])
     }
 }
 #endif

@@ -89,7 +89,8 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
             self?.dismiss(animated: true)
         })
         let width = view.bounds.width
-        let initialHeight = UIHostingController(rootView: sheet)
+        let measured = ContactPayChoiceSheet(viewModel: payChoice, onClose: {}, measuresNaturalHeight: true)
+        let initialHeight = UIHostingController(rootView: measured)
             .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let host = ContactPayChoiceSheetHost(rootView: AnyView(sheet), initialHeight: initialHeight)
         host.view.backgroundColor = UIColor(Color.dash.primaryBackground)

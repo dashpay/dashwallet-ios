@@ -86,12 +86,18 @@ final class ContactPayChoiceViewModel: ObservableObject {
         await read()
     }
 
+    /// One choice per sheet: the sheet closes on it, so a second tap while it closes opens nothing more.
+    private var hasChosen = false
+
     func chooseCore() {
+        guard !hasChosen else { return }
+        hasChosen = true
         onCore?()
     }
 
     func chooseShielded() {
-        guard shielded.isSelectable else { return }
+        guard !hasChosen, shielded.isSelectable else { return }
+        hasChosen = true
         onShielded?()
     }
 
