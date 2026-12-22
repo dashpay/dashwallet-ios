@@ -71,24 +71,32 @@ struct GiftCardDetailsView: View {
         self.shouldObserve = false
     }
     
+    /// A CardsRelay screen can be taller than a small iPhone allows; the sheet sizes itself to its content up to
+    /// this much, and the content scrolls beyond it.
+    private static var maxScrollHeight: CGFloat { UIScreen.main.bounds.height * 0.8 }
+    @State private var contentHeight: CGFloat = 0
+
     var body: some View {
-        VStack(spacing: 20) {
-            merchantHeaderSection
-            giftCardInfoSection
-            transactionDetailsSection
-                .disabled(viewModel.uiState.isOnItsWay && viewModel.uiState.transaction == nil)
-            if !viewModel.uiState.isOnItsWay {
-                howToUseSection
+        // The container keeps its identity, so the appearance callbacks below fire once.
+        VStack(spacing: 0) {
+            if viewModel.uiState.cardsRelay == nil {
+                content
+            } else {
+                ScrollView {
+                    content
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: contentHeight == 0 ? nil : min(contentHeight, Self.maxScrollHeight))
             }
-            poweredBySection
         }
-        .padding(.horizontal, 20)
         .background(Color.dash.primaryBackground)
         .onAppear {
             guard !isPreview else { return }
             if shouldObserve {
                 viewModel.startObserving()
             }
+            viewModel.cardViewAppeared()
             setMaxBrightness(true)
         }
         .onDisappear {
@@ -96,8 +104,36 @@ struct GiftCardDetailsView: View {
             if shouldObserve {
                 viewModel.stopObserving()
             }
+            viewModel.cardViewDisappeared()
             setMaxBrightness(false)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            viewModel.appActivityChanged(isActive: false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            viewModel.appActivityChanged(isActive: false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            viewModel.appActivityChanged(isActive: true)
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 20) {
+            merchantHeaderSection
+            giftCardInfoSection
+            transactionDetailsSection
+                .disabled((viewModel.uiState.isOnItsWay || viewModel.uiState.cardsRelay != nil)
+                    && viewModel.uiState.transaction == nil)
+            if viewModel.uiState.showsContactSupport {
+                contactSupportSection
+            }
+            if !viewModel.uiState.isOnItsWay {
+                howToUseSection
+            }
+            poweredBySection
+        }
+        .padding(.horizontal, 20)
     }
 
     private var merchantHeaderSection: some View {
@@ -118,6 +154,7 @@ struct GiftCardDetailsView: View {
             orderEndedMessage: viewModel.uiState.orderEndedMessage,
             onRetryLoading: viewModel.uiState.canRetryLoading ? { viewModel.retryLoadingCardDetails() } : nil,
             isOnItsWay: viewModel.uiState.isOnItsWay,
+            cardsRelay: viewModel.uiState.cardsRelay,
             onOpenClaimLink: openClaimLink,
             onCopy: copyToPasteboard
         )
@@ -131,12 +168,22 @@ struct GiftCardDetailsView: View {
     }
 
     private var transactionDetailsSection: some View {
-        Button(action: {
+        detailsRow(String(localized: "View transaction details", comment: "DashSpend")) {
             guard let transaction = viewModel.uiState.transaction else { return }
             onOpenTransaction?(transaction)
-        }) {
+        }
+    }
+
+    private var contactSupportSection: some View {
+        detailsRow(String(localized: "Contact Support", comment: "Wallet preparation support")) {
+            Task { await viewModel.contactCardsRelaySupport() }
+        }
+    }
+
+    private func detailsRow(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack {
-                Text(String(localized: "View transaction details", comment: "DashSpend"))
+                Text(title)
                     .font(.subheadMedium)
                     .foregroundColor(.dash.primaryText)
 
@@ -244,4 +291,17 @@ struct GiftCardDetailsView: View {
 
 #Preview("CardsRelay card on its way") {
     GiftCardDetailsView(previewViewModel: .previewOnItsWayCard())
+}
+
+#Preview("CardsRelay refunded") {
+    GiftCardDetailsView(previewViewModel: .previewCardsRelayCard(CardsRelayCardState(
+        order: .refunded, refundAmount: "0.4999", refundTxId: String(repeating: "ab", count: 32))))
+}
+
+#Preview("CardsRelay received card") {
+    GiftCardDetailsView(previewViewModel: .previewCardsRelayCard(CardsRelayCardState(cards: [
+        CardsRelayStoredCard(redeemType: "barcode", number: "6006 4912 3456 7890 123", pin: "1234",
+                             barcodeValue: "600649123456789012", barcodeFormat: "code128", redeemUrl: nil,
+                             redeemUrlChallenge: nil),
+    ])))
 }

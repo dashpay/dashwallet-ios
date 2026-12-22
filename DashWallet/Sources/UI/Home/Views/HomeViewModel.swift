@@ -1431,7 +1431,9 @@ extension HomeViewModel {
         let customIconMetadata = CustomIconMetadataProvider.shared
         let coinbaseMetadata = CoinbaseMetadataProvider.shared
         let swapOrderMetadata = SwapOrderMetadataProvider.shared
-        self.metadataProviders = [giftCardMetadata, coinbaseMetadata, customIconMetadata, swapOrderMetadata]
+        let refundMetadata = CardsRelayRefundMetadataProvider.shared
+        self.metadataProviders = [giftCardMetadata, refundMetadata, coinbaseMetadata, customIconMetadata,
+                                  swapOrderMetadata]
         
         for provider in self.metadataProviders {
             provider.metadataUpdated

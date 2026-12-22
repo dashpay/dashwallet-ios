@@ -55,6 +55,12 @@ struct GiftCardDetailsUIState {
     var cards: [GiftCardDetailsCardItem] = []
     /// A CardsRelay purchase with no card yet: the sheet says that it is on its way and asks no provider for it.
     var isOnItsWay: Bool = false
+    /// The order state and the card of a CardsRelay purchase; `nil` for the other providers.
+    var cardsRelay: CardsRelayCardState?
+    /// The support address dialog, shown by the sheet over its whole height, header included.
+    var showsSupportAddress = false
+    /// Every state of a CardsRelay purchase offers support, with or without a card.
+    var showsContactSupport: Bool { cardsRelay != nil }
 }
 
 /// The provider a stored purchase was made with, read from its `provider` text.
@@ -111,6 +117,21 @@ class GiftCardDetailsViewModel: ObservableObject {
     private let maxPollInterval: TimeInterval = 30
     private var pollInterval: TimeInterval = 1.5
 
+    /// The CardsRelay branch: made when the purchase turns out to be CardsRelay's.
+    private var cardsRelay: CardsRelayCardScreen?
+    private var cardsRelayUpdates: AnyCancellable?
+    private let makeCardsRelayScreen: (Data, CardsRelayCallContext) -> CardsRelayCardScreen
+    /// Read when the card screen opens, before anything is loaded.
+    private let openedUnder: CardsRelayCallContext
+    private var isCardViewShown = false
+    /// Kept here too: an event before the CardsRelay branch exists is told to it when it is made.
+    private let appIsActive: () -> Bool
+    private var isAppActive: Bool
+    /// Counts the times the card view was shown, so an answer meant for an earlier visit is told from this one.
+    private var cardViewVisits = 0
+    /// The card value in USD, for the support draft.
+    private var purchaseAmount: Decimal = 0
+
     let txId: Data
     @Published private(set) var uiState = GiftCardDetailsUIState()
 
@@ -121,8 +142,17 @@ class GiftCardDetailsViewModel: ObservableObject {
         return formatter
     }()
 
-    init(txId: Data, shouldLoadTransaction: Bool = true, giftCardsDAO: GiftCardsDAO = GiftCardsDAOImpl.shared) {
+    init(txId: Data, shouldLoadTransaction: Bool = true, giftCardsDAO: GiftCardsDAO = GiftCardsDAOImpl.shared,
+         cardsRelayScreen: ((Data, CardsRelayCallContext) -> CardsRelayCardScreen)? = nil,
+         callContext: CardsRelayCallContextSource = LiveCardsRelayCallContextSource(),
+         appIsActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active }) {
         self.txId = txId
+        openedUnder = callContext.current()
+        self.appIsActive = appIsActive
+        isAppActive = appIsActive()
+        makeCardsRelayScreen = cardsRelayScreen ?? {
+            DashSpendRepositoryFactory.shared.cardsRelayCardScreen(payment: $0, openedUnder: $1)
+        }
         self.giftCardsDAO = giftCardsDAO
         mayWaitForTransaction = shouldLoadTransaction
         if shouldLoadTransaction {
@@ -168,6 +198,54 @@ class GiftCardDetailsViewModel: ObservableObject {
             .store(in: &cancellableBag)
     }
 
+    /// The card view is on screen: only then is a CardsRelay order checked.
+    func cardViewAppeared() {
+        isCardViewShown = true
+        cardViewVisits += 1
+        // Read again: an activity event before the view listened for them is not lost.
+        isAppActive = appIsActive()
+        cardsRelay?.setAppActive(isAppActive)
+        cardsRelay?.appear()
+    }
+
+    /// The card view is gone or covered by the payment's transaction details.
+    func cardViewDisappeared() {
+        isCardViewShown = false
+        showsSupportAddress = false
+        cardsRelay?.disappear()
+    }
+
+    func appActivityChanged(isActive: Bool) {
+        isAppActive = isActive
+        cardsRelay?.setAppActive(isActive)
+    }
+
+    var showsSupportAddress: Bool {
+        get { uiState.showsSupportAddress }
+        set { uiState.showsSupportAddress = newValue }
+    }
+
+    /// Opens the email draft to support, or shows the address when the device has no mail app. A card view left
+    /// meanwhile shows nothing.
+    func contactCardsRelaySupport() async {
+        let visit = cardViewVisits
+        let isOpened = await cardsRelay?.contactSupport(merchant: uiState.merchantName, amount: purchaseAmount) ?? false
+        if !isOpened, isCardViewShown, visit == cardViewVisits { showsSupportAddress = true }
+    }
+
+    private func observeCardsRelay() {
+        guard cardsRelay == nil else { return }
+        let screen = makeCardsRelayScreen(txId, openedUnder)
+        cardsRelay = screen
+        cardsRelayUpdates = screen.$state.sink { [weak self] state in
+            guard let self else { return }
+            uiState.cardsRelay = state
+            if !state.cards.isEmpty { uiState.isOnItsWay = false }
+        }
+        screen.setAppActive(isAppActive)
+        if isCardViewShown { screen.appear() }
+    }
+
     func stopObserving() {
         cancellableBag.removeAll()
         stopTicker()
@@ -192,6 +270,7 @@ class GiftCardDetailsViewModel: ObservableObject {
     private func loadGiftCard() async {
         guard let card = await giftCardsDAO.get(byTxId: txId) else { return }
 
+        purchaseAmount = card.price
         let formattedPrice = currencyFormatter.string(from: card.price as NSDecimalNumber) ?? "$0.00"
         let displayCards = buildDisplayCards(from: card, fallbackFormattedPrice: formattedPrice)
         let isClaimLink = displayCards.first?.isClaimLink ?? (card.number?.starts(with: "http") ?? false)
@@ -208,7 +287,10 @@ class GiftCardDetailsViewModel: ObservableObject {
             self.uiState.isClaimLink = isClaimLink
             self.uiState.barcodeImage = barcodeImage
             self.uiState.cards = displayCards
-            self.uiState.isOnItsWay = GiftCardSource(card.provider) == .cardsRelay && displayCards.isEmpty
+            let isCardsRelay = GiftCardSource(card.provider) == .cardsRelay
+            if isCardsRelay { observeCardsRelay() }
+            self.uiState.isOnItsWay = isCardsRelay && displayCards.isEmpty
+                && uiState.cardsRelay?.cards.isEmpty != false
             if self.uiState.isOnItsWay, self.uiState.transaction == nil, self.mayWaitForTransaction {
                 self.mayWaitForTransaction = false
                 self.loadTransaction(attempts: 15)
@@ -227,7 +309,7 @@ class GiftCardDetailsViewModel: ObservableObject {
 
         switch GiftCardSource(card.provider) {
         case .cardsRelay:
-            return false // TODO(MO-1191): the card is read from CardsRelay
+            return false // `CardsRelayCardScreen` reads it
         case .piggyCards:
             if let note = card.note, decodeOrderMetadata(from: note).cards?.isEmpty == false {
                 return false
@@ -756,8 +838,13 @@ private extension Array {
 }
 
 extension GiftCardDetailsViewModel {
+    private struct PreviewCallContext: CardsRelayCallContextSource {
+        func current() -> CardsRelayCallContext { CardsRelayCallContext(walletId: nil, network: .testnet) }
+    }
+
     static func previewBarcodeCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+                                                 callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Amazon",
             merchantUrl: "https://www.amazon.com",
@@ -790,7 +877,8 @@ extension GiftCardDetailsViewModel {
     }
 
     static func previewClaimLinkCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+                                                 callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Steam",
             merchantUrl: "https://store.steampowered.com",
@@ -823,7 +911,8 @@ extension GiftCardDetailsViewModel {
     }
 
     static func previewLoadingCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+                                                 callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Target",
             merchantUrl: "https://www.target.com",
@@ -846,7 +935,8 @@ extension GiftCardDetailsViewModel {
     }
 
     static func previewOnItsWayCard() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+                                                 callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Mock Number",
             formattedPrice: "$25.00",
@@ -858,8 +948,16 @@ extension GiftCardDetailsViewModel {
         return viewModel
     }
 
+    static func previewCardsRelayCard(_ state: CardsRelayCardState) -> GiftCardDetailsViewModel {
+        let viewModel = previewOnItsWayCard()
+        viewModel.uiState.isOnItsWay = false
+        viewModel.uiState.cardsRelay = state
+        return viewModel
+    }
+
     static func previewMultipleCards() -> GiftCardDetailsViewModel {
-        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false)
+        let viewModel = GiftCardDetailsViewModel(txId: Data(), shouldLoadTransaction: false,
+                                                 callContext: PreviewCallContext())
         viewModel.uiState = GiftCardDetailsUIState(
             merchantName: "Amazon",
             merchantUrl: "https://www.amazon.com",

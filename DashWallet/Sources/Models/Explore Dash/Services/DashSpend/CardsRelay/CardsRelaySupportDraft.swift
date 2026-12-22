@@ -18,7 +18,8 @@
 
 import Foundation
 
-/// The email to DCG support about an order CardsRelay refused: what the wallet user sees and can edit before sending.
+/// The email to DCG support about a CardsRelay purchase, refused or paid: what the wallet user sees and can edit
+/// before sending.
 /// It has no field for an address, a key or a credential.
 struct CardsRelaySupportDraft: Equatable {
     static let supportEmail = "support@dash.org"
@@ -26,19 +27,38 @@ struct CardsRelaySupportDraft: Equatable {
     let merchant: String
     /// The card value in USD.
     let amount: Decimal
-    /// CardsRelay's code of the refusal; `nil` when it sent none.
+    /// CardsRelay's code of the refusal, or on the card screen of the rejection or the last failed check;
+    /// `nil` when there is none.
     let code: String?
+    /// The paid order the card screen shows; `nil` for a refused purchase.
+    var order: Order?
+
+    struct Order: Equatable {
+        /// `nil` while the app holds none.
+        let id: String?
+        /// As a block explorer writes it.
+        let paymentTxId: String
+        /// CardsRelay's order status; `nil` while it never answered.
+        let status: String?
+    }
 
     /// - Parameter email: the CardsRelay sign-in email; `nil` when it is not known.
     func url(email: String?, appVersion: String) -> URL? {
-        let body = [
-            "Merchant: \(merchant)",
-            "Amount: \(amount) USD",
-            "Refusal code: \(code ?? "unknown")",
-            "App version: \(appVersion)",
-            "CardsRelay sign-in email: \(email ?? "unknown")",
-        ].joined(separator: "\n")
-        guard let subject = Self.encoded("CardsRelay Issue: Order Refused"), let text = Self.encoded(body) else {
+        var lines = ["Merchant: \(merchant)", "Amount: \(amount) USD"]
+        if let order {
+            lines += [
+                "Order id: \(order.id ?? "unknown")",
+                "Payment transaction: \(order.paymentTxId)",
+                "Order state: \(order.status ?? "unknown")",
+                "Error code: \(code ?? "none")",
+            ]
+        } else {
+            lines.append("Refusal code: \(code ?? "unknown")")
+        }
+        lines += ["App version: \(appVersion)", "CardsRelay sign-in email: \(email ?? "unknown")"]
+        let body = lines.joined(separator: "\n")
+        let title = order == nil ? "CardsRelay Issue: Order Refused" : "CardsRelay Issue: Gift Card Order"
+        guard let subject = Self.encoded(title), let text = Self.encoded(body) else {
             return nil
         }
         return URL(string: "mailto:\(Self.supportEmail)?subject=\(subject)&body=\(text)")
