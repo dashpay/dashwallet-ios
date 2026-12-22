@@ -271,6 +271,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     func makesWayForSignRequest() -> Bool {
         guard !viewModel.refusesSignRequest() else { return false }
         deferredInitialRequest = nil
+        requestAfterCover = nil
         viewModel.dropWaitingRequest()
         return true
     }

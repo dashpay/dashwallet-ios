@@ -65,18 +65,23 @@ final class AppSignDescriptionTests: XCTestCase {
                 keyId: 4, keyType: type, purpose: .authentication, securityLevel: .high, pubkeyBytes: bytes, readOnly: readOnly)],
                 disablePublicKeyIds: [])))).actions[0].lines
         }
-        let short = lines(.ecdsaSecp256k1, Data((0 ..< 33).map { UInt8($0) }), readOnly: false)
+        let bytes = Data((0 ..< 33).map { UInt8($0) })
+        let short = lines(.ecdsaSecp256k1, bytes, readOnly: false)
         XCTAssertTrue(short.map(\.value).contains(KeyType.ecdsaSecp256k1.name))
-        let shown = short.first { $0.value == Data((0 ..< 33).map { UInt8($0) }).hexEncodedString() }
+        let shown = short.first { $0.value == bytes.hexEncodedString() }
         XCTAssertNotNil(shown, "the whole key")
         XCTAssertNil(shown?.whole)
 
         let long = Data((0 ..< 1312).map { UInt8($0 % 251) })
-        let longLines = lines(.ecdsaSecp256k1, long, readOnly: true)
-        let shortened = longLines.first { $0.whole != nil }
+        let shortened = lines(.mlDsa65, long, readOnly: false).first { $0.whole != nil }
         XCTAssertEqual(shortened?.whole, long.hexEncodedString(), "what is copied is the whole key")
         XCTAssertLessThan(shortened?.value.count ?? .max, 80)
-        XCTAssertNotEqual(short.last, longLines.last, "read-only is told apart")
+
+        let readOnly = lines(.ecdsaSecp256k1, bytes, readOnly: true)
+        let changed = zip(short, readOnly).filter { $0 != $1 }
+        XCTAssertEqual(short.count, readOnly.count)
+        XCTAssertEqual(changed.count, 1, "one line says whether it is read-only")
+        XCTAssertEqual(changed.first?.0.title, changed.first?.1.title)
     }
 
     func testAddingOrTurningOffAMasterKeyIsCalledOut() {

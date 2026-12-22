@@ -45,16 +45,23 @@ struct AppSignRecord: Codable, Equatable {
         Data(SHA256.hash(data: transition))
     }
 
-    /// The record after `outcome` of its attempt `attempt`, or `nil` when no
-    /// copy can land any more and there is nothing to keep.
-    func settled(by outcome: AppTransitionOutcome, ofAttempt attempt: Int) -> AppSignRecord? {
+    /// Whether both are of one signature. Another wallet, or this one set up
+    /// again, can have signed the same request on its own.
+    func isSameSignature(as other: AppSignRecord) -> Bool {
+        transactionId == other.transactionId && signedAt == other.signedAt
+    }
+
+    /// The record after `outcome` of sending `sent`, which is a record as it
+    /// was at that attempt, or `nil` when no copy can land any more and there
+    /// is nothing to keep.
+    func settled(by outcome: AppTransitionOutcome, of sent: AppSignRecord) -> AppSignRecord? {
         var record = self
         if outcome == .confirmed {
             record.state = .confirmed
             record.signedTransition = nil
             return record
         }
-        guard state == .sent, attempt == self.attempt else { return self }
+        guard state == .sent, attempt == sent.attempt, isSameSignature(as: sent) else { return self }
         switch outcome {
         case .confirmed, .pending:
             return record
