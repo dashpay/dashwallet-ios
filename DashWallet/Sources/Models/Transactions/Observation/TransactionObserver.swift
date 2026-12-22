@@ -109,9 +109,13 @@ public final class TransactionObserver {
     }
 
     static func saveTouchesAccounting(_ notification: Notification) -> Bool {
+        saveTouchesEntity("PersistentTransactionAccounting", in: notification)
+    }
+
+    static func saveTouchesEntity(_ name: String, in notification: Notification) -> Bool {
         [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey].contains { key in
             guard let objects = notification.userInfo?[key] as? Set<NSManagedObject> else { return false }
-            return objects.contains { $0.entity.name == "PersistentTransactionAccounting" }
+            return objects.contains { $0.entity.name == name }
         }
     }
 

@@ -49,7 +49,11 @@ class Transaction: TransactionDataItem, Identifiable {
     /// Migrated TXOs can lack the denormalized wallet id until their next sync.
     static func owns(_ txo: PersistentTxo, walletId: Data) -> Bool {
         if !txo.walletId.isEmpty { return txo.walletId == walletId }
-        return (txo.coreAddress?.account ?? txo.account)?.wallet.walletId == walletId
+        // Match the pinned SDK's internal resolvedWalletId(of:) exactly.
+        // An address-pool link alone does not establish ownership.
+        guard let account = txo.account else { return false }
+        let wallet: PersistentWallet? = account.wallet
+        return wallet?.walletId == walletId
     }
 
     /// Frozen copy of the `PersistentTransaction` fields the UI reads, captured

@@ -180,12 +180,22 @@ enum SwapBuyTransactionMatcher {
                   ? SwiftDashSDKWalletSource.fetchRecentOrFail(firstSeenSince: cutoff)
                   : SwiftDashSDKWalletSource.fetchRecent(firstSeenSince: cutoff),
               snapshot.walletId.hexEncodedString() == walletId else { return nil }
-        var result = payoutResolution(among: claimants, in: snapshot.transactions)
-        if strict {
-            // Missing accounting cannot prove absence. Hold only affected orders
-            // out of expiry, using the same address and time bounds as a receipt.
-            result.contested.formUnion(pendingPayouts(among: claimants, in: snapshot.transactions)
-                .subtracting(result.assigned.keys))
+        return walletResolution(among: claimants, in: snapshot.transactions, strict: strict)
+    }
+
+    static func walletResolution(
+        among orders: [SwapOrder], in transactions: [Transaction], strict: Bool
+    ) -> PayoutResolution<Transaction> {
+        var result = payoutResolution(among: orders, in: transactions)
+        guard strict else { return result }
+        // Keep ranked candidates reserved, but don't persist a look-alike
+        // or conclude absence while a possible payout is still unclassified.
+        for id in pendingPayouts(among: orders, in: transactions) {
+            result.assigned[id] = nil
+            result.contested.insert(id)
+            result.unshared.remove(id)
+            result.takenByName.remove(id)
+            result.datedInTime[id] = nil
         }
         return result
     }
@@ -195,11 +205,16 @@ enum SwapBuyTransactionMatcher {
         guard !pending.isEmpty else { return [] }
         return Set(orders.compactMap { order -> String? in
             guard order.mayStillBePaidOut, let window = receiveWindow(for: order) else { return nil }
-            return pending.contains { tx in
-                tx.date.timeIntervalSince1970 >= window.minimumTimestamp - timestampSlack
-                    && tx.ownedOutputAddresses.contains(window.address)
-                    && (!order.namesItsPayout || order.dashShapedOutHash == tx.txHashHexString.lowercased())
-            } ? order.id : nil
+            let possible = pending.contains { tx in
+                guard tx.date.timeIntervalSince1970 >= window.minimumTimestamp - timestampSlack,
+                      tx.ownedOutputAddresses.contains(window.address) else { return false }
+                let hash = tx.txHashHexString.lowercased()
+                if order.namesItsPayout { return order.dashShapedOutHash == hash }
+                guard let deadline = latestPayoutDate(for: order) else { return true }
+                return arrival(of: tx, for: order).timeIntervalSince1970 <= deadline
+                    || order.inTimePayoutIds.contains(hash)
+            }
+            return possible ? order.id : nil
         })
     }
 

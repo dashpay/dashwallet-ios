@@ -463,7 +463,8 @@ class HomeViewModel: ObservableObject {
             .filter { Self.saveTouchesFeedRows($0) }
             // Inspected before the main-queue hop, like the filter above —
             // the userInfo object sets belong to the posting thread.
-            .map { Self.saveDeletesFeedRows($0) || TransactionObserver.saveTouchesAccounting($0) }
+            .map { Self.saveDeletesFeedRows($0) || TransactionObserver.saveTouchesAccounting($0)
+                || TransactionObserver.saveTouchesEntity("PersistentTxo", in: $0) }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] needsRefetch in
                 guard let self else { return }
@@ -676,6 +677,9 @@ class HomeViewModel: ObservableObject {
             hasCompletedInitialLoad = true
             DWLogger.log("HomeViewModel: Timeline first page loaded — \(windowTxs.count) rows, older history: \(hasOlderHistory)")
         } else if pendingWindowRefetch {
+            // Coalesce TXO link changes with the window refresh. A child
+            // update may change mixing roles without advancing lastUpdated.
+            SwiftDashSDKWalletSource.invalidateMixingCache()
             // Deletions / currency changes invalidate the cached wrappers —
             // re-read and re-wrap the whole loaded window (window-sized, not
             // wallet-sized). The flag clears only once the re-read actually
@@ -2697,12 +2701,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
         return tx
     }
 
-    /// SQL-scoped timeline fetch: wallet membership is evaluated inside the
-    /// store (EXISTS subqueries over the indexed `PersistentTxo.walletId`
-    /// denorm and the `involvedAccounts` join) while scanning the `firstSeen`
-    /// index newest-first, so only the returned rows are ever materialized —
-    /// unlike the full-wallet pass, whose cost is the whole history no matter
-    /// how few rows the caller needs.
+    /// Scan the firstSeen index newest-first. The store admits wallet rows
+    /// and legacy candidates whose denormalized owner is still empty.
     ///
     /// If SwiftData fails to translate the membership predicate (an OS
     /// regression, not a data state), the fetch throws and we fall back to
@@ -2727,11 +2727,33 @@ class SwiftDashSDKWalletSource: TransactionSource {
         }
     }
 
-    /// The shared raw timeline fetch every scoped path goes through: wallet
-    /// membership evaluated inside the store, a `firstSeen` range against its
-    /// index, an update-stamp floor for delta reconciles, sorted newest-first
-    /// with the wrap's relationships prefetched. Throws on predicate
-    /// translation failure — callers fall back to the full wallet pass.
+    /// SwiftData cannot translate the optional TXO account-to-wallet path.
+    /// Check candidate ownership on the fetch thread and apply the requested
+    /// limit to actual members, so a foreign migrated row never takes a slot.
+    private static func walletRows(
+        _ descriptor: FetchDescriptor<PersistentTransaction>, in context: ModelContext,
+        walletId: Data, limit: Int?
+    ) throws -> [PersistentTransaction] {
+        var page = descriptor
+        var result: [PersistentTransaction] = []
+        var offset = 0
+        var batchSize = limit ?? 0
+        while true {
+            if batchSize > 0 { page.fetchLimit = batchSize }
+            page.fetchOffset = offset
+            let rows = try context.fetch(page)
+            for row in rows where isWalletMember(row, walletId: walletId) {
+                result.append(row)
+                if let limit, result.count == limit { return result }
+            }
+            guard batchSize > 0, rows.count == batchSize else { return result }
+            offset += rows.count
+            batchSize = max(batchSize, 32)
+        }
+    }
+
+    /// The shared raw timeline fetch. Throws on predicate translation
+    /// failure so callers can fall back or report an unavailable wallet.
     private static func scopedRows(
         in context: ModelContext,
         walletId: Data,
@@ -2746,37 +2768,28 @@ class SwiftDashSDKWalletSource: TransactionSource {
         // is far below Int64.max, so the clamped bound is still unbounded
         // in practice.
         let maxFirstSeen = min(maxFirstSeen, UInt64(Int64.max))
+        let migrated = Data()
         var descriptor = FetchDescriptor<PersistentTransaction>(
             predicate: #Predicate { tx in
                 tx.firstSeen >= minFirstSeen && tx.firstSeen <= maxFirstSeen
                     && tx.lastUpdated > updatedAfter
-                    && (tx.outputs.contains(where: { $0.walletId == walletId })
-                        || tx.inputs.contains(where: { $0.walletId == walletId })
+                    && (tx.outputs.contains(where: { $0.walletId == walletId || $0.walletId == migrated })
+                        || tx.inputs.contains(where: { $0.walletId == walletId || $0.walletId == migrated })
                         || tx.involvedAccounts.contains(where: { $0.wallet.walletId == walletId }))
             },
             sortBy: [SortDescriptor(\.firstSeen, order: .reverse)])
-        if let limit { descriptor.fetchLimit = limit }
         descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
-        return try context.fetch(descriptor)
+        return try walletRows(descriptor, in: context, walletId: walletId, limit: limit)
     }
 
-    /// Whether any wallet row exists at/below `firstSeen` — the "is there
-    /// older history" probe behind `WalletTimelineWindow.hasOlderHistory`.
-    /// `fetchLimit = 1`, so at most one row is materialized.
+    /// Probe with the same membership rules as the next timeline page.
     private static func scopedRowExists(
         in context: ModelContext,
         walletId: Data,
         firstSeenAtOrBelow: UInt64
     ) throws -> Bool {
-        var descriptor = FetchDescriptor<PersistentTransaction>(
-            predicate: #Predicate { tx in
-                tx.firstSeen <= firstSeenAtOrBelow
-                    && (tx.outputs.contains(where: { $0.walletId == walletId })
-                        || tx.inputs.contains(where: { $0.walletId == walletId })
-                        || tx.involvedAccounts.contains(where: { $0.wallet.walletId == walletId }))
-            })
-        descriptor.fetchLimit = 1
-        return try !context.fetch(descriptor).isEmpty
+        try !scopedRows(in: context, walletId: walletId, minFirstSeen: 0,
+                        maxFirstSeen: firstSeenAtOrBelow, updatedAfter: .distantPast, limit: 1).isEmpty
     }
 
     /// The home feed's day-completed first page. Safe from any thread.
@@ -2890,8 +2903,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
 
     /// Whole-history "has any coinbase / masternode special tx" answers for
     /// the home filter's Rewards / Masternode rows, probed with
-    /// `fetchLimit = 1` existence queries — at most one row materialized
-    /// each, never a wrapped history. Matches the wrapper rules exactly:
+    /// one wallet member per category. Matches the wrapper rules exactly:
     /// `Transaction.isCoinbaseTransaction` / `isMasternodeTransaction` are
     /// pure `transactionTypeKind` checks. Nil when no wallet is active or a
     /// probe fails (callers keep their previous answer). Safe from any thread.
@@ -2900,25 +2912,24 @@ class SwiftDashSDKWalletSource: TransactionSource {
         let context = ModelContext(container)
         let coinbase = coinbaseKindRaw
         let providers = providerKindRaws
-        var rewardsDescriptor = FetchDescriptor<PersistentTransaction>(
+        let migrated = Data()
+        let rewardsDescriptor = FetchDescriptor<PersistentTransaction>(
             predicate: #Predicate { tx in
                 tx.transactionTypeKind == coinbase
-                    && (tx.outputs.contains(where: { $0.walletId == walletId })
-                        || tx.inputs.contains(where: { $0.walletId == walletId })
+                    && (tx.outputs.contains(where: { $0.walletId == walletId || $0.walletId == migrated })
+                        || tx.inputs.contains(where: { $0.walletId == walletId || $0.walletId == migrated })
                         || tx.involvedAccounts.contains(where: { $0.wallet.walletId == walletId }))
             })
-        rewardsDescriptor.fetchLimit = 1
-        var masternodeDescriptor = FetchDescriptor<PersistentTransaction>(
+        let masternodeDescriptor = FetchDescriptor<PersistentTransaction>(
             predicate: #Predicate { tx in
                 providers.contains(tx.transactionTypeKind)
-                    && (tx.outputs.contains(where: { $0.walletId == walletId })
-                        || tx.inputs.contains(where: { $0.walletId == walletId })
+                    && (tx.outputs.contains(where: { $0.walletId == walletId || $0.walletId == migrated })
+                        || tx.inputs.contains(where: { $0.walletId == walletId || $0.walletId == migrated })
                         || tx.involvedAccounts.contains(where: { $0.wallet.walletId == walletId }))
             })
-        masternodeDescriptor.fetchLimit = 1
         do {
-            let hasRewards = try !context.fetch(rewardsDescriptor).isEmpty
-            let hasMasternodes = try !context.fetch(masternodeDescriptor).isEmpty
+            let hasRewards = try !walletRows(rewardsDescriptor, in: context, walletId: walletId, limit: 1).isEmpty
+            let hasMasternodes = try !walletRows(masternodeDescriptor, in: context, walletId: walletId, limit: 1).isEmpty
             return (hasRewards, hasMasternodes)
         } catch {
             logger.error("SwiftDashSDKWalletSource: filter-gate probe failed (\(error))")
@@ -3060,6 +3071,13 @@ class SwiftDashSDKWalletSource: TransactionSource {
     }
     private static var mixingCache: [MixingKey: (stamp: Date, isMixing: Bool)] = [:]
     private static let mixingCacheCapacity = 20_000
+
+    /// Linking a TXO to its account or address need not rewrite the parent.
+    static func invalidateMixingCache() {
+        mixingCacheLock.lock()
+        defer { mixingCacheLock.unlock() }
+        mixingCache.removeAll(keepingCapacity: true)
+    }
 
     private static func storeMixingClassification(walletId: Data, txid: Data, stamp: Date, isMixing: Bool) {
         mixingCacheLock.lock()

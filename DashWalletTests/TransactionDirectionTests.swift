@@ -65,6 +65,16 @@ final class TransactionDirectionTests: XCTestCase {
         XCTAssertFalse(SwiftDashSDKWalletSource.isCoinJoinMixingTx(row, walletId: receiver.walletId))
         let tx = Transaction(persistentTransaction: row, walletId: receiver.walletId)
         XCTAssertEqual(tx.ownedOutputAddresses, ["receive"])
+        let address = PersistentCoreAddress(address: "receive", poolTypeTag: 0,
+                                            addressIndex: 0, derivationPath: "")
+        address.account = standard.account
+        standard.coreAddress = address
+        standard.account = nil
+        XCTAssertFalse(Transaction.owns(standard, walletId: receiver.walletId))
+        XCTAssertNil(WalletTransaction(record: row, walletId: receiver.walletId))
+        standard.account = address.account
+        XCTAssertTrue(Transaction.owns(standard, walletId: receiver.walletId))
+        XCTAssertNotNil(WalletTransaction(record: row, walletId: receiver.walletId))
         standard.walletId = mixer.walletId
         XCTAssertFalse(Transaction.owns(standard, walletId: receiver.walletId))
     }
