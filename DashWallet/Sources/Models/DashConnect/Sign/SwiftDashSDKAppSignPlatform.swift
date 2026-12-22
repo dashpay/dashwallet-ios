@@ -1,0 +1,160 @@
+import Foundation
+import SwiftData
+import SwiftDashSDK
+
+/// The running wallet and SDK behind `dashpay://sign`. The checks of a
+/// transition, the choice of its key, and what an answer to a broadcast means
+/// are all the SDK's.
+@MainActor
+final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
+    /// How long a request that started the app waits for the SDK and the
+    /// identity.
+    private static let startTimeout: Duration = .seconds(30)
+    private static let startPoll: Duration = .milliseconds(300)
+
+    private static let logger = AppLogger(category: "dashconnect.app-sign-platform")
+
+    private let authorizer = DWIdentityAuthorizer()
+
+    var network: DashConnectNetwork { PlatformDashConnectDataSource.currentEnvironmentNetwork() }
+
+    func scopeKey(on network: DashConnectNetwork) -> String? {
+        UserDefaultsDashConnectStore(network: network).scopeKey
+    }
+
+    // MARK: - The wallet
+
+    private struct Runtime {
+        let wallet: ManagedPlatformWallet
+        let signer: KeychainSigner
+        let identityId: Data?
+    }
+
+    /// The runtime, once its identity is known or known to be missing; `nil`
+    /// before that.
+    private func runtime() -> Runtime? {
+        let host = SwiftDashSDKHost.shared
+        guard let wallet = host.wallet, let network = host.runningNetwork, network == WalletEnvironment.network, host.sdk != nil,
+              let modelContainer = host.modelContainer,
+              let signer = host.keychainSigner(over: modelContainer),
+              WalletEnvironment.activeWalletIdHex as String? == wallet.walletId.hexEncodedString() else { return nil }
+        let identity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
+        if identity.identityId == nil {
+            guard !identity.isLoading, Self.isIdentityRecoverySettled(walletId: wallet.walletId, network: network) else {
+                return nil
+            }
+        }
+        return Runtime(wallet: wallet, signer: signer, identityId: identity.identityId)
+    }
+
+    private static func isIdentityRecoverySettled(walletId: Data, network: Network) -> Bool {
+        #if DASHPAY
+        return DWSameSeedIdentityRecoveryCoordinator.shared.isSettled(walletId: walletId, network: network)
+        #else
+        return true
+        #endif
+    }
+
+    private func requireRuntime() throws -> Runtime {
+        guard let runtime = runtime() else { throw AppTransitionError.readFailed(message: "The wallet is not running") }
+        return runtime
+    }
+
+    func context() async throws -> AppSignContext {
+        let deadline = ContinuousClock.now + Self.startTimeout
+        while true {
+            if let runtime = runtime(), let scopeKey = scopeKey(on: network) {
+                return AppSignContext(
+                    scopeKey: scopeKey, walletIdHex: runtime.wallet.walletId.hexEncodedString(),
+                    identityId: runtime.identityId)
+            }
+            guard ContinuousClock.now < deadline else { throw AppTransitionError.readFailed(message: "The wallet is not running") }
+            try await Task.sleep(for: Self.startPoll)
+        }
+    }
+
+    private func identity(_ identityId: Data) -> PersistentIdentity? {
+        SwiftDashSDKHost.shared.modelContainer.flatMap {
+            PersistentIdentity.fetch(in: $0.mainContext, identityId: identityId)
+        }
+    }
+
+    func name(ofIdentity identityId: Data) -> String? {
+        guard let identity = identity(identityId) else { return nil }
+        let name = [identity.alias, identity.ownedMainDpnsName, identity.dpnsName]
+            .compactMap { $0 }
+            .first { !$0.isEmpty }
+        return name.map(AppSignText.escaped)
+    }
+
+    func keys(ofIdentity identityId: Data) -> [UInt32: AppSignIdentityKey] {
+        let keys = identity(identityId)?.publicKeys ?? []
+        return Dictionary(keys.compactMap { key -> (UInt32, AppSignIdentityKey)? in
+            let bound = AppConnect.storedBound(
+                boundsKind: key.effectiveContractBoundsKind, boundIds: key.contractBounds,
+                documentTypeName: key.contractBoundsDocumentTypeName)
+            // A key with a bound that does not read is not described.
+            guard let purpose = key.purposeEnum, let level = key.securityLevelEnum,
+                  bound != nil || key.effectiveContractBoundsKind == 0 else { return nil }
+            return (UInt32(bitPattern: key.keyId), AppSignIdentityKey(
+                purpose: purpose, securityLevel: level, bounds: bound.map(Self.bounds),
+                totalBudget: key.totalBudgetCredits, expiresAt: key.expiresAtMillis))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private static func bounds(_ bound: AppConnect.StoredBound) -> ManagedPlatformWallet.ContractBounds {
+        switch bound {
+        case .contractGroup(let id): return .contractGroup(id: id)
+        case .singleContract(let id): return .singleContract(id: id)
+        case .documentType(let id, let name): return .singleContractDocumentType(id: id, documentTypeName: name)
+        }
+    }
+
+    func activate(identity identityId: Data) {
+        guard let wallet = SwiftDashSDKHost.shared.wallet else { return }
+        DWCurrentUserIdentityInfo.shared.selectMainIdentity(identityId, walletId: wallet.walletId)
+    }
+
+    func authorize() async throws {
+        try await authorizer.authorizeForDashConnect()
+    }
+
+    // MARK: - The SDK
+
+    func review(_ transition: Data) async throws -> AppTransitionReview {
+        let runtime = try requireRuntime()
+        return try await runtime.wallet.reviewAppTransition(transition, signer: runtime.signer)
+    }
+
+    func sign(_ transition: Data, keyId: UInt32) async throws -> SignedAppTransition {
+        let runtime = try requireRuntime()
+        return try await runtime.wallet.signAppTransition(transition, expectedKeyId: keyId, signer: runtime.signer)
+    }
+
+    /// An error the SDK throws here means that nothing was sent.
+    func submit(_ signed: Data, mayHaveBeenSent: Bool, scopeKey: String) async throws -> AppTransitionOutcome {
+        // Another network would refuse it for good, and that says nothing
+        // about the one it was signed for.
+        guard self.scopeKey(on: network) == scopeKey else { return .notSent }
+        do {
+            return try await requireRuntime().wallet.submitAppTransition(signed, mayHaveBeenSent: mayHaveBeenSent)
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            Self.logger.error(
+                "🔗 DASHCONNECT :: signed request not sent: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+            return .notSent
+        }
+    }
+
+    func refresh(identity identityId: Data) async {
+        guard let wallet = runtime()?.wallet else { return }
+        do {
+            try await wallet.refreshIdentity(identityId: identityId)
+        } catch {
+            Self.logger.warning(
+                "🔗 DASHCONNECT :: identity not read again: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
+        }
+        await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork()
+    }
+}

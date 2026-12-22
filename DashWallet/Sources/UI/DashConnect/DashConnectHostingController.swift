@@ -207,6 +207,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     /// labels, so nothing the code carries reaches the log.
     nonisolated static func logLabel(of uri: String) -> String {
         if DashConnectUri.isConnectUri(uri) { return "dashpay://connect" }
+        if DashConnectUri.isSignUri(uri) { return "dashpay://sign" }
         if DashConnectUri.isLegacyUri(uri) { return "dash-key/dash-st" }
         return "other"
     }
@@ -262,6 +263,16 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
                 tabBar.view.layoutIfNeeded()
             }
         }
+    }
+
+    /// Makes way for a `dashpay://sign` request, which shows on a sheet of its
+    /// own over the tab bar. False when a sheet of this page is up: that sheet
+    /// says the newcomer was not taken.
+    func makesWayForSignRequest() -> Bool {
+        guard !viewModel.refusesSignRequest() else { return false }
+        // A request still resolving would present its sheet over the other.
+        viewModel.cancelPendingResolution()
+        return true
     }
 
     /// Handles a request: a link, or with `scanned` a code another screen's

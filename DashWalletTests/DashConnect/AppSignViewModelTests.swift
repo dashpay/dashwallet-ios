@@ -1,0 +1,350 @@
+import SwiftDashSDK
+import XCTest
+@testable import dashpay
+
+@MainActor
+final class AppSignViewModelTests: XCTestCase {
+    private var platform: FakeAppSignPlatform!
+    private var defaults: UserDefaults!
+    private var now = AppSignVector.now
+    private var opened: [URL] = []
+    private var closed = 0
+
+    override func setUp() async throws {
+        platform = FakeAppSignPlatform()
+        let suite = "AppSignViewModelTests"
+        defaults = UserDefaults(suiteName: suite)
+        defaults.removePersistentDomain(forName: suite)
+        now = AppSignVector.now
+        opened = []
+        closed = 0
+    }
+
+    private func viewModel(
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in try await Task.sleep(for: .seconds(600)) }
+    ) -> AppSignViewModel {
+        let service = AppSignService(
+            platform: platform, store: AppSignRecordStore(defaults: defaults), operationGate: DashConnectOperationGate(),
+            now: { [unowned self] in now },
+            makeExecutor: { AppConnectWriteExecutor(sleep: { try await Task.sleep(for: $0) }, log: { _ in }, submit: $0) })
+        let viewModel = AppSignViewModel(
+            platform: platform, service: service, openURL: { [unowned self] in opened.append($0) },
+            now: { [unowned self] in now }, sleep: sleep)
+        viewModel.onClose = { [unowned self] in closed += 1 }
+        return viewModel
+    }
+
+    private func wait(
+        for viewModel: AppSignViewModel, line: UInt = #line, until isReached: (AppSignViewModel) -> Bool
+    ) async {
+        for _ in 0 ..< 500 {
+            if isReached(viewModel) { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("not reached; \(viewModel.phase)", line: line)
+    }
+
+    private func waitForResult(_ viewModel: AppSignViewModel, line: UInt = #line) async -> AppSignViewModel.Result? {
+        await wait(for: viewModel, line: line) { if case .finished = $0.phase { return !$0.isApproving } else { return false } }
+        guard case .finished(let result) = viewModel.phase else { return nil }
+        return result
+    }
+
+    private func waitForApproval(_ viewModel: AppSignViewModel, line: UInt = #line) async -> AppSignViewModel.Approval? {
+        await wait(for: viewModel, line: line) { if case .approval = $0.phase { return !$0.isApproving } else { return false } }
+        guard case .approval(let approval) = viewModel.phase else { return nil }
+        return approval
+    }
+
+    // MARK: - The approval
+
+    func testARequestIsShownBeforeAnythingIsSigned() async {
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        XCTAssertEqual(viewModel.phase, .checking)
+        let approval = await waitForApproval(viewModel)
+        XCTAssertEqual(approval?.identityId, FakeAppSignPlatform.active.toBase58String())
+        XCTAssertEqual(approval?.key.id, 3)
+        XCTAssertEqual(approval?.claimedAppId, AppSignVector.appId)
+        XCTAssertEqual(viewModel.returnHost, "yap.pr")
+        XCTAssertTrue(viewModel.canApprove)
+        XCTAssertEqual(platform.calls, ["review"])
+    }
+
+    func testAnIncompleteSummaryIsApprovedOnlyAfterItsFieldsWereSeen() async {
+        platform.summary = FakeAppSignPlatform.summary(.other, name: "MasternodeVote", complete: false, details: "MasternodeVote { vote: 1 }")
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        let approval = await waitForApproval(viewModel)
+        XCTAssertEqual(approval?.description.decodedFields.first?.lines, ["MasternodeVote { vote: 1 }"])
+        XCTAssertFalse(viewModel.canApprove)
+        viewModel.approve()
+        XCTAssertFalse(viewModel.isApproving)
+
+        viewModel.decodedFieldsWereSeen()
+        XCTAssertTrue(viewModel.canApprove)
+        viewModel.approve()
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result, .confirmed)
+    }
+
+    func testAnIncompleteSummaryWithoutFieldsIsNotOffered() async {
+        platform.summary = FakeAppSignPlatform.summary(.other, complete: false)
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result?.status, .unsupported)
+    }
+
+    func testEachOutcomeAndWhatItTellsTheApp() async {
+        let outcomes: [(AppTransitionOutcome, AppSignViewModel.Result, String)] = [
+            (.confirmed, .confirmed, "ok"), (.pending, .pending, "pending"), (.notSent, .notSent, "failed"), (.stale, .stale, "stale"),
+            (.insufficientCredits, .insufficientCredits, "failed"), (.rejected(message: "no\u{202E}"), .rejected("no\\u{202e}"), "failed"),
+        ]
+        for (outcome, expected, status) in outcomes {
+            try? await setUp()
+            platform.outcomes = [outcome]
+            let viewModel = viewModel()
+            viewModel.receive(AppSignVector.uri, carrier: .link)
+            _ = await waitForApproval(viewModel)
+            viewModel.approve()
+            let result = await waitForResult(viewModel)
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(opened, [], "nothing opens by itself")
+            viewModel.returnToApp()
+            XCTAssertEqual(opened.map(\.absoluteString), ["https://yap.pr/moderation-teams/?contract=social&ac=\(status)"])
+            XCTAssertEqual(closed, 1)
+        }
+    }
+
+    func testACancelledPinKeepsTheRequestOnScreen() async {
+        platform.authorization = { throw DashConnectPlatformError.authorizationCancelled }
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        XCTAssertTrue(viewModel.isApproving)
+        await wait(for: viewModel) { !$0.isApproving }
+        XCTAssertTrue(viewModel.canApprove)
+        XCTAssertNil(viewModel.note)
+    }
+
+    func testAFailedPinSaysSo() async {
+        platform.authorization = { throw DashConnectPlatformError.authorizationFailed }
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        await wait(for: viewModel) { !$0.isApproving }
+        XCTAssertNotNil(viewModel.note)
+        XCTAssertTrue(viewModel.canApprove)
+    }
+
+    func testAChangedKeyShowsTheRequestAnew() async {
+        platform.signError = AppTransitionError.keyChanged(currentKeyId: 7)
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        platform.key = AppTransitionSigningKey(id: 7, purpose: .transfer, securityLevel: .critical, keyType: .ecdsaSecp256k1)
+        viewModel.approve()
+        await wait(for: viewModel) { $0.note != nil }
+        let approval = await waitForApproval(viewModel)
+        XCTAssertEqual(approval?.key.id, 7)
+        XCTAssertFalse(platform.calls.contains("submit"))
+    }
+
+    func testARequestThatExpiresOnScreenCanNoLongerBeApproved() async {
+        let viewModel = viewModel(sleep: { _ in try await Task.sleep(for: .milliseconds(100)) })
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result?.status, .stale)
+        XCTAssertFalse(viewModel.canApprove)
+    }
+
+    // MARK: - Declining and the return link
+
+    func testDecliningALinkAsksBeforeReturning() async {
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.decline()
+        XCTAssertEqual(viewModel.phase, .returning)
+        XCTAssertEqual(opened, [])
+        viewModel.returnToApp()
+        XCTAssertEqual(opened.first?.query, "contract=social&ac=declined")
+        XCTAssertEqual(platform.calls, ["review"])
+    }
+
+    func testASwipeDeclinesAndOpensNothing() async {
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.decline(asksToReturn: false)
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(opened, [])
+    }
+
+    func testAScannedRequestNeverReturns() async {
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .scanned)
+        _ = await waitForApproval(viewModel)
+        XCTAssertNil(viewModel.returnHost)
+        viewModel.approve()
+        _ = await waitForResult(viewModel)
+        viewModel.returnToApp()
+        XCTAssertEqual(opened, [])
+
+        let declined = self.viewModel()
+        platform.outcomes = []
+        defaults.removePersistentDomain(forName: "AppSignViewModelTests")
+        declined.receive(AppSignVector.uri, carrier: .scanned)
+        _ = await waitForApproval(declined)
+        declined.decline()
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(opened, [])
+    }
+
+    func testARefusedLinkReturnsOnlyWhenTheUserAsks() async {
+        let viewModel = viewModel()
+        viewModel.receive("dashpay://sign?v=3&cb=https%3A%2F%2Fyap.pr%2Fa", carrier: .link)
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result?.status, .unsupported)
+        XCTAssertEqual(viewModel.returnHost, "yap.pr")
+        XCTAssertEqual(opened, [])
+        viewModel.returnToApp()
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://yap.pr/a?ac=unsupported"])
+        XCTAssertEqual(platform.calls, [])
+    }
+
+    // MARK: - Another identity
+
+    func testTheUserSwitchesToTheIdentityTheRequestIsFor() async {
+        platform.owner = FakeAppSignPlatform.other
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        await wait(for: viewModel) { $0.phase == .otherIdentity(id: FakeAppSignPlatform.other, name: "bob") }
+        XCTAssertEqual(platform.identityId, FakeAppSignPlatform.active)
+        viewModel.approve()
+        XCTAssertFalse(viewModel.isApproving)
+
+        viewModel.switchIdentity()
+        let approval = await waitForApproval(viewModel)
+        XCTAssertEqual(approval?.identityName, "bob")
+        XCTAssertEqual(platform.identityId, FakeAppSignPlatform.other)
+    }
+
+    // MARK: - Trying again
+
+    func testAReadThatFailedCanBeTriedAgain() async {
+        platform.reviewError = AppTransitionError.readFailed(message: "")
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        await wait(for: viewModel) { $0.phase == .unreadable }
+        platform.reviewError = nil
+        viewModel.check()
+        _ = await waitForApproval(viewModel)
+    }
+
+    func testCheckingAgainSendsTheSameBytes() async {
+        platform.outcomes = [.pending, .confirmed]
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        _ = await waitForResult(viewModel)
+        viewModel.sendAgain()
+        await wait(for: viewModel) { $0.phase == .finished(.confirmed) }
+        XCTAssertEqual(Set(platform.submitted.map(\.bytes)).count, 1)
+        XCTAssertEqual(platform.calls.filter { $0.hasPrefix("sign") }.count, 1)
+        viewModel.sendAgain()
+        XCTAssertEqual(viewModel.phase, .finished(.confirmed))
+    }
+
+    func testReopeningAConfirmedRequestSaysItIsDone() async {
+        let first = viewModel()
+        first.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(first)
+        first.approve()
+        _ = await waitForResult(first)
+
+        let second = viewModel()
+        second.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(second)
+        XCTAssertEqual(result, .alreadyDone)
+        XCTAssertEqual(result?.status, .ok)
+        XCTAssertEqual(platform.submitted.count, 1)
+    }
+
+    func testReopeningAPendingRequestSendsItAgainAndOneNeverSentWaits() async {
+        platform.outcomes = [.pending, .confirmed]
+        let first = viewModel()
+        first.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(first)
+        first.approve()
+        _ = await waitForResult(first)
+        let second = viewModel()
+        second.receive(AppSignVector.uri, carrier: .link)
+        let resumed = await waitForResult(second)
+        XCTAssertEqual(resumed, .confirmed)
+
+        try? await setUp()
+        platform.outcomes = [.notSent, .confirmed]
+        let third = viewModel()
+        third.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(third)
+        third.approve()
+        _ = await waitForResult(third)
+        let fourth = viewModel()
+        fourth.receive(AppSignVector.uri, carrier: .link)
+        let waiting = await waitForResult(fourth)
+        XCTAssertEqual(waiting, .notSent)
+        XCTAssertEqual(platform.submitted.count, 1, "the link alone sends nothing that never left")
+        fourth.sendAgain()
+        await wait(for: fourth) { $0.phase == .finished(.confirmed) }
+    }
+
+    func testReopeningARequestTheBalanceCouldNotPaySaysSo() async {
+        platform.outcomes = [.insufficientCredits]
+        let first = viewModel()
+        first.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(first)
+        first.approve()
+        _ = await waitForResult(first)
+        let second = viewModel()
+        second.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(second)
+        XCTAssertEqual(result, .insufficientCredits)
+        XCTAssertEqual(platform.submitted.count, 1)
+    }
+
+    // MARK: - Another request
+
+    func testANewcomerIsRefusedWhileARequestIsOnScreen() async {
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        let shown = await waitForApproval(viewModel)
+        viewModel.receive("dashpay://sign?v=3", carrier: .link)
+        XCTAssertEqual(viewModel.phase, shown.map(AppSignViewModel.Phase.approval))
+        XCTAssertEqual(viewModel.note, ConnectionsViewModel.anotherRequestArrivedText)
+
+        let declined = self.viewModel()
+        declined.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(declined)
+        declined.receive("dashpay://sign?v=3", carrier: .link)
+        declined.decline()
+        XCTAssertNil(declined.note, "the refusal of the newcomer goes with the decision")
+
+        viewModel.note = nil
+        viewModel.approve()
+        _ = await waitForResult(viewModel)
+        viewModel.receive("dashpay://sign?v=3", carrier: .link)
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result?.status, .unsupported)
+    }
+
+    func testTheExpiryInWords() {
+        let text = AppSignViewModel.expiryText(now.addingTimeInterval(54 * 60), now: now)
+        XCTAssertTrue(text.contains("54"), text)
+        XCTAssertFalse(AppSignViewModel.expiryText(now.addingTimeInterval(-60), now: now).contains("ago"))
+    }
+}

@@ -11,6 +11,8 @@ enum PlatformWrite {
     case fence(keyIds: [UInt32])
     /// Delete the response document with this id.
     case deleteResponse(documentId: Data)
+    /// Send the transition the wallet signed for the request with this hash.
+    case sendSigned(transitionHash: Data)
 
     /// The case label, the only part of a write a log line shows: the values
     /// can name keys and documents.
@@ -20,6 +22,7 @@ enum PlatformWrite {
         case .publish: return "publish"
         case .fence: return "fence"
         case .deleteResponse: return "deleteResponse"
+        case .sendSigned: return "sendSigned"
         }
     }
 }
@@ -73,6 +76,26 @@ struct AppConnectWriteExecutor {
         self.sleep = sleep
         self.log = log
         self.submit = submit
+    }
+
+    /// The executor the app runs: the clock is `Task.sleep`, and the log
+    /// lines go to `log`, a failed or timed-out write as an error and the
+    /// rest as info.
+    static func live(
+        timeout: Duration = defaultTimeout, log: AppLogger,
+        submit: @escaping @Sendable (PlatformWrite) async throws -> Void
+    ) -> AppConnectWriteExecutor {
+        AppConnectWriteExecutor(
+            timeout: timeout,
+            sleep: { try await Task.sleep(for: $0) },
+            log: { line in
+                if line.hasSuffix(": start") || line.hasSuffix(": submitted") || line.hasSuffix(": late submitted") {
+                    log.info("🔗 DASHCONNECT :: \(line, privacy: .public)")
+                } else {
+                    log.error("🔗 DASHCONNECT :: \(line, privacy: .public)")
+                }
+            },
+            submit: submit)
     }
 
     func run(_ write: PlatformWrite) async -> Outcome {
@@ -192,7 +215,7 @@ extension AppConnect {
             return .readIdentity
         case .publish, .deleteResponse:
             return .lookUpResponse
-        case .fence:
+        case .fence, .sendSigned:
             return .stop
         }
     }
