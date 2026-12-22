@@ -12,10 +12,10 @@ flow, a durable session and the session's lifecycle on top of it.
 
 ## What changed
 
-- **Where:** on testnet only, on the details of a merchant whose explore data lists CardsRelay.
+- **Where:** on testnet and mainnet, on the details of a merchant whose explore data lists CardsRelay.
   Choosing CardsRelay opens the same DashSpend steps as CTX and PiggyCards: create an account or log
-  in, then the email and the 6-digit code. CardsRelay sends no terms link yet, so the terms step
-  ticks without one. On mainnet a CardsRelay listing maps to no provider.
+  in, then the email and the 6-digit code. The terms step links to CardsRelay's terms page, which
+  is opened before the box can be ticked. On devnet a CardsRelay listing maps to no provider.
 - **The code step:** a wrong code shows the tries left; an expired, used or 5-times-wrong code
   offers **Send a new code** (CardsRelay only). A rate limit keeps the step and the email and shows a
   live countdown before either action works again. An outage keeps the entry and shows the
@@ -51,14 +51,14 @@ flow, a durable session and the session's lifecycle on top of it.
   session asks for sign-in.
 - **AC-11 – AC-13, AC-17** Sign-out, also when removal fails; a session belongs to one wallet on one
   network and one email; a wallet or network switch during sign-in cancels it.
-- **AC-14, AC-15** CardsRelay on testnet only; CTX and PiggyCards unchanged.
+- **AC-14, AC-15** CardsRelay on testnet and mainnet, not on devnet; CTX and PiggyCards unchanged.
 - **AC-16** Every step traceable in the exported log without personal data.
 
 ## Open with CardsRelay
 
 - The explore `providerId` text is assumed to be `cardsrelay` (`TODO(cardsrelay-provider-id)`).
 - Whether the access credential carries an expiry claim; without one every merchant open renews.
-- Logo, terms link and support email (`TODO(cardsrelay-logo)`; no terms link or support email yet).
+- Logo and support email (`TODO(cardsrelay-logo)`; no support email yet).
 
 ## Operational notes
 

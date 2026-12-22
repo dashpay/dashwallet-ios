@@ -171,7 +171,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
                                testnet: Bool = true,
                                enabled: Bool? = true,
                                ctxMerchantEnabled: ((String) async throws -> Bool)? = nil) async -> POIDetailsViewModel {
-        let offered = OfferedGiftCardProviders(network: testnet ? .testnet : .mainnet, piggyCardsRestricted: false)
+        let offered = OfferedGiftCardProviders(network: testnet ? .testnet : .devnet, piggyCardsRestricted: false)
         let dependencies = POIDetailsViewModel.Dependencies(ctx: ctx, cardsRelay: cardsRelay,
                                                             ctxMerchantEnabled: ctxMerchantEnabled, offered: offered)
         let viewModel = POIDetailsViewModel(merchant: merchant(providerIds: providerIds, enabled: enabled),
@@ -208,7 +208,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(cardsRelay.checkCalls, 0)
     }
 
-    func testNoCheckOnMainnet() async {
+    func testNoCheckOnDevnet() async {
         let viewModel = await makeViewModel(testnet: false)
         await viewModel.checkCardsRelaySession()
         await mainQueueTurn()
@@ -670,8 +670,8 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(viewModel.loginRowText, "CTX: Logged in as c******@example.com")
     }
 
-    func testNoProviderOnMainnetHidesProviderBlockAndDisablesBuy() async {
-        use(.mainnet)
+    func testNoProviderOnDevnetHidesProviderBlockAndDisablesBuy() async {
+        use(.devnet)
         let viewModel = await makeListedViewModel(providerIds: ["cardsrelay"])
         XCTAssertTrue(viewModel.sortedProviders.isEmpty)
         XCTAssertFalse(viewModel.showsProviderBlock)
@@ -684,8 +684,8 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertFalse(viewModel.providerAllowsBuy)
     }
 
-    func testMainnetOffersCTXAndNotCardsRelay() async {
-        use(.mainnet)
+    func testDevnetOffersCTXAndNotCardsRelay() async {
+        use(.devnet)
         let viewModel = await makeListedViewModel(providerIds: ["ctx", "cardsrelay"])
         XCTAssertEqual(viewModel.sortedProviders.map(\.displayName), ["CTX"])
         XCTAssertTrue(viewModel.showsProviderBlock)
@@ -706,7 +706,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     /// With no provider left, a deeplink the pay action opens keeps Buy, as before CardsRelay.
     func testGiftCardMerchantWithADeeplinkKeepsBuyWithoutAProvider() async {
-        use(.mainnet)
+        use(.devnet)
         let viewModel = await deeplinkViewModel(canOpen: true)
         XCTAssertFalse(viewModel.showsProviderBlock)
         XCTAssertTrue(viewModel.providerAllowsBuy)
@@ -714,7 +714,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     }
 
     func testADeeplinkTheAppCannotOpenKeepsBuyDisabledWithoutAProvider() async {
-        use(.mainnet)
+        use(.devnet)
         let viewModel = await deeplinkViewModel(canOpen: false)
         XCTAssertNil(viewModel.deeplinkToOpen, "the pay action would fall through to a provider that is not there")
         XCTAssertFalse(viewModel.providerAllowsBuy)
@@ -784,7 +784,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     }
 
     func testBuyWithNoProviderOpensAnOpenableDeeplinkElseIsNoAction() async {
-        use(.mainnet)
+        use(.devnet)
         let openable = await providersViewModel(["cardsrelay"], deeplink: "https://example.com/gift", select: nil)
         XCTAssertEqual(openable.buyAction, deeplinkURL.map { .openDeeplink($0) })
         let unopenable = await providersViewModel(["cardsrelay"], deeplink: "https://example.com/gift",
@@ -1563,17 +1563,24 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.ctx))
     }
 
-    // AC-10: mainnet
+    // AC-10: mainnet and devnet
 
-    func testAMainnetSnapshotHasNoCardsRelayRowEvenWhenTheMerchantListsOne() async {
+    func testAMainnetSnapshotHasTheCardsRelayRow() async {
         let mainnet = OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false)
+        let only = await detailsViewModel(entries: [Entry(id: "cardsrelay", percent: 10)], offered: mainnet)
+        XCTAssertEqual(only.sortedProviders, [.cardsRelay])
+        XCTAssertTrue(only.showsProviderBlock)
+    }
+
+    func testADevnetSnapshotHasNoCardsRelayRowEvenWhenTheMerchantListsOne() async {
+        let devnet = OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: false)
         let withCTX = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5), Entry(id: "cardsrelay", percent: 10)],
-                                             offered: mainnet)
+                                             offered: devnet)
         XCTAssertEqual(withCTX.sortedProviders, [.ctx])
         XCTAssertEqual(withCTX.selectedProvider, .ctx)
         XCTAssertFalse(withCTX.showProviderPicker)
 
-        let only = await detailsViewModel(entries: [Entry(id: "cardsrelay", percent: 10)], offered: mainnet)
+        let only = await detailsViewModel(entries: [Entry(id: "cardsrelay", percent: 10)], offered: devnet)
         XCTAssertFalse(only.showsProviderBlock)
         XCTAssertNil(only.selectedProvider)
     }

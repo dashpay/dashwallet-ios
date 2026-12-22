@@ -322,11 +322,11 @@ private let previewGroups: [PointOfUseListFiltersGroup] = [.paymentType, .denomi
     ) { _ in }
 }
 
-#Preview("Mainnet (no CardsRelay row)") {
+#Preview("Devnet (no CardsRelay row)") {
     MerchantFiltersView(
         currentFilters: nil,
         filterGroups: previewGroups,
-        offeredProviders: OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false)
+        offeredProviders: OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: false)
     ) { _ in }
 }
 #endif

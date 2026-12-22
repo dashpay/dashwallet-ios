@@ -63,4 +63,4 @@ unpaid order, so paying again would send Dash twice.
 - **Database:** the migration `AddCardsRelayOrdersTable` (20261221120000) adds the table `cardsrelay_orders` at launch and
   changes no existing row.
 - **Rollback:** revert the PRs. The table stays on devices that ran the migration and nothing reads it.
-- Orders work on testnet only, against CardsRelay's staging server. No feature flag.
+- Orders go to CardsRelay's staging server on testnet and to its production server on mainnet. No feature flag.

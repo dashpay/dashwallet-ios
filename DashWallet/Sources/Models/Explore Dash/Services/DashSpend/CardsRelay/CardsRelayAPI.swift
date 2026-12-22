@@ -171,7 +171,7 @@ final class CardsRelayAPI {
         }
     }
 
-    /// Ends the wallet's session on `network`. No network check and no call context, so it works on mainnet and
+    /// Ends the wallet's session on `network`. No network check and no call context, so it works on devnet and
     /// for a wallet that is not active; nothing is sent. Writes one log line.
     func signOut(walletId: Data, network: WalletEnvironment.NetworkKind) async throws {
         do {

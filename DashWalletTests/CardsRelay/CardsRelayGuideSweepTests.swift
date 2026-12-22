@@ -301,11 +301,9 @@ final class CardsRelayGuideSweepTests: XCTestCase {
     // MARK: - Local refusals still write one line
 
     func testLocalRefusalsWriteOneLineWithoutSecrets() async {
-        for network in [WalletEnvironment.NetworkKind.mainnet, .devnet] {
-            for call in SweepCall.allCases {
-                let (outcome, lines) = await runLocal(call, network: network, walletId: wallet, code: loginCode)
-                assertLocal(call, "network \(network)", outcome, .failed(.notAvailableOnNetwork), lines)
-            }
+        for call in SweepCall.allCases {
+            let (outcome, lines) = await runLocal(call, network: .devnet, walletId: wallet, code: loginCode)
+            assertLocal(call, "devnet", outcome, .failed(.notAvailableOnNetwork), lines)
         }
         for (name, code) in [("short code", "12345"), ("letters", "12a456"), ("long code", "1234567")] {
             let (outcome, lines) = await runLocal(.verifyLoginCode, network: .testnet, walletId: wallet, code: code)

@@ -686,8 +686,8 @@ final class CardsRelayAPIOrderReadTests: XCTestCase {
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.map(\.path), ["/gift-cards/\(id)"])
     }
 
-    func testOrderBadIdOnMainnetIsNotAvailableOnNetwork() async {
-        let source = SwitchableCallContext(CardsRelayCallContext(walletId: wallet, network: .mainnet))
+    func testOrderBadIdOnDevnetIsNotAvailableOnNetwork() async {
+        let source = SwitchableCallContext(CardsRelayCallContext(walletId: wallet, network: .devnet))
         let api = makeAPI(context: source)
         await assertThrows(.notAvailableOnNetwork) { _ = try await api.order(id: "a/b") }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
