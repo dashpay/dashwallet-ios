@@ -111,20 +111,22 @@ final class AppSignService {
         let review = try await reviewed(request)
         guard review.transitionHash == hash else { throw Self.invalid }
         guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId) }
-        return .review(review, context, try await keysTurnedOff(by: review))
+        return .review(review, context, try await keysTurnedOff(by: review, scope: context.scope))
     }
 
-    /// The identity's keys, when `review` turns some of them off. One the
-    /// wallet has no details of may be a master key added elsewhere: the
-    /// identity is read again, and without its details nothing is offered.
-    private func keysTurnedOff(by review: AppTransitionReview) async throws -> [UInt32: AppSignIdentityKey] {
+    /// The identity's keys, when `review` turns some of them off. They are read
+    /// from Platform first: the key may have been added, or its limits raised,
+    /// on another device. Without the current details nothing is offered.
+    private func keysTurnedOff(
+        by review: AppTransitionReview, scope: AppSignScope
+    ) async throws -> [UInt32: AppSignIdentityKey] {
         guard case .identityUpdate(let update) = review.summary.kind, !update.disablePublicKeyIds.isEmpty else { return [:] }
-        for isRefreshed in [false, true] {
-            if isRefreshed { await platform.refresh(identity: review.ownerId) }
-            let keys = platform.keys(ofIdentity: review.ownerId)
-            if update.disablePublicKeyIds.allSatisfy({ keys[$0] != nil }) { return keys }
+        try await platform.refresh(identity: review.ownerId, scope: scope)
+        let keys = platform.keys(ofIdentity: review.ownerId)
+        guard update.disablePublicKeyIds.allSatisfy({ keys[$0] != nil }) else {
+            throw AppTransitionError.readFailed(message: "A key to turn off is not known")
         }
-        throw AppTransitionError.readFailed(message: "A key to turn off is not known")
+        return keys
     }
 
     func isActive(identity identityId: Data) async throws -> Bool {
@@ -269,7 +271,7 @@ final class AppSignService {
                 store.settle(marked, by: outcome, scope: scope, in: launch)
                 answer.outcome = outcome
                 // The user is not kept waiting for it.
-                if outcome == .confirmed { Task { await platform.refresh(identity: record.identityId) } }
+                if outcome == .confirmed { Task { try? await platform.refresh(identity: record.identityId, scope: scope) } }
             }
         }
         _ = await executor.run(.sendSigned(transitionHash: record.transitionHash))

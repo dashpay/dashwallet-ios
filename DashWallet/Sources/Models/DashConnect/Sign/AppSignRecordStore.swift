@@ -55,6 +55,8 @@ struct AppSignRecord: Codable, Equatable {
     /// and there is nothing to keep.
     func settled(by outcome: AppTransitionOutcome, of sent: AppSignRecord, in launch: UUID) -> AppSignRecord? {
         var record = self
+        // Of any signature: they are all of one transition with one nonce, so
+        // what the request asks for is done and no other copy can land.
         if outcome == .confirmed {
             record.state = .confirmed
             record.signedTransition = nil
