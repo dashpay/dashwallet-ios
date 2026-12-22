@@ -147,7 +147,7 @@ class TxDetailModel: NSObject {
     }
 
     var dashAmountString: String {
-        swapOrderPlaceholder == nil ? transaction.formattedDashAmountWithDirectionalSymbol : Self.missingValue
+        swapOrderPlaceholder == nil && !transaction.isAwaitingAccounting ? transaction.formattedDashAmountWithDirectionalSymbol : Self.missingValue
     }
 
     var fiatAmountString: String {
