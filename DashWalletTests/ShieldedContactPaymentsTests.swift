@@ -47,7 +47,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         let store = makeStore()
         store.replace(with: [
             row(1, contact: alice), row(2, contact: nil), row(3, contact: alice, kind: .received),
-        ], activeIdentityAccount: nil, generation: store.generation)
+        ], identity: .noIdentity, generation: store.generation)
         XCTAssertEqual(store.rows.map(\.item.id), [row(1, contact: alice).id])
         XCTAssertEqual(store.rows.map(\.contactIdentityId), [alice])
     }
@@ -55,28 +55,28 @@ final class ShieldedContactPaymentsTests: XCTestCase {
     func testEachPassReplacesTheRowsWholeSoAStateChangeShows() {
         let store = makeStore()
         store.replace(with: [row(1, status: .pending, contact: alice)],
-                      activeIdentityAccount: nil, generation: store.generation)
+                      identity: .noIdentity, generation: store.generation)
 
         store.replace(with: [row(1, status: .confirmed, contact: alice), row(2, status: .failed, contact: alice)],
-                      activeIdentityAccount: nil, generation: store.generation)
+                      identity: .noIdentity, generation: store.generation)
         XCTAssertEqual(store.rows(for: alice).map(\.status), [.confirmed, .failed])
     }
 
     func testRowsForAnIdentityAreOnlyThatIdentitysEvenUnderTheSameName() {
         let store = makeStore()
         store.replace(with: [row(1, contact: alice), row(2, contact: alex), row(3, contact: alice)],
-                      activeIdentityAccount: nil, generation: store.generation)
+                      identity: .noIdentity, generation: store.generation)
         XCTAssertEqual(store.rows(for: alice).map(\.id), [row(1, contact: alice).id, row(3, contact: alice).id])
         XCTAssertEqual(store.rows(for: alex).map(\.id), [row(2, contact: alex).id])
     }
 
     func testAScopeChangeEmptiesTheStoreUntilTheNextPass() {
         let store = makeStore()
-        store.replace(with: [row(1, contact: alice)], activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: [row(1, contact: alice)], identity: .noIdentity, generation: store.generation)
 
         store.clear()
         XCTAssertTrue(store.rows(for: alice).isEmpty)
-        store.replace(with: [row(2, contact: alice)], activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: [row(2, contact: alice)], identity: .noIdentity, generation: store.generation)
 
         XCTAssertEqual(store.rows(for: alice).count, 1)
     }
@@ -85,9 +85,9 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         let store = makeStore()
         var published = 0
         let watch = store.$rows.dropFirst().sink { _ in published += 1 }
-        store.replace(with: [row(1, contact: alice)], activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: [row(1, contact: alice)], identity: .noIdentity, generation: store.generation)
 
-        store.replace(with: [row(1, contact: alice)], activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: [row(1, contact: alice)], identity: .noIdentity, generation: store.generation)
 
         watch.cancel()
         XCTAssertEqual(published, 1)
@@ -99,11 +99,11 @@ final class ShieldedContactPaymentsTests: XCTestCase {
     func testAPassThatStartedBeforeAScopeChangeIsDropped() {
         let store = makeStore()
         let oldScope = store.generation
-        store.replace(with: [row(1, contact: alice)], activeIdentityAccount: nil, generation: oldScope)
+        store.replace(with: [row(1, contact: alice)], identity: .noIdentity, generation: oldScope)
         store.clear()
-        store.replace(with: [row(2, contact: alice)], activeIdentityAccount: nil, generation: oldScope)
+        store.replace(with: [row(2, contact: alice)], identity: .noIdentity, generation: oldScope)
         XCTAssertTrue(store.rows.isEmpty)
-        store.replace(with: [row(3, contact: alice)], activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: [row(3, contact: alice)], identity: .noIdentity, generation: store.generation)
 
         XCTAssertEqual(store.rows(for: alice).map(\.id), [row(3, contact: alice).id])
     }
@@ -124,7 +124,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
     func testAPassWithoutAnActiveAccountListsOnlyTheShieldedAccount() {
         let store = makeStore()
         store.replace(with: [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1)],
-                      activeIdentityAccount: nil, generation: store.generation)
+                      identity: .noIdentity, generation: store.generation)
         XCTAssertEqual(store.rows(for: alice).map(\.id), [row(1, contact: alice, account: 0).id])
     }
 
@@ -136,7 +136,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
             row(1, contact: alice, account: 0),
             row(2, contact: alice, account: base + 1),
             row(3, contact: alice, account: base + 2),
-        ], activeIdentityAccount: base + 1, generation: store.generation)
+        ], identity: .decided(account: base + 1), generation: store.generation)
         XCTAssertEqual(store.rows(for: alice).map(\.id),
                        [row(1, contact: alice, account: 0).id, row(2, contact: alice, account: base + 1).id])
     }
@@ -148,12 +148,12 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         let items = [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1),
                      row(3, contact: alice, account: base + 2)]
         let generation = store.generation
-        store.replace(with: items, activeIdentityAccount: base + 1, generation: generation)
+        store.replace(with: items, identity: .decided(account: base + 1), generation: generation)
         XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[1].id])
 
-        store.replace(with: items, activeIdentityAccount: base + 2, generation: generation)
+        store.replace(with: items, identity: .decided(account: base + 2), generation: generation)
         XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[2].id])
-        store.replace(with: items, activeIdentityAccount: nil, generation: generation)
+        store.replace(with: items, identity: .noIdentity, generation: generation)
         XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id])
         XCTAssertEqual(store.generation, generation)
         XCTAssertEqual(store.droppedPasses, 0)
@@ -163,12 +163,12 @@ final class ShieldedContactPaymentsTests: XCTestCase {
     /// Shielded account's rows.
     func testAClearThenAPassWithoutAnActiveAccountRefillsTheShieldedAccount() {
         let store = makeStore()
-        store.replace(with: [row(1, contact: alice, account: base + 1)], activeIdentityAccount: base + 1,
+        store.replace(with: [row(1, contact: alice, account: base + 1)], identity: .decided(account: base + 1),
                       generation: store.generation)
         store.clear()
         XCTAssertTrue(store.rows.isEmpty)
         store.replace(with: [row(2, contact: alice, account: 0), row(3, contact: alice, account: base + 1)],
-                      activeIdentityAccount: nil, generation: store.generation)
+                      identity: .noIdentity, generation: store.generation)
         XCTAssertEqual(store.rows(for: alice).map(\.id), [row(2, contact: alice, account: 0).id])
     }
 
@@ -177,7 +177,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         let store = makeStore()
         let stale = store.generation
         store.clear()
-        store.replace(with: [row(1, contact: alice, account: base + 1)], activeIdentityAccount: base + 1,
+        store.replace(with: [row(1, contact: alice, account: base + 1)], identity: .decided(account: base + 1),
                       generation: stale)
         XCTAssertTrue(store.rows.isEmpty)
         XCTAssertEqual(store.droppedPasses, 1)
@@ -199,9 +199,11 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         var reloads = 0
         let pass = HomeViewModel.historyReloads(for: identityStore).sink {
             reloads += 1
-            store.replace(with: items, activeIdentityAccount: identityStore.accountIndex, generation: store.generation)
+            let identity: ShieldedContactPayments.PassIdentity = identityStore.accountIndex
+                .map { .decided(account: $0) } ?? (identityStore.isResolved ? .noIdentity : .syncing)
+            store.replace(with: items, identity: identity, generation: store.generation)
         }
-        store.replace(with: items, activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: items, identity: .noIdentity, generation: store.generation)
         let generation = store.generation
 
         identityStore.markUnresolved()
@@ -217,12 +219,70 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         pass.cancel()
     }
 
+    // MARK: - Identity Shielded syncing while the identity is not decided (owner, 2026-12-22)
+
+    /// Only a pass that read the identity as not decided shows the syncing row; a decided identity and no identity
+    /// never do.
+    func testOnlyASyncingPassShowsTheIdentitySyncing() {
+        let store = makeStore()
+        XCTAssertFalse(store.showsIdentitySyncing, "no pass yet")
+        store.replace(with: [], identity: .syncing, generation: store.generation)
+        XCTAssertTrue(store.showsIdentitySyncing)
+        store.replace(with: [], identity: .decided(account: base + 1), generation: store.generation)
+        XCTAssertFalse(store.showsIdentitySyncing)
+        store.replace(with: [], identity: .syncing, generation: store.generation)
+        store.replace(with: [], identity: .noIdentity, generation: store.generation)
+        XCTAssertFalse(store.showsIdentitySyncing)
+    }
+
+    /// A syncing pass lists the Shielded account's rows only: no identity account's row, the last decided one's
+    /// included.
+    func testASyncingPassListsTheShieldedAccountOnly() {
+        let store = makeStore()
+        store.replace(with: [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1),
+                             row(3, contact: alice, account: base + 2)],
+                      identity: .syncing, generation: store.generation)
+        XCTAssertEqual(store.rows(for: alice).map(\.id), [row(1, contact: alice, account: 0).id])
+    }
+
+    /// Decided, then not decided, then the same identity decided again: the rows and the syncing row follow each pass.
+    func testDecidedThenSyncingThenDecidedFollowsEachPass() {
+        let store = makeStore()
+        let items = [row(1, contact: alice, account: 0), row(2, contact: alice, account: base + 1)]
+        let generation = store.generation
+        store.replace(with: items, identity: .decided(account: base + 1), generation: generation)
+        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[1].id])
+        XCTAssertFalse(store.showsIdentitySyncing)
+
+        store.replace(with: items, identity: .syncing, generation: generation)
+        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id])
+        XCTAssertTrue(store.showsIdentitySyncing)
+
+        store.replace(with: items, identity: .decided(account: base + 1), generation: generation)
+        XCTAssertEqual(store.rows(for: alice).map(\.id), [items[0].id, items[1].id])
+        XCTAssertFalse(store.showsIdentitySyncing)
+        XCTAssertEqual(store.droppedPasses, 0)
+    }
+
+    /// A clear takes the syncing row away with the rows; a stale syncing pass does not bring it back.
+    func testAClearResetsTheIdentitySyncing() {
+        let store = makeStore()
+        let stale = store.generation
+        store.replace(with: [row(1, contact: alice)], identity: .syncing, generation: stale)
+        XCTAssertTrue(store.showsIdentitySyncing)
+        store.clear()
+        XCTAssertFalse(store.showsIdentitySyncing)
+        store.replace(with: [row(2, contact: alice)], identity: .syncing, generation: stale)
+        XCTAssertFalse(store.showsIdentitySyncing, "a pass from before the clear is dropped")
+        XCTAssertTrue(store.rows.isEmpty)
+    }
+
     // MARK: - History's wiring to the store (review-2026-12-11 R8)
 
     /// A live wallet's History pass publishes its rows (here none: the test host has no wallet bound).
     func testALiveHistoryPassPublishesToTheStore() async {
         let store = makeStore()
-        store.replace(with: [row(1, contact: alice)], activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: [row(1, contact: alice)], identity: .noIdentity, generation: store.generation)
 
         let source = PassSource(isLive: true)
         let home = HomeViewModel(transactionSource: source, recordCenter: NotificationCenter(),
@@ -235,7 +295,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
     /// A fixture source (onboarding, previews) never writes the profiles' rows.
     func testAFixtureHistoryPassPublishesNothing() async {
         let store = makeStore()
-        store.replace(with: [row(1, contact: alice)], activeIdentityAccount: nil, generation: store.generation)
+        store.replace(with: [row(1, contact: alice)], identity: .noIdentity, generation: store.generation)
 
         let source = PassSource(isLive: false)
         let home = HomeViewModel(transactionSource: source, recordCenter: NotificationCenter(),
@@ -300,7 +360,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
                                  walletCenter: walletCenter, contactPayments: store)
         await waitUntil { source.passes > 0 && home.isReloadPassIdle }
         let before = store.generation
-        store.replace(with: [row(1, contact: alice)], activeIdentityAccount: nil, generation: before)
+        store.replace(with: [row(1, contact: alice)], identity: .noIdentity, generation: before)
         XCTAssertEqual(store.rows.count, 1)
         let dropped = store.droppedPasses
 
@@ -309,7 +369,7 @@ final class ShieldedContactPaymentsTests: XCTestCase {
 
         XCTAssertGreaterThan(store.generation, before, "the teardown started a new generation")
         XCTAssertTrue(store.rows.isEmpty, "the old host's rows are gone")
-        store.replace(with: [row(2, contact: alice)], activeIdentityAccount: nil, generation: before)
+        store.replace(with: [row(2, contact: alice)], identity: .noIdentity, generation: before)
         XCTAssertTrue(store.rows.isEmpty)
         XCTAssertEqual(store.droppedPasses, dropped + 1, "a pass that read the old host is dropped")
         withExtendedLifetime(home) {}

@@ -516744,7 +516744,7 @@
       }
     },
     "Syncing…" : {
-      "comment" : "Balance\nSync diagnostics",
+      "comment" : "Balance\nContact profile: the identity's shielded payments are not known yet, the identity is not decided\nSync diagnostics",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

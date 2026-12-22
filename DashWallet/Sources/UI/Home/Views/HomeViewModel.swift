@@ -483,15 +483,14 @@ class HomeViewModel: ObservableObject {
             .store(in: &cancellableBag)
     }
 
-    /// Hands this pass's shielded rows, with the active identity's account the same read used, to the contacts'
+    /// Hands this pass's shielded rows, with the active identity the same read used, to the contacts'
     /// profiles (`ShieldedContactPayments`); only a live wallet's, and only while the scope is still the one the pass
     /// started in (`generation`).
     private func publishContactPayments(_ pass: SwiftDashSDKWalletSource.ShieldedActivityPass, generation: Int) {
         guard transactionSource.isLiveWalletSource else { return }
         let contactPayments = contactPayments
         DispatchQueue.main.async {
-            contactPayments.replace(with: pass.items, activeIdentityAccount: pass.activeIdentityAccount,
-                                    generation: generation)
+            contactPayments.replace(with: pass.items, identity: pass.identity, generation: generation)
         }
     }
 
@@ -2321,18 +2320,17 @@ class SwiftDashSDKWalletSource: TransactionSource {
         fetchShieldedActivityPass(coreTransactions: coreTransactions).items
     }
 
-    /// One History read of the host's wallet: its shielded rows and the active identity's Identity Shielded account
-    /// the read paired them with (`nil` while no identity is decided, the wallet has none, or the identity is
-    /// another wallet's).
+    /// One History read of the host's wallet: its shielded rows and the active identity the read paired them with
+    /// (its Identity Shielded account when decided, none in the wallet, or not decided yet).
     struct ShieldedActivityPass {
         let items: [ShieldedActivityItem]
-        let activeIdentityAccount: UInt32?
+        let identity: ShieldedContactPayments.PassIdentity
     }
 
-    /// `fetchShieldedActivity(coreTransactions:)` of the host's wallet, with the active identity's account it read.
+    /// `fetchShieldedActivity(coreTransactions:)` of the host's wallet, with the active identity it read.
     static func fetchShieldedActivityPass(coreTransactions: [Transaction] = []) -> ShieldedActivityPass {
         guard let (container, walletId) = hostHandles() else {
-            return ShieldedActivityPass(items: [], activeIdentityAccount: nil)
+            return ShieldedActivityPass(items: [], identity: .syncing)
         }
         return fetchShieldedActivityPass(container: container, walletId: walletId, coreTransactions: coreTransactions)
     }
@@ -2357,7 +2355,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                                           walletIdentityAccounts: accounts.wallet,
                                           contactsByAddress: contacts,
                                           answering: ownershipAnswering(walletId: walletId))
-        return ShieldedActivityPass(items: items, activeIdentityAccount: accounts.active)
+        return ShieldedActivityPass(items: items, identity: accounts.identity)
     }
 
     /// The contacts History's shielded rows of `walletId` are named for, by address: the contact list's, and each
@@ -2383,15 +2381,24 @@ class SwiftDashSDKWalletSource: TransactionSource {
     }
 
     /// The identity accounts History pairs with: the active identity's, and the wallet's registered identities'
-    /// for the wallet the read is of.
+    /// for the wallet the read is of; with the active identity as the contacts' profiles take it (`identity`).
     @MainActor
     static func historyIdentityAccounts(
         walletId: Data, coordinator: PlatformAddressSyncCoordinator = .shared
-    ) -> (active: UInt32?, wallet: [UInt32]) {
+    ) -> (active: UInt32?, wallet: [UInt32], identity: ShieldedContactPayments.PassIdentity) {
         // The active identity only of the wallet read: during a wallet switch the store can still hold the other's.
         let store = coordinator.identityShielded
         let active = store.scope?.walletId == walletId ? store.accountIndex : nil
-        return (active, coordinator.identityShieldedAccounts(ofWallet: walletId))
+        let identity: ShieldedContactPayments.PassIdentity
+        if let active {
+            identity = .decided(account: active)
+        } else if store.isResolved, store.scope == nil {
+            identity = .noIdentity
+        } else {
+            // Not decided yet, or decided only for another wallet.
+            identity = .syncing
+        }
+        return (active, coordinator.identityShieldedAccounts(ofWallet: walletId), identity)
     }
 
     /// History's ownership answers for one read: one main-thread hop for every question of the read, asked of

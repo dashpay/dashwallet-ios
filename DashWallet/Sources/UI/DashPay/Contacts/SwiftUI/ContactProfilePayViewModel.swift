@@ -67,6 +67,9 @@ final class ContactProfilePayViewModel: ObservableObject {
     @Published private(set) var presented: Presented = .none
     /// The shielded Sent rows History's last pass names for this contact, by its identity only (AC-09, AC-10).
     @Published private(set) var shieldedRows: [ShieldedActivityItem] = []
+    /// History's last pass read the active identity as not decided: the profile lists «Identity Shielded ·
+    /// Syncing…» in place of that identity's payments (owner, 2026-12-22).
+    @Published private(set) var showsIdentitySyncing = false
 
     /// What the profile does once a Send host it opened has ended (`ExternalSendHostController.onEnd`).
     enum AfterSendEnd: Equatable {
@@ -80,6 +83,7 @@ final class ContactProfilePayViewModel: ObservableObject {
     private let contacts: EstablishedContactChecking
     private let log: (String) -> Void
     private var contactPaymentsCancellable: AnyCancellable?
+    private var identitySyncingCancellable: AnyCancellable?
     private var hostsOpened = 0
     /// The Send host open now, until it reports it ended.
     private var openHost: SendHost?
@@ -98,12 +102,21 @@ final class ContactProfilePayViewModel: ObservableObject {
             guard let self else { return }
             shieldedRows = rows.filter { $0.contactIdentityId == contact.contactIdentityId }.map(\.item)
         }
+        identitySyncingCancellable = contactPayments.$showsIdentitySyncing.sink { [weak self] syncing in
+            self?.showsIdentitySyncing = syncing
+        }
     }
 
     /// The profile's Core payments with this contact's shielded rows in History's order, «Date unknown» last (AC-08).
     func paymentRows(core: [SwiftDashSDKContactsService.ContactPayment]) -> [ProfilePaymentRow] {
         Self.historyOrdered(core.map(ProfilePaymentRow.core) + shieldedRows.map(ProfilePaymentRow.shielded),
                             key: \.historyOrderKey)
+    }
+
+    /// The Activity list: `syncingRow` first while the identity is not decided, then `ordered` (History's order).
+    /// The syncing row has no date, and the identity's payments it stands for may be the newest, so it leads.
+    func activityList<Entry>(_ ordered: [Entry], syncingRow: Entry) -> [Entry] {
+        showsIdentitySyncing ? [syncingRow] + ordered : ordered
     }
 
     /// `entries` in History's order (`HistoryOrderKey`).

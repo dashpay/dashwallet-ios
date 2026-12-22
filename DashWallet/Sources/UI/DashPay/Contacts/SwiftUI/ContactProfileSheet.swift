@@ -587,6 +587,8 @@ struct ContactProfileSheet: View {
                         .buttonStyle(.plain)
                     case .request(let request):
                         requestRow(request)
+                    case .identitySyncing:
+                        ContactProfileIdentitySyncingRow()
                     }
                 }
             }
@@ -610,6 +612,8 @@ struct ContactProfileSheet: View {
         /// A shielded payment History names for this contact (pay-contact-from-profile AC-08).
         case shielded(ShieldedActivityItem)
         case request(RequestEvent)
+        /// «Identity Shielded · Syncing…» in place of the identity's payments while it is not decided.
+        case identitySyncing
 
         /// History's order for the payments, «Date unknown» shielded rows last; a request by its date.
         var historyOrderKey: HistoryOrderKey {
@@ -617,6 +621,8 @@ struct ContactProfileSheet: View {
             case .payment(let payment): HistoryOrderKey(date: payment.date, chainOrderKey: nil, id: id)
             case .shielded(let item): HistoryOrderKey(date: item.date, chainOrderKey: item.minNotePosition, id: item.id)
             case .request(let request): HistoryOrderKey(date: request.date, chainOrderKey: nil, id: id)
+            // Not sorted with the others (`activityList` puts it first); the newest key, should it ever be.
+            case .identitySyncing: HistoryOrderKey(date: .distantFuture, chainOrderKey: nil, id: id)
             }
         }
 
@@ -625,6 +631,7 @@ struct ContactProfileSheet: View {
             case .payment(let payment): "payment-\(payment.id)"
             case .shielded(let item): "shielded-\(item.id)"
             case .request(let request): "request-\(request.id)"
+            case .identitySyncing: "identity-syncing"
             }
         }
     }
@@ -676,8 +683,9 @@ struct ContactProfileSheet: View {
             case .shielded(let item): .shielded(item)
             }
         }
-        return ContactProfilePayViewModel.historyOrdered(
+        let ordered = ContactProfilePayViewModel.historyOrdered(
             paymentEntries + requestEvents.map { ActivityEntry.request($0) }, key: \.historyOrderKey)
+        return payViewModel.activityList(ordered, syncingRow: .identitySyncing)
     }
 
     /// Wording matches the notifications screen key-for-key so the same event
@@ -968,13 +976,14 @@ private func previewProfileContact(
         incomingCreatedAt: nil, outgoingCreatedAt: nil)
 }
 
-/// A profile on fixed rows: a store of its own holding the Shielded account rows given, and the Core payments given,
-/// no SDK service.
+/// A profile on fixed rows: a store of its own holding the rows given as one pass that read `identity`, and the Core
+/// payments given, no SDK service.
 @MainActor
 private func previewProfile(_ contact: ContactItem, shielded: [ShieldedActivityItem] = [],
-                            core: [SwiftDashSDKContactsService.ContactPayment] = []) -> ContactProfileSheet {
+                            core: [SwiftDashSDKContactsService.ContactPayment] = [],
+                            identity: ShieldedContactPayments.PassIdentity = .noIdentity) -> ContactProfileSheet {
     let store = ShieldedContactPayments()
-    store.replace(with: shielded, activeIdentityAccount: nil, generation: store.generation)
+    store.replace(with: shielded, identity: identity, generation: store.generation)
     return ContactProfileSheet(contact: contact, contactPayments: store, fixedPayments: core)
 }
 
@@ -994,6 +1003,30 @@ private func previewCorePayment(_ txid: String, _ direction: DashPayPaymentDirec
                    previewShieldedItem(.confirmed, knownDate: false, id: 3)],
         core: [previewCorePayment("aa", .sent, at: 1_790_000_000),
                previewCorePayment("bb", .received, at: 1_770_000_000)])
+}
+
+#Preview("Identity Shielded syncing — with Shielded rows") {
+    previewProfile(
+        previewProfileContact(.established),
+        shielded: [previewShieldedItem(.confirmed, id: 1), previewShieldedItem(.pending, id: 2)],
+        identity: .syncing)
+}
+
+#Preview("Identity Shielded syncing — no rows") {
+    previewProfile(previewProfileContact(.established), identity: .syncing)
+}
+
+#Preview("Identity decided — Shielded and Identity Shielded rows") {
+    previewProfile(
+        previewProfileContact(.established),
+        shielded: [previewShieldedItem(.confirmed, id: 1),
+                   previewShieldedItem(.pending, account: IdentityShieldedAccountStore.accountBase, id: 2)],
+        identity: .decided(account: IdentityShieldedAccountStore.accountBase))
+}
+
+#Preview("No identity — Shielded rows, no syncing row") {
+    previewProfile(previewProfileContact(.established), shielded: [previewShieldedItem(.confirmed, id: 1)],
+                   identity: .noIdentity)
 }
 
 #Preview("Payments unavailable — no Pay") {
@@ -1088,11 +1121,65 @@ struct ContactProfileShieldedRow: View {
     }
 }
 
+// MARK: - ContactProfileIdentitySyncingRow
+
+/// «Identity Shielded · Syncing…» in the profile's Activity card, first in the list, while History's last pass read the
+/// active identity as not decided: it stands for the identity's payments, which are listed once the identity is
+/// decided (owner, 2026-12-22; identity-shielded AC-17). Not tappable. VoiceOver reads it as one element.
+struct ContactProfileIdentitySyncingRow: View {
+    private var titleText: String {
+        String(localized: "Identity Shielded", comment: "The identity's own shielded balance")
+    }
+
+    private var syncingText: String {
+        String(localized: "Syncing…",
+               comment: "Contact profile: the identity's shielded payments are not known yet, the identity is not decided")
+    }
+
+    /// What VoiceOver reads for the row: «Identity Shielded, Syncing…».
+    var spokenText: String { [titleText, syncingText].joined(separator: ", ") }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "shield.fill")
+                .foregroundColor(.dash.blue)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .scaledSystemFont(size: 14, weight: .medium, relativeTo: .subheadline)
+                    .foregroundColor(.dash.primaryText)
+                Text(syncingText)
+                    .scaledSystemFont(size: 12, relativeTo: .caption)
+                    .foregroundColor(.dash.secondaryText)
+            }
+            Spacer()
+            SwiftUI.ProgressView()
+                .controlSize(.small)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenText)
+        .accessibilityIdentifier("profile_identity_shielded_syncing_row")
+    }
+}
+
+#Preview("Identity Shielded syncing row") {
+    ContactProfileIdentitySyncingRow()
+        .padding(16)
+}
+
+#Preview("Identity Shielded syncing row — largest text size") {
+    ContactProfileIdentitySyncingRow()
+        .padding(16)
+        .environment(\.dynamicTypeSize, .accessibility5)
+}
+
 private func previewShieldedItem(
-    _ status: ShieldedActivityItem.Status, knownDate: Bool = true, id: UInt8 = 1
+    _ status: ShieldedActivityItem.Status, knownDate: Bool = true, account: UInt32 = 0, id: UInt8 = 1
 ) -> ShieldedActivityItem {
     ShieldedActivityItem(row: PersistentShieldedActivity(
-        walletId: Data(repeating: 0x71, count: 32), accountIndex: 0, entryId: Data(repeating: id, count: 32),
+        walletId: Data(repeating: 0x71, count: 32), accountIndex: account, entryId: Data(repeating: id, count: 32),
         kindTag: ShieldedActivityItem.Kind.sent.rawValue, direction: 1, status: status.rawValue,
         amount: 1_000_000_000, fee: 114_140_000, hasFee: true, blockHeight: 2_400_000,
         hasBlockHeight: status == .confirmed, createdAtMs: knownDate ? 1_780_000_000_000 : 0, identityId: Data(),

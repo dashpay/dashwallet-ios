@@ -1782,8 +1782,30 @@ final class IdentityShieldedAccountTests: XCTestCase {
             walletId: walletId, network: "testnet", candidates: [candidate(2, index: 1, main: true)],
             managerInstance: ObjectIdentifier(manager))
         store.markUnresolved()
-        XCTAssertNil(
-            SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: walletId, coordinator: coordinator).active)
+        let unresolved = SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: walletId, coordinator: coordinator)
+        XCTAssertNil(unresolved.active)
+        XCTAssertEqual(unresolved.identity, .syncing, "the profiles show Identity Shielded syncing")
+    }
+
+    /// The contacts' profiles take the active identity from History's read: its account once decided, no identity
+    /// once the wallet is decided to have none, syncing while not decided or decided only for another wallet
+    /// (owner, 2026-12-22).
+    func testHistorysReadGivesTheProfilesSyncingOnlyWhileTheIdentityIsNotDecided() {
+        let store = makeStore(FakeSDK())
+        let coordinator = makeCoordinator(store)
+        let read = { (wallet: Data) in
+            SwiftDashSDKWalletSource.historyIdentityAccounts(walletId: wallet, coordinator: coordinator).identity
+        }
+        XCTAssertEqual(read(walletId), .syncing, "nothing decided yet")
+        store.setScope(nil)
+        XCTAssertEqual(read(walletId), .noIdentity)
+        coordinator.updateIdentityShieldedScope(
+            walletId: walletId, network: "testnet", candidates: [candidate(2, index: 1, main: true)],
+            managerInstance: ObjectIdentifier(manager))
+        XCTAssertEqual(read(walletId), .decided(account: IdentityShieldedAccountStore.accountBase + 1))
+        XCTAssertEqual(read(Data(repeating: 8, count: 32)), .syncing, "another wallet's identity is not this one's")
+        store.markUnresolved()
+        XCTAssertEqual(read(walletId), .syncing)
     }
 
     /// History's pass hands the contacts' profiles its rows with the active account the same read paired them with
@@ -1808,13 +1830,13 @@ final class IdentityShieldedAccountTests: XCTestCase {
 
         let pass = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
             container: container, walletId: walletId, coordinator: coordinator)
-        XCTAssertEqual(pass.activeIdentityAccount, base + 1)
+        XCTAssertEqual(pass.identity, .decided(account: base + 1))
         XCTAssertEqual(pass.items.map(\.entryId), [Data(repeating: 1, count: 32)])
 
         store.markUnresolved()
         let unresolved = SwiftDashSDKWalletSource.fetchShieldedActivityPass(
             container: container, walletId: walletId, coordinator: coordinator)
-        XCTAssertNil(unresolved.activeIdentityAccount)
+        XCTAssertEqual(unresolved.identity, .syncing)
         XCTAssertEqual(unresolved.items.map(\.entryId), [Data(repeating: 1, count: 32)])
     }
 
