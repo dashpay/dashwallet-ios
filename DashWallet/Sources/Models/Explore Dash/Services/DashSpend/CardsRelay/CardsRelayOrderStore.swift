@@ -70,6 +70,7 @@ actor CardsRelayOrderStore {
     }
 
     private typealias Schema = CardsRelayOrderSchema
+    private typealias Reads = CardsRelayOrderReadSchema
 
     private let connection: Connection
     private let now: @Sendable () -> Date
@@ -150,33 +151,188 @@ actor CardsRelayOrderStore {
         return isThere
     }
 
-    /// Deletes the wallet's orders on every network, paid or not, with the purchase row and the metadata of each
-    /// payment, all or nothing.
+    // MARK: - What CardsRelay answered
+
+    /// Posted after a change of what is stored about a payment; a repeated answer posts nothing.
+    static let readsDidChange = Notification.Name("CardsRelayOrderReadsDidChange")
+
+    /// Keeps CardsRelay's answer about a payment. Cards and refund facts it does not carry stay as stored.
+    /// - Parameter requiringSavedOrder: the payment had a saved order when it was asked about; if that order is gone
+    ///   (its wallet was wiped), nothing is written and the call throws.
+    @discardableResult
+    func record(_ order: CardsRelayOrder, payment: Data, walletId: Data, network: WalletEnvironment.NetworkKind,
+                requiringSavedOrder: Bool = false) throws -> CardsRelayOrderRead {
+        var previous: CardsRelayOrderRead?
+        var current: CardsRelayOrderRead?
+        try connection.transaction {
+            if requiringSavedOrder, try connection.scalar(Schema.table.filter(Schema.txId == payment).count) == 0 {
+                throw StoreError.orderNotInExpectedState
+            }
+            previous = try read(payment: payment)
+            let sent = (order.cards ?? []).map(CardsRelayStoredCard.init).filter(\.hasSomethingToRedeem)
+            let cards = sent.isEmpty ? previous?.cards ?? [] : sent
+            let receivedAt = previous?.cardsReceivedAt ?? (cards.isEmpty ? nil : now())
+            let sentAt = order.refund?.sentAt ?? previous?.refundSentAt
+            let cardsJSON = cards.isEmpty ? nil : String(bytes: try JSONEncoder().encode(cards), encoding: .utf8)
+            try connection.run(Reads.table.insert(
+                or: .replace,
+                Reads.txId <- payment,
+                Reads.orderId <- order.id,
+                Reads.walletId <- walletId,
+                Reads.network <- Int64(network.rawValue),
+                Reads.status <- order.status.wire,
+                Reads.reason <- order.reason?.wire,
+                Reads.stateReadAt <- Self.seconds(now()),
+                Reads.cards <- cardsJSON,
+                Reads.cardsReceivedAt <- receivedAt.map(Self.seconds),
+                Reads.refundTxId <- order.refund?.txId ?? previous?.refundTxId,
+                Reads.refundAmount <- order.refund?.cryptoAmount.text ?? previous?.refundAmount,
+                Reads.refundSentAt <- sentAt.map(Self.seconds),
+                Reads.refundLabelTxId <- previous?.refundLabel?.txId,
+                Reads.refundLabelBasis <- previous?.refundLabel?.basis.rawValue))
+            current = try read(payment: payment)
+        }
+        guard let current else { throw StoreError.unreadableOrder }
+        var unchanged = previous
+        unchanged?.stateReadAt = current.stateReadAt
+        if unchanged != current { signalReadsChange() }
+        return current
+    }
+
+    /// Names `refundTx` as the refund of the order paid by `payment`, as far as the write rules allow: CardsRelay's
+    /// id takes the name from another order's fit, a fit takes nothing.
+    /// - Returns: whether that payment's order now carries this transaction.
+    @discardableResult
+    func label(_ refundTx: Data, asRefundOf payment: Data, basis: CardsRelayRefundLabel.Basis) throws -> Bool {
+        var isNamed = false
+        var isChanged = false
+        try connection.transaction {
+            guard let own = try read(payment: payment) else { return }
+            let holder = try reads(Reads.table.filter(Reads.refundLabelTxId == refundTx && Reads.txId != payment)).first
+            let label = CardsRelayRefundLabel(txId: refundTx, basis: basis)
+            switch basis {
+            case .txid:
+                if holder?.refundLabel?.basis == .txid {
+                    // The first order keeps it; this one's fit is not the transaction CardsRelay gave.
+                    if own.refundLabel?.basis == .fit {
+                        try setLabel(nil, of: payment)
+                        isChanged = true
+                    }
+                    return
+                }
+                if let holder { try setLabel(nil, of: holder.txId) }
+            case .fit:
+                let isFree = try holder == nil && !refundTransactionsTaken(from: payment).contains(refundTx)
+                guard own.refundLabel == nil, isFree else { return }
+            }
+            isNamed = true
+            guard own.refundLabel != label else { return }
+            try setLabel(label, of: payment)
+            isChanged = true
+        }
+        if isChanged { signalReadsChange() }
+        return isNamed
+    }
+
+    /// Takes back a name given by fit; a name by CardsRelay's id stays.
+    func dropFitLabel(of payment: Data) throws {
+        var isDropped = false
+        try connection.transaction {
+            guard try read(payment: payment)?.refundLabel?.basis == .fit else { return }
+            try setLabel(nil, of: payment)
+            isDropped = true
+        }
+        if isDropped { signalReadsChange() }
+    }
+
+    private func setLabel(_ label: CardsRelayRefundLabel?, of payment: Data) throws {
+        try connection.run(Reads.table.filter(Reads.txId == payment).update(
+            Reads.refundLabelTxId <- label?.txId, Reads.refundLabelBasis <- label?.basis.rawValue))
+    }
+
+    func read(payment: Data) throws -> CardsRelayOrderRead? {
+        try reads(Reads.table.filter(Reads.txId == payment)).first
+    }
+
+    /// The transactions another order holds: named as its refund, or given by CardsRelay as its refund.
+    func refundTransactionsTaken(from payment: Data) throws -> Set<Data> {
+        try Set(reads(Reads.table.filter(Reads.txId != payment)).flatMap { other in
+            [other.refundLabel?.txId, other.refundTxId.flatMap(CardsRelayTransactionId.wire)].compactMap { $0 }
+        })
+    }
+
+    func labelledReads() throws -> [CardsRelayOrderRead] {
+        try reads(Reads.table.filter(Reads.refundLabelTxId != nil))
+    }
+
+    private func reads(_ query: Table) throws -> [CardsRelayOrderRead] {
+        try Array(connection.prepareRowIterator(query)).map(Self.read)
+    }
+
+    private static func read(_ row: Row) throws -> CardsRelayOrderRead {
+        guard let network = WalletEnvironment.NetworkKind(rawValue: Int(row[Reads.network])) else {
+            throw StoreError.unreadableOrder
+        }
+        let cards = try row[Reads.cards].map {
+            try JSONDecoder().decode([CardsRelayStoredCard].self, from: Data($0.utf8))
+        }
+        var label: CardsRelayRefundLabel?
+        if let txId = row[Reads.refundLabelTxId],
+           let basis = row[Reads.refundLabelBasis].flatMap(CardsRelayRefundLabel.Basis.init) {
+            label = CardsRelayRefundLabel(txId: txId, basis: basis)
+        }
+        return CardsRelayOrderRead(
+            txId: row[Reads.txId], orderId: row[Reads.orderId], walletId: row[Reads.walletId], network: network,
+            status: row[Reads.status], reason: row[Reads.reason], stateReadAt: date(row[Reads.stateReadAt]),
+            cards: cards ?? [], cardsReceivedAt: row[Reads.cardsReceivedAt].map(date),
+            refundTxId: row[Reads.refundTxId], refundAmount: row[Reads.refundAmount],
+            refundSentAt: row[Reads.refundSentAt].map(date), refundLabel: label)
+    }
+
+    private nonisolated func signalReadsChange() {
+        NotificationCenter.default.post(name: Self.readsDidChange, object: nil)
+    }
+
+    /// Deletes the wallet's orders on every network, paid or not, with the purchase row, the metadata and the stored
+    /// answer of each payment, and every answer read under the wallet, all or nothing.
     func deleteOrders(ofWallet walletId: Data) async throws {
         let orders = Schema.table.filter(Schema.walletId == walletId)
+        let ofWallet = Reads.table.filter(Reads.walletId == walletId)
         var txIds: [Data] = []
+        var deletedReads = false
         try connection.transaction {
             txIds = try connection.prepareRowIterator(orders.select(Schema.txId)).map { $0[Schema.txId] }
                 .compactMap { $0 }
-            try txIds.forEach(deletePurchaseRows)
+            deletedReads = try connection.scalar(ofWallet.count) > 0
+            for txId in txIds where try deletePurchaseRows(txId) { deletedReads = true }
+            try connection.run(ofWallet.delete())
             try connection.run(orders.delete())
         }
+        if deletedReads { signalReadsChange() }
         if !txIds.isEmpty { await purchaseRowsDeleted(txIds) }
     }
 
-    /// Deletes the purchase row and the metadata of a payment whose order was deleted while they were written.
+    /// Deletes the purchase row, the metadata and the stored answer of a payment whose order was deleted while they
+    /// were written.
     func deletePurchase(txId: Data, ifOrderIsGone id: String) async throws {
         var isGone = false
+        var deletedRead = false
         try connection.transaction {
             isGone = try connection.scalar(Schema.table.filter(Schema.id == id).count) == 0
-            if isGone { try deletePurchaseRows(txId) }
+            if isGone { deletedRead = try deletePurchaseRows(txId) }
         }
+        if deletedRead { signalReadsChange() }
         if isGone { await purchaseRowsDeleted([txId]) }
     }
 
-    private func deletePurchaseRows(_ txId: Data) throws {
+    /// - Returns: whether a stored answer was among them.
+    private func deletePurchaseRows(_ txId: Data) throws -> Bool {
         try connection.run(GiftCard.table.filter(GiftCard.txId == txId).delete())
         try connection.run(TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == txId).delete())
+        let read = Reads.table.filter(Reads.txId == txId)
+        let hadRead = try connection.scalar(read.count) > 0
+        try connection.run(read.delete())
+        return hadRead
     }
 
     /// Checked and written in one transaction: `Connection.changes` is shared by the whole app, so the row count of
@@ -192,6 +348,11 @@ actor CardsRelayOrderStore {
 
     func order(id: String) throws -> CardsRelaySavedOrder? {
         try orders(Schema.table.filter(Schema.id == id)).first
+    }
+
+    /// The order that this transaction paid.
+    func order(payment txId: Data) throws -> CardsRelaySavedOrder? {
+        try orders(Schema.table.filter(Schema.txId == txId)).first
     }
 
     /// The orders of one wallet on one network that are not marked paid or whose purchase lacks something.
@@ -214,9 +375,12 @@ actor CardsRelayOrderStore {
             && (metadata[TransactionMetadata.customIconId] != nil || order.merchantIconUrl.isEmpty)
     }
 
+    /// The wallets that have orders or stored answers, for a wipe to finish.
     func walletsWithOrders() throws -> Set<Data> {
-        let query = Schema.table.select(distinct: Schema.walletId)
-        return Set(try connection.prepareRowIterator(query).map { $0[Schema.walletId] })
+        let orders = Schema.table.select(distinct: Schema.walletId)
+        let reads = Reads.table.select(distinct: Reads.walletId)
+        return try Set(connection.prepareRowIterator(orders).map { $0[Schema.walletId] })
+            .union(connection.prepareRowIterator(reads).map { $0[Reads.walletId] })
     }
 
     private func orders(_ query: Table) throws -> [CardsRelaySavedOrder] {
@@ -239,4 +403,6 @@ actor CardsRelayOrderStore {
     }
 
     private static func seconds(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970) }
+
+    private static func date(_ seconds: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(seconds)) }
 }

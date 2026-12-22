@@ -119,26 +119,29 @@ extension CardsRelayAPI {
         var signIn: Int?
     }
 
-    /// Reads one order by its id.
-    func order(id: String) async throws -> CardsRelayOrder {
+    /// Reads one order by its id. With `expecting`, another active wallet or network sends nothing.
+    func order(id: String, expecting: CardsRelaySessionKey? = nil) async throws -> CardsRelayOrder {
         let context = callContext.current()
         // The value is written to the line only once it has passed the check.
         let checked = Self.isResourceId(id) ? id : nil
         return try await perform(.order, context, requestedId: checked, outcome: { .order($0) }, work: { baseURL in
             guard Self.isResourceId(id) else { throw CardsRelayError.invalidInput(inputs: ["id"]) }
+            try Self.check(context, is: expecting)
             let (status, body) = try await self.signedIn(context) { .order(baseURL: baseURL, accessToken: $0, id: id) }
             return try Self.decodeOrder(status: status, body: body)
         })
     }
 
     /// Finds the order a wallet transaction paid for; `txid` must be 64 hexadecimal characters.
-    func order(paidByTransaction txid: String) async throws -> CardsRelayOrder {
+    func order(paidByTransaction txid: String,
+               expecting: CardsRelaySessionKey? = nil) async throws -> CardsRelayOrder {
         let context = callContext.current()
         // The value is written to the line only once it has passed the check.
         let checked = Self.isTransactionId(txid) ? txid : nil
         return try await perform(.orderByTransaction, context, paymentTxId: checked, outcome: { .order($0) },
                                  work: { baseURL in
             guard Self.isTransactionId(txid) else { throw CardsRelayError.invalidInput(inputs: ["txid"]) }
+            try Self.check(context, is: expecting)
             let (status, body) = try await self.signedIn(context) {
                 .orderByTransaction(baseURL: baseURL, accessToken: $0, txid: txid)
             }
@@ -196,6 +199,14 @@ extension CardsRelayAPI {
             try await coordinator.sessionRefusedAfterRepeat(credential, for: walletId)
         } catch let ended as CardsRelayError {
             throw Refused(error: ended, code: refused.code, messageLength: refused.messageLength)
+        }
+    }
+
+    private static func check(_ context: CardsRelayCallContext, is expected: CardsRelaySessionKey?) throws {
+        guard let expected else { return }
+        guard let walletId = context.walletId,
+              CardsRelaySessionKey(walletId: walletId, network: context.network) == expected else {
+            throw CardsRelayError.noSession
         }
     }
 

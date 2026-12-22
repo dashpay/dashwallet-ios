@@ -44854,6 +44854,9 @@
         }
       }
     },
+    "A payment that reached CardsRelay is returned. Don't pay again." : {
+      "comment" : "DashSpend"
+    },
     "A previous Dash conversion is still confirming. Please wait for it to confirm (about 2–5 minutes) before starting a new one." : {
       "comment" : "DashSpend/Maya",
       "localizations" : {
@@ -45642,6 +45645,9 @@
           }
         }
       }
+    },
+    "A refund is on its way" : {
+      "comment" : "DashSpend"
     },
     "A single wallet's recovery phrase cannot authorize deleting multiple different wallets." : {
       "localizations" : {
@@ -89094,6 +89100,9 @@
         }
       }
     },
+    "Barcode" : {
+      "comment" : "DashSpend"
+    },
     "Base URL of the devnet's quorum-list server. SPV peers and Platform (DAPI) nodes are both auto-discovered from {Quorum URL}/masternodes — no manual peer entry." : {
       "comment" : "Devnet",
       "localizations" : {
@@ -107524,6 +107533,9 @@
     },
     "CardsRelay gift cards" : {
       "comment" : "Explore Dash: Filters"
+    },
+    "CardsRelay will either accept it or return it to this wallet. Don't send anything more." : {
+      "comment" : "DashSpend"
     },
     "Cashier instructions" : {
       "comment" : "DashSpend",
@@ -135424,6 +135436,9 @@
         }
       }
     },
+    "Contact Support for help." : {
+      "comment" : "DashSpend"
+    },
     "Contacts" : {
       "comment" : "DashPay Contacts\nMain tab bar",
       "localizations" : {
@@ -139673,6 +139688,9 @@
           }
         }
       }
+    },
+    "Copy %@" : {
+      "comment" : "DashSpend"
     },
     "Copy address" : {
       "comment" : "DashSpend: copies the support email"
@@ -235453,6 +235471,9 @@
         }
       }
     },
+    "Gift card barcode" : {
+      "comment" : "DashSpend"
+    },
     "Gift card details are unavailable. Please contact support." : {
       "localizations" : {
         "ar" : {
@@ -236511,6 +236532,9 @@
           }
         }
       }
+    },
+    "Gift card refund · %@" : {
+      "comment" : "DashSpend"
     },
     "Gift card total" : {
       "comment" : "DashSpend"
@@ -271475,6 +271499,9 @@
           }
         }
       }
+    },
+    "It expired before your payment was received. If the payment reaches CardsRelay, they will complete the order or return your Dash. Don't pay again." : {
+      "comment" : "DashSpend"
     },
     "It has no masternode voting-key account." : {
       "comment" : "Voting"
@@ -377210,6 +377237,9 @@
         }
       }
     },
+    "Payment returned" : {
+      "comment" : "DashSpend"
+    },
     "Payment URI unavailable" : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -422948,6 +422978,12 @@
         }
       }
     },
+    "Redeem link" : {
+      "comment" : "DashSpend"
+    },
+    "Redeem page" : {
+      "comment" : "DashSpend"
+    },
     "Refresh" : {
       "localizations" : {
         "ar" : {
@@ -425051,6 +425087,9 @@
         }
       }
     },
+    "Refund transaction ID" : {
+      "comment" : "DashSpend"
+    },
     "Refunded" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -425313,6 +425352,9 @@
           }
         }
       }
+    },
+    "Refunded amount" : {
+      "comment" : "DashSpend"
     },
     "Refused" : {
       "comment" : "DashConnect: status of a request the wallet turned down",
@@ -485804,6 +485846,12 @@
         }
       }
     },
+    "Sign in to CardsRelay on the merchant's screen to see your card." : {
+      "comment" : "DashSpend"
+    },
+    "Sign in with the email you bought it with." : {
+      "comment" : "DashSpend"
+    },
     "Signed with" : {
       "comment" : "Evonode withdrawal",
       "localizations" : {
@@ -544237,6 +544285,9 @@
         }
       }
     },
+    "The payment was too small" : {
+      "comment" : "DashSpend"
+    },
     "The pending Max transfer completed." : {
       "comment" : "Send: Core drain recovery success",
       "localizations" : {
@@ -565076,6 +565127,9 @@
         }
       }
     },
+    "This account doesn't have this purchase" : {
+      "comment" : "DashSpend"
+    },
     "This account is no longer in the wallet's store." : {
       "comment" : "Wallet accounts",
       "localizations" : {
@@ -574071,6 +574125,9 @@
         }
       }
     },
+    "This is taking longer than usual." : {
+      "comment" : "DashSpend"
+    },
     "This is the Dash on your wallet's home screen – the balance you can send to anyone." : {
       "comment" : "DashConnect: what spendable Dash is",
       "localizations" : {
@@ -580912,6 +580969,15 @@
           }
         }
       }
+    },
+    "This order expired" : {
+      "comment" : "DashSpend"
+    },
+    "This order was cancelled" : {
+      "comment" : "DashSpend"
+    },
+    "This order was rejected" : {
+      "comment" : "DashSpend"
     },
     "This payment goes to %ld addresses." : {
       "comment" : "Payment confirmation: a payment request with several outputs"
@@ -711152,6 +711218,12 @@
           }
         }
       }
+    },
+    "Your payment is being returned to this wallet." : {
+      "comment" : "DashSpend"
+    },
+    "Your payment was returned to this wallet." : {
+      "comment" : "DashSpend"
     },
     "Your payment was sent, but the network has not confirmed it yet." : {
       "comment" : "BIP70 payment error",

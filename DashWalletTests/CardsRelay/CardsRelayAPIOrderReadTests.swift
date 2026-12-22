@@ -724,6 +724,21 @@ final class CardsRelayAPIOrderReadTests: XCTestCase {
         XCTAssertEqual(untouched, CardsRelayStoredSession(pair: firstPair, renewalStarted: false))
     }
 
+    func testAReadForAnotherWalletOrNetworkThanExpectedSendsNothing() async throws {
+        try await signIn()
+        try await signIn(otherWallet)
+        let api = makeAPI(context: SwitchableCallContext(
+            CardsRelayCallContext(walletId: otherWallet, network: .testnet)))
+
+        for expected in [key(wallet), key(otherWallet, .mainnet)] {
+            await assertThrows(.noSession) { _ = try await api.order(id: orderId, expecting: expected) }
+            await assertThrows(.noSession) {
+                _ = try await api.order(paidByTransaction: txid, expecting: expected)
+            }
+        }
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
+    }
+
     func testNetworkSwitchMidCallKeepsTheServerCoordinatorAndStoreKeyOfTheStart() async throws {
         try await signIn()
         let source = SwitchableCallContext(CardsRelayCallContext(walletId: wallet, network: .testnet))

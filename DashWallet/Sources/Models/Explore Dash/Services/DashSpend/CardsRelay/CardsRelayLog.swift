@@ -220,3 +220,52 @@ enum CardsRelayLog {
         }
     }
 }
+
+// MARK: - The order watch
+
+extension CardsRelayLog {
+    /// Why the watch did not ask, or could not keep or use what it was told. The call's own line names a failed call.
+    enum WatchNote: String {
+        case walletNotActive, askedToWait, signInRequired, otherAccount, notFoundByPayment, walletWiped
+        case storeNotRead, storeNotWritten
+        /// Whether and how the refund payment was named.
+        case refundNamedById, refundNamedByFit, refundNotNamed, refundIdUnreadable, refundIdHeld, refundWalletNotRead
+    }
+
+    static func watchLine(_ note: WatchNote, orderId: String?, payment: Data) -> String {
+        "watch \(subject(orderId, payment)) reason=\(note.rawValue)"
+    }
+
+    /// A change of the order state; no card field is written, only how many cards are stored.
+    static func watchLine(_ read: CardsRelayOrderRead) -> String {
+        var tokens = ["watch order=\(clean(read.orderId))",
+                      "state=\(name(of: CardsRelayOrderStatus(wire: read.status)))"]
+        if let reason = read.reason { tokens.append("reason=\(name(of: CardsRelayOrderReason(wire: reason)))") }
+        if !read.cards.isEmpty { tokens.append("cards=\(read.cards.count)") }
+        return tokens.joined(separator: " ")
+    }
+
+    private static func subject(_ orderId: String?, _ payment: Data) -> String {
+        orderId.map { "order=\(clean($0))" } ?? "paymentTx=\(CardsRelayTransactionId.text(of: payment))"
+    }
+}
+
+/// Writes a line only when it differs from the one before, so that a reason repeated at every check is written when
+/// it changes.
+final class CardsRelayChangedLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private let sink: (String) -> Void
+    private var last: String?
+
+    init(sink: @escaping (String) -> Void) {
+        self.sink = sink
+    }
+
+    func write(_ line: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard line != last else { return }
+        last = line
+        sink(line)
+    }
+}

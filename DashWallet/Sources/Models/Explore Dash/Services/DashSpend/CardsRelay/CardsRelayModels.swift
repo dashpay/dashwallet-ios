@@ -47,6 +47,17 @@ enum CardsRelayRedeemType: Equatable {
     case number, pin, barcode, url
     case unrecognised(String)
 
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .number: return "number"
+        case .pin: return "pin"
+        case .barcode: return "barcode"
+        case .url: return "url"
+        case .unrecognised(let text): return text
+        }
+    }
+
     init(wire text: String) {
         switch text {
         case "number": self = .number
@@ -189,6 +200,17 @@ enum CardsRelayOrderStatus: Equatable {
     case unpaid, paid, fulfilled, rejected
     case unrecognised(String)
 
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .unpaid: return "unpaid"
+        case .paid: return "paid"
+        case .fulfilled: return "fulfilled"
+        case .rejected: return "rejected"
+        case .unrecognised(let text): return text
+        }
+    }
+
     init(wire text: String) {
         switch text {
         case "unpaid": self = .unpaid
@@ -213,6 +235,19 @@ enum CardsRelayOrderReason: Equatable {
     /// Retired by CardsRelay, still read as known.
     case fulfilmentFailed
     case unrecognised(String)
+
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .quoteExpired: return "QUOTE_EXPIRED"
+        case .underpaid: return "UNDERPAID"
+        case .cancelled: return "CANCELLED"
+        case .refundPending: return "REFUND_PENDING"
+        case .refunded: return "REFUNDED"
+        case .fulfilmentFailed: return "FULFILMENT_FAILED"
+        case .unrecognised(let text): return text
+        }
+    }
 
     init(wire text: String) {
         switch text {
@@ -244,6 +279,21 @@ enum CardsRelayPartialRefundStatus: Equatable {
 enum CardsRelayBarcodeFormat: Equatable {
     case code128, code128a, itf, code39, pdf417, ean13, upca, qr
     case unrecognised(String)
+
+    /// The string CardsRelay sends.
+    var wire: String {
+        switch self {
+        case .code128: return "code128"
+        case .code128a: return "code128a"
+        case .itf: return "itf"
+        case .code39: return "code39"
+        case .pdf417: return "pdf417"
+        case .ean13: return "ean13"
+        case .upca: return "upca"
+        case .qr: return "qr"
+        case .unrecognised(let text): return text
+        }
+    }
 
     init(wire text: String) {
         switch text {
