@@ -1429,8 +1429,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 /// Builds and signs the send, then authenticates for what it debits: the amount plus the fee of the transaction
 /// built, so the biometric spending limit covers the whole debit. `prepareStandardSendForConfirmation` asks for no
 /// PIN since develop's #1614 (the old confirm screen asks before its broadcast); the new Send keeps its prompt
-/// before Confirm until its Send asks (TODO(new-send-pin-on-confirm): dashwallet-ios#1616). Nothing is broadcast
-/// before the prompt; a refused prompt drops the build, which releases its inputs.
+/// before Confirm until its Send asks (TODO(new-send-pin-on-confirm): dashwallet-ios#1616). The refusals that need no
+/// PIN come first (`checkSendable`). Nothing is broadcast before the prompt; a refused prompt drops the build, which
+/// releases its inputs.
 struct LiveCoreStandardSend: CoreStandardSending {
     private let prepare: (_ address: String, _ amount: UInt64) async throws -> PreparedStandardSend
     private let authorize: @MainActor (_ spendAmount: UInt64) async throws -> Void
@@ -1448,6 +1449,9 @@ struct LiveCoreStandardSend: CoreStandardSending {
     func prepareStandardSend(address: String, amount: UInt64) async throws -> PreparedStandardSend {
         let prepared = try await prepare(address, amount)
         try ExternalSendExecutor.requireNotAbandoned()
+        // The refusals that need no PIN come before it, as develop's `send` checks them: offline, another send in
+        // the one send slot, another wallet or network active.
+        try prepared.checkSendable()
         try await authorize(prepared.debit)
         return prepared
     }

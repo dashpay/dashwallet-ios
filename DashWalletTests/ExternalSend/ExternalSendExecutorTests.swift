@@ -4377,6 +4377,17 @@ extension ExternalSendExecutor {
 final class LiveCoreStandardSendTests: XCTestCase {
     private struct Refused: Error {}
 
+    /// `checkSendable` reads the one send slot the host app shares, which a launch-time runtime stop keeps closed for a
+    /// while (as `SendInFlightTests` waits for it). Wait for it, with a bound.
+    override func setUp() async throws {
+        try await super.setUp()
+        let deadline = Date().addingTimeInterval(60)
+        while SendInFlight.currentRefusal != nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertNil(SendInFlight.currentRefusal, "the host app kept the send slot closed")
+    }
+
     private var broadcasts = 0
 
     private func prepared(amount: UInt64, fee: UInt64) -> PreparedStandardSend {
@@ -4409,6 +4420,26 @@ final class LiveCoreStandardSendTests: XCTestCase {
         XCTAssertEqual(authorized, [100_226])
         XCTAssertEqual(send.debit, 100_226)
         XCTAssertEqual(broadcasts, 0, "nothing is broadcast before Confirm's Send")
+    }
+
+    /// A refusal that needs no PIN (another send in the slot, offline, another wallet active) comes before the prompt.
+    func testARefusalBeforeThePINAsksForNoPIN() async throws {
+        struct Busy: Error {}
+        var authorized: [UInt64] = []
+        let live = LiveCoreStandardSend(
+            prepare: { address, amount in
+                PreparedStandardSend(
+                    txData: Data([0x01]), txHash: Data(repeating: 0xa1, count: 32), fee: 226, address: address,
+                    amount: amount, checkSendableAction: { throw Busy() },
+                    broadcastAction: { .accepted(txid: String(repeating: "a1", count: 32)) })
+            },
+            authorize: { authorized.append($0) })
+
+        do {
+            _ = try await live.prepareStandardSend(address: "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW", amount: 100_000)
+            XCTFail("a refused send went on")
+        } catch is Busy {}
+        XCTAssertEqual(authorized, [], "no PIN for a send the slot refuses")
     }
 
     func testARefusedPromptReturnsNoSendAndBroadcastsNothing() async throws {

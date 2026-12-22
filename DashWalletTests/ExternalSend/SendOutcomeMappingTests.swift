@@ -99,11 +99,11 @@ final class SendOutcomeMappingTests: XCTestCase {
         guard case .earlierPaymentPending? = assertNotSent(walletSend(.sendInFlight)) else {
             return XCTFail("expected reason .earlierPaymentPending")
         }
-        for code in [WalletSendCode.walletStopping, .dashPayPaymentUnavailable] {
-            guard case .failed? = assertNotSent(walletSend(code)) else {
-                return XCTFail("expected reason .failed for \(code)")
-            }
+        guard case .failed? = assertNotSent(walletSend(.walletStopping)) else {
+            return XCTFail("expected reason .failed")
         }
+        // Read from a broadcast's error too, or a partial sweep: they prove nothing.
+        assertInFlight(walletSend(.dashPayPaymentUnavailable))
         assertInFlight(walletSend(.coinJoinSweepPartial))
     }
 

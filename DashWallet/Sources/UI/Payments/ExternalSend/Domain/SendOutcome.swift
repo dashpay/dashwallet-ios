@@ -364,7 +364,7 @@ enum SendOutcome {
             return .notSent(.failed)
         // Thrown before any transaction is built: the restored wallet's initial sync, an empty CoinJoin balance, a
         // swap memo the builder refuses.
-        case .initialRestoreSync, .coinJoinSweepUnavailable, .invalidSwapMemo, .dashPayPaymentUnavailable:
+        case .initialRestoreSync, .coinJoinSweepUnavailable, .invalidSwapMemo:
             return .notSent(.failed)
         // Refused by the one send slot before the send ran (`SendInFlight.isRefusal`): another send holds it, or the
         // wallet is stopping. Nothing was sent; another send still running reads as an earlier payment.
@@ -372,8 +372,9 @@ enum SendOutcome {
             return .notSent(.earlierPaymentPending)
         case .walletStopping:
             return .notSent(.failed)
-        // The transaction may have left: broadcast before, or its outcome unknown.
-        case .alreadyBroadcast, .broadcastUnknown, .coinJoinSweepPartial, nil:
+        // The transaction may have left: broadcast before, or its outcome unknown. A DashPay payment's refusal is also
+        // read from its broadcast's error (`contactPaymentError(from:)`), so it proves nothing.
+        case .alreadyBroadcast, .broadcastUnknown, .coinJoinSweepPartial, .dashPayPaymentUnavailable, nil:
             return .inFlight
         }
     }
