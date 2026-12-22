@@ -837,6 +837,16 @@ final class ExternalSendExecutorTests: XCTestCase {
                     "\(blocked)")
             }
         }
+        // …and the coordinator's own reading of it keeps the class too: before the spend call, a failure Rust classes
+        // as maybe sent or a held lock proves nothing and allows no second payment.
+        for classed in [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false),
+                        PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)] {
+            let failure = PlatformWalletError.walletOperation("fold", payment: classed)
+            XCTAssertFalse(Coordinator.failureProvesNothingSent(failure, spendCalled: false, lockHeld: false, proven: nil),
+                           "\(classed.delivery as Any)")
+            XCTAssertFalse(Coordinator.failureAllowsSendingAgain(
+                failure, spendCalled: false, lockHeld: false, proven: nil, retryable: nil), "\(classed.delivery as Any)")
+        }
         // Not a blocking code: it stays as it came.
         XCTAssertNil(Coordinator.blockedBeforeSpend(PlatformWalletError.walletOperation(
             "own", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), spendCalled: false, lockHeld: false))

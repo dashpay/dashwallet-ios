@@ -440,15 +440,19 @@ enum AssetLockFeeQuote {
     #endif
 }
 
-/// Whether a failed spend proves that nothing left the wallet. Before the
-/// spend call nothing can have. After it, only the class Rust gave the failure
-/// proves it (`PlatformPaymentDelivery.notSent`), never a list of error cases;
+/// Whether a failed spend proves that nothing left the wallet. A failure Rust
+/// classes as a payment that may have left or a lock it holds
+/// (`PlatformPaymentDelivery` other than `.notSent`) never does, whenever it
+/// came: Rust's class outranks the app's own reading of where the attempt was.
+/// Otherwise, before the spend call nothing can have. After it, only the class
+/// Rust gave the failure proves it (`.notSent`), never a list of error cases;
 /// an unclassified failure may have sent. Neither does a not-sent refusal that
 /// another payment may have caused (`PlatformWalletError.mayBeBlockedByAnotherPayment`):
 /// that payment may be this same one and may still pay the recipient, so every
 /// screen shows it in progress (ADR-0040).
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
+        if let delivery = classedDelivery(of: error), delivery != .notSent { return false }
         guard afterSpendCall else { return true }
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError:
@@ -457,6 +461,15 @@ enum SpendFailureProof {
             return refusal.delivery == .notSent
         default:
             return false
+        }
+    }
+
+    /// The class Rust gave the failure, when it gave one.
+    private static func classedDelivery(of error: Error) -> PlatformPaymentDelivery? {
+        switch AssetLockInputLimit.innermost(error) {
+        case let refusal as PlatformWalletError: return refusal.delivery
+        case let refusal as AssetLockInputLimit.TooManyInputsError: return refusal.delivery
+        default: return nil
         }
     }
 }
