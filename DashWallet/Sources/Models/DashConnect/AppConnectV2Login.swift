@@ -249,6 +249,8 @@ extension AppConnect {
     /// The `ac=` statuses of the profile's callback.
     enum CallbackStatus: String {
         case ok
+        /// `sign` only: sent, and the result is not known yet.
+        case pending
         case declined
         case stale
         case unsupported

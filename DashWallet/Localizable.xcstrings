@@ -842,6 +842,17 @@
         }
       }
     },
+    "\"%@\" documents of the contract %@" : {
+      "comment" : "DashConnect sign: a document type name, then a contract id",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "\"%1$@\" documents of the contract %2$@"
+          }
+        }
+      }
+    },
     "“%@” has been registered." : {
       "comment" : "Usernames",
       "localizations" : {
@@ -7500,6 +7511,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ ~ %2$lu contacts / %3$lu profile updates"
+          }
+        }
+      }
+    },
+    "%@ a \"%@\" document" : {
+      "comment" : "DashConnect sign: a technical action name, then a document type name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ a \"%2$@\" document"
           }
         }
       }
@@ -14585,6 +14607,9 @@
           }
         }
       }
+    },
+    "%@ of the token's smallest units" : {
+      "comment" : "DashConnect sign: a token amount without its decimals"
     },
     "%@ registered" : {
       "comment" : "Username marketplace: registration success",
@@ -54914,6 +54939,9 @@
         }
       }
     },
+    "Add key %@" : {
+      "comment" : "DashConnect sign: the placeholder is the number of a key"
+    },
     "Add keys" : {
       "comment" : "Tracked masternodes",
       "localizations" : {
@@ -64989,6 +65017,9 @@
         }
       }
     },
+    "Already done" : {
+      "comment" : "DashConnect sign: the request was approved and confirmed before"
+    },
     "Already one of this wallet's masternodes — it's in the list above." : {
       "comment" : "Add masternode",
       "localizations" : {
@@ -73666,6 +73697,9 @@
         }
       }
     },
+    "App ID, as the request claims" : {
+      "comment" : "DashConnect sign: an app id the wallet cannot check"
+    },
     "App key" : {
       "comment" : "DashConnect connection sheet: a key's budget line",
       "localizations" : {
@@ -76293,6 +76327,12 @@
         }
       }
     },
+    "Approve only if you started this yourself." : {
+      "comment" : "DashConnect sign"
+    },
+    "Approve these actions" : {
+      "comment" : "DashConnect sign: the sheet's title over a list of what the request does"
+    },
     "Approve token purchase?" : {
       "comment" : "DashConnect token purchase",
       "extractionState" : "stale",
@@ -78662,6 +78702,9 @@
         }
       }
     },
+    "Asking Dash Platform…" : {
+      "comment" : "DashConnect sign: a request signed earlier is being sent again"
+    },
     "Asking the evonode…" : {
       "comment" : "Evonode status",
       "localizations" : {
@@ -80237,6 +80280,9 @@
           }
         }
       }
+    },
+    "Authentication" : {
+      "comment" : "DashConnect sign: what a key is for"
     },
     "Authentication cancelled" : {
       "comment" : "DashConnect\nDashPay\nDashPay identity registration\nDashSpend/Maya\nInternalTransfer\nSend error",
@@ -99225,6 +99271,9 @@
         }
       }
     },
+    "Buy a \"%@\" document" : {
+      "comment" : "DashConnect sign: a document type name"
+    },
     "Buy a Gift Card" : {
       "localizations" : {
         "ar" : {
@@ -102641,6 +102690,9 @@
           }
         }
       }
+    },
+    "Buy tokens" : {
+      "comment" : "DashConnect sign"
     },
     "Buy username" : {
       "comment" : "Usernames",
@@ -110380,6 +110432,15 @@
         }
       }
     },
+    "Change a \"%@\" document" : {
+      "comment" : "DashConnect sign: a document type name"
+    },
+    "Change a data contract" : {
+      "comment" : "DashConnect sign: the sheet's title"
+    },
+    "Change a token's settings" : {
+      "comment" : "DashConnect sign"
+    },
     "Change peers" : {
       "comment" : "SPV sync",
       "localizations" : {
@@ -111956,6 +112017,15 @@
           }
         }
       }
+    },
+    "Change your identity's keys" : {
+      "comment" : "DashConnect sign: the sheet's title"
+    },
+    "Changed data contract" : {
+      "comment" : "DashConnect sign"
+    },
+    "Check again" : {
+      "comment" : "DashConnect sign: ask Platform again what came of a sent request"
     },
     "Check date & time settings" : {
       "comment" : "TimeSkew",
@@ -115218,6 +115288,9 @@
         }
       }
     },
+    "Checking the request…" : {
+      "comment" : "DashConnect sign"
+    },
     "Checking where the money went…" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -116851,6 +116924,9 @@
     },
     "Claim Invitation" : {
       "comment" : "QR scanner"
+    },
+    "Claim tokens" : {
+      "comment" : "DashConnect sign"
     },
     "Claimable balance" : {
       "comment" : "Masternodes",
@@ -137724,6 +137800,9 @@
         }
       }
     },
+    "Contract" : {
+      "comment" : "DashConnect sign: a data contract's id"
+    },
     "Contract %@" : {
       "comment" : "DashConnect token purchase",
       "extractionState" : "stale",
@@ -145146,6 +145225,9 @@
           }
         }
       }
+    },
+    "Could not check this request" : {
+      "comment" : "DashConnect sign"
     },
     "Could not check username availability. Please try again." : {
       "comment" : "DashPay registration recovery",
@@ -158095,6 +158177,12 @@
         }
       }
     },
+    "Create a \"%@\" document" : {
+      "comment" : "DashConnect sign: a document type name"
+    },
+    "Create a data contract" : {
+      "comment" : "DashConnect sign: the sheet's title"
+    },
     "Create a New Wallet" : {
       "localizations" : {
         "ar" : {
@@ -160461,6 +160549,9 @@
         }
       }
     },
+    "Create new tokens" : {
+      "comment" : "DashConnect sign: mint tokens"
+    },
     "Create New Wallet" : {
       "comment" : "Wallets",
       "localizations" : {
@@ -162564,6 +162655,9 @@
           }
         }
       }
+    },
+    "Critical" : {
+      "comment" : "DashConnect sign: a key's security level"
     },
     "CSV Export" : {
       "localizations" : {
@@ -168085,6 +168179,9 @@
           }
         }
       }
+    },
+    "Dash Platform refused this request" : {
+      "comment" : "DashConnect sign"
     },
     "Dash Platform will pay it out on the Dash chain shortly — it usually arrives within a few minutes." : {
       "comment" : "Evonode withdrawal",
@@ -177557,6 +177654,9 @@
         }
       }
     },
+    "Decoded fields" : {
+      "comment" : "DashConnect sign: the raw content of a request"
+    },
     "Decrease quantity" : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -177820,6 +177920,9 @@
         }
       }
     },
+    "Decryption" : {
+      "comment" : "DashConnect sign: what a key is for"
+    },
     "Default filters applied" : {
       "comment" : "Explore Dash",
       "localizations" : {
@@ -178082,6 +178185,9 @@
           }
         }
       }
+    },
+    "Delete a \"%@\" document" : {
+      "comment" : "DashConnect sign: a document type name"
     },
     "Delete All" : {
       "localizations" : {
@@ -181234,6 +181340,15 @@
           }
         }
       }
+    },
+    "Destroy an identity's frozen tokens" : {
+      "comment" : "DashConnect sign"
+    },
+    "Destroy your tokens" : {
+      "comment" : "DashConnect sign: burn tokens"
+    },
+    "Details" : {
+      "comment" : "DashConnect sign"
     },
     "Detected in mempool" : {
       "comment" : "Receive payment status",
@@ -188121,6 +188236,12 @@
         }
       }
     },
+    "Document" : {
+      "comment" : "DashConnect sign: a document's id"
+    },
+    "Document types" : {
+      "comment" : "DashConnect sign"
+    },
     "Doesn't match" : {
       "comment" : "Add masternode",
       "localizations" : {
@@ -188648,7 +188769,7 @@
       }
     },
     "Done" : {
-      "comment" : "Receive receipt action",
+      "comment" : "DashConnect sign: the request is confirmed on Platform\nReceive receipt action",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -198411,6 +198532,9 @@
         }
       }
     },
+    "Encryption" : {
+      "comment" : "DashConnect sign: what a key is for"
+    },
     "Ends around %@" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -206298,6 +206422,12 @@
         }
       }
     },
+    "Every contract in the group %@, also ones added later" : {
+      "comment" : "DashConnect sign: the placeholder is a contract group id"
+    },
+    "Everything your identity can do at this level" : {
+      "comment" : "DashConnect sign: a key with no bounds"
+    },
     "Evonode" : {
       "comment" : "Identities\nSPV sync peer type\nVoting",
       "localizations" : {
@@ -207874,6 +208004,9 @@
           }
         }
       }
+    },
+    "Expires" : {
+      "comment" : "DashConnect sign: when a key stops working"
     },
     "Explore" : {
       "comment" : "Main tab bar\nTranslate it as short as possible! (24 symbols max)",
@@ -227652,6 +227785,9 @@
         }
       }
     },
+    "Freeze an identity's tokens" : {
+      "comment" : "DashConnect sign"
+    },
     "From" : {
       "comment" : "Dash DEX\nDashSpend",
       "localizations" : {
@@ -238433,6 +238569,9 @@
         }
       }
     },
+    "Give away a \"%@\" document" : {
+      "comment" : "DashConnect sign: a document type name"
+    },
     "Go to Website" : {
       "comment" : "Uphold",
       "localizations" : {
@@ -242901,7 +243040,7 @@
       }
     },
     "High" : {
-      "comment" : "adjective, security level",
+      "comment" : "DashConnect sign: a key's security level\nadjective, security level",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -249997,6 +250136,9 @@
           }
         }
       }
+    },
+    "Identity balance too low" : {
+      "comment" : "DashConnect sign"
     },
     "Identity check" : {
       "comment" : "Evonode status",
@@ -272395,6 +272537,9 @@
         }
       }
     },
+    "It adds or turns off a master key. Whoever holds a master key can take over your identity." : {
+      "comment" : "DashConnect sign"
+    },
     "It can take up to a few minutes for your %@ to arrive at the destination address using %@" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -277707,6 +277852,17 @@
         }
       }
     },
+    "Key %@, %@, %@" : {
+      "comment" : "DashConnect sign: a key's number, what it is for and its security level, e.g. Key 3, Authentication, Critical",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Key %1$@, %2$@, %3$@"
+          }
+        }
+      }
+    },
     "Key data" : {
       "comment" : "Identities: the public key bytes",
       "localizations" : {
@@ -278495,6 +278651,9 @@
           }
         }
       }
+    },
+    "Key use" : {
+      "comment" : "DashConnect sign: a key's purpose"
     },
     "Keypair" : {
       "localizations" : {
@@ -279546,6 +279705,9 @@
           }
         }
       }
+    },
+    "Kind" : {
+      "comment" : "DashConnect sign: the technical name of a request's kind"
     },
     "Known balance" : {
       "comment" : "Total excludes unavailable balances",
@@ -301630,6 +301792,9 @@
         }
       }
     },
+    "Master" : {
+      "comment" : "DashConnect sign: a key's security level"
+    },
     "Masternode" : {
       "comment" : "Identities\nMasternodes\nSPV sync peer type\nTransaction filter\nVoting",
       "localizations" : {
@@ -303993,6 +304158,9 @@
           }
         }
       }
+    },
+    "Masternode owner" : {
+      "comment" : "DashConnect sign: what a key is for"
     },
     "Masternode owners are deciding whether you get this username." : {
       "comment" : "Usernames",
@@ -310842,7 +311010,7 @@
       }
     },
     "Medium" : {
-      "comment" : "adjective, security level",
+      "comment" : "DashConnect sign: a key's security level\nadjective, security level",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -324895,6 +325063,9 @@
         }
       }
     },
+    "Never" : {
+      "comment" : "DashConnect sign: a key without an expiry"
+    },
     "Never share your recovery phrase or private keys with anyone, including support." : {
       "comment" : "Wallet preparation support",
       "localizations" : {
@@ -325683,6 +325854,12 @@
           }
         }
       }
+    },
+    "New data contract" : {
+      "comment" : "DashConnect sign"
+    },
+    "New owner" : {
+      "comment" : "DashConnect sign: who gets a document"
     },
     "New transfer" : {
       "comment" : "Start a separate transfer",
@@ -356448,6 +356625,9 @@
         }
       }
     },
+    "Not sent yet" : {
+      "comment" : "DashConnect sign: signed, but never sent"
+    },
     "Not synced yet" : {
       "comment" : "Sync diagnostics",
       "localizations" : {
@@ -358550,6 +358730,9 @@
           }
         }
       }
+    },
+    "Nothing was done. If the app cannot fix it, this is the reason to give its support." : {
+      "comment" : "DashConnect sign: Platform refused a request; its reason, in English, is shown under this"
     },
     "Nothing was sent" : {
       "comment" : "Usernames: confirm the funding source",
@@ -373285,6 +373468,9 @@
           }
         }
       }
+    },
+    "Pause or resume a token" : {
+      "comment" : "DashConnect sign: a token's emergency action"
     },
     "Pay" : {
       "comment" : "DashPay Contacts",
@@ -402512,6 +402698,9 @@
         }
       }
     },
+    "Price" : {
+      "comment" : "DashConnect sign"
+    },
     "Price changes" : {
       "comment" : "Username marketplace: browse feed of recent listings and re-prices",
       "localizations" : {
@@ -416812,6 +417001,9 @@
           }
         }
       }
+    },
+    "Read the decoded fields to approve" : {
+      "comment" : "DashConnect sign: scrolls to the raw content of a request"
     },
     "Read-only" : {
       "comment" : "Identities: key visible to the wallet but not usable for signing",
@@ -438896,6 +439088,9 @@
         }
       }
     },
+    "Request expires" : {
+      "comment" : "DashConnect sign"
+    },
     "Request for %@ submitted — masternodes now vote on it" : {
       "comment" : "Username marketplace: contested request success",
       "localizations" : {
@@ -449834,6 +450029,9 @@
         }
       }
     },
+    "Return to %@" : {
+      "comment" : "DashConnect sign: the placeholder is a website, e.g. yap.pr"
+    },
     "Return to %@?" : {
       "comment" : "DashConnect: asks before returning to an app the wallet does not know; the placeholder is a website, e.g. yap.pr",
       "localizations" : {
@@ -460610,7 +460808,7 @@
       }
     },
     "Security level" : {
-      "comment" : "Identities: DPP security level of a public key",
+      "comment" : "DashConnect sign\nIdentities: DPP security level of a public key",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -468758,6 +468956,9 @@
         }
       }
     },
+    "Send %@" : {
+      "comment" : "DashConnect sign: the sheet's title; the placeholder is an amount with its unit, e.g. 0.5 DASH"
+    },
     "Send %@ (%@) to this address" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -469546,6 +469747,9 @@
           }
         }
       }
+    },
+    "Send from your identity balance" : {
+      "comment" : "DashConnect sign: a credit transfer"
     },
     "Send this name to another identity for free. The transfer also removes any sale listing. This can't be undone — the new owner would have to transfer it back." : {
       "comment" : "Username marketplace: transfer sheet body",
@@ -472225,6 +472429,9 @@
           }
         }
       }
+    },
+    "Send tokens" : {
+      "comment" : "DashConnect sign"
     },
     "Send with NFC" : {
       "comment" : "Translate it as short as possible! (24 symbols max)",
@@ -477538,6 +477745,9 @@
         }
       }
     },
+    "Set a token's price" : {
+      "comment" : "DashConnect sign"
+    },
     "Set as Main" : {
       "comment" : "Identities",
       "localizations" : {
@@ -478851,6 +479061,9 @@
           }
         }
       }
+    },
+    "Set the price of a \"%@\" document" : {
+      "comment" : "DashConnect sign: a document type name"
     },
     "Set up voting to filter by your votes." : {
       "comment" : "Voting",
@@ -487434,6 +487647,9 @@
     "Show the card number to the cashier" : {
       "comment" : "DashSpend"
     },
+    "Sign a request" : {
+      "comment" : "DashConnect sign: the sheet's title for a request the wallet has no words for"
+    },
     "Sign in required" : {
       "comment" : "Alert title",
       "localizations" : {
@@ -488489,6 +488705,9 @@
         }
       }
     },
+    "Signing key" : {
+      "comment" : "DashConnect sign"
+    },
     "Signing with the owner key — the withdrawal goes to the registered payout address." : {
       "comment" : "Tracked masternodes",
       "localizations" : {
@@ -489014,6 +489233,9 @@
           }
         }
       }
+    },
+    "Signs as" : {
+      "comment" : "DashConnect sign: the identity that signs"
     },
     "Simplify your crypto taxes" : {
       "comment" : "ZenLedger",
@@ -494592,6 +494814,9 @@
         }
       }
     },
+    "Something else changed your identity in the meantime. Go back to the app and try again." : {
+      "comment" : "DashConnect sign: a used nonce or an old revision"
+    },
     "Something went wrong" : {
       "comment" : "Uphold",
       "localizations" : {
@@ -497746,6 +497971,9 @@
           }
         }
       }
+    },
+    "Spending limit" : {
+      "comment" : "DashConnect sign: a key's budget"
     },
     "Spending options" : {
       "comment" : "Explore Dash/Merchants/Filters",
@@ -509319,6 +509547,9 @@
         }
       }
     },
+    "Switch to %@" : {
+      "comment" : "DashConnect sign: the placeholder is the name of another identity of the wallet"
+    },
     "Switch to it" : {
       "comment" : "Wallets",
       "localizations" : {
@@ -516153,6 +516384,9 @@
           }
         }
       }
+    },
+    "System" : {
+      "comment" : "DashConnect sign: what a key is for"
     },
     "Take a Photo from Camera" : {
       "localizations" : {
@@ -524409,6 +524643,9 @@
         }
       }
     },
+    "The app raised the network fee" : {
+      "comment" : "DashConnect sign"
+    },
     "The app's contract does not exist on this network." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -527564,6 +527801,9 @@
           }
         }
       }
+    },
+    "The contract %@" : {
+      "comment" : "DashConnect sign: the placeholder is a contract id"
     },
     "The cost is paid from your identity balance. It funds the network vote and isn't returned if another contender wins." : {
       "comment" : "Username marketplace: contested request cost footnote",
@@ -534988,6 +535228,9 @@
         }
       }
     },
+    "The exact content of the request, as your wallet reads it." : {
+      "comment" : "DashConnect sign"
+    },
     "The exchange rate is unavailable, so this payment could not be checked. Nothing was sent. Please try again in a moment." : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -538248,6 +538491,9 @@
           }
         }
       }
+    },
+    "The master key can change every key of your identity. Check each change below." : {
+      "comment" : "DashConnect sign"
     },
     "The masternode list doesn't carry an evonode's Platform P2P port, so it must be confirmed here. 26656 is the standard port — change it only if this node uses another." : {
       "comment" : "Masternode unban",
@@ -550216,6 +550462,12 @@
         }
       }
     },
+    "The request was signed and confirmed on Dash Platform." : {
+      "comment" : "DashConnect sign"
+    },
+    "The request was signed and sent, but the wallet does not know the result yet. It may still go through. Checking again never does it twice." : {
+      "comment" : "DashConnect sign"
+    },
     "The scanned token purchase names a token that does not belong to the contract and position it would buy from." : {
       "comment" : "DashConnect",
       "extractionState" : "stale",
@@ -558715,6 +558967,9 @@
         }
       }
     },
+    "The wallet cannot read this request. Ask the app for a new one. If that does not help, update the wallet." : {
+      "comment" : "DashConnect sign: a request that breaks the format"
+    },
     "The wallet could not be fully removed. Please try again." : {
       "comment" : "Wallets",
       "localizations" : {
@@ -559504,6 +559759,9 @@
         }
       }
     },
+    "The wallet could not reach Dash Platform to check this request. Try again." : {
+      "comment" : "DashConnect sign"
+    },
     "The wallet could not read the network's time to check this connection's expiry. Try again." : {
       "comment" : "DashConnect approve sheet",
       "localizations" : {
@@ -560029,6 +560287,12 @@
           }
         }
       }
+    },
+    "The wallet could not save the signed request, so nothing was sent. Try again." : {
+      "comment" : "DashConnect sign"
+    },
+    "The wallet could not sign this request. Try again." : {
+      "comment" : "DashConnect sign: the key did not sign"
     },
     "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
@@ -573257,6 +573521,9 @@
           }
         }
       }
+    },
+    "This changes who controls your identity" : {
+      "comment" : "DashConnect sign: the request adds or turns off a master key"
     },
     "This connection already exists." : {
       "comment" : "DashConnect re-login",
@@ -587059,6 +587326,35 @@
         }
       }
     },
+    "This request cannot be signed" : {
+      "comment" : "DashConnect sign"
+    },
+    "This request has expired. Go back to the app and try again." : {
+      "comment" : "DashConnect sign: the request's expiry has passed"
+    },
+    "This request is for %@" : {
+      "comment" : "DashConnect sign: the placeholder is the name of another identity of the wallet"
+    },
+    "This request is for %@, but your wallet is on %@." : {
+      "comment" : "DashConnect sign: the placeholders are network names",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This request is for %1$@, but your wallet is on %2$@."
+          }
+        }
+      }
+    },
+    "This request is for the identity %@, which is not in this wallet." : {
+      "comment" : "DashConnect sign: the placeholder is an identity id"
+    },
+    "This request is out of date" : {
+      "comment" : "DashConnect sign"
+    },
+    "This request is valid for longer than the wallet allows. Check this device's date and time, then ask the app for a new one." : {
+      "comment" : "DashConnect sign: the request's expiry is more than an hour ahead"
+    },
     "This sign-in is for another identity. Switch to it in this wallet and ask the app again." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -592319,6 +592615,9 @@
         }
       }
     },
+    "This uses your identity's master key" : {
+      "comment" : "DashConnect sign"
+    },
     "This version of the wallet cannot read how the app's contract keeps its keys. Update the wallet." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -593741,6 +594040,9 @@
         }
       }
     },
+    "This wallet cannot sign this kind of request. A newer version of the wallet may be able to." : {
+      "comment" : "DashConnect sign: an unknown kind or version of request"
+    },
     "This wallet could not check what this sign-in would give the app." : {
       "comment" : "DashConnect",
       "localizations" : {
@@ -595057,6 +595359,9 @@
         }
       }
     },
+    "This wallet does not know this app and cannot confirm where %@ leads. Open it only if you started this there." : {
+      "comment" : "DashConnect sign: over the button that returns to the app; the placeholder is a website, e.g. yap.pr"
+    },
     "This wallet does not know this app, so it cannot confirm where it will return you (%@)." : {
       "comment" : "DashConnect approve sheet: an app the wallet does not know; the placeholder is a website, e.g. yap.pr",
       "localizations" : {
@@ -596161,6 +596466,12 @@
           }
         }
       }
+    },
+    "This wallet has no description for this kind of request. Read its decoded fields before you approve." : {
+      "comment" : "DashConnect sign"
+    },
+    "This wallet has no details of this key." : {
+      "comment" : "DashConnect sign"
     },
     "This wallet has no identity to top up." : {
       "comment" : "Asset-lock retry: identity top-up with no identity",
@@ -597740,6 +598051,9 @@
         }
       }
     },
+    "This wallet holds no key of your identity that may sign this request." : {
+      "comment" : "DashConnect sign"
+    },
     "This wallet holds the evonode's payout address key, so the balance can be withdrawn to any Dash address." : {
       "comment" : "Evonode withdrawal",
       "localizations" : {
@@ -599053,6 +599367,9 @@
           }
         }
       }
+    },
+    "This wallet signed this request before and cannot read what came of it. Check in the app whether it went through." : {
+      "comment" : "DashConnect sign: the stored record of a signed request does not read"
     },
     "This wallet will not answer this sign-in request." : {
       "comment" : "DashConnect App Connect v2",
@@ -601423,7 +601740,7 @@
       }
     },
     "To" : {
-      "comment" : "Dash DEX\nDashSpend\nPayment confirmation",
+      "comment" : "Dash DEX\nDashConnect sign: who receives it\nDashSpend\nPayment confirmation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -603261,6 +603578,12 @@
           }
         }
       }
+    },
+    "Token" : {
+      "comment" : "DashConnect sign: a token's id"
+    },
+    "Token action %@" : {
+      "comment" : "DashConnect sign: the placeholder is a technical action name"
     },
     "Token ID" : {
       "comment" : "DashConnect token purchase",
@@ -607209,6 +607532,9 @@
           }
         }
       }
+    },
+    "Total price" : {
+      "comment" : "DashConnect sign"
     },
     "Total Shielded Balance" : {
       "comment" : "Sync diagnostics",
@@ -615620,6 +615946,9 @@
         }
       }
     },
+    "Transfer of credits" : {
+      "comment" : "DashConnect sign: what a key is for"
+    },
     "Transfer Out" : {
       "localizations" : {
         "ar" : {
@@ -621674,6 +622003,9 @@
     },
     "Turn off flashlight" : {
       "comment" : "QR scanner"
+    },
+    "Turn off key %@" : {
+      "comment" : "DashConnect sign: the placeholder is the number of a key"
     },
     "Turn on flashlight" : {
       "comment" : "QR scanner"
@@ -630352,6 +630684,9 @@
           }
         }
       }
+    },
+    "Unfreeze an identity's tokens" : {
+      "comment" : "DashConnect sign"
     },
     "Unhide Contact" : {
       "comment" : "DashPay Contacts",
@@ -654152,7 +654487,7 @@
       }
     },
     "Voting" : {
-      "comment" : "Masternodes\nUsernames",
+      "comment" : "DashConnect sign: what a key is for\nMasternodes\nUsernames",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -662557,7 +662892,7 @@
       }
     },
     "Waiting for Dash Platform" : {
-      "comment" : "Usernames",
+      "comment" : "DashConnect sign: sent, result unknown\nUsernames",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -676486,6 +676821,9 @@
         }
       }
     },
+    "What would sign this request changed while it was on screen. Check it and approve again." : {
+      "comment" : "DashConnect sign: the identity, network or key changed during the approval"
+    },
     "What's coming next?" : {
       "comment" : "DashPay FAQ",
       "localizations" : {
@@ -681739,6 +682077,9 @@
         }
       }
     },
+    "Works for" : {
+      "comment" : "DashConnect sign: what a key is limited to"
+    },
     "Works with every Dash wallet, exchange, and merchant" : {
       "comment" : "Balance info sheet",
       "localizations" : {
@@ -685166,6 +685507,12 @@
           }
         }
       }
+    },
+    "You approved this request before, and it was confirmed on Dash Platform. Nothing was signed again." : {
+      "comment" : "DashConnect sign"
+    },
+    "You approved this request, but it did not reach Dash Platform. Nothing was done, and it is safe to try again." : {
+      "comment" : "DashConnect sign"
     },
     "You are about to wipe this wallet from this device. Funds associated with this wallet can only be retrieved if you have your recovery phrase." : {
       "localizations" : {
@@ -696836,6 +697183,9 @@
           }
         }
       }
+    },
+    "You pay %@%% more than the usual processing fee." : {
+      "comment" : "DashConnect sign: the placeholder is a whole number"
     },
     "You pay up to this amount. The final price may be lower." : {
       "comment" : "DashConnect token purchase",
@@ -711966,6 +712316,9 @@
         }
       }
     },
+    "Your identity's balance cannot pay for this request. Nothing was done." : {
+      "comment" : "DashConnect sign"
+    },
     "Your identity's balance is too low for this connection. Top up, then ask the app for a new code." : {
       "comment" : "DashConnect approve sheet: Platform refused the approval for the identity's balance",
       "localizations" : {
@@ -726642,6 +726995,9 @@
           }
         }
       }
+    },
+    "Your wallet is using another identity. Switch to %@ to continue. Your wallet then uses it everywhere, until you switch back." : {
+      "comment" : "DashConnect sign: the placeholder is the name of another identity of the wallet"
     },
     "Your wallet isn’t ready yet. Please try again in a moment." : {
       "comment" : "SwapKit",

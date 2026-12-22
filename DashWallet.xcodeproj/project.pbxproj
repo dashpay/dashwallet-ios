@@ -45,6 +45,10 @@
 		E988C87246950744F87DA008 /* RetiredCrowdNodeDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026DD8B86018AC05DE749DD4 /* RetiredCrowdNodeDefaults.swift */; };
 		0308E777B29CC6DE1DB30FDD /* PlatformSyncStatusScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A58BF094C42E410DD1A71B6 /* PlatformSyncStatusScreen.swift */; };
 		0438F3D117619B14594F95E6 /* DashConnectUriTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A7CAFFF191922CBF6075212 /* DashConnectUriTests.swift */; };
+		978FA5A634C7FCFCDFA42ACF /* AppSignDescriptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27180DCABB17F10A1EF98E8 /* AppSignDescriptionTests.swift */; };
+		38EAC3F988AAD318268AD0B4 /* AppSignViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8963E09EB4CE149DFA06DAD /* AppSignViewModelTests.swift */; };
+		C64A56924300E537DA85A5F7 /* AppSignServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6878D1E15E2DDAE1F413824 /* AppSignServiceTests.swift */; };
+		CC95CADE9C2ACFC25DD0D093 /* AppSignUriTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A1F1EF221AE055F1F89D5EE /* AppSignUriTests.swift */; };
 		06132521E7B4D21B4A1597E7 /* PlatformSendExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44DCDC3A2B92601BB1E61FD9 /* PlatformSendExecutor.swift */; };
 		06E16A070A3C48883BBDA137 /* BIP70InteractiveCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D36BCF99A4D30077C9C9B0EB /* BIP70InteractiveCoordinator.swift */; };
 		07B6BD15F525AAF000B53162 /* AddContactScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3498B2E247B2CADBF02DC0B1 /* AddContactScreen.swift */; };
@@ -2416,6 +2420,10 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		C0FA5E0000000000000000A1 /* AdvancedModeInfoSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedModeInfoSheet.swift; sourceTree = "<group>"; };
 		C0FA5E0000000000000000B1 /* SettingsAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAlerts.swift; sourceTree = "<group>"; };
 		2A7CAFFF191922CBF6075212 /* DashConnectUriTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DashConnectUriTests.swift; path = DashConnect/DashConnectUriTests.swift; sourceTree = "<group>"; };
+		E27180DCABB17F10A1EF98E8 /* AppSignDescriptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignDescriptionTests.swift; path = DashConnect/AppSignDescriptionTests.swift; sourceTree = "<group>"; };
+		F8963E09EB4CE149DFA06DAD /* AppSignViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignViewModelTests.swift; path = DashConnect/AppSignViewModelTests.swift; sourceTree = "<group>"; };
+		F6878D1E15E2DDAE1F413824 /* AppSignServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignServiceTests.swift; path = DashConnect/AppSignServiceTests.swift; sourceTree = "<group>"; };
+		2A1F1EF221AE055F1F89D5EE /* AppSignUriTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignUriTests.swift; path = DashConnect/AppSignUriTests.swift; sourceTree = "<group>"; };
 		2A811558269CE09300215F81 /* uphold-logout.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "uphold-logout.jpg"; sourceTree = "<group>"; };
 		2A858A05237EE89B0097A7B5 /* BRAppleWatchTransactionData.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BRAppleWatchTransactionData.h; sourceTree = "<group>"; };
 		2A858A07237EE89B0097A7B5 /* DWPhoneWCSessionManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DWPhoneWCSessionManager.h; sourceTree = "<group>"; };
@@ -7208,6 +7216,10 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA10000000000000000037 /* BiometricAllowanceTests.swift */,
 				471DD1BB290AE30B00E030C8 /* String+DashWalletTests.swift */,
 				2A7CAFFF191922CBF6075212 /* DashConnectUriTests.swift */,
+				E27180DCABB17F10A1EF98E8 /* AppSignDescriptionTests.swift */,
+				F8963E09EB4CE149DFA06DAD /* AppSignViewModelTests.swift */,
+				F6878D1E15E2DDAE1F413824 /* AppSignServiceTests.swift */,
+				2A1F1EF221AE055F1F89D5EE /* AppSignUriTests.swift */,
 				7C172F43568AE0A5AFDB5349 /* Secp256k1Tests.swift */,
 				AA03A0032FF3000000000003 /* KeyExchangeCryptoTests.swift */,
 				AA04A0032FF4000000000003 /* DashConnectDataSourceTests.swift */,
@@ -10368,6 +10380,10 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BABA10000000000000000038 /* BiometricAllowanceTests.swift in Sources */,
 				471DD1C0290AECE900E030C8 /* String+DashWalletTests.swift in Sources */,
 				0438F3D117619B14594F95E6 /* DashConnectUriTests.swift in Sources */,
+				978FA5A634C7FCFCDFA42ACF /* AppSignDescriptionTests.swift in Sources */,
+				38EAC3F988AAD318268AD0B4 /* AppSignViewModelTests.swift in Sources */,
+				C64A56924300E537DA85A5F7 /* AppSignServiceTests.swift in Sources */,
+				CC95CADE9C2ACFC25DD0D093 /* AppSignUriTests.swift in Sources */,
 				8D66A1B0E97F5B50411765B4 /* Secp256k1Tests.swift in Sources */,
 				AA03A0012FF3000000000001 /* KeyExchangeCryptoTests.swift in Sources */,
 				AA04A0012FF4000000000001 /* DashConnectDataSourceTests.swift in Sources */,

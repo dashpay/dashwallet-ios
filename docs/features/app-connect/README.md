@@ -138,6 +138,15 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   and on mainnet a request arrives as a `dashpay://connect` link
   ([ADR-0053](../../adr/0053-open-dashconnect-on-mainnet-and-gate-each-request-by-protocol-14.md)).
 
+- **`dashpay://sign`.** An app hands the wallet one unsigned state transition that needs a key only the
+  wallet has. The sheet says what it does, which identity and key sign it, every key, amount and
+  recipient, a raised fee and how long it stays valid; what the words leave out is shown as decoded
+  fields that have to be read before Approve. The SDK checks the transition, picks the key, signs and
+  sends; the app stores the signed bytes before it sends them, so opening the same link again sends
+  those or says it is done, and never signs twice. The return link reports `ok`, `pending`,
+  `declined`, `stale`, `unsupported`, `invalid` or `failed`
+  ([ADR-0121](../../adr/0121-sign-an-apps-transition-through-the-sdk-and-store-it-before-sending.md)).
+
 ## Not in scope
 
 - The approval boundary as one place (a request re-checked after the PIN against Platform) is

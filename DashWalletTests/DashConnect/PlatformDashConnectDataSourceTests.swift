@@ -248,7 +248,7 @@ final class PlatformDashConnectDataSourceTests: XCTestCase {
         )
 
         do {
-            _ = try await dataSource.parseQR("dashpay://sign?v=3")
+            _ = try await dataSource.parseQR("dashpay://future?v=3")
             XCTFail("an unknown dashpay verb was accepted")
         } catch {
             XCTAssertEqual(error as? DashConnectMockError, .needsNewerWallet)

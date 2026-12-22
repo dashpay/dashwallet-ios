@@ -193,6 +193,20 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
     }
 }
 
+extension DWIdentityAuthorizer {
+    /// The PIN prompt of a DashConnect write, with the errors its callers
+    /// tell a cancel by.
+    func authorizeForDashConnect() async throws {
+        do {
+            try await authorize()
+        } catch AuthError.cancelled {
+            throw DashConnectPlatformError.authorizationCancelled
+        } catch {
+            throw DashConnectPlatformError.authorizationFailed
+        }
+    }
+}
+
 /// What a disconnect asks of the wallet and Platform: the identity it acts
 /// for, the PIN prompt, a fresh read of the identity, the hash of a fence key
 /// and the response document of a request. The live implementation wraps the
@@ -3511,7 +3525,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             case .fence(let keyIds):
                 try await context.wallet.updateIdentity(
                     identityId: identityId, disablePublicKeyIds: keyIds, signer: signer)
-            case .publish, .deleteResponse:
+            case .publish, .deleteResponse, .sendSigned:
                 throw UnroutedWrite()
             }
         }
@@ -3598,22 +3612,12 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         makeWriteExecutor?(submit) ?? writeExecutor(submit: submit)
     }
 
-    /// The executor of one write: the clock is `Task.sleep`, the log lines go
-    /// to this class's logger (a failed or timed-out write as an error, the
-    /// rest as info), and `submit` is the SDK call.
+    /// The executor of one write, whose log lines go to this class's logger;
+    /// `submit` is the SDK call.
     private func writeExecutor(
         submit: @escaping @Sendable (PlatformWrite) async throws -> Void
     ) -> AppConnectWriteExecutor {
-        AppConnectWriteExecutor(
-            sleep: { try await Task.sleep(for: $0) },
-            log: { line in
-                if line.hasSuffix(": start") || line.hasSuffix(": submitted") || line.hasSuffix(": late submitted") {
-                    Self.logger.info("🔗 DASHCONNECT :: \(line, privacy: .public)")
-                } else {
-                    Self.logger.error("🔗 DASHCONNECT :: \(line, privacy: .public)")
-                }
-            },
-            submit: submit)
+        .live(log: Self.logger, submit: submit)
     }
 
     /// The stores fixed to one wallet; `nil` with no wallet.
@@ -3735,13 +3739,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
     }
 
     private func authorize() async throws {
-        do {
-            try await authorizer.authorize()
-        } catch DWIdentityAuthorizer.AuthError.cancelled {
-            throw DashConnectPlatformError.authorizationCancelled
-        } catch {
-            throw DashConnectPlatformError.authorizationFailed
-        }
+        try await authorizer.authorizeForDashConnect()
     }
 
     /// The identity's keys and revision as Platform has them, both read from

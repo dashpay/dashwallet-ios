@@ -160,8 +160,7 @@ final class IdentitiesViewModel: ObservableObject {
             return
         }
 
-        DWCurrentUserIdentityInfo.setMainIdentityId(row.identityId, walletId: activeWalletId)
-        _ = DWCurrentUserIdentityInfo.shared.reconcileRecoveredIdentity()
+        DWCurrentUserIdentityInfo.shared.selectMainIdentity(row.identityId, walletId: activeWalletId)
         reload()
     }
 

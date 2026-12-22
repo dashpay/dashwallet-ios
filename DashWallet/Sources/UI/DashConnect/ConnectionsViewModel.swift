@@ -1047,6 +1047,18 @@ final class ConnectionsViewModel: ObservableObject {
         }
     }
 
+    /// Refuses a `dashpay://sign` request that came while a sheet of this page
+    /// is up, on that sheet. False when none is, and the request may show.
+    func refusesSignRequest() -> Bool {
+        guard showsOwnSheet else { return false }
+        if pendingRequest != nil {
+            anotherRequestNote = Self.anotherRequestArrivedText
+        } else {
+            answerWhereShown(ConnectionsScreenMessage(kind: .error, text: Self.anotherRequestArrivedText))
+        }
+        return true
+    }
+
     static var anotherRequestArrivedText: String {
         String(
             localized: "Another DashConnect request arrived. Finish this one first, then try again.",

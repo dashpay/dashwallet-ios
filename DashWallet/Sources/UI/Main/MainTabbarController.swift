@@ -643,14 +643,16 @@ extension MainTabbarController {
     }
 
     /// Opens the Connections screen for a `dashpay://connect` link, or for a
-    /// `dash-key:` or `dash-st:` one, which it refuses.
+    /// `dash-key:` or `dash-st:` one, which it refuses; and the sheet of a
+    /// `dashpay://sign` one.
     @objc
     public func openDashConnect(_ uri: String) {
         openDashConnect(uri, scanned: false)
     }
 
-    /// Opens the Connections screen for a DashConnect request: a link, or
-    /// with `scanned` a code the Home scanner read.
+    /// Opens a DashConnect request, a link or with `scanned` a code one of the
+    /// app's scanners read: a `dashpay://sign` one on its own sheet, any other
+    /// on the Connections screen.
     ///
     /// The More tab's index moves with the DashPay layout, so it comes from
     /// `moreTabIndex` rather than from the tab enum.
@@ -658,6 +660,19 @@ extension MainTabbarController {
         guard let menuNav = menuNavigationController?.navigationController else {
             dismiss(animated: false, completion: nil)
             DWLogger.log("🔗 DASHCONNECT :: \(scanned ? "scan" : "link") dropped: no More tab")
+            return
+        }
+
+        guard !DashConnectUri.isSignUri(uri) else {
+            AppSignHostingController.route(
+                uri, carrier: scanned ? .scanned : .link, tabBar: self,
+                connections: menuNav.topViewController as? DashConnectHostingController,
+                makeScreen: { AppSignHostingController(viewModel: AppSignViewModel(platform: SwiftDashSDKAppSignPlatform())) })
+            return
+        }
+        // A request being signed stays on screen and says why this one is
+        // not taken; any other sign sheet is closed by the route below.
+        if let sign = presentedViewController as? AppSignHostingController, sign.refusesAnotherRequest() {
             return
         }
 

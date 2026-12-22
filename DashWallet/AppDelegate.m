@@ -304,7 +304,7 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     if (![DWURLParser canHandleURL:url]) {
-        // A dashpay:// verb this version does not know (e.g. sign) is a link from
+        // A dashpay:// verb this version does not know is a link from
         // a newer app, not a malformed one.
         BOOL needsNewerWallet = [DWDashConnectDeepLink isUnsupportedDashpayVerbURL:url];
         UIAlertController * alert = [UIAlertController

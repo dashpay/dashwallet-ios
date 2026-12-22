@@ -352,6 +352,14 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         await refreshBalanceFromNetwork(identityId: identityId, wallet: wallet, network: network)
     }
 
+    /// Makes `identityId` the main identity of `walletId`, the active wallet,
+    /// and tells every surface that shows it.
+    @nonobjc
+    func selectMainIdentity(_ identityId: Data, walletId: Data) {
+        Self.setMainIdentityId(identityId, walletId: walletId)
+        _ = reconcileRecoveredIdentity()
+    }
+
     /// Adopt an identity that arrived through seed recovery/discovery into the
     /// app-level DashPay state and notify every live UI consumer immediately.
     ///
