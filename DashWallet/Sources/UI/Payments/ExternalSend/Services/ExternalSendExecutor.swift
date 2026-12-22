@@ -32,6 +32,10 @@ enum ExternalSendError: Error, Equatable {
     /// A typed Shielded amount was refused at planning (`ShieldedRefusal`); nothing was built. Send shows its reason
     /// under the amount (`typedReason`) and keeps Continue off only where the refusal says so (`blocksContinue`).
     case amountRefused(ShieldedRefusal)
+    /// A refusal that needs no PIN came before the prompt (offline, another send in the one send slot, a stopping
+    /// wallet, another wallet or network active): nothing was built for sending. Confirm reports it as the send's
+    /// outcome, in its own words, as Confirm's Send did when the prompt came after it.
+    case refused(NotSentReason)
 }
 
 /// The Core standard send: builds and signs without broadcasting, then authenticates for the whole debit.
@@ -936,16 +940,20 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     private static func preparationError(_ error: Error) -> ExternalSendError {
+        if case .signerChanged? = error as? SwiftDashSDKTransactionSender.SendError { return .refused(.failed) }
         let nsError = error as NSError
         guard nsError.domain == WalletSendService.errorDomain else { return .feeUnavailable }
         switch WalletSendService.ErrorCode(rawValue: nsError.code) {
         case .authenticationCancelled: return .authenticationCancelled
         case .authenticationFailed: return .authenticationFailed
         case .initialRestoreSync: return .initialRestoreSync
-        // Nothing was sent and Try again prepares anew; Send shows them as the fee failure
-        // (TODO(new-send-preparation-refusals): their own words, as the outcome screen has).
-        case .offline, .sendInFlight, .walletStopping, .broadcastRejected, .broadcastUnknown, .alreadyBroadcast,
-             .coinJoinSweepUnavailable, .coinJoinSweepPartial, .dashPayPaymentUnavailable, .invalidSwapMemo, nil:
+        // The refusals that need no PIN (`PreparedStandardSend.checkSendable`, the BIP70 send's own checks).
+        case .offline: return .refused(.offline)
+        case .sendInFlight: return .refused(.earlierPaymentPending)
+        case .walletStopping: return .refused(.failed)
+        // Not raised while preparing a send: read as the fee failure, which Try again prepares anew.
+        case .broadcastRejected, .broadcastUnknown, .alreadyBroadcast, .coinJoinSweepUnavailable, .coinJoinSweepPartial,
+             .dashPayPaymentUnavailable, .invalidSwapMemo, nil:
             return .feeUnavailable
         }
     }

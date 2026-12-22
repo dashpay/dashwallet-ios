@@ -578,16 +578,31 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     func testCoreToCoreBuildFailureBlocksConfirmWithFeeUnavailable() async {
-        for code in [offlineCode, 99] {
-            standard.prepareError = walletSendError(code)
-            await assertPrepareThrows(.coreToCore, .feeUnavailable)
+        standard.prepareError = walletSendError(99)
+        await assertPrepareThrows(.coreToCore, .feeUnavailable)
+        XCTAssertEqual(standard.broadcasts, 0)
+    }
+
+    /// The refusals that need no PIN, raised before the prompt, keep their reason: offline, another send in the one
+    /// send slot (an earlier payment), a stopping wallet, another wallet or network active.
+    func testCoreToCoreRefusalsBeforeThePINKeepTheirReason() async {
+        let sendInFlightCode = 13, walletStoppingCode = 14
+        let cases: [(Error, ExternalSendError)] = [
+            (walletSendError(offlineCode), .refused(.offline)),
+            (walletSendError(sendInFlightCode), .refused(.earlierPaymentPending)),
+            (walletSendError(walletStoppingCode), .refused(.failed)),
+            (SwiftDashSDKTransactionSender.SendError.signerChanged, .refused(.failed)),
+        ]
+        for (error, expected) in cases {
+            standard.prepareError = error
+            await assertPrepareThrows(.coreToCore, expected)
         }
         XCTAssertEqual(standard.broadcasts, 0)
     }
 
     func testCoreToCoreRetryAfterFeeUnavailablePreparesAgain() async throws {
         let executor = makeExecutor()
-        standard.prepareError = walletSendError(offlineCode)
+        standard.prepareError = walletSendError(99)
         do {
             _ = try await prepare(executor, .coreToCore)
             XCTFail("expected feeUnavailable")
@@ -1153,13 +1168,18 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     func testPaymentRequestFetchOrBuildFailureBlocksConfirmWithFeeUnavailable() async throws {
         let executor = makeExecutor()
-        for error in [walletSendError(offlineCode), BIP70Error.expired as Error] {
+        let cases: [(Error, ExternalSendError)] = [
+            (BIP70Error.expired, .feeUnavailable),
+            // Refused before the PIN: it keeps its reason.
+            (walletSendError(offlineCode), .refused(.offline)),
+        ]
+        for (error, expected) in cases {
             paymentRequest.prepareError = error
             do {
                 _ = try await prepareRequest(executor)
-                XCTFail("expected feeUnavailable for \(error)")
+                XCTFail("expected \(expected) for \(error)")
             } catch {
-                XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
+                XCTAssertEqual(error as? ExternalSendError, expected)
             }
         }
         XCTAssertEqual(paymentRequest.sends, 0)

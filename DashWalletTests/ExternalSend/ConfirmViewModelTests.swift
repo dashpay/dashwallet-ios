@@ -484,6 +484,20 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertTrue(typed.isConfirmEnabled)
     }
 
+    /// A refusal that needs no PIN, raised while preparing, is the send's outcome in its own words (Send failed, with
+    /// Retry), not a return to Send as a fee failure.
+    func testARefusalBeforeThePINIsReportedAsNotSent() async {
+        executor.prepareResults = [.failure(.refused(.offline))]
+        let vm = makeVM(route: .coreToCore)
+        await vm.start()
+        XCTAssertFalse(vm.isConfirmEnabled)
+        XCTAssertEqual(backToSend, [])
+        guard outcomes.count == 1, case .notSent(.offline) = outcomes[0] else {
+            return XCTFail("expected one not-sent offline outcome, got \(outcomes)")
+        }
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
     /// An Identity Max whose balance Confirm cannot read is not offered either (dispatch would refuse it): Send shows
     /// that the fee could not be calculated.
     func testAnIdentityMaxWhoseBalanceConfirmCannotReadReturnsToSend() async {
