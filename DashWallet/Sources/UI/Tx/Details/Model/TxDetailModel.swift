@@ -89,6 +89,11 @@ class TxDetailModel: NSObject {
         if let route = transaction.internalTransferRoute, route != .coreToCore {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
+        // No direction is known before the selected wallet's accounting
+        // arrives; the direction title of that case names a masternode.
+        if transaction.isAwaitingAccounting {
+            return String(localized: "Amount unavailable", comment: "")
+        }
         // A DashPay contact payment keeps the plain "Amount Sent" heading: the
         // counterparty is carried by the header avatar and named in full by
         // the Sent to / Received from row, so repeating it here would say the

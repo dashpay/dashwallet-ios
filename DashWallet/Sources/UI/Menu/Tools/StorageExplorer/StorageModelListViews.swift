@@ -445,7 +445,8 @@ struct TransactionStorageListView: View {
                     HStack {
                         Text(record.contextName).font(.caption)
                         Spacer()
-                        Text("Wallets: \(record.walletAccounting.count)").font(.caption)
+                        // A debug tool's label: not a text for the Catalog.
+                        Text(verbatim: "Wallets: \(record.walletAccounting.count)").font(.caption)
                     }
                 }
             }

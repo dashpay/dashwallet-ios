@@ -148,6 +148,13 @@ final class TransactionNotificationProducerTests: XCTestCase {
             PersistentTransactionAccounting(walletId: $0, txid: row.txid, netAmount: 100,
                                             direction: 0, fee: nil, transaction: row)
         }
+        // The SDK reads a wallet's accounting only where the wallet owns a
+        // part of the transaction: each wallet receives one output.
+        row.outputs = [wallet, other].enumerated().map { index, id in
+            let output = PersistentTxo(transaction: row, vout: UInt32(index), amount: 100, address: "receive\(index)")
+            output.walletId = id
+            return output
+        }
         retry = [observed(other)]
         await subject.scanAndNotify()
         XCTAssertTrue(client.addedRequests.isEmpty)

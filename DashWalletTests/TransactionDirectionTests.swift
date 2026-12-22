@@ -30,6 +30,7 @@ final class TransactionDirectionTests: XCTestCase {
         XCTAssertEqual(pending.direction, .notAccountFunds)
         let detail = TxDetailModel(transaction: pending)
         XCTAssertEqual(detail.dashAmountString(with: .systemFont(ofSize: 16)).string, TxDetailModel.missingValue)
+        XCTAssertEqual(detail.title, String(localized: "Amount unavailable"))
         XCTAssertFalse(detail.applyAccounting(Transaction(persistentTransaction: row, walletId: recipient)))
         for order in [[sent, received], [received, sent]] {
             row.walletAccounting = order
@@ -46,6 +47,7 @@ final class TransactionDirectionTests: XCTestCase {
         XCTAssertTrue(detail.applyAccounting(Transaction(persistentTransaction: row, walletId: sender)))
         XCTAssertEqual(detail.transaction.signedDashAmount, -100)
         XCTAssertNotEqual(detail.dashAmountString(with: .systemFont(ofSize: 16)).string, TxDetailModel.missingValue)
+        XCTAssertEqual(detail.title, TransactionDirection.sent.title)
     }
 
     func testSharedMixingRoundUsesWalletRolesIncludingMigratedOutputs() {
