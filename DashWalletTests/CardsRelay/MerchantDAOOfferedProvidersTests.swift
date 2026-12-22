@@ -109,29 +109,154 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(providerIds(merchant), ["CTX"])
     }
 
-    func testTestnetListsCardsRelayOnlyMerchantWhoseOnlyEntryIsDisabled() throws {
-        try addMerchant("cr-disabled")
-        try add("cr-disabled", "CardsRelay", savings: 400, active: false)
+    // MARK: A provider option matches active entries only (MO-1183)
 
-        let merchant = try XCTUnwrap(try merchants(dao(.testnet))["cr-disabled"])
-        XCTAssertEqual(providerIds(merchant), ["CardsRelay"])
-        XCTAssertEqual(merchant.giftCardProviders.first?.isEnabled, false)
+    func testProviderOptionMatchesAnActiveEntryOnlyForEveryProvider() throws {
+        for (option, provider) in [(PointOfUseListFilters.SpendingOptions.ctx, "CTX"),
+                                   (.piggyCards, "PiggyCards"),
+                                   (.cardsRelay, "CardsRelay")] {
+            try addMerchant("\(provider)-active")
+            try add("\(provider)-active", provider)
+            try addMerchant("\(provider)-disabled")
+            try add("\(provider)-disabled", provider, active: false)
+            try addMerchant("\(provider)-unreadable")
+            try add("\(provider)-unreadable", provider, activeIsNull: true)
+
+            let listed = try merchants(dao(.testnet), paymentMethods: [option])
+            XCTAssertEqual(Set(listed.keys), ["\(provider)-active"], provider)
+        }
     }
 
-    func testCardsRelayFilterFindsAMerchantWhoseOnlyCardsRelayEntryIsDisabled() throws {
-        try addMerchant("cr-disabled")
-        try add("cr-disabled", "CardsRelay", savings: 400, active: false)
-        try addMerchant("ctx-only")
-        try add("ctx-only", "CTX", savings: 500)
+    func testDisabledEntryDoesNotMatchBesideAnActiveEntryOfAnotherProvider() throws {
+        try addMerchant("ctx-cr")
+        try add("ctx-cr", "CTX", savings: 500)
+        try add("ctx-cr", "CardsRelay", savings: 400, active: false)
 
-        let listed = try merchants(dao(.testnet), paymentMethods: [.cardsRelay])
-        XCTAssertEqual(listed["cr-disabled"]?.giftCardProviders.first?.isEnabled, false)
-        XCTAssertNil(listed["ctx-only"], "a merchant without CardsRelay matched the CardsRelay option")
+        XCTAssertNil(try merchants(dao(.testnet), paymentMethods: [.cardsRelay])["ctx-cr"])
+        XCTAssertNotNil(try merchants(dao(.testnet), paymentMethods: [.ctx])["ctx-cr"])
+    }
+
+    func testOneActiveCardsRelayRowAmongDisabledOnesMatches() throws {
+        try addMerchant("cr-two")
+        try add("cr-two", "CardsRelay", sourceId: "off", active: false)
+        try add("cr-two", "CardsRelay", sourceId: "on")
+
+        XCTAssertNotNil(try merchants(dao(.testnet), paymentMethods: [.cardsRelay])["cr-two"])
+    }
+
+    // MARK: A gift card merchant with no active entry is not listed (MO-1183)
+
+    func testMerchantWithNoActiveEntryIsNotListedOrFoundBySearch() throws {
+        try addMerchant("cr-disabled")
+        try add("cr-disabled", "CardsRelay", active: false)
+        try addMerchant("ctx-unreadable")
+        try add("ctx-unreadable", "CTX", activeIsNull: true)
+        try addMerchant("all-disabled")
+        try add("all-disabled", "CTX", active: false)
+        try add("all-disabled", "CardsRelay", active: false)
+
+        let options: [[PointOfUseListFilters.SpendingOptions]?] = [nil, [.ctx, .piggyCards, .cardsRelay],
+                                                                  [.dash, .ctx, .piggyCards, .cardsRelay]]
+        for methods in options {
+            XCTAssertEqual(Set(try merchants(dao(.testnet), paymentMethods: methods).keys), [], "\(String(describing: methods))")
+        }
+        XCTAssertNil(try merchants(dao(.testnet), query: "disabled")["cr-disabled"])
+    }
+
+    func testDisabledEntryStaysOnAMerchantThatHasAnActiveOne() throws {
+        try addMerchant("ctx-cr")
+        try add("ctx-cr", "CTX", savings: 500)
+        try add("ctx-cr", "CardsRelay", savings: 400, active: false)
+
+        let merchant = try XCTUnwrap(try merchants(dao(.testnet))["ctx-cr"])
+        XCTAssertEqual(providerIds(merchant), ["CTX", "CardsRelay"])
+        XCTAssertEqual(merchant.giftCardProviders.last?.isEnabled, false)
+    }
+
+    func testAnActiveEntryOfAProviderNotOfferedDoesNotKeepTheMerchant() throws {
+        try addMerchant("ctx-off-cr-on")
+        try add("ctx-off-cr-on", "CTX", active: false)
+        try add("ctx-off-cr-on", "CardsRelay")
+
+        XCTAssertNotNil(try merchants(dao(.testnet))["ctx-off-cr-on"])
+        XCTAssertNil(try merchants(dao(.mainnet))["ctx-off-cr-on"])
+    }
+
+    // MARK: Dash with a provider subset (MO-1183)
+
+    func testDashWithAProviderSubsetListsDashMerchantsAndThatProvidersMerchantsOnly() throws {
+        try fixture.add(Merchant(merchantId: "dash", name: "dash", paymentMethod: "dash"))
+        try addMerchant("ctx-only")
+        try add("ctx-only", "CTX")
+        try addMerchant("piggy-only")
+        try add("piggy-only", "PiggyCards")
+        try addMerchant("cr-only")
+        try add("cr-only", "CardsRelay")
+        try addMerchant("no-provider")
+
+        XCTAssertEqual(Set(try merchants(dao(.testnet), paymentMethods: [.dash, .ctx]).keys), ["dash", "ctx-only"])
+        XCTAssertEqual(Set(try merchants(dao(.testnet), paymentMethods: [.dash, .piggyCards, .cardsRelay]).keys),
+                       ["dash", "piggy-only", "cr-only"])
+        XCTAssertEqual(Set(try merchants(dao(.testnet),
+                                         paymentMethods: [.dash, .ctx, .piggyCards, .cardsRelay]).keys),
+                       ["dash", "ctx-only", "piggy-only", "cr-only", "no-provider"])
+    }
+
+    // MARK: Card type and discount follow the providers in the filter (MO-1183)
+
+    private func listed(_ methods: [PointOfUseListFilters.SpendingOptions]?,
+                        sortBy: PointOfUseListFilters.SortBy? = nil,
+                        type: PointOfUseListFilters.DenominationType? = nil) throws -> [ExplorePointOfUse.Merchant] {
+        let done = expectation(description: "merchant query")
+        var result: Swift.Result<PaginationResult<ExplorePointOfUse>, Error>?
+        // Held until the wait ends: the query keeps only a weak reference to its DAO.
+        let listDAO = dao(.testnet)
+        listDAO.allMerchants(by: nil, in: nil, userPoint: nil, paymentMethods: methods, sortBy: sortBy,
+                         territory: nil, denominationType: type) {
+            result = $0
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 10)
+        return try XCTUnwrap(result).get().items.compactMap { $0.merchant }
+    }
+
+    func testCardTypeIsReadFromTheActiveEntryOfAProviderInTheFilter() throws {
+        // The fixture's merchant-level type is left as it is: the entries decide.
+        try addMerchant("mixed")
+        try add("mixed", "CTX", denominations: "fixed")
+        try add("mixed", "PiggyCards", denominations: "min-max")
+        try add("mixed", "CardsRelay", denominations: "min-max", active: false)
+
+        XCTAssertEqual(try listed([.ctx], type: .fixed).map { $0.merchantId }, ["mixed"])
+        XCTAssertEqual(try listed([.ctx], type: .flexible).map { $0.merchantId }, [])
+        XCTAssertEqual(try listed([.piggyCards], type: .flexible).map { $0.merchantId }, ["mixed"])
+        XCTAssertEqual(try listed([.piggyCards], type: .fixed).map { $0.merchantId }, [])
+        XCTAssertEqual(try listed([.cardsRelay], type: .flexible).map { $0.merchantId }, [])
+        XCTAssertEqual(try listed(nil, type: .flexible).map { $0.merchantId }, ["mixed"])
+    }
+
+    func testDiscountSortAndListLabelFollowTheProvidersInTheFilter() throws {
+        try addMerchant("a")
+        try add("a", "CTX", savings: 100)
+        try add("a", "PiggyCards", savings: 900)
+        try add("a", "CardsRelay", savings: 2000, active: false)
+        try addMerchant("b")
+        try add("b", "CTX", savings: 500)
+        try add("b", "PiggyCards", savings: 200)
+
+        let ctx = try listed([.ctx], sortBy: .discount)
+        XCTAssertEqual(ctx.map { $0.merchantId }, ["b", "a"])
+        XCTAssertEqual(ctx.map { MerchantItemCell.listSavingsText(for: $0) },
+                       [500, 100].map { MerchantItemCell.listSavingsText(basisPoints: $0) })
+        let all = try listed(nil, sortBy: .discount)
+        XCTAssertEqual(all.map { $0.merchantId }, ["a", "b"])
+        XCTAssertEqual(all.map { MerchantItemCell.listSavingsText(for: $0) },
+                       [900, 500].map { MerchantItemCell.listSavingsText(basisPoints: $0) })
     }
 
     func testSearchFindsACardsRelayOnlyMerchantByNameOnTestnetOnly() throws {
         try addMerchant("Relay Coffee")
-        try add("Relay Coffee", "CardsRelay", savings: 400, active: false)
+        try add("Relay Coffee", "CardsRelay", savings: 400)
 
         XCTAssertNotNil(try merchants(dao(.testnet), query: "Coffee")["Relay Coffee"])
         XCTAssertNil(try merchants(dao(.mainnet), query: "Coffee")["Relay Coffee"])

@@ -88,6 +88,8 @@ extension ExplorePointOfUse {
         let giftCardProviders: [GiftCardProviderInfo]
         /// Set when several CardsRelay entries were collapsed to one.
         var duplicateNote: CardsRelayEntryPicker.DuplicateNote?
+        /// The providers in the filter this merchant was listed by; nil where no list filter applies.
+        var filterProviders: Set<GiftCardProvider>?
         
         init(merchantId: String, paymentMethod: PaymentMethod, type: `Type`?, deeplink: String?, savingsBasisPoints: Int, denominationsType: String?, denominations: [Int] = [], redeemType: String?, giftCardProviders: [GiftCardProviderInfo] = []) {
             self.merchantId = merchantId
