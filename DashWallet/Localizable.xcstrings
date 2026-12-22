@@ -78702,9 +78702,6 @@
         }
       }
     },
-    "Asking Dash Platform…" : {
-      "comment" : "DashConnect sign: a request signed earlier is being sent again"
-    },
     "Asking the evonode…" : {
       "comment" : "Evonode status",
       "localizations" : {
@@ -592618,6 +592615,9 @@
     "This uses your identity's master key" : {
       "comment" : "DashConnect sign"
     },
+    "This usually takes a few seconds, sometimes about a minute. You can close this. Open the request again to see the result." : {
+      "comment" : "DashConnect sign: a signed request is on its way"
+    },
     "This version of the wallet cannot read how the app's contract keeps its keys. Update the wallet." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -663153,6 +663153,9 @@
           }
         }
       }
+    },
+    "Waiting for Dash Platform…" : {
+      "comment" : "DashConnect sign: a signed request is on its way"
     },
     "Waiting for events" : {
       "comment" : "SPV diagnostics",

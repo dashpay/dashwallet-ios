@@ -61,7 +61,9 @@ signed bytes before it sends them and only ever sends those again.
   the user to try again. A record that does not read stops the request, since it may be a signed copy.
 - **Sending goes through `AppConnectWriteExecutor`** ([ADR-0018](0018-run-app-connect-platform-writes-through-one-executor.md))
   as one more kind of write, with a longer timeout, since the SDK itself waits for the result. An
-  answer that comes after the timeout still updates the record. Signing takes the same turn as a
+  answer that comes after the timeout still updates the record. A result can take most of a minute, so
+  the sheet may be closed once the signed bytes are stored; sending goes on, and the same link shows
+  what came of it. Signing takes the same turn as a
   DashConnect approval or disconnect of the wallet.
 - **What the sheet's words do not cover is shown.** The SDK says whether its summary is complete. When
   it is not, the decoded fields are on the sheet, unfolded, and Approve is offered only once their end

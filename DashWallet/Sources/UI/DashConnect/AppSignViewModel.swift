@@ -68,7 +68,8 @@ final class AppSignViewModel: ObservableObject {
         case otherIdentity(id: Data, name: String?)
         /// Platform could not be read; the request itself may be good.
         case unreadable
-        /// Bytes signed earlier are being sent again.
+        /// Signed bytes are on their way, or being sent again. The sheet may be
+        /// closed: the result is stored, and the same link shows it.
         case sending
         case finished(Result)
         /// Declined; the sheet asks whether to return to the app.
@@ -76,7 +77,7 @@ final class AppSignViewModel: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .checking
-    /// From the tap on Approve until the result is known.
+    /// From the tap on Approve until the request is signed and stored.
     @Published private(set) var isApproving = false
     /// Why the last approval did not go on, or why another request was not
     /// taken: shown on the sheet.
@@ -225,12 +226,16 @@ final class AppSignViewModel: ObservableObject {
         guard canApprove, let request, let opening else { return }
         isApproving = true
         note = nil
-        // Not cancelled with the sheet: what is signed has to be stored and
-        // sent, whoever is still looking.
         task = Task {
             defer { isApproving = false }
             do {
-                finish(try await service.approve(request, review: opening.review, context: opening.context))
+                let outcome = try await service.approve(
+                    request, review: opening.review, context: opening.context,
+                    onStored: {
+                        phase = .sending
+                        isApproving = false
+                    })
+                finish(outcome)
             } catch AppSignService.Interruption.changed {
                 isApproving = false
                 check(note: String(
@@ -260,8 +265,7 @@ final class AppSignViewModel: ObservableObject {
     /// back to the app first; a sheet the user swiped away cannot.
     func decline(asksToReturn: Bool = true) {
         guard !isApproving else { return }
-        task?.cancel()
-        expiry?.cancel()
+        stopReading()
         // What it said was about the decision that was just made.
         note = nil
         if asksToReturn, callback != nil {
@@ -403,8 +407,14 @@ final class AppSignViewModel: ObservableObject {
 
     func close() {
         guard !isApproving else { return }
-        task?.cancel()
-        expiry?.cancel()
+        stopReading()
         onClose()
+    }
+
+    /// Ends what only this sheet waits for. Sending goes on without it, so
+    /// that its result is stored.
+    private func stopReading() {
+        expiry?.cancel()
+        if phase != .sending { task?.cancel() }
     }
 }
