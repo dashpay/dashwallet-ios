@@ -32,15 +32,22 @@ extension CardsRelayAPI {
             let invalid = (Self.isResourceId(request.merchantId) ? [] : ["merchantId"])
                 + (CardsRelayOrderRequest.isAttemptKey(request.attemptKey) ? [] : ["attemptKey"])
             guard invalid.isEmpty else { throw CardsRelayError.invalidInput(inputs: invalid) }
-            guard let walletId = context.walletId,
-                  CardsRelaySessionKey(walletId: walletId, network: context.network) == expecting else {
-                throw CardsRelayError.noSession
+            // Asked before every send: the session load, a renewal and a wait each take time a switch can use.
+            let stillExpected = { [callContext = self.callContext] in
+                for current in [context, callContext.current()] {
+                    guard let walletId = current.walletId,
+                          CardsRelaySessionKey(walletId: walletId, network: current.network) == expecting else {
+                        throw CardsRelayError.noSession
+                    }
+                }
             }
+            try stillExpected()
             var repeats = 0
             var renewal = RenewalState()
             while true {
                 do {
-                    let (status, body) = try await self.signedIn(context, renewal: &renewal) {
+                    let (status, body) = try await self.signedIn(context, renewal: &renewal,
+                                                                 beforeSend: stillExpected) {
                         .placeOrder(baseURL: baseURL, accessToken: $0, request: request)
                     }
                     return try Self.decodeOrder(status: status, body: body)
@@ -56,8 +63,9 @@ extension CardsRelayAPI {
                     // CardsRelay is processing the attempt: a cancelled call leaves an order that may exist.
                     if Task.isCancelled { throw CardsRelayError.orderMayExist(after: .stillProcessing) }
                 } catch let error as CardsRelayError {
-                    // A renewal failure came after a refused send and before the next one: it placed nothing.
-                    let mayExist = renewal.renewing && repeats == 0 ? false : Self.mayExist(error, after: repeats)
+                    // A renewal failure came after a refused send and before the next one, so that send placed nothing.
+                    // It says nothing about an order CardsRelay was already processing: that one may exist.
+                    let mayExist = renewal.renewing ? repeats > 0 : Self.mayExist(error, after: repeats)
                     throw mayExist ? CardsRelayError.orderMayExist(after: error) : error
                 }
             }
@@ -149,8 +157,10 @@ extension CardsRelayAPI {
     }
 
     /// Same, for a call that sends more than once: `renewal` carries across its passes, so after the call's renewal
-    /// any «sign in again» refusal ends the session and there is no second renewal.
+    /// any «sign in again» refusal ends the session and there is no second renewal. `beforeSend` runs right before
+    /// each send, and its throw sends nothing.
     func signedIn(_ context: CardsRelayCallContext, renewal: inout RenewalState,
+                  beforeSend: () throws -> Void = {},
                   endpoint: (String) -> CardsRelayEndpoint) async throws -> (status: Int, body: Data) {
         guard let walletId = context.walletId else { throw CardsRelayError.noSession }
         let coordinator = coordinators.coordinator(for: context.network)
@@ -158,6 +168,7 @@ extension CardsRelayAPI {
         // A pass under another sign-in than the call's first send is not sent.
         if let pinned = renewal.signIn, pinned != credential.signIn { throw CardsRelayError.authInvalid }
         renewal.signIn = credential.signIn
+        try beforeSend()
         do {
             return try await send(endpoint(credential.accessToken))
         } catch let refused as Refused where refused.error.kind == .signInAgain {
@@ -169,6 +180,7 @@ extension CardsRelayAPI {
             renewal.renewing = false
             guard renewed.signIn == credential.signIn else { throw CardsRelayError.authInvalid }
             renewal.renewed = true
+            try beforeSend()
             do {
                 return try await send(endpoint(renewed.accessToken))
             } catch let again as Refused where again.error.kind == .signInAgain {

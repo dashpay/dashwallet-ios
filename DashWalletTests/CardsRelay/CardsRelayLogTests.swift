@@ -27,7 +27,7 @@ final class CardsRelayLogTests: XCTestCase {
     private let orderId = "0b8f4a52-0000-4000-8000-000000000001"
     private let paymentTxId = "aa11paymenttx0000000000000000000000000000000000000000000000beef"
     private let refundTxId = "3f2a00000000000000000000000000000000000000000000000000000000c9d1"
-    private let partialTxId = "bb22partialtx0000000000000000000000000000000000000000000000cafe"
+    private let partialTxId = "bb2200000000000000000000000000000000000000000000000000000000cafe"
 
     private let neverLogged = [
         "HIDDEN-CARD-NUMBER-9911", "HIDDEN-PIN-7342", "HIDDEN-BARCODE-VALUE-4417",
@@ -250,6 +250,33 @@ final class CardsRelayLogTests: XCTestCase {
          String(repeating: "a", count: 129), String(repeating: "b", count: 500)]
     }
 
+    /// An error code is written only when it reads as one: an address or a key passes `clean` but not this.
+    func testOnlyACodeShapedErrorCodeIsWritten() {
+        XCTAssertEqual(CardsRelayLog.cleanCode("SOME_NEW_CODE"), "SOME_NEW_CODE")
+        for hostile in ["ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr", "0b8f4a52-0000-4000-8000-000000000001", "code.1", "",
+                        String(repeating: "A", count: 31)] {
+            XCTAssertEqual(CardsRelayLog.cleanCode(hostile), placeholder)
+            XCTAssertEqual(CardsRelayError.unrecognised(code: hostile, httpStatus: 422, inputs: []).wireCode,
+                           placeholder)
+            let line = CardsRelayLog.line(call: .placeOrder, network: .testnet,
+                                          outcome: .failure(.orderRefused, code: hostile, messageLength: nil))
+            XCTAssertTrue(line.contains("code=\(placeholder)"), line)
+        }
+    }
+
+    /// A value `clean` would let through is not written where only a txid or a field name belongs.
+    func testAnAddressShapedTxIdOrFieldNameIsNotWritten() {
+        let address = "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr"
+        let line = CardsRelayLog.line(call: .order, network: .testnet,
+                                      outcome: .order(order(refundTx: address, partialRefundTx: address)))
+        XCTAssertTrue(line.contains("refundTx=\(placeholder)"), line)
+        XCTAssertTrue(line.contains("partialRefundTx=\(placeholder)"), line)
+        let refused = CardsRelayLog.line(
+            call: .placeOrder, network: .testnet,
+            outcome: .failure(.invalidInput(inputs: [address, "Idempotency-Key"]), code: nil, messageLength: nil))
+        XCTAssertTrue(refused.contains("inputs=\(placeholder),Idempotency-Key"), refused)
+    }
+
     func testFreeValuesOfAnOrderPassTheSanitizer() {
         for hostile in hostileValues {
             let line = CardsRelayLog.line(
@@ -283,11 +310,12 @@ final class CardsRelayLogTests: XCTestCase {
     }
 
     func testSanitizerKeepsAllowedCharactersAndSixtyFourCharacters() {
-        let allowed = "Az09.:-" + String(repeating: "x", count: 57)
+        let allowed = "Az09.:-_" + String(repeating: "x", count: 56)
         XCTAssertEqual(allowed.count, 64)
         let line = CardsRelayLog.line(call: .order, network: .mainnet,
-                                      outcome: .failure(.orderNotFound, code: allowed, messageLength: nil))
-        XCTAssertTrue(line.contains("code=\(allowed)"), line)
+                                      outcome: .failure(.orderNotFound, code: nil, messageLength: nil),
+                                      requestedId: allowed)
+        XCTAssertTrue(line.contains("order=\(allowed)"), line)
         XCTAssertFalse(line.contains(placeholder), line)
     }
 

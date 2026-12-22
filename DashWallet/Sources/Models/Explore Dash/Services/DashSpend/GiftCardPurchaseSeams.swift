@@ -156,6 +156,10 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
                 var missing = Self.metadata(of: purchase)
                 if stored.taxCategory != .unknown { missing.taxCategory = stored.taxCategory }
                 txMetadataDao.update(dto: missing)
+            } else if stored.taxCategory == .unknown {
+                var categorised = stored
+                categorised.taxCategory = .expense
+                txMetadataDao.update(dto: categorised)
             }
             return stored.customIconId == nil
         }.value

@@ -210,6 +210,7 @@ actor CardsRelayOrderStore {
         guard let txId = order.txId, let metadata = try connection.pluck(
             TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == txId)) else { return false }
         return metadata[TransactionMetadata.service] != nil
+            && metadata[TransactionMetadata.txCategoryColumn] != TxMetadataTaxCategory.unknown.rawValue
             && (metadata[TransactionMetadata.customIconId] != nil || order.merchantIconUrl.isEmpty)
     }
 

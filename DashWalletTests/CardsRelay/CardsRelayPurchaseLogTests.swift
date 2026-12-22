@@ -91,6 +91,16 @@ final class CardsRelayPurchaseLogTests: XCTestCase {
         }
     }
 
+    /// An address passes the id sanitizer, so a fiat quote is written only when it is a number.
+    func testAnAddressAsTheFiatQuoteIsNotWritten() {
+        let prices = Log.Prices(quotedFiat: CardsRelayAmount(text: "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr"),
+                                shownFiat: 25, quotedDuffs: nil, shownDuffs: 1)
+        assertLine(.orderPlaced(order: "order-1", prices),
+                   "purchase=orderPlaced order=order-1 quotedUSD=<unreadable> shownUSD=25 "
+                       + "quotedDuffs=unknown shownDuffs=1",
+                   .info)
+    }
+
     func testFreeTextOfCardsRelayNeverReachesALine() {
         let text = "Dear user\nyRefundAddressFixture"
         assertLine(.saved(order: text), "purchase=saved order=<unreadable>", .info)

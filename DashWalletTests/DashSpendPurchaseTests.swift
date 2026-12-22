@@ -903,13 +903,13 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
     func testGiftCardPaymentPassesTheLastCheckOn() async throws {
         let send = prepared(hashByte: 0xd8) { .accepted(txid: String(repeating: "d8", count: 32)) }
         let service = SendCoinsService(sendToAddress: { _, _, _, lastCheck in
-            try await lastCheck?(send.txidWire)
+            try await lastCheck?.beforeBroadcast(send.txidWire)
             return try WalletSendService.broadcastCarryingUnknownOutcome(send)
         })
         var checked: [Data] = []
 
         _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000,
-                                               lastCheck: { checked.append($0) })
+                                               lastCheck: .init(beforeBroadcast: { checked.append($0) }))
 
         XCTAssertEqual(checked, [send.txidWire])
     }

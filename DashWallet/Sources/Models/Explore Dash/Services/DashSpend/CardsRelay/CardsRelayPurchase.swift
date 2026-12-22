@@ -173,7 +173,7 @@ final class CardsRelayPurchase {
 
     private func repeatable(_ card: Card) -> Attempt? {
         guard let attempt = liveUnknownAttempt, attempt.request.merchantId == card.merchantId,
-              attempt.request.amount == card.amount else { return nil }
+              attempt.request.amount.asksFor(card.amount) else { return nil }
         return attempt
     }
 
@@ -191,7 +191,7 @@ final class CardsRelayPurchase {
     ///   - askPrice: given the quoted duffs, asks about a price more than 0.5% above `approval`, and returns once the
     ///     sheet is gone, so that the PIN prompt can follow.
     func buy(_ card: Card, approval: GiftCardPaymentGuard.Approval, onlyRepeats: Bool = false,
-             isScreenGone: () -> Bool, askPrice: (UInt64) async -> PriceAnswer) async -> Result {
+             isScreenGone: @escaping () -> Bool, askPrice: (UInt64) async -> PriceAnswer) async -> Result {
         dependencies.log(.confirmTapped)
         do {
             let quote = try await order(card, approval: approval, onlyRepeats: onlyRepeats)
@@ -199,7 +199,7 @@ final class CardsRelayPurchase {
             try await save(quote, card)
             // The screen can be left while the sign-in is read and the order is saved.
             if isScreenGone() { throw stop(.cancelled, .screenClosed, order: quote.order.id) }
-            return try await pay(quote, card)
+            return try await pay(quote, card, isScreenGone: isScreenGone)
         } catch let stop as Stop {
             dependencies.log(stop.step)
             return stop.result
@@ -392,14 +392,18 @@ final class CardsRelayPurchase {
 
     /// Pays the saved order once. The txid is written to it between the PIN and the broadcast, and taken back when
     /// the payment is known not to have been sent.
-    private func pay(_ quote: Quote, _ card: Card) async throws -> Result {
+    private func pay(_ quote: Quote, _ card: Card,
+                     isScreenGone: @escaping () -> Bool) async throws -> Result {
         let id = quote.order.id
         var writtenTxId: Data?
         dependencies.log(.pinAsked(order: id))
         do {
             let txId = try await dependencies.payments.payGiftCardOrder(
                 address: quote.payable.paymentAddress, amount: quote.payable.amount,
-                lastCheck: { txId in
+                lastCheck: WalletSendService.LastSendCheck(beforePrompt: {
+                    // The transaction took time to build: the screen can have closed since.
+                    if isScreenGone() { throw self.stop(.cancelled, .screenClosed, order: id) }
+                }, beforeBroadcast: { txId in
                     try self.refuseIfSwitched(quote)
                     try self.refuseIfExpired(quote)
                     do {
@@ -411,7 +415,7 @@ final class CardsRelayPurchase {
                     // The write took time: both are read again, the expiry last.
                     try self.refuseIfSwitched(quote)
                     try self.refuseIfExpired(quote)
-                })
+                }))
             await finish(id, card, txId: txId)
             dependencies.log(.paid(order: id, txId: txId))
             return .paid(txId: txId)
@@ -443,6 +447,12 @@ final class CardsRelayPurchase {
             txidWire: txId, provider: .cardsRelay, merchantName: card.merchantName, merchantUrl: card.merchantUrl,
             merchantIconUrl: card.merchantIconUrl, price: card.price, note: nil))
         if !isRecorded { dependencies.log(.storageFailed(order: id, .record, .purchase)) }
+        // The wallet can be removed while the payment is finishing: what came back after the deletion goes again.
+        do {
+            try await dependencies.store.deletePurchase(txId: txId, ifOrderIsGone: id)
+        } catch {
+            dependencies.log(.storageFailed(order: id, .deleteWallet, .purchase))
+        }
     }
 
     private func takeBack(_ txId: Data, order id: String) async {
