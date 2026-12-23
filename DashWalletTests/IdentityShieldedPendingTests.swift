@@ -2,8 +2,8 @@
 //  IdentityShieldedPendingTests.swift
 //  DashWalletTests
 //
-//  A transfer whose outcome is unknown stays out of the app's hands (never resent, no timer) and
-//  is logged at launch (identity-shielded AC-10;
+//  A transfer whose outcome is unknown is marked pending in Internal Transfer, stays out of the
+//  app's hands (never resent, no timer) and is logged at launch (identity-shielded AC-10;
 //  ADR-0107). Pending is read from the SDK's rows: an activity row of the wallet with status
 //  Pending (0) that carries spent nullifiers, i.e. a reserved spend whose outcome is not settled.
 //
@@ -211,5 +211,118 @@ final class IdentityShieldedPendingTests: XCTestCase {
         let second = await coordinator.sendReviewedPlan(review(digest: 2))
         XCTAssertEqual(second, .confirmed, "a new review is not blocked by the pending transfer")
         XCTAssertEqual(sdk.transfers.map(\.digest), [Data(repeating: 1, count: 32), Data(repeating: 2, count: 32)])
+    }
+
+    // MARK: The mark in Internal Transfer, read from the one published hold (T76)
+
+    private func pending(_ account: UInt32) -> ShieldedHoldState {
+        ShieldedHoldState(
+            held: [account: ShieldedBalanceHold(reason: .pending, since: Date(timeIntervalSince1970: 1))],
+            shieldedReconciling: false)
+    }
+
+    private func makeStore() async -> IdentityShieldedAccountStore {
+        let store = IdentityShieldedAccountStore(sdk: PendingFakeIdentityCalls())
+        store.setScope(scope)
+        await store.syncPassFinished()
+        return store
+    }
+
+    private func identityToShielded(_ holds: ShieldedHoldState) async -> InternalTransferViewModel {
+        let model = InternalTransferViewModel.makeForPreview(
+            shieldedCredits: balance, identityShieldedStore: await makeStore(),
+            identityShieldedPlanner: ledgerPlanner())
+        model.applyShieldedHolds(holds)
+        model.selectStandaloneSource(.identityShielded)
+        return model
+    }
+
+    private func shieldedToIdentity(_ holds: ShieldedHoldState) async -> InternalTransferViewModel {
+        let model = InternalTransferViewModel.makeForPreview(
+            shieldedCredits: balance, identityShieldedStore: await makeStore(),
+            identityShieldedPlanner: ledgerPlanner())
+        model.applyShieldedHolds(holds)
+        model.selectStandaloneDestination(.identityShielded)
+        return model
+    }
+
+    private func ledgerPlanner() -> IdentityShieldedTransferPlanner {
+        IdentityShieldedTransferPlanner(plan: { [balance] _, amount in
+            guard case .exact(let value) = amount, value + 1_000_000 <= balance else {
+                throw PlatformWalletError.walletOperation("x")
+            }
+            return IdentityShieldedSpendPlan(
+                amount: value, fee: 1_000_000, totalInput: value + 1_000_000, totalDebited: value + 1_000_000,
+                noteCount: 1, digest: Data(repeating: 1, count: 32))
+        }, spendable: { [balance] _ in balance })
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<400 where !condition() { try? await Task.sleep(nanoseconds: 5_000_000) }
+    }
+
+    func testAPendingSpendOfShieldedMarksTheShieldedAndIdentityPair() async {
+        let model = await shieldedToIdentity(pending(0))
+        XCTAssertTrue(model.hasPendingForPair)
+        XCTAssertEqual(model.pendingBannerText, bannerText)
+    }
+
+    func testAPendingSpendOfTheIdentitysAccountMarksThePairInBothDirections() async {
+        let holds = pending(identityAccount)
+        for model in [await shieldedToIdentity(holds), await identityToShielded(holds)] {
+            XCTAssertTrue(model.hasPendingForPair)
+            XCTAssertEqual(model.pendingBannerText, bannerText)
+        }
+    }
+
+    func testNothingPendingShowsNoMark() async {
+        let model = await shieldedToIdentity(.none)
+        XCTAssertFalse(model.hasPendingForPair)
+        XCTAssertNil(model.pendingBannerText)
+    }
+
+    func testAPendingSpendOfANonActiveIdentityDoesNotMark() async {
+        let model = await shieldedToIdentity(pending(otherIdentityAccount))
+        XCTAssertFalse(model.hasPendingForPair, "it stays in History only")
+        XCTAssertNil(model.pendingBannerText)
+    }
+
+    // AC-17 (2026-12-05): a pending spend of Shielded by any route holds the balances it touches.
+    func testAPendingSpendOfShieldedByAnotherRouteMarksThePairToo() async {
+        let model = await shieldedToIdentity(pending(0))
+        XCTAssertTrue(model.hasPendingForPair)
+    }
+
+    func testAPairOnScreenThatIsNotShieldedAndIdentityShieldedIsNotMarked() async {
+        let model = InternalTransferViewModel.makeForPreview(source: .core, target: .shielded, shieldedCredits: balance)
+        model.applyShieldedHolds(pending(0))
+        XCTAssertFalse(model.hasPendingForPair)
+    }
+
+    func testTheMarkGoesAwayWhenTheOutcomeSettles() async {
+        let model = await shieldedToIdentity(pending(0))
+        XCTAssertTrue(model.hasPendingForPair)
+
+        model.applyShieldedHolds(.none)
+
+        XCTAssertFalse(model.hasPendingForPair)
+        XCTAssertNil(model.pendingBannerText)
+    }
+
+    // MARK: AC-10 amended 2026-12-05: a pending transfer holds the pair; nothing is planned until it settles
+
+    func testWhilePendingNothingIsPlannedAndAfterTheOutcomeTheAmountOnScreenIs() async {
+        let model = await shieldedToIdentity(pending(0))
+
+        model.amountText = "0.01"
+        await waitUntil { model.identityShieldedPlan != nil }
+
+        XCTAssertNil(model.identityShieldedPlan, "no plan while a pending transfer holds the pair")
+        XCTAssertFalse(model.canContinue)
+
+        model.applyShieldedHolds(.none)
+        await waitUntil { model.identityShieldedPlan != nil }
+        XCTAssertNotNil(model.identityShieldedPlan, "the amount on screen is planned once the hold ends")
+        XCTAssertTrue(model.canContinue)
     }
 }

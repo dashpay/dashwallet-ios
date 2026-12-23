@@ -371,3 +371,14 @@ enum DWLogger {
         try await resume(outPointTxid, outPointVout, recipientAmountDuffs)
     }
 }
+
+/// The review's notice as the runner carries it; its texts are not under test here.
+enum IdentityShieldedReviewViewModel {
+    enum Notice: Equatable {
+        case done
+        case failed
+        case stillConfirming
+        case busy
+        var message: String { "notice" }
+    }
+}

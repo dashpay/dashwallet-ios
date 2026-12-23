@@ -22,8 +22,8 @@ Later steps (publishing the account's address, paying a contact) build on it.
   network switch or a change of the main identity
   ([ADR-0104](../../adr/0104-hold-identity-shielded-state-in-one-session-scoped-store.md)).
 - **Internal Transfer moves it.** Shielded ↔ Identity Shielded in both directions, Max included.
-  Identity Shielded is an Internal Transfer endpoint, not a new chain, so it stays off Home, Send
-  and Receive ([ADR-0105](../../adr/0105-add-identity-shielded-as-a-transfer-endpoint-outside-chainnetwork.md)).
+  Identity Shielded is an Internal Transfer endpoint, not a new chain, so it has no Home row and
+  stays off Send and Receive; its amount counts in Home's total (AC-18) ([ADR-0105](../../adr/0105-add-identity-shielded-as-a-transfer-endpoint-outside-chainnetwork.md)).
 - **The fee shown is the fee paid.** The form, the refusal and the review read the SDK's spend
   plan, and the app sends exactly the reviewed plan
   ([ADR-0106](../../adr/0106-review-and-send-the-sdk-spend-plan.md)). The spend goes through the
@@ -35,7 +35,8 @@ Later steps (publishing the account's address, paying a contact) build on it.
   ([ADR-0107](../../adr/0107-take-pending-from-the-sdks-reserved-spends.md)).
 - **A balance a transfer changed says «Syncing» until its notes are scanned.** After any spend of
   Shielded or Identity Shielded, by any route of the app, the balances it touches show «Syncing»
-  with no amount on More, Internal Transfer, Send and Home, and nothing is planned from them, until
+  (on Home, More and Sync info with the expected balance once it is known; on Internal Transfer and
+  Send with no amount), and nothing is planned from them, until
   a shielded sync has found the notes the transfer created for the wallet; the earlier balance is
   never shown. One predicate over the SDK's stored rows decides it, with no time limit
   ([ADR-0107](../../adr/0107-take-pending-from-the-sdks-reserved-spends.md) and
@@ -64,11 +65,12 @@ Later steps (publishing the account's address, paying a contact) build on it.
 - **AC-15** A cancelled or failed PIN or biometric check sends nothing, and the transfer can be confirmed again.
 - **AC-16** A transfer rejected for certain shows a plain error, changes no balance, leaves no History row and can be sent again after a new review.
 - **AC-17** After any spend of Shielded or Identity Shielded, by any route, the balances it touches say «syncing» everywhere, with nothing planned from them, until a sync has scanned the notes it created for the wallet.
+- **AC-18** Home's total adds Identity Shielded: its balance, or its expected balance with «syncing» while a transfer holds it; while it is not read the total says «Known balance». Home has no row for it.
 
 ## Not in scope
 
 - Routes to or from Identity Shielded other than Shielded (Core, Platform).
-- Identity Shielded on Home or in the Home total.
+- A Home row for Identity Shielded (it counts in the Home total only).
 - The shielded account of an identity that is not the main one on More or in Internal Transfer.
 - Publishing the account's address on the profile, and paying a contact.
 

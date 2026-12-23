@@ -62,6 +62,20 @@ struct TransferEndpointDisplay {
         }
     }
 
+    /// Identity Shielded with the store's balance once it is read; no balance while it is syncing, unknown or held
+    /// after a transfer (a transfer's source: only a spendable balance, as Shielded's row while held).
+    static func identityShielded(in viewModel: InternalTransferViewModel) -> TransferEndpointDisplay {
+        let credits: UInt64?
+        switch viewModel.identityShieldedState {
+        case .available(let read): credits = read
+        case .unresolved, .noIdentity, .syncing, .unknown, .held: credits = nil
+        }
+        return .init(
+            icon: DashIcon.Features.shield.source,
+            title: String(localized: "Identity Shielded", comment: "The identity's own shielded balance"),
+            dashBalance: credits.map { Int64($0 / 1000) })
+    }
+
     static func identity(in viewModel: InternalTransferViewModel) -> TransferEndpointDisplay {
         .init(
             icon: DashIcon.Features.identity.source,

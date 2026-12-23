@@ -46159,6 +46159,12 @@
         }
       }
     },
+    "A profile can't be left empty. Add a display name in Edit Profile first." : {
+      "comment" : "Profile shielded address"
+    },
+    "A profile change is being written. Save again when it has finished." : {
+      "comment" : "Profile shielded address"
+    },
     "A single wallet's recovery phrase cannot authorize deleting multiple different wallets." : {
       "localizations" : {
         "ar" : {
@@ -70525,6 +70531,9 @@
         }
       }
     },
+    "Another address is published" : {
+      "comment" : "Profile shielded address"
+    },
     "Another DashConnect request arrived. Finish this one first, then try again." : {
       "comment" : "DashConnect: a second request arrived while one was on screen",
       "localizations" : {
@@ -71053,6 +71062,12 @@
     },
     "Another payment is being sent. Try again when it has finished." : {
       "comment" : "Send refused while an earlier payment waits for the network"
+    },
+    "Another profile change is being written. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
+    "Another transfer is in progress. Nothing was sent." : {
+      "comment" : "Identity Shielded transfer: refused while another transfer or confirm runs"
     },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
@@ -72368,6 +72383,9 @@
           }
         }
       }
+    },
+    "Anyone can see this address on your profile, but not the payments to it." : {
+      "comment" : "Profile shielded address"
     },
     "Anyone that has your recovery phrase can access your funds." : {
       "comment" : "Recovery phrase backup: security warning body — anyone with the phrase can spend the funds",
@@ -105827,7 +105845,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Coinbase\nDashSpend\nPayment confirmation\nPayments\nUsernames",
+      "comment" : "Coinbase\nDashSpend\nPayment confirmation\nPayments\nProfile shielded address\nUsernames",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -106930,6 +106948,9 @@
           }
         }
       }
+    },
+    "cannot be moved" : {
+      "comment" : "Identity Shielded review: an unmovable remainder"
     },
     "Cannot remove the last wallet here." : {
       "comment" : "Wallets",
@@ -111986,6 +112007,9 @@
         }
       }
     },
+    "Check again" : {
+      "comment" : "Profile shielded address"
+    },
     "Check date & time settings" : {
       "comment" : "TimeSkew",
       "localizations" : {
@@ -115246,6 +115270,9 @@
           }
         }
       }
+    },
+    "Checking the profile…" : {
+      "comment" : "Profile shielded address"
     },
     "Checking where the money went…" : {
       "comment" : "Usernames",
@@ -136655,6 +136682,12 @@
           }
         }
       }
+    },
+    "Contacts who read your profile from now on will pay this identity's Identity Shielded." : {
+      "comment" : "Profile shielded address"
+    },
+    "Contacts will no longer see a shielded address on this profile." : {
+      "comment" : "Profile shielded address"
     },
     "Continue" : {
       "comment" : "Buy Dash\nContinue\nDashPay registration recovery\nDashSpend",
@@ -168112,6 +168145,9 @@
         }
       }
     },
+    "Dash Platform refused the change. Your profile was not changed." : {
+      "comment" : "Profile shielded address"
+    },
     "Dash Platform will pay it out on the Dash chain shortly — it usually arrives within a few minutes." : {
       "comment" : "Evonode withdrawal",
       "localizations" : {
@@ -194231,6 +194267,9 @@
           }
         }
       }
+    },
+    "Each change uses a small amount of your identity's credits." : {
+      "comment" : "Profile shielded address"
     },
     "Earlier" : {
       "comment" : "DashPay Notifications",
@@ -252659,6 +252698,9 @@
     },
     "Identity Shielded → Shielded" : {
       "comment" : "Own funds between shielded balances"
+    },
+    "Identity Shielded is not ready yet" : {
+      "comment" : "Profile shielded address"
     },
     "Identity top-up" : {
       "comment" : "Asset lock topping up a DashPay identity's credits",
@@ -350428,6 +350470,9 @@
         }
       }
     },
+    "Not available on this network yet" : {
+      "comment" : "Profile shielded address"
+    },
     "Not available yet" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -351742,6 +351787,9 @@
           }
         }
       }
+    },
+    "Not confirmed yet" : {
+      "comment" : "Profile shielded address"
     },
     "Not converted · %@" : {
       "comment" : "Dash DEX / tx history row title",
@@ -355425,6 +355473,9 @@
         }
       }
     },
+    "Not known yet" : {
+      "comment" : "Profile shielded address"
+    },
     "Not listed for sale" : {
       "comment" : "Username marketplace: own unlisted name",
       "localizations" : {
@@ -356476,6 +356527,9 @@
           }
         }
       }
+    },
+    "Not published" : {
+      "comment" : "Profile shielded address"
     },
     "Not reported" : {
       "comment" : "Evonode status: the node omitted this field",
@@ -359112,8 +359166,14 @@
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
     },
+    "Nothing was sent: your Identity Shielded balance is updating. Try again in a few minutes." : {
+      "comment" : "Identity Shielded review: the source account waits for a sync"
+    },
     "Nothing was sent: your Shielded balance is updating. Try again in a few minutes." : {
       "comment" : "A shielded spend refused before sending: the balance waits for a sync"
+    },
+    "Nothing was sent. Review the transfer again." : {
+      "comment" : "Identity Shielded review: nothing moved, the holder confirms the fresh plan"
     },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
@@ -379943,6 +380003,9 @@
         }
       }
     },
+    "Payments already sent to the previous address still go to that address." : {
+      "comment" : "Profile shielded address"
+    },
     "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform." : {
       "comment" : "DashPay FAQ",
       "localizations" : {
@@ -380731,6 +380794,15 @@
           }
         }
       }
+    },
+    "Payments sent to it can still arrive." : {
+      "comment" : "Profile shielded address"
+    },
+    "Payments sent to that address still go to it." : {
+      "comment" : "Profile shielded address"
+    },
+    "Payments to this address don't reach this identity's Identity Shielded." : {
+      "comment" : "Profile shielded address"
     },
     "Payments unavailable" : {
       "comment" : "DashPay Contacts",
@@ -410534,6 +410606,12 @@
         }
       }
     },
+    "Publish" : {
+      "comment" : "Profile shielded address"
+    },
+    "Published" : {
+      "comment" : "Profile shielded address"
+    },
     "Pull down to try again." : {
       "comment" : "Voting",
       "localizations" : {
@@ -433143,7 +433221,7 @@
       }
     },
     "Remove" : {
-      "comment" : "DashConnect: takes a refused connection off the list\nWallets",
+      "comment" : "DashConnect: takes a refused connection off the list\nProfile shielded address\nWallets",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -435772,6 +435850,9 @@
         }
       }
     },
+    "Removing it later doesn't take it back from anyone who has already seen it." : {
+      "comment" : "Profile shielded address"
+    },
     "Removing the listing is a network transaction with a small fee, paid from your identity balance. You keep the name." : {
       "comment" : "Username marketplace: delist confirmation body",
       "localizations" : {
@@ -437612,6 +437693,9 @@
           }
         }
       }
+    },
+    "Replace" : {
+      "comment" : "Profile shielded address"
     },
     "Report an Issue" : {
       "comment" : "Translate it as short as possible! (24 symbols max)",
@@ -482733,6 +482817,9 @@
         }
       }
     },
+    "Shielded address on profile" : {
+      "comment" : "Profile shielded address"
+    },
     "Shielded balance" : {
       "comment" : "CoinJoin\nUsernames",
       "localizations" : {
@@ -500676,6 +500763,9 @@
         }
       }
     },
+    "Stays on %@" : {
+      "comment" : "Identity Shielded review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"
+    },
     "Step %ld" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -501727,6 +501817,9 @@
           }
         }
       }
+    },
+    "Still confirming. Don't resend it." : {
+      "comment" : "Identity Shielded transfer: the outcome is not known yet"
     },
     "Still waiting for the network to confirm the transfer. This can take several minutes. Keep the app open." : {
       "comment" : "InternalTransfer recovery",
@@ -515139,7 +515232,7 @@
       }
     },
     "Syncing" : {
-      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nShielded balance",
+      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nIdentity Shielded balance not read yet in this session, or held after a transfer\nShielded balance",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -526810,6 +526903,9 @@
           }
         }
       }
+    },
+    "The change may have been applied. Check again before repeating it." : {
+      "comment" : "Profile shielded address"
     },
     "The chosen balance can't pay for this request. Check your balances and try again." : {
       "comment" : "Usernames: confirm the funding source",
@@ -541440,6 +541536,12 @@
         }
       }
     },
+    "The money on Identity Shielded is not involved." : {
+      "comment" : "Profile shielded address"
+    },
+    "The money on Identity Shielded stays." : {
+      "comment" : "Profile shielded address"
+    },
     "The most private place to hold your Dash" : {
       "comment" : "Balance info sheet",
       "localizations" : {
@@ -548828,6 +548930,9 @@
         }
       }
     },
+    "The profile could not be checked. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
     "The purchase limits for this merchant have changed. Please contact CTX Support for more information." : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -554799,6 +554904,9 @@
         }
       }
     },
+    "The transfer changed" : {
+      "comment" : "Identity Shielded review: the reviewed plan is out of date"
+    },
     "The transfer could take up to 10 minutes" : {
       "comment" : "Payments",
       "localizations" : {
@@ -560591,6 +560699,9 @@
         }
       }
     },
+    "The wallet could not send the change. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
     "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
       "localizations" : {
@@ -564115,6 +564226,9 @@
           }
         }
       }
+    },
+    "The wallet, the identity or the profile changed meanwhile. Nothing was sent." : {
+      "comment" : "Profile shielded address"
     },
     "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it." : {
       "comment" : "SPV diagnostics",
@@ -569122,6 +569236,9 @@
         }
       }
     },
+    "This address also pays Identity Shielded, but it is not its main address. Replace publishes the main one." : {
+      "comment" : "Profile shielded address"
+    },
     "This address can't be paid from your %@ balance" : {
       "comment" : "Send sheet source/destination mismatch",
       "localizations" : {
@@ -573188,6 +573305,12 @@
           }
         }
       }
+    },
+    "This balance is not larger than the transfer fee and cannot be moved" : {
+      "comment" : "Internal transfer, Identity Shielded: the balance cannot leave the account"
+    },
+    "This balance is split into amounts smaller than their transfer fee, so it cannot be moved." : {
+      "comment" : "Internal transfer, Identity Shielded: each note of the balance costs more than it holds"
     },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
@@ -615121,6 +615244,9 @@
         }
       }
     },
+    "Transfer done" : {
+      "comment" : "Identity Shielded transfer: confirmed"
+    },
     "Transfer Failed" : {
       "comment" : "Coinbase",
       "localizations" : {
@@ -615383,6 +615509,9 @@
           }
         }
       }
+    },
+    "Transfer failed. Nothing moved." : {
+      "comment" : "Identity Shielded transfer: rejected for certain"
     },
     "Transfer fee" : {
       "comment" : "Fee of an own shielded transfer"
@@ -631429,7 +631558,7 @@
       }
     },
     "Unknown" : {
-      "comment" : "Coinbase\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
+      "comment" : "Coinbase\nIdentity Shielded balance could not be read; never shown as zero\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -635792,6 +635921,9 @@
           }
         }
       }
+    },
+    "Updating the profile…" : {
+      "comment" : "Profile shielded address"
     },
     "Upgrade" : {
       "localizations" : {
@@ -684400,6 +684532,9 @@
         }
       }
     },
+    "Writing the change to the profile…" : {
+      "comment" : "Profile shielded address"
+    },
     "Yes" : {
       "localizations" : {
         "ar" : {
@@ -696331,6 +696466,12 @@
         }
       }
     },
+    "You need %@ DASH more to cover this amount" : {
+      "comment" : "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"
+    },
+    "You need %@ DASH more to cover this amount and the transfer fee" : {
+      "comment" : "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"
+    },
     "You need a DashPay identity before you can move credits out of it." : {
       "comment" : "Identity transfer source without a registered identity",
       "localizations" : {
@@ -701327,6 +701468,9 @@
         }
       }
     },
+    "You won't see who paid you." : {
+      "comment" : "Profile shielded address"
+    },
     "You're all set. Other users can now send you contact requests — and you can send yours." : {
       "comment" : "DashPay: body of the enable success sheet",
       "localizations" : {
@@ -705009,6 +705153,9 @@
           }
         }
       }
+    },
+    "Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer" : {
+      "comment" : "Internal transfer, Identity Shielded: one transfer cannot carry the amount"
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Asset-lock input limit",
@@ -711460,6 +711607,9 @@
         }
       }
     },
+    "Your identity is not ready yet. Save again in a moment." : {
+      "comment" : "Edit Profile"
+    },
     "Your identity is ready. Finish registering a username using its existing credits." : {
       "comment" : "DashPay registration recovery",
       "localizations" : {
@@ -711985,6 +712135,9 @@
           }
         }
       }
+    },
+    "Your identity is still being registered. Save again when it is ready." : {
+      "comment" : "Edit Profile"
     },
     "Your identity needs %@ DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again." : {
       "comment" : "DashPay: existing identity top-up before a username",
@@ -712775,6 +712928,12 @@
         }
       }
     },
+    "Your Identity Shielded balance is still loading. Nothing was sent. Try again in a moment." : {
+      "comment" : "Identity Shielded review: the source account's hold is not read yet"
+    },
+    "Your Identity Shielded balance is updating. This can take a few minutes." : {
+      "comment" : "Internal Transfer: the identity's shielded balance waits for a sync, Shielded is not held"
+    },
     "Your identity's balance is too low for this connection. Top up, then ask the app for a new code." : {
       "comment" : "DashConnect approve sheet: Platform refused the approval for the identity's balance",
       "localizations" : {
@@ -713037,6 +713196,9 @@
           }
         }
       }
+    },
+    "Your identity's credits don't cover this change. Add credits with Top Up on this screen." : {
+      "comment" : "Profile shielded address"
     },
     "Your invitation from %@ has been already claimed" : {
       "localizations" : {
@@ -717929,6 +718091,9 @@
           }
         }
       }
+    },
+    "Your profile has nothing else on it yet, so you can remove the address later only after you add a display name." : {
+      "comment" : "Profile shielded address"
     },
     "Your recently shielded Dash can be used for this username at %@" : {
       "comment" : "Usernames",

@@ -89,7 +89,7 @@ final class IdentityBalanceCardsViewModel: ObservableObject {
     var cards: IdentityBalanceCardsState? {
         let shielded: IdentityBalanceCardValue
         switch store.state {
-        case .noIdentity:
+        case .unresolved, .noIdentity:
             return nil
         case .syncing:
             shielded = .syncing
@@ -265,7 +265,7 @@ struct IdentityBalanceCardsView: View {
 }
 
 #Preview("Empty") {
-    // A store without a scope is `noIdentity`: the group draws nothing.
+    // A store without a scope is `unresolved`: the group draws nothing.
     IdentityBalanceCardsGroup(viewModel: IdentityBalanceCardsViewModel(
         store: IdentityShieldedAccountStore(sdk: PreviewIdentityShieldedSDK()), credits: { nil }))
         .padding(20)
