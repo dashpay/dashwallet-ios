@@ -58,7 +58,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
                 if pauseHeldRead { await withCheckedContinuation { pausedHeldRead = $0 } }
                 return .held
             }
-            return await spendableBalance(of: source).map { .known($0) } ?? .unknown
+            return await balance(of: source).map { .known($0) } ?? .unknown
         }
 
         /// Holds the read numbered `number` (one read held at a time through `isHeld` / `release()`).
@@ -80,7 +80,12 @@ final class SendAmountViewModelContactTests: XCTestCase {
             held.removeValue(forKey: number)?.resume()
         }
 
+        /// As the live reader: a held source has no spendable balance (one read, through `sourceBalance`).
         func spendableBalance(of source: SendSource) async -> UInt64? {
+            await sourceBalance(of: source).known
+        }
+
+        private func balance(of source: SendSource) async -> UInt64? {
             switch source {
             case .shielded:
                 shieldedReads += 1
@@ -315,7 +320,10 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let source = vm.source
         await vm.setAmountText("0.01")
         maxPlanner.plan = nil
-        maxPlanner.whilePlanning = { [balances] in balances.heldSources = [source] }
+        maxPlanner.whilePlanning = { [balances, readable] in
+            balances.heldSources = [source]
+            readable.send(SourceReadability(source: source, isReadable: false))
+        }
         await vm.tapMax()
         XCTAssertEqual(vm.state, .sourceNotRead)
         XCTAssertNil(vm.amountErrorMessage)
@@ -342,6 +350,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         await waitUntil { planChecks.isHeld }
         XCTAssertTrue(planChecks.isHeld)
         balances.heldSources = [source]
+        readable.send(SourceReadability(source: source, isReadable: false))
         planChecks.hold = false
         planChecks.release()
         await typing.value
@@ -368,6 +377,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         await waitUntil { planChecks.isHeld }
         XCTAssertTrue(planChecks.isHeld)
         balances.heldSources = [source]
+        readable.send(SourceReadability(source: source, isReadable: false))
         balances.onHeldRead = { [balances, planChecks, readable] in
             balances.onHeldRead = nil
             balances.heldSources = []
@@ -400,6 +410,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         planChecks.hold = false
         planChecks.outcome = .refusedMissing(5_000_000_000)
         balances.heldSources = [source]
+        readable.send(SourceReadability(source: source, isReadable: false))
         balances.pauseHeldRead = true
         let typing = Task { await vm.setAmountText("0.02") }
         await waitUntil { balances.isHeldReadPaused }
@@ -433,6 +444,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         await waitUntil { planChecks.isHeld }
         XCTAssertTrue(planChecks.isHeld)
         balances.heldSources = [source]
+        readable.send(SourceReadability(source: source, isReadable: false))
         planChecks.hold = false
         planChecks.release()
         await tapping.value
