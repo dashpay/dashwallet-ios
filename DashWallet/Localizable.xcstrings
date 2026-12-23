@@ -7199,9 +7199,6 @@
         }
       }
     },
-    "%@ + fee" : {
-      "comment" : "Send from Platform confirmation: Total when the fee is not known before sending; the placeholder is a DASH amount"
-    },
     "%@ ~ %lu contacts / %lu profile updates" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -145156,6 +145153,9 @@
           }
         }
       }
+    },
+    "Could not check this amount against your Platform balance. Sync and try again." : {
+      "comment" : "Send from Platform: the transfer preflight failed"
     },
     "Could not check username availability. Please try again." : {
       "comment" : "DashPay registration recovery",
@@ -479143,9 +479143,6 @@
         }
       }
     },
-    "Set when sent" : {
-      "comment" : "Send from Platform confirmation: value of the Network fee row when the fee is not known before sending"
-    },
     "Set Your PIN" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -501197,6 +501194,9 @@
           }
         }
       }
+    },
+    "Still calculating the largest amount you can send. Tap Max again in a moment." : {
+      "comment" : "Send from Platform: transfer preflight not resolved"
     },
     "Still calculating the withdrawable amount. Tap Max again in a moment." : {
       "comment" : "Platform withdrawal preflight not resolved",
@@ -535072,9 +535072,6 @@
         }
       }
     },
-    "The fee for this transfer isn't known in advance, so the largest amount can't be filled in. Enter an amount instead." : {
-      "comment" : "Send from Platform: Max is unavailable while the transfer may spend post-quantum addresses"
-    },
     "The final amount you receive may differ from this estimate by up to %lld%% due to price slippage." : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -541176,6 +541173,9 @@
         }
       }
     },
+    "The most you can send is %@." : {
+      "comment" : "Send from Platform: amount above the maximum the wallet reported"
+    },
     "The most you can withdraw is %@." : {
       "comment" : "Platform to Core withdrawal: amount above the maximum the wallet reported",
       "localizations" : {
@@ -542918,9 +542918,6 @@
           }
         }
       }
-    },
-    "The network sets the fee when the transfer is sent and takes it from your Platform balance on top of the amount." : {
-      "comment" : "Send from Platform confirmation: shown when the fee is not known before sending"
     },
     "The network uses a newer protocol than this version of the app. Check for available updates." : {
       "comment" : "Protocol version advisory",
@@ -547993,6 +547990,9 @@
           }
         }
       }
+    },
+    "The Platform fee for this transfer is now up to %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
+      "comment" : "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount"
     },
     "The price is %@ higher than expected" : {
       "comment" : "DashSpend: the value is a percentage",
@@ -566491,7 +566491,7 @@
       }
     },
     "There was an error, please try again later" : {
-      "comment" : "Coinbase\nCore to Platform funding fee estimate unavailable\nCore to Shielded pool fee estimate unavailable\nExternal send fee estimate unavailable\nInternal transfer fee estimate unavailable",
+      "comment" : "Coinbase\nCore to Platform funding fee estimate unavailable\nCore to Shielded pool fee estimate unavailable\nExternal send fee estimate unavailable\nInternal transfer fee estimate unavailable\nSpend from Platform: the confirmed fee is missing",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570181,6 +570181,9 @@
           }
         }
       }
+    },
+    "This amount cannot be sent right now." : {
+      "comment" : "Send from Platform refused without a reason"
     },
     "This amount cannot be withdrawn right now." : {
       "comment" : "Platform to Core withdrawal refused without a reason",
@@ -634217,6 +634220,9 @@
           }
         }
       }
+    },
+    "Up to %@" : {
+      "comment" : "Send from Platform confirmation: the fee or the total is a limit; the placeholder is an amount with its currency"
     },
     "Up to 10 minutes to spend" : {
       "localizations" : {
@@ -716353,9 +716359,6 @@
           }
         }
       }
-    },
-    "Your Platform balance changed while you were confirming. Nothing was sent. Go back, check the fee and confirm again." : {
-      "comment" : "Send from Platform: the balance changed between the confirmation and sending"
     },
     "Your previous payment was found. Continue to finish creating the identity and username without paying again." : {
       "comment" : "DashPay registration recovery",
