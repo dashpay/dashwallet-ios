@@ -96,7 +96,10 @@ final class FakeAppSignPlatform: AppSignPlatform {
 
     func name(ofIdentity identityId: Data) -> String? { identityId == Self.other ? "bob" : nil }
     func keys(ofIdentity identityId: Data) -> [UInt32: AppSignIdentityKey] { identityKeys }
-    func activate(identity identityId: Data) { self.identityId = identityId }
+    func activate(identity identityId: Data, scope: AppSignScope) {
+        guard self.scope(on: network) == scope else { return }
+        self.identityId = identityId
+    }
 
     static func creditTransfer(feeIncrease: UInt16 = 0) -> ManagedPlatformWallet.ParsedStateTransition {
         summary(.creditTransfer(.init(identityId: active, recipientId: other, amount: 100_000_000)), feeIncrease: feeIncrease)
@@ -354,7 +357,7 @@ final class AppSignServiceTests: XCTestCase {
         platform.owner = FakeAppSignPlatform.other
         let service = service()
         let opening = try await service.open(try request(service))
-        XCTAssertEqual(opening, .otherIdentity(FakeAppSignPlatform.other))
+        XCTAssertEqual(opening, .otherIdentity(FakeAppSignPlatform.other, platform.scope(on: .testnet)!))
         XCTAssertEqual(platform.identityId, FakeAppSignPlatform.active)
     }
 

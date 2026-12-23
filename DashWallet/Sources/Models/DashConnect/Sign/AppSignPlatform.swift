@@ -74,6 +74,7 @@ protocol AppSignPlatform: AnyObject {
     func name(ofIdentity identityId: Data) -> String?
     /// The keys on an identity the wallet holds, by id.
     func keys(ofIdentity identityId: Data) -> [UInt32: AppSignIdentityKey]
-    /// Makes an identity the wallet holds the active one.
-    func activate(identity identityId: Data)
+    /// Makes an identity of the wallet that `scope` names the active one.
+    /// Changes nothing once another wallet or chain is active.
+    func activate(identity identityId: Data, scope: AppSignScope)
 }
