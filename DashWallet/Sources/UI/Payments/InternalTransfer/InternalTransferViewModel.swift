@@ -2715,10 +2715,10 @@ final class InternalTransferViewModel: ObservableObject {
         return Self.pairPreviewText(planCredits: planCredits, typed: parsedDashAmount)
     }
 
-    /// The pair's preview: the plan's amount, else the typed amount cut to whole duffs as the request sends it.
+    /// The pair's preview: the plan's exact credits, else the typed amount cut to whole duffs as the request sends it.
     static func pairPreviewText(planCredits: UInt64?, typed: Decimal) -> String {
-        let duffs = planCredits.map { $0 / PlatformCreditsFormatter.creditsPerDuff } ?? typed.plainDashAmount
-        return (Decimal(duffs) / Decimal(100_000_000)).formattedDashAmountWithoutCurrencySymbol
+        if let planCredits { return PlatformCreditsFormatter.numberString(planCredits) }
+        return (Decimal(typed.plainDashAmount) / Decimal(100_000_000)).formattedDashAmountWithoutCurrencySymbol
     }
 
     /// Formatted BIP44 balance as DASH for the balance cards — display

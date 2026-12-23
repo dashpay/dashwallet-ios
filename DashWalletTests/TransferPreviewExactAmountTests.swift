@@ -65,10 +65,17 @@ final class TransferPreviewExactAmountTests: XCTestCase {
     }
 
     func testThePairsPreviewShowsTheFittedPlansAmount() {
-        let expected = (Decimal(1_250_000) / Decimal(100_000_000)).formattedDashAmountWithoutCurrencySymbol
         XCTAssertEqual(
             InternalTransferViewModel.pairPreviewText(planCredits: 1_250_000_000, typed: Decimal(string: "0.0125")!),
-            expected)
+            PlatformCreditsFormatter.numberString(1_250_000_000))
+    }
+
+    // thepastaclaw B1: a sweep's plan with a part of a duff is previewed as the credits it moves, not cut to duffs.
+    func testThePairsPreviewShowsAPlanWithAPartOfADuffExactly() {
+        let separator = Locale.current.decimalSeparator ?? "."
+        XCTAssertEqual(
+            InternalTransferViewModel.pairPreviewText(planCredits: 2_000_000_600, typed: Decimal(string: "0.02")!),
+            "0\(separator)020000006")
     }
 }
 
