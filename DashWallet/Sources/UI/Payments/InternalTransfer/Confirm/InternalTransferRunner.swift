@@ -161,12 +161,19 @@ final class InternalTransferRunner: ObservableObject {
         /// The transfer's asset lock would need more inputs than the network
         /// accepts. Drawn as `CoreCoinConsolidationSheet`, not a toast.
         case needsCoinConsolidation(AssetLockInputLimit.Check)
+        /// The outcome of a reviewed Shielded <-> Identity Shielded transfer.
+        case identityShielded(IdentityShieldedReviewViewModel.Notice)
 
         /// A failure stays up until the user closes it: its reason is the one
         /// thing the history will not show.
         var isFailure: Bool {
-            if case .failed = self { return true }
-            return false
+            switch self {
+            case .failed, .identityShielded(.failed):
+                return true
+            case .started, .busy, .succeeded, .submitted, .drainPending, .needsCoinConsolidation,
+                 .identityShielded(.done), .identityShielded(.stillConfirming), .identityShielded(.busy):
+                return false
+            }
         }
 
         /// The lock to offer combining coins for, when this notice is that offer.
@@ -197,7 +204,7 @@ final class InternalTransferRunner: ObservableObject {
         current == dismissed
     }
 
-    private let coordinator = ShieldedTransferCoordinator()
+    private let coordinator: ShieldedTransferCoordinator
     private let withdrawExecutor = IdentityWithdrawViewModel()
     private let authorizer = DWIdentityAuthorizer()
     private var cancellables = Set<AnyCancellable>()
@@ -207,7 +214,21 @@ final class InternalTransferRunner: ObservableObject {
     private var isAwaitingAuthorization = false
     private var isCoreDrainRecovery = false
 
-    private init() {
+    /// Private: one transfer at a time holds only while every Internal Transfer route and the Identity Shielded
+    /// review go through `shared` (ADR-0109), whose coordinator also sends the review (`sendReviewedPlan(_:)`).
+    private convenience init() {
+        self.init(coordinator: ShieldedTransferCoordinator())
+    }
+
+    #if DEBUG
+    /// A runner over a test's coordinator. Not compiled into a release build.
+    static func makeForTesting(coordinator: ShieldedTransferCoordinator) -> InternalTransferRunner {
+        InternalTransferRunner(coordinator: coordinator)
+    }
+    #endif
+
+    private init(coordinator: ShieldedTransferCoordinator) {
+        self.coordinator = coordinator
         coordinator.$phase
             .sink { [weak self] routePhase in
                 self?.apply(routePhase)
@@ -462,10 +483,12 @@ final class InternalTransferRunner: ObservableObject {
         case .shieldedToCore:
             await coordinator.performWithdraw(
                 amountCredits: request.creditsAmount,
+                sourceAccount: 0,
                 sweepAll: request.isFullShieldedSweep)
         case .shieldedToPlatform:
             await coordinator.performUnshield(
                 amountCredits: request.creditsAmount,
+                sourceAccount: 0,
                 sweepAll: request.isFullShieldedSweep)
         case .coreToPlatform:
             // Fee-on-top: the recipient is credited the typed amount and the
@@ -582,7 +605,12 @@ final class InternalTransferRunner: ObservableObject {
 
     // MARK: - Route phase
 
+    /// An Identity Shielded review is being sent through the coordinator (`sendReviewedPlan`).
+    private var isSendingReview = false
+
     private func apply(_ routePhase: ShieldedTransferCoordinator.Phase) {
+        // A review's send moves the coordinator's phase too: the outcome of the route before it stays on screen.
+        guard !isSendingReview else { return }
         // Identity transfers drive `phase` directly; the coordinator is idle
         // then and must not overwrite them.
         if !isCoreDrainRecovery {
@@ -631,5 +659,26 @@ final class InternalTransferRunner: ObservableObject {
         platformShieldCapacityChange = PlatformShieldCapacityChange(
             maxShieldableCredits: maxShieldableCredits,
             submittedAmountWasMax: request.platformShieldAmountWasMax)
+    }
+}
+
+// MARK: - Identity Shielded review
+
+extension InternalTransferRunner: IdentityShieldedPlanSending {
+    /// Sends a reviewed Identity Shielded plan through the runner's coordinator, so one transfer at a time
+    /// holds across every Internal Transfer route (ADR-0109). Refused while a route transfer runs or waits
+    /// for its PIN; holds that same door while the review is checked and sent, so no route starts meanwhile.
+    func sendReviewedPlan(_ review: IdentityShieldedReview) async -> IdentityShieldedSendOutcome {
+        guard phase != .inFlight, !isAwaitingAuthorization else {
+            DWLogger.log("Identity shielded send \(IdentityShieldedLog.source(review.sourceAccount)): refused, busy")
+            return .busy
+        }
+        isAwaitingAuthorization = true
+        isSendingReview = true
+        defer {
+            isAwaitingAuthorization = false
+            isSendingReview = false
+        }
+        return await coordinator.sendReviewedPlan(review)
     }
 }

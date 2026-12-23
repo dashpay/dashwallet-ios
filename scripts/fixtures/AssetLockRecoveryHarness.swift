@@ -187,7 +187,7 @@ final class ShieldedTransferCoordinator {
     enum Funding { case coinJoinDrain }
     var newAssetLockCalls = 0
     func performAssetLock(funding: Funding) async { newAssetLockCalls += 1 }
-    func scheduleShieldedResync(manager: TestManager) {}
+    func scheduleShieldedResync(manager: TestManager?) {}
     func schedulePlatformResync() {}
     // PRODUCTION_METHODS
 }
@@ -278,6 +278,7 @@ enum DWIdentityAuthorizer {
     var notice: Notice?
     var request: InternalTransferRequest?
     var isAwaitingAuthorization = false
+    var isSendingReview = false
     var isCoreDrainRecovery = false
     let coordinator: ShieldedTransferCoordinator
     let authorizer = RunnerAuthorizer()
@@ -368,5 +369,16 @@ enum DWLogger {
     func resumeFundFromCore(outPointTxid: Data, outPointVout: UInt32, recipientAmountDuffs: UInt64) async throws {
         guard let resume else { preconditionFailure("Test must supply the native resume outcome") }
         try await resume(outPointTxid, outPointVout, recipientAmountDuffs)
+    }
+}
+
+/// The review's notice as the runner carries it; its texts are not under test here.
+enum IdentityShieldedReviewViewModel {
+    enum Notice: Equatable {
+        case done
+        case failed
+        case stillConfirming
+        case busy
+        var message: String { "notice" }
     }
 }

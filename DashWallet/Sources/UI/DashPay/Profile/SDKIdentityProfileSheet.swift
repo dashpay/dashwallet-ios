@@ -7,6 +7,7 @@
 //  SDK-aware profile editor.
 //
 
+import Combine
 import SwiftData
 import SwiftDashSDK
 import SwiftUI
@@ -23,6 +24,13 @@ struct SDKIdentityProfileSheet: View {
     @State private var identitySeed = Data()
     @State private var dpnsNames: [String] = []
     @State private var hasIdentity: Bool = false
+    /// Whether the wallet has an active identity — registered and main — so the shielded-address section
+    /// is shown (AC-10).
+    @State private var showsShieldedAddress = false
+    /// Whether the scope owner has decided the wallet's active identity yet, and what it decided.
+    @State private var identityShieldedState: IdentityShieldedState = .unresolved
+    /// This opening's shielded-address section; a new opening starts from «Checking» (AC-06).
+    @StateObject private var shieldedAddress = ProfileShieldedAddressSectionViewModel.live()
     @State private var pendingContestedName: String? = nil
     /// Best-known close time of the pending contest. Starts as the
     /// submission-time estimate and is replaced by Platform's
@@ -94,6 +102,13 @@ struct SDKIdentityProfileSheet: View {
                         }
                         namesSection
                     }
+                    // Shown for a known identity whether or not its names have loaded: the section reads and shows
+                    // its own state, «not ready» and «checking» included.
+                    if hasIdentity && showsShieldedAddress {
+                        Divider()
+                        ProfileShieldedAddressSection(state: shieldedAddress.display,
+                                                      onAction: shieldedAddress.handle)
+                    }
                     // Edit Profile gated on hasIdentity: the editor's
                     // Save path resolves the identity via the SDK
                     // helper, so without it the button would lead to
@@ -121,6 +136,21 @@ struct SDKIdentityProfileSheet: View {
                 }
             }
             .onAppear(perform: reloadIdentitySnapshot)
+            // One opening of My Profile is one opening of the shielded-address section, whether or not the
+            // section is shown at the moment: hiding and showing it again restarts nothing.
+            .onAppear { shieldedAddress.onAppear() }
+            .onDisappear {
+                // A cover or a sheet shown over My Profile hides this view without closing My Profile, and SwiftUI
+                // does not run `onAppear` again when a full-screen cover closes: only closing My Profile ends it.
+                guard !Self.coversMyProfile(recovery: showingUsernameRecovery,
+                                            marketplace: showingUsernameMarketplace,
+                                            topUp: showingTopUp) else { return }
+                shieldedAddress.onDisappear()
+            }
+            .onReceive(PlatformAddressSyncCoordinator.shared.identityShielded.$state) { state in
+                identityShieldedState = state
+                updateShieldedAddressVisibility()
+            }
             .task(id: "\(identityIsLoading)-\(identityLoadAttempt)") {
                 // Cold launch may hydrate persistence without a registration event.
                 // Only refresh reads while loading; never resume a spend here.
@@ -140,6 +170,10 @@ struct SDKIdentityProfileSheet: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated)) { _ in
                 reloadIdentitySnapshot()
+            }
+            .onReceive(shieldedAddress.$confirmedChanges.dropFirst()) { _ in
+                // A confirmed profile change was paid from the credits: read them again (AC-02).
+                balanceRefreshAttempt += 1
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 reloadIdentitySnapshot()
@@ -205,9 +239,39 @@ struct SDKIdentityProfileSheet: View {
         dpnsNames = snapshot.usernames
         loadedUsername = snapshot.username
         hasIdentity = snapshot.identityId != nil
+        updateShieldedAddressVisibility()
         pendingContestedName = snapshot.pendingContestedName
         pendingVotingEndTime = snapshot.pendingVotingEndTime
         avatarURL = snapshot.avatarURL
+    }
+
+    /// Whether one of My Profile's own covers or sheets is shown over it (My Profile stays open beneath).
+    static func coversMyProfile(recovery: Bool, marketplace: Bool, topUp: Bool) -> Bool {
+        recovery || marketplace || topUp
+    }
+
+    private func updateShieldedAddressVisibility() {
+        showsShieldedAddress = Self.showsShieldedAddressSection(
+            hasIdentity: hasIdentity,
+            candidates: DWCurrentUserIdentityInfo.shared.hostWalletIdentityShieldedCandidates(),
+            state: identityShieldedState)
+    }
+
+    /// The shielded-address section is shown while the wallet has an active identity — a registered, main one,
+    /// the identity the Identity Shielded scope is resolved from — or may have one that is not known yet (AC-10,
+    /// AC-13): hidden without any identity, when the stored identities have no active one, or once the scope
+    /// owner decided there is none. While the stored identities cannot be read yet (the host is starting) and
+    /// the wallet has an identity, the section is shown and says Identity Shielded is not ready yet.
+    static func showsShieldedAddressSection(hasIdentity: Bool, candidates: [IdentityShieldedIdentityCandidate]?,
+                                            state: IdentityShieldedState) -> Bool {
+        guard hasIdentity else { return false }
+        if let candidates, IdentityShieldedIdentityCandidate.active(in: candidates) == nil { return false }
+        switch state {
+        case .noIdentity:
+            return false
+        case .unresolved, .syncing, .unknown, .available, .held:
+            return true
+        }
     }
 
     // MARK: - Edit button
@@ -611,9 +675,27 @@ final class IdentityTopUpViewModel: ObservableObject {
         return unshieldFee + observedTopUpTransitionFeeCredits
     }
 
-    /// A settled first leg must not unshield again on this screen.
+    /// Why a transfer holds the Shielded balance (the sync owner's published hold), `nil` when it does not; tests
+    /// bring their own.
+    var shieldedHoldReason: @MainActor () -> ShieldedHoldReason? = {
+        PlatformAddressSyncCoordinator.shared.shieldedHolds.reason(of: 0)
+    }
+
+    /// The reason a held Shielded balance cannot fund the top-up (the SCR-04 text); `nil` when it can.
+    var shieldedHeldNote: String? { shieldedHoldReason()?.heldBannerText }
+    private var holdObserver: AnyCancellable?
+
+    init() {
+        // A hold of Shielded starting or ending changes whether Shielded can fund the top-up.
+        holdObserver = PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    /// A settled first leg must not unshield again on this screen, nor a held Shielded balance fund a top-up.
     func canTopUp(from source: FundingSource) -> Bool {
-        !isProcessing && !mayHaveSent && !(source == .shielded && movedToPlatform)
+        !isProcessing && !mayHaveSent
+            && !(source == .shielded && (movedToPlatform || shieldedHoldReason() != nil))
     }
 
     /// nil = cancelled or failed (errorMessage carries the failure).
@@ -655,7 +737,14 @@ final class IdentityTopUpViewModel: ObservableObject {
     }
 
     private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
-        guard canTopUp(from: source) else { return nil }
+        guard canTopUp(from: source) else {
+            // Held after the screen checked it: refused before any spend, and said so.
+            if source == .shielded, let reason = shieldedHoldReason() {
+                errorMessage = ShieldedSpendRefusal.held(reason).localizedDescription
+                failureSentNothing = true
+            }
+            return nil
+        }
         failureSentNothing = false
         spendCalled = false
         secondLegCalled = false
@@ -807,16 +896,17 @@ final class IdentityTopUpViewModel: ObservableObject {
         // destination when it returns; the unshield's own fee comes from
         // the shielded side on top of `credits`.
         stepLabel = String(localized: "Step 1 of 2 — moving Dash out of your Shielded balance…", comment: "Identity top-up sheet — shielded route progress")
-        spendCalled = true
-        try await manager.shieldedUnshield(
-            walletId: wallet.walletId,
-            resolver: MnemonicResolver(),
-            account: 0,
-            toPlatformAddress: destination,
-            amount: credits)
-        // Same post-spend refreshes the transfer coordinator schedules —
-        // BLAST stays the source of truth for the persisted balances.
-        PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager)
+        // The sync owner refuses a held source before the call (nothing sent) and hears the outcome on every path,
+        // an error included (AC-10, AC-17).
+        try await runShieldedSpend(walletId: wallet.walletId) {
+            spendCalled = true
+            return try await manager.shieldedUnshield(
+                walletId: wallet.walletId,
+                resolver: MnemonicResolver(),
+                account: 0,
+                toPlatformAddress: destination,
+                amount: credits)
+        }
 
         // Step 2: claim the landed credits minus the policy's fee headroom
         // into the identity. The transition's fee is deducted from the
@@ -921,7 +1011,10 @@ struct IdentityTopUpSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    if source == .shielded {
+                    if source == .shielded, let heldNote = viewModel.shieldedHeldNote {
+                        // Why Top Up is disabled for a held Shielded balance (AC-17).
+                        ShieldedHeldSourceNote(note: heldNote)
+                    } else if source == .shielded {
                         Text(String(
                             localized: "Recommended: a two-step transfer through your own Platform address keeps your identity unlinked from your transparent coins.",
                             comment: "Identity top-up sheet — shielded source note"))
@@ -1188,5 +1281,36 @@ final class DWUsernameRecoveryUITestFixture: NSObject {
             }
         }
     }
+}
+#endif
+
+/// Why a held Shielded balance cannot fund the top-up: the SCR-04 note, or nothing when Shielded is free.
+struct ShieldedHeldSourceNote: View {
+    let note: String?
+
+    var body: some View {
+        if let note {
+            DashUIKit.SystemMessageView(
+                title: note,
+                icon: DashIcon.SystemMessage.timerSmall.source,
+                backgroundColor: Color.dash.blueAlpha5)
+        }
+    }
+}
+
+#if DEBUG
+#Preview("Held · pending") {
+    ShieldedHeldSourceNote(note: ShieldedHoldReason.pending.heldBannerText)
+        .padding(20)
+}
+
+#Preview("Held · updating") {
+    ShieldedHeldSourceNote(note: ShieldedHoldReason.awaitingScan.heldBannerText)
+        .padding(20)
+}
+
+#Preview("Not held") {
+    ShieldedHeldSourceNote(note: nil)
+        .padding(20)
 }
 #endif
