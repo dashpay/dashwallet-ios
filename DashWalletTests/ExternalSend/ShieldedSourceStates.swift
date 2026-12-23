@@ -1,6 +1,7 @@
 import Combine
 @testable import dashpay
 import Foundation
+import XCTest
 
 /// Shielded's and Identity Shielded's state as the live coordinator holds it, for Send's tests: the balance read
 /// (`sourceBalance`) and the readable events (`readability`) both come from these states through the live functions,
@@ -21,9 +22,15 @@ final class ShieldedSourceStates {
     /// Identity Shielded's credits once its store is read again (the hold end's read).
     private var identityCredits: UInt64?
 
-    private let events = PassthroughSubject<SourceReadability, Never>()
-    private var pending: [SourceReadability] = []
-    private var connection: AnyCancellable?
+    /// One subscription to `readability` (one Send): its own live pipeline and the events it has not heard yet.
+    private final class Listener {
+        let events = PassthroughSubject<SourceReadability, Never>()
+        var pending: [SourceReadability] = []
+        var opened = false
+        var connection: AnyCancellable?
+    }
+
+    private var listeners: [Listener] = []
 
     /// Balances in duffs; nil is not read (Shielded unavailable, Identity Shielded unknown).
     init(shieldedDuffs: UInt64? = nil, identityShieldedDuffs: UInt64? = nil) {
@@ -32,36 +39,41 @@ final class ShieldedSourceStates {
         identityShielded = CurrentValueSubject(identityCredits.map { .available($0) } ?? .unknown)
     }
 
-    /// The events Send subscribes to. As the live publisher, the subscription starts with the current state's
-    /// events. Live they land one hop after Send opens, before its load reads anything, which drops them; here they
-    /// come at once, with the same effect. Every later event waits for `deliverEvents()`.
+    /// The events a Send subscribes to. As the live publisher, each subscription starts with the events of the state
+    /// it opens on. Live they land one hop after Send opens, before its load reads anything, which drops them; here
+    /// they come at once, with the same effect. Every later event waits for `deliverEvents()`.
     var readability: AnyPublisher<SourceReadability, Never> {
         Deferred { [unowned self] () -> AnyPublisher<SourceReadability, Never> in
             MainActor.assumeIsolated {
-                self.connect()
-                let opening = self.pending
-                self.pending = []
-                return opening.publisher.append(self.events).eraseToAnyPublisher()
+                let listener = Listener()
+                var opening: [SourceReadability] = []
+                listener.connection = SendAmountViewModel.sourceReadability(
+                    shielded: self.shielded.eraseToAnyPublisher(), holds: self.holds.eraseToAnyPublisher(),
+                    identityShielded: self.identityShielded.eraseToAnyPublisher()
+                ).sink { [unowned listener] event in
+                    if listener.opened {
+                        listener.pending.append(event)
+                    } else {
+                        opening.append(event)
+                    }
+                }
+                listener.opened = true
+                self.listeners.append(listener)
+                return opening.publisher.append(listener.events).eraseToAnyPublisher()
             }
         }.eraseToAnyPublisher()
     }
 
-    private func connect() {
-        guard connection == nil else { return }
-        connection = SendAmountViewModel.sourceReadability(
-            shielded: shielded.eraseToAnyPublisher(), holds: holds.eraseToAnyPublisher(),
-            identityShielded: identityShielded.eraseToAnyPublisher()
-        ).sink { [weak self] in self?.pending.append($0) }
-    }
-
-    /// Delivers the events the state changes so far implied, in order: the main-queue hop.
+    /// Delivers to every Send the events the state changes since it subscribed implied, in order: the main-queue hop.
     func deliverEvents() {
-        let due = pending
-        pending = []
-        due.forEach { events.send($0) }
+        for listener in listeners {
+            let due = listener.pending
+            listener.pending = []
+            due.forEach { listener.events.send($0) }
+        }
     }
 
-    var hasPendingEvents: Bool { !pending.isEmpty }
+    var hasPendingEvents: Bool { listeners.contains { !$0.pending.isEmpty } }
 
     /// The live read of `source` (`LiveExternalSendBalances`); nil for a source these states do not hold.
     func read(_ source: SendSource) -> SourceBalanceRead? {
@@ -114,5 +126,39 @@ final class ShieldedSourceStates {
 
     private static func shieldedState(_ duffs: UInt64?) -> ShieldedBalanceState {
         duffs.map { .refreshed($0 * 1000) } ?? .unavailable
+    }
+}
+
+/// The test type's own rules: each Send hears the state it opens on at once, and every later change only at
+/// `deliverEvents()`, in order.
+@MainActor
+final class ShieldedSourceStatesTests: XCTestCase {
+    func testEachSubscriberHearsItsOpeningStateAtOnceAndLaterChangesOnlyWhenDelivered() {
+        let states = ShieldedSourceStates(shieldedDuffs: 1_000)
+        var first: [SourceReadability] = []
+        var second: [SourceReadability] = []
+        let firstSubscription = states.readability.sink { first.append($0) }
+        let readable = SourceReadability(source: .shielded, isReadable: true)
+        let unreadable = SourceReadability(source: .shielded, isReadable: false)
+        let identityUnknown = SourceReadability(source: .identityShielded, isReadable: false)
+        XCTAssertEqual(first, [readable, identityUnknown])
+
+        states.startHold(.shielded)
+        XCTAssertEqual(first.count, 2, "a change waits for deliverEvents()")
+        XCTAssertEqual(states.read(.shielded), .held)
+        let secondSubscription = states.readability.sink { second.append($0) }
+        XCTAssertEqual(second, [unreadable, identityUnknown], "a new Send hears the state it opens on")
+
+        states.deliverEvents()
+        XCTAssertEqual(first, [readable, identityUnknown, unreadable])
+        XCTAssertEqual(second.count, 2, "nothing changed since it subscribed")
+
+        states.endHold(.shielded)
+        states.deliverEvents()
+        XCTAssertEqual(first.last, readable)
+        XCTAssertEqual(second.last, readable)
+        XCTAssertFalse(states.hasPendingEvents)
+        firstSubscription.cancel()
+        secondSubscription.cancel()
     }
 }
