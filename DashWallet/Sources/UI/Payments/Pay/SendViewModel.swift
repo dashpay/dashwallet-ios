@@ -1572,8 +1572,30 @@ final class SendViewModel: ObservableObject {
     /// Pastes the clipboard's amount. The clipboard is not read while the entry is locked;
     /// `pasteAmount` checks again, because iOS can hold the read on its own permission question.
     func pasteAmountFromClipboard() {
+        // After the read, which iOS can hold on its permission question.
+        defer { pasteFinishedAt = uptime() }
         guard !isAmountEntryLocked, let text = readPasteboard() else { return }
         pasteAmount(text)
+    }
+
+    /// The clock that times `tapIgnoredAfterPaste`; a test replaces it.
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+    /// When the last paste finished, accepted or refused.
+    private var pasteFinishedAt: TimeInterval?
+
+    /// How long after a paste, accepted or refused, a tap on the amount row or its chevron does
+    /// nothing. A hold pastes after 0.4 s, and SwiftUI still reports a touch of up to about
+    /// 0.75 s on the row as a tap when it is released.
+    private static let tapIgnoredAfterPaste: TimeInterval = 0.5
+
+    /// A tap on the amount row or its chevron: switches between DASH and fiat, unless a paste has
+    /// just finished. That tap can be the release of the hold that pasted, and the switch would
+    /// convert the pasted amount. The chevron is a button and reports a release after a hold of
+    /// any length, so a hold on it that outlasts `tapIgnoredAfterPaste` still switches.
+    func toggleUnitFromAmountRow() {
+        if let pasteFinishedAt, uptime() - pasteFinishedAt < Self.tapIgnoredAfterPaste { return }
+        unit = unit == .dash ? .fiat : .dash
     }
 
     // MARK: - Balance cards

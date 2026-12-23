@@ -797,7 +797,7 @@ struct ExternalSendAmountScreen: View {
     }
 
     private func toggleAmountUnit() {
-        viewModel.unit = isDashInputSelected ? .fiat : .dash
+        viewModel.toggleUnitFromAmountRow()
     }
 
     private func selectAmountCurrency(_ currencyCode: String) {

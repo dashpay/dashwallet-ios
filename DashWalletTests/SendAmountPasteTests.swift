@@ -112,6 +112,48 @@ final class SendAmountPasteTests: XCTestCase {
     }
     #endif
 
+    /// The release of a short hold reaches the row as a tap too.
+    func testTheReleaseOfAPasteHoldKeepsTheUnit() throws {
+        for text in ["0.12345678", "abc"] {
+            let model = addressModel()
+            model.amountText = "0.5"
+            var now: TimeInterval = 100
+            // iOS can hold the read on its own permission question.
+            model.readPasteboard = {
+                now += 5
+                return text
+            }
+            model.uptime = { now }
+            let row = ExternalSendAmountScreen(
+                viewModel: model,
+                onBack: {},
+                onContinueCore: { _, _ in },
+                onContinueContact: {},
+                onSendCompleted: {}).enterAmountView
+            let swap = try XCTUnwrap(row.onSwap)
+            let chevron = try XCTUnwrap(row.onCurrencyTap)
+
+            swap()
+            XCTAssertEqual(model.unit, .fiat, "precondition: a tap switches the unit")
+            swap()
+            XCTAssertEqual(model.unit, .dash)
+
+            try XCTUnwrap(row.onPaste)()
+            let pasted = model.amountText
+            if text == "0.12345678" { XCTAssertEqual(pasted, text) }
+            now += 0.35
+            swap()
+            XCTAssertEqual(model.unit, .dash, "the row, \(text)")
+            chevron()
+            XCTAssertEqual(model.unit, .dash, "the chevron, \(text)")
+            XCTAssertEqual(model.amountText, pasted, text)
+
+            now += 0.2
+            swap()
+            XCTAssertEqual(model.unit, .fiat, "a later tap switches the unit again, \(text)")
+        }
+    }
+
     /// A model as the screens make it reads the system pasteboard.
     func testTheClipboardIsTheSystemPasteboard() {
         UIPasteboard.general.string = "0.25"
