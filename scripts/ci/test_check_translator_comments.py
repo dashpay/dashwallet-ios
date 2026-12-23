@@ -72,6 +72,34 @@ class TranslatorCommentsCheckTest(unittest.TestCase):
         self.assertIn('missing key="New"', res.stdout)
         self.assertNotIn('"Old"', res.stdout)
 
+    def test_a_repeated_placeholder_is_named_as_often(self):  # each %@ is an argument of its own
+        self.catalog({"%@ sent %@": {"comment": "History row: %@ = the sender, and the amount follows"},
+                      "%1$@ to %1$@": {"comment": "History row: %1$@ = the wallet name, shown twice"}})
+        res = self.run_check("--check")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('placeholder key="%@ sent %@" %@ not in:', res.stdout)
+        self.assertNotIn("%1$@ to", res.stdout)
+
+    def test_a_new_comment_line_of_a_baselined_key_is_checked(self):
+        self.catalog({"Old": {"comment": "Voting"}})
+        self.run_check("--write-baseline")
+        self.catalog({"Old": {"comment": "Usernames\nVoting"}})
+        res = self.run_check("--check")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('too-short key="Old" Usernames', res.stdout)
+        self.assertNotIn("Old\" Voting", res.stdout)
+
+    def test_a_pull_request_is_checked_against_its_base_baseline(self):  # its own recorded findings do not count
+        self.catalog({"New": {}})
+        self.run_check("--write-baseline")
+        base = os.path.join(self.root, "base.json")
+        with open(base, "w") as f:
+            f.write("[]\n")
+        self.assertEqual(self.run_check("--check").returncode, 0)
+        res = self.run_check("--check", "--baseline", base)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn('missing key="New"', res.stdout)
+
     def test_a_fixed_baseline_entry_is_reported_not_failed(self):
         self.catalog({"Old": {"comment": "Voting"}})
         self.run_check("--write-baseline")

@@ -52,8 +52,21 @@ jobs:
       - run: python3 scripts/ci/check_no_old_swift_lookup.py
       # Every text in use reaches Translators with a comment that explains it
       # (scripts/localization/TRANSLATION_SYNC.md §11); older texts are in the baseline.
+      # A pull request is checked against its base branch's baseline, not its own.
       - run: python3 scripts/ci/test_check_translator_comments.py
-      - run: python3 scripts/ci/check_translator_comments.py --check
+      - name: Check translator comments
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          args=(--check)
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_REF"
+            if git cat-file -e FETCH_HEAD:scripts/ci/translator_comments_baseline.json 2>/dev/null; then
+              git show FETCH_HEAD:scripts/ci/translator_comments_baseline.json > "$RUNNER_TEMP/base-baseline.json"
+              args+=(--baseline "$RUNNER_TEMP/base-baseline.json")
+            fi
+          fi
+          python3 scripts/ci/check_translator_comments.py "${args[@]}"
       - run: python3 scripts/test_convert_strings_to_utf8.py
       # Every identity top-up is announced as the wallet's own (ADR-0034), so
       # Receive raises no Receipt for it.

@@ -8,15 +8,19 @@ DashWallet/Localizable.xcstrings, and the push sends it to the translation servi
 scripts/localization/TRANSLATION_SYNC.md §11.
 
 Every text in use (not stale, not marked do-not-translate) is checked. Xcode joins the comments of a key used in
-several places with a line break; each line is checked as its own comment.
+several places with a line break; each line is checked as its own comment. A place that gives no comment adds no
+line, so a new place of a key that already has a comment is not seen here: the review of its pull request is.
 
   missing      the key has no comment
   too-short    a comment line has fewer than MIN_WORDS words: an area name ("Voting") says nothing about the text
-  placeholder  a comment line does not name a placeholder of the key (`%@`, `%lld`, `%1$@` …) as the key writes it
+  placeholder  a comment line does not name a placeholder of the key (`%@`, `%lld`, `%1$@` …) as the key writes it,
+               a placeholder the key repeats without a position (`%@ … %@`) as many times as the key has it
 
-`--check` (CI) fails only on a finding scripts/ci/translator_comments_baseline.json does not hold: the texts written
-before this check are accepted until their comments are rewritten. A baseline entry that no longer fails is
-reported, not failed; `--write-baseline` records today's findings.
+`--check` (CI) fails on a finding the baseline does not hold, a finding being its key, rule and comment line: the
+texts written before this check are accepted until their comments are rewritten, and a new comment line of such a
+key is checked. A pull request is checked against the baseline of its base branch (`--baseline`), so it cannot
+accept its own findings by recording them. A baseline entry that no longer fails is reported, not failed;
+`--write-baseline` records today's findings in scripts/ci/translator_comments_baseline.json.
 """
 import argparse
 import json
@@ -32,16 +36,17 @@ PLACEHOLDER = re.compile(r"%(?:\d+\$)?[-+ #0']*\d*(?:\.\d+)?(?:hh|h|ll|l|q|z|t|j
 
 
 def placeholders(key):
-    """The placeholders of `key` in order of first appearance, each once."""
-    found = []
-    for m in PLACEHOLDER.finditer(re.sub(r"%%", "", key)):
-        if m.group() not in found:
-            found.append(m.group())
+    """{placeholder: how many times a comment must name it}, in order of first appearance: a positional one (`%1$@`)
+    is one argument however often it appears, each unpositioned one (`%@`) is an argument of its own."""
+    found = {}
+    for m in PLACEHOLDER.finditer(key.replace("%%", "")):
+        token = m.group()
+        found[token] = 1 if "$" in token else found.get(token, 0) + 1
     return found
 
 
 def findings(catalog):
-    """[(key, rule, detail)] for every text in use, sorted by key."""
+    """[(key, rule, comment line, detail)] for every text in use, sorted by key."""
     out = []
     for key in sorted(catalog.get("strings", {})):
         entry = catalog["strings"][key]
@@ -49,29 +54,35 @@ def findings(catalog):
             continue
         lines = [line.strip() for line in (entry.get("comment") or "").split("\n") if line.strip()]
         if not lines:
-            out.append((key, "missing", ""))
+            out.append((key, "missing", "", ""))
             continue
         for line in lines:
             if len(line.split()) < MIN_WORDS:
-                out.append((key, "too-short", line))
-            missed = [p for p in placeholders(key) if p not in line]
+                out.append((key, "too-short", line, line))
+            missed = [p for p, n in placeholders(key).items() if line.count(p) < n]
             if missed:
-                out.append((key, "placeholder", "%s not in: %s" % (" ".join(missed), line)))
+                out.append((key, "placeholder", line, "%s not in: %s" % (" ".join(missed), line)))
     return out
+
+
+def identity(finding):
+    """(key, rule, comment line) of a finding; the line is "" for a missing comment."""
+    key, rule, line, _ = finding
+    return key, rule, line
 
 
 def load_baseline(path):
     try:
         with open(path, encoding="utf-8") as f:
-            return {(item["key"], item["rule"]) for item in json.load(f)}
+            return {(item["key"], item["rule"], item["comment"]) for item in json.load(f)}
     except FileNotFoundError:
         return set()
 
 
 def write_baseline(path, found):
-    entries = sorted({(key, rule) for key, rule, _ in found})
+    entries = sorted({identity(f) for f in found})
     with open(path, "w", encoding="utf-8") as f:
-        json.dump([{"key": k, "rule": r} for k, r in entries], f, ensure_ascii=False, indent=1)
+        json.dump([{"key": k, "rule": r, "comment": c} for k, r, c in entries], f, ensure_ascii=False, indent=1)
         f.write("\n")
     return len(entries)
 
@@ -82,6 +93,7 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="fail only on findings the baseline does not hold")
     mode.add_argument("--write-baseline", action="store_true", help="record today's findings as the baseline")
+    parser.add_argument("--baseline", help="the baseline --check accepts (a pull request's: its base branch's)")
     args = parser.parse_args(argv)
 
     with open(os.path.join(args.root, CATALOG), encoding="utf-8") as f:
@@ -93,15 +105,15 @@ def main(argv=None):
         return 0
 
     if not args.check:
-        for key, rule, detail in found:
+        for key, rule, _, detail in found:
             print("%s key=%s%s" % (rule, json.dumps(key, ensure_ascii=False), " " + detail if detail else ""))
         print("%d findings" % len(found))
         return 1 if found else 0
 
-    accepted = load_baseline(baseline_path)
-    new = [f for f in found if (f[0], f[1]) not in accepted]
-    gone = sorted(accepted - {(k, r) for k, r, _ in found})
-    for key, rule, detail in new:
+    accepted = load_baseline(args.baseline or baseline_path)
+    new = [f for f in found if identity(f) not in accepted]
+    gone = accepted - {identity(f) for f in found}
+    for key, rule, _, detail in new:
         print("%s key=%s%s" % (rule, json.dumps(key, ensure_ascii=False), " " + detail if detail else ""))
     if gone:
         print("%d baseline entries no longer fail; run `python3 scripts/ci/check_translator_comments.py "
