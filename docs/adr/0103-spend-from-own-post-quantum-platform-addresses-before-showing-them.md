@@ -38,11 +38,10 @@ The owner accepted that exception on 2026-12-18.
 - The Platform balance counts both address types. A post-quantum address no proof has spoken for adds nothing.
 - A transfer and a withdrawal to Core use the SDK calls that select among both types, from the account holding the most
   credits over both (`OwnPlatformFunds`).
-- A transfer that may spend post-quantum addresses has a fee not known beforehand: the wallet holds credits there, or
-  the network is proved at protocol 16 or later (or at no version), where a payment can land there before the signing.
-  The confirmation then names no fee figure, Max is not offered for a transfer, and the SDK refuses, before it signs, an
-  amount its own reserve leaves no room for. A confirmation that did name the classical figure is refused at execution
-  once this holds.
+- The fee and the largest amount of a transfer and of a withdrawal come from the SDK's preflight, which counts both
+  address types. The confirmation shows that fee as a limit, and the spend passes it to the SDK, which selects its
+  inputs again and refuses, before it signs, a spend that would keep more. The refusal names the new fee; the next
+  confirmation shows it.
 - A move to Shielded, an identity top-up and a registration keep spending classical addresses. Where one of them falls
   short, the message names the amount that sits on post-quantum addresses and what can be done with it.
 - Which type an own address shown or funded has follows the rule of
@@ -63,7 +62,7 @@ The owner accepted that exception on 2026-12-18.
 
 **Negative**
 - Such credits cannot be moved to Shielded or pay for an identity until the SDK supports it.
-- Without Max, a transfer of the whole balance takes a try: the SDK's refusal is the only source of the limit.
+- Every amount typed for a transfer costs one proof query before Continue opens.
 - Deriving the addresses reads the mnemonic from the keychain outside a user action.
 
 **Neutral**

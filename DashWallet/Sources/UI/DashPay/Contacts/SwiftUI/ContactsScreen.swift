@@ -36,6 +36,22 @@ final class ContactsViewModel: ObservableObject {
     @Published var needsDashPayEnable = false
     @Published var isEnablingDashPay = false
 
+    /// True once the network said it no longer takes the contact requests
+    /// this app sends (`ClassicContactRequestGate`). The tab then shows the
+    /// contacts it has with a notice, and never the "Enable DashPay" intro:
+    /// the keys it adds would serve no request the network takes.
+    @Published var requestsUnavailable = false
+
+    /// Whether the tab is the "Enable DashPay" intro instead of the contacts.
+    var showsDashPayIntro: Bool {
+        needsDashPayEnable && !requestsUnavailable
+    }
+
+    /// The notice for `requestsUnavailable`.
+    var requestsUnavailableNotice: String {
+        ClassicContactRequestGate.closedNotice
+    }
+
     /// How many of the pair are missing (1 or 2 while
     /// `needsDashPayEnable`); sizes the fee estimate.
     private var missingDashPayKeyCount = 0
@@ -101,6 +117,9 @@ final class ContactsViewModel: ObservableObject {
         service.$contacts.assign(to: &$contacts)
         service.$incomingRequests.assign(to: &$incomingRequests)
         service.$outgoingRequests.assign(to: &$outgoingRequests)
+        service.requestGate.$availability
+            .map { $0 == .closed }
+            .assign(to: &$requestsUnavailable)
     }
 
     var isEmpty: Bool {
@@ -112,6 +131,7 @@ final class ContactsViewModel: ObservableObject {
         missingDashPayKeyCount = service.missingDashPayKeyCount()
         needsDashPayEnable = missingDashPayKeyCount > 0
         reconcileDashPayEnableWithPlatform()
+        Task { await service.requestGate.refresh() }
         let info = DWCurrentUserIdentityInfo.shared
         ownDisplayName = info.displayName
         ownUsername = info.username?.withoutDashSuffix
@@ -331,7 +351,7 @@ struct ContactsScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.needsDashPayEnable {
+        if viewModel.showsDashPayIntro {
             // Until the identity has its contact-key pair the tab is the
             // DashPay pitch: what it is, why enable it, and the one CTA.
             // The contacts UI (and its add affordances) appear only once
@@ -358,6 +378,9 @@ struct ContactsScreen: View {
         } else {
             VStack(spacing: 0) {
                 dashPayBanner
+                if viewModel.requestsUnavailable {
+                    requestsUnavailableNotice
+                }
                 if viewModel.isEmpty {
                     emptyState
                 } else {
@@ -599,6 +622,21 @@ struct ContactsScreen: View {
             .contentShape(Rectangle())
     }
 
+    /// Shown under the banner while the network takes no contact request
+    /// this app can send; the contacts below it stay usable.
+    private var requestsUnavailableNotice: some View {
+        Text(viewModel.requestsUnavailableNotice)
+            .font(.system(size: 13))
+            .foregroundColor(.dash.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.dash.secondaryBackground))
+            .padding(.horizontal, 15)
+            .padding(.top, 12)
+    }
+
     /// Android contacts_empty_state_layout: centered add-contact icon,
     /// "Add a New Contact" headline, "Find a User" body, blue CTA.
     private var emptyState: some View {
@@ -813,7 +851,7 @@ private struct DashPayFAQSheet: View {
             Item(
                 question: String(localized: "When will contact requests become private?", comment: "DashPay FAQ"),
                 answer: String(
-                    localized: "Private contact requests are in development and expected around September–October 2026. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted. Once private contact requests ship, you will have the choice of having your friendship be public or private.",
+                    localized: "Private contact requests are in development, with no date yet. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted.",
                     comment: "DashPay FAQ")),
             Item(
                 question: String(localized: "How does this compare to Bitcoin in terms of privacy?", comment: "DashPay FAQ"),

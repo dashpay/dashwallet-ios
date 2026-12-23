@@ -40,8 +40,8 @@ extension AppConnect {
         5 * PlatformCreditsFormatter.creditsPerDash,
     ]
 
-    /// The expiry presets, in days.
-    static let expiryPresetDays: [Int] = [30, 90, 365]
+    /// The expiry presets, in days. The longest is `v2LifetimeCap`.
+    static let expiryPresetDays: [Int] = [3, 7, 14]
 
     /// What a DashPay profile key gets out of the limit: enough for at least
     /// five profile updates (one costs about 0.0002 DASH, a first profile
@@ -54,8 +54,8 @@ extension AppConnect {
     /// The terms the sheet opens with: the total the app asks for, capped at
     /// `v2BudgetCapCredits`, or `defaultFundingLimit` when it asks for none
     /// (`profileKeyShare` when it asks only for DashPay profile keys); and the
-    /// earliest expiry the plan gives a key (the app's request capped at a
-    /// year, or the default lifetime), so no key lives longer than the app
+    /// earliest expiry the plan gives a key (the app's request capped at
+    /// `v2LifetimeCap`, or the default lifetime), so no key lives longer than the app
     /// asked unless the user chooses so. The limit is raised to
     /// `smallestFundingLimit` when that is more, so every key has a budget.
     static func defaultTerms(for plan: GrantPlan, now: Date) -> ConnectionTerms {

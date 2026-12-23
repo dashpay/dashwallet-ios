@@ -89,6 +89,11 @@ class TxDetailModel: NSObject {
         if let route = transaction.internalTransferRoute, route != .coreToCore {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
+        // No direction is known before the selected wallet's accounting
+        // arrives; the direction title of that case names a masternode.
+        if transaction.isAwaitingAccounting {
+            return String(localized: "Amount unavailable", comment: "")
+        }
         // A DashPay contact payment keeps the plain "Amount Sent" heading: the
         // counterparty is carried by the header avatar and named in full by
         // the Sent to / Received from row, so repeating it here would say the
@@ -147,7 +152,7 @@ class TxDetailModel: NSObject {
     }
 
     var dashAmountString: String {
-        swapOrderPlaceholder == nil ? transaction.formattedDashAmountWithDirectionalSymbol : Self.missingValue
+        swapOrderPlaceholder == nil && !transaction.isAwaitingAccounting ? transaction.formattedDashAmountWithDirectionalSymbol : Self.missingValue
     }
 
     var fiatAmountString: String {
@@ -198,6 +203,20 @@ class TxDetailModel: NSObject {
 
         transactionId = transaction.txHashHexString
         txTaxCategory = Taxes.shared.taxCategory(for: transaction)
+    }
+
+    /// A shared txid alone cannot identify the wallet whose details are open.
+    @discardableResult
+    func applyAccounting(_ refreshed: Transaction) -> Bool {
+        guard swapOrderPlaceholder == nil, transaction.sdkNetAmount == nil,
+              let walletId = transaction.snapshotWalletId, refreshed.snapshotWalletId == walletId,
+              refreshed.txHashData == transaction.txHashData, refreshed.sdkNetAmount != nil else { return false }
+        transaction = refreshed
+        didComputeRawFee = false
+        rawFeeCache = nil
+        contactParty = ContactParty(payment: refreshed.dashPayPayment ?? recentContactPayment)
+        txTaxCategory = Taxes.shared.taxCategory(for: refreshed)
+        return true
     }
 
     /// The standard screen for a Buy swap order that has no Dash transaction yet.
@@ -460,7 +479,7 @@ class TxDetailModel: NSObject {
 
 extension TxDetailModel {
     func dashAmountString(with font: UIFont) -> NSAttributedString {
-        if swapOrderPlaceholder != nil {
+        if swapOrderPlaceholder != nil || transaction.isAwaitingAccounting {
             return NSAttributedString(string: Self.missingValue, attributes: [.font: font])
         }
         return NSAttributedString.dashAttributedString(for: transaction.formattedDashAmountWithDirectionalSymbol,
@@ -1008,7 +1027,7 @@ extension TxDetailModel {
 
     func fee(with font: UIFont, tintColor: UIColor) -> DWTitleDetailItem {
         let title = String(localized: "Network fee", comment: "")
-        if swapOrderPlaceholder != nil {
+        if swapOrderPlaceholder != nil || transaction.isAwaitingAccounting {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
         }
         let feeValue = localFeeDuffs ?? explorerFeeDuffs
@@ -1022,10 +1041,16 @@ extension TxDetailModel {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         }
 
+        // No fee from any source on a row this wallet did not simply receive
+        // (it funded only part of the inputs, say): unknown, not zero.
+        guard let feeValue else {
+            return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
+        }
+
         // Always DASH, never duffs: the Dash formatter carries all 8 fraction
         // digits, so a 226-duff fee reads as 0.00000226 rather than rounding
         // to zero — and every amount on this screen is then in one unit.
-        let detail = NSAttributedString.dashAttributedString(for: feeValue ?? 0, tintColor: tintColor, font: font)
+        let detail = NSAttributedString.dashAttributedString(for: feeValue, tintColor: tintColor, font: font)
 
         return DWTitleDetailCellModel(style: .default, title: title, attributedDetail: detail)
     }

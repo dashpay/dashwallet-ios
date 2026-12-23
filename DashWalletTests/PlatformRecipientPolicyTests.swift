@@ -254,7 +254,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         for (address, version, refusal) in table {
             var pins = 0
             let coordinator = coordinator(version: version) { pins += 1 }
-            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, feeShownAsUnknown: false)
+            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, maxFeeCredits: 1_000)
             XCTAssertEqual(pins, 0)
             XCTAssertEqual(coordinator.phase, .failed(refusal.localizedDescription))
         }
@@ -266,7 +266,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
             var version = before
             let coordinator = ShieldedTransferCoordinator(
                 authorize: { version = 16 }, verifiedProtocolVersion: { version })
-            await coordinator.performPlatformSend(destination: classical, amountCredits: 1_000, feeShownAsUnknown: false)
+            await coordinator.performPlatformSend(destination: classical, amountCredits: 1_000, maxFeeCredits: 1_000)
             XCTAssertEqual(coordinator.phase, .failed(Refusal.retired.localizedDescription))
         }
     }
@@ -276,16 +276,31 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         for (address, version) in table {
             var pins = 0
             let coordinator = coordinator(version: version) { pins += 1 }
-            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, feeShownAsUnknown: false)
+            await coordinator.performPlatformSend(destination: address, amountCredits: 1_000, maxFeeCredits: 1_000)
             XCTAssertEqual(pins, 1, "\(address) \(String(describing: version))")
         }
+    }
+
+    /// A spend from Platform addresses with no confirmed fee to hold it to
+    /// is never signed.
+    func testASpendFromPlatformWithoutAConfirmedFeeIsRefusedBeforeThePin() async {
+        let failed = ShieldedTransferCoordinator.Phase.failed(
+            ShieldedTransferCoordinator.CoordinatorError.platformFeeUnavailable.localizedDescription)
+        var pins = 0
+        let send = coordinator(version: 15) { pins += 1 }
+        await send.performPlatformSend(destination: classical, amountCredits: 1_000, maxFeeCredits: nil)
+        XCTAssertEqual(send.phase, failed)
+        let withdrawal = coordinator(version: 15) { pins += 1 }
+        await withdrawal.performPlatformWithdraw(amountCredits: 1_000_000, maxFeeCredits: nil)
+        XCTAssertEqual(withdrawal.phase, failed)
+        XCTAssertEqual(pins, 0)
     }
 
     func testAnotherNetworksAddressIsRefusedBeforeThePin() async {
         var pins = 0
         let coordinator = coordinator(version: 16) { pins += 1 }
         await coordinator.performPlatformSend(
-            destination: Sample.p2pqkh(isMainnet: !WalletEnvironment.isMainnet), amountCredits: 1_000, feeShownAsUnknown: false)
+            destination: Sample.p2pqkh(isMainnet: !WalletEnvironment.isMainnet), amountCredits: 1_000, maxFeeCredits: 1_000)
         XCTAssertEqual(pins, 0)
         XCTAssertEqual(
             coordinator.phase,

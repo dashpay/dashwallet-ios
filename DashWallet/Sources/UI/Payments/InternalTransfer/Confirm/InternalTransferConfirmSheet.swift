@@ -49,6 +49,7 @@ struct InternalTransferConfirmSheet: View {
         totalDuffs: Int64? = nil,
         coreToPlatformLockDuffs: UInt64? = nil,
         coreAssetLockFeeDuffs: UInt64? = nil,
+        platformFeeLimitCredits: UInt64? = nil,
         isFullShieldedSweep: Bool = false,
         platformShieldAmountWasMax: Bool = false,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -70,6 +71,7 @@ struct InternalTransferConfirmSheet: View {
             totalDuffs: totalDuffs,
             coreToPlatformLockDuffs: coreToPlatformLockDuffs,
             coreAssetLockFeeDuffs: coreAssetLockFeeDuffs,
+            platformFeeLimitCredits: platformFeeLimitCredits,
             isFullShieldedSweep: isFullShieldedSweep,
             platformShieldAmountWasMax: platformShieldAmountWasMax,
             coreShieldedDrain: coreShieldedDrain))

@@ -73,34 +73,6 @@ final class OwnPlatformFundsTests: XCTestCase {
         XCTAssertEqual(OwnPlatformFunds.transferAccount(classical: classical, postQuantum: postQuantum), 0)
     }
 
-    // MARK: - The transfer reserve
-
-    func testTheReserveIsKnownBelowProtocol16WhileNothingSitsOnPostQuantumAddresses() {
-        for version: UInt32 in [14, 15] {
-            XCTAssertEqual(
-                OwnPlatformFunds.transferReserve(
-                    postQuantumCredits: 0, verifiedVersion: version, classicalReserveCredits: 100),
-                .known(100))
-        }
-    }
-
-    func testTheReserveIsUnknownWithAnyCreditsOnPostQuantumAddresses() {
-        XCTAssertEqual(
-            OwnPlatformFunds.transferReserve(postQuantumCredits: 1, verifiedVersion: 15, classicalReserveCredits: 100),
-            .unknown)
-    }
-
-    /// From protocol 16 a payment can land on a post-quantum address between
-    /// the confirmation and the signing, so no figure is promised.
-    func testTheReserveIsUnknownFromProtocol16AndAtAnUnprovedVersion() {
-        for version: UInt32? in [16, 17, nil] {
-            XCTAssertEqual(
-                OwnPlatformFunds.transferReserve(
-                    postQuantumCredits: 0, verifiedVersion: version, classicalReserveCredits: 100),
-                .unknown)
-        }
-    }
-
     // MARK: - The remainder address of a Core → Platform funding
 
     private func slot(_ byte: UInt8, account: UInt32 = 0, index: UInt32, used: Bool = false) -> OwnPlatformFunds.Slot {
@@ -179,23 +151,5 @@ final class OwnPlatformFundsTests: XCTestCase {
         XCTAssertEqual(
             OwnPlatformFunds.appendingNotUsableForIdentityNote(to: "short", postQuantumCredits: 200_000_000),
             "short " + note)
-    }
-
-    func testAConfirmationThatNamedTheClassicalFeeHoldsOnlyWhileNoPostQuantumInputCanBeSpent() {
-        XCTAssertTrue(OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: false, postQuantumCredits: 0, verifiedVersion: 15))
-        XCTAssertFalse(OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: false, postQuantumCredits: 1, verifiedVersion: 15))
-        XCTAssertFalse(OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: false, postQuantumCredits: 0, verifiedVersion: 16))
-        XCTAssertFalse(OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: false, postQuantumCredits: 0, verifiedVersion: nil))
-    }
-
-    func testAConfirmationThatNamedNoFeeHoldsWhateverTheBalancesAre() {
-        XCTAssertTrue(OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: true, postQuantumCredits: 0, verifiedVersion: 16))
-        XCTAssertTrue(OwnPlatformFunds.transferConfirmationHolds(
-            feeShownAsUnknown: true, postQuantumCredits: 9, verifiedVersion: nil))
     }
 }

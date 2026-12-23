@@ -628,8 +628,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// positive answer for exactly this amount keeps Continue closed.
     @Published private(set) var withdrawalAmountState: PlatformWithdrawalAmountCheckState = .idle
     private lazy var withdrawalAmountChecker = PlatformWithdrawalAmountChecker(
-        preflight: { amountCredits in
-            try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
+        preflight: { request in
+            try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: request.amountCredits)
         },
         onChange: { [weak self] state in
             guard let self, self.withdrawalAmountState != state else { return }
@@ -1137,6 +1137,21 @@ final class InternalTransferViewModel: ObservableObject {
     var platformWithdrawalFeeCredits: UInt64? {
         PlatformWithdrawalAmountPolicy.feeCredits(
             requestedCredits: creditsPreview, state: withdrawalAmountState)
+    }
+
+    /// The transition fee the SDK reported for the amount on screen, which
+    /// the withdrawal is held to. `nil` until it confirmed that amount.
+    var platformWithdrawalFeeLimitCredits: UInt64? {
+        PlatformWithdrawalAmountPolicy.feeLimitCredits(
+            requestedCredits: creditsPreview, state: withdrawalAmountState)
+    }
+
+    /// Asks the SDK again about the amount on screen. After a confirmation
+    /// closes: a withdrawal it refused over its fee limit leaves an answer
+    /// that no longer holds.
+    func recheckPlatformWithdrawalAmount() {
+        guard route == .platformToCore else { return }
+        withdrawalAmountChecker.retry()
     }
 
     /// Tells the amount checker what is on screen. Runs after every published

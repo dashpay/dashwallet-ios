@@ -82,54 +82,6 @@ enum OwnPlatformFunds {
             .min { ($0.isUsed ? 1 : 0, $0.addressIndex) < ($1.isUsed ? 1 : 0, $1.addressIndex) }
     }
 
-    /// What a transfer must leave on the source for its fee.
-    enum TransferReserve: Equatable {
-        /// The headroom the app keeps on top of the amount, in credits.
-        case known(UInt64)
-        /// The SDK decides it when it selects the inputs, and nothing reports
-        /// it beforehand: no largest amount can be offered.
-        case unknown
-    }
-
-    /// Whether a transfer may spend post-quantum addresses: the wallet holds
-    /// credits there, or the network can credit them at any moment (the
-    /// proved version is 16 or later, or not known).
-    static func transferMaySpendPostQuantum(postQuantumCredits: UInt64, verifiedVersion: UInt32?) -> Bool {
-        guard postQuantumCredits == 0, let verifiedVersion else { return true }
-        return verifiedVersion >= PlatformRecipientPolicy.postQuantumProtocolVersion
-    }
-
-    /// The reserve of a transfer from a wallet holding `postQuantumCredits` on
-    /// post-quantum addresses, on a network proved to be at `verifiedVersion`.
-    ///
-    /// A post-quantum input adds an archive fee that depends on how many such
-    /// inputs the SDK selects, and the SDK has no transfer preflight, so the
-    /// reserve is not known whenever the transfer may spend such an input.
-    /// TODO(pv16-transfer-preflight): ask the SDK once it reports the largest
-    /// transferable amount.
-    static func transferReserve(
-        postQuantumCredits: UInt64, verifiedVersion: UInt32?, classicalReserveCredits: UInt64
-    ) -> TransferReserve {
-        transferMaySpendPostQuantum(postQuantumCredits: postQuantumCredits, verifiedVersion: verifiedVersion)
-            ? .unknown : .known(classicalReserveCredits)
-    }
-
-    /// Whether the fee a transfer's confirmation showed still describes the
-    /// transfer about to be signed. A confirmation that named the classical
-    /// figure no longer does once the transfer may spend post-quantum
-    /// addresses.
-    static func transferConfirmationHolds(
-        feeShownAsUnknown: Bool, postQuantumCredits: UInt64, verifiedVersion: UInt32?
-    ) -> Bool {
-        feeShownAsUnknown
-            || !transferMaySpendPostQuantum(postQuantumCredits: postQuantumCredits, verifiedVersion: verifiedVersion)
-    }
-
-    /// Shown where Max cannot be offered for a transfer.
-    static let transferMaxUnavailableMessage = String(
-        localized: "The fee for this transfer isn't known in advance, so the largest amount can't be filled in. Enter an amount instead.",
-        comment: "Send from Platform: Max is unavailable while the transfer may spend post-quantum addresses")
-
     /// Says that `credits` of the Platform balance cannot be moved to
     /// Shielded yet; `nil` when there are none.
     static func notShieldableNote(postQuantumCredits credits: UInt64) -> String? {
@@ -171,24 +123,6 @@ enum OwnPlatformFunds {
             return appendingNotShieldableNote(to: headroom, postQuantumCredits: postQuantumCredits)
         }
         return notShieldableNote(postQuantumCredits: postQuantumCredits) ?? empty
-    }
-
-    /// The fee row of a transfer's confirmation when the reserve is unknown.
-    static let transferFeeUnknownText = String(
-        localized: "Set when sent",
-        comment: "Send from Platform confirmation: value of the Network fee row when the fee is not known before sending")
-
-    /// Under the confirmation's figures when the reserve is unknown.
-    static let transferFeeUnknownNote = String(
-        localized: "The network sets the fee when the transfer is sent and takes it from your Platform balance on top of the amount.",
-        comment: "Send from Platform confirmation: shown when the fee is not known before sending")
-
-    /// The Total row of a transfer's confirmation when the reserve is
-    /// unknown; `amount` is the formatted amount sent.
-    static func transferTotalWithUnknownFee(amount: String) -> String {
-        String(
-            localized: "\(amount) + fee",
-            comment: "Send from Platform confirmation: Total when the fee is not known before sending; the placeholder is a DASH amount")
     }
 
     private static func dashAmount(_ credits: UInt64) -> String? {
