@@ -23,9 +23,9 @@ import Foundation
 /// from where they sit (docs/adr/0103).
 ///
 /// Classical addresses are P2PKH (`dash1k…`); post-quantum ones are the
-/// wallet's own P2PQKH addresses (`dash1q…`). A transfer and a withdrawal to
-/// Core spend both. A move to Shielded, an identity top-up and a registration
-/// paid from the Platform balance spend classical addresses only.
+/// wallet's own P2PQKH addresses (`dash1q…`). A transfer, a withdrawal to
+/// Core, an identity top-up and a registration paid from the Platform balance
+/// spend both. A move to Shielded spends classical addresses only.
 enum OwnPlatformFunds {
     /// One address: its Platform payment account and its balance in credits.
     struct Row: Equatable {
@@ -105,21 +105,6 @@ enum OwnPlatformFunds {
     /// `message`, followed by `notShieldableNote` when there is one.
     static func appendingNotShieldableNote(to message: String, postQuantumCredits: UInt64) -> String {
         guard let note = notShieldableNote(postQuantumCredits: postQuantumCredits) else { return message }
-        return message + " " + note
-    }
-
-    /// Says that `credits` of the Platform balance cannot pay for an identity
-    /// top-up or a registration yet; `nil` when there are none.
-    static func notUsableForIdentityNote(postQuantumCredits credits: UInt64) -> String? {
-        guard let amount = dashAmount(credits) else { return nil }
-        return String(
-            localized: "\(amount) DASH of your Platform balance can't be used for this yet. You can send it or withdraw it to your Core balance.",
-            comment: "Identity top-up or username payment from Platform: the part of the balance on post-quantum addresses; the placeholder is a DASH amount")
-    }
-
-    /// `message`, followed by `notUsableForIdentityNote` when there is one.
-    static func appendingNotUsableForIdentityNote(to message: String, postQuantumCredits: UInt64) -> String {
-        guard let note = notUsableForIdentityNote(postQuantumCredits: postQuantumCredits) else { return message }
         return message + " " + note
     }
 

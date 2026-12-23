@@ -6,7 +6,7 @@
 
 ## Context
 
-After a charged Shielded registration failure ([ADR-0086](0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md)) the wallet must state exactly how much came back to the Platform Payment balance. The network does not tell the client: the penalty is a flat 10 000 000 credits plus the Shielded verification fee (100 000 000 plus 22 000 000 per action) plus the processing fee metered so far, and DAPI drops `gas_used` and the address balance changes from the result it forwards. The app itself names the address that receives the remainder — the lowest-indexed Platform Payment address, passed as `sendToAddressOnCreationFailure` — and Platform address sync reports that address's balance.
+After a charged Shielded registration failure ([ADR-0086](0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md)) the wallet must state exactly how much came back to the Platform Payment balance. The network does not tell the client: the penalty is a flat 10 000 000 credits plus the Shielded verification fee (100 000 000 plus 22 000 000 per action) plus the processing fee metered so far, and DAPI drops `gas_used` and the address balance changes from the result it forwards. The app itself names the address that receives the remainder — the lowest-indexed Platform Payment address, or from protocol 16 the next post-quantum receiving address ([ADR-0103](0103-spend-from-own-post-quantum-platform-addresses-before-showing-them.md)), passed as `sendToAddressOnCreationFailure` — and Platform address sync reports that address's balance.
 
 ## Decision drivers
 

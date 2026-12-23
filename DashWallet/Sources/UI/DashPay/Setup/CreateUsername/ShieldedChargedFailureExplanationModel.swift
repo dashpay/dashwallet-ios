@@ -96,16 +96,12 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
             walletIdHex: WalletEnvironment.activeWalletIdHex as String?,
             candidates: { try? Policy.currentCandidates() },
             nextReceive: {
-                // The derived row carries the bech32m address only; its type and hash come from the
-                // same decoder the funding code uses. Its balance is read from the persisted rows.
-                guard let address = PlatformAddressSyncCoordinator.shared.derivedAddresses.nextReceiveAddress,
-                      let parsed = PlatformAddressSyncCoordinator.parsePlatformRecipient(bech32m: address.address),
+                let coordinator = PlatformAddressSyncCoordinator.shared
+                guard let own = try? coordinator.ownFundingAddress(
+                    verifiedVersion: coordinator.verifiedProtocolVersion),
                       let candidates = try? Policy.currentCandidates()
                 else { return nil }
-                let balance = candidates.first {
-                    $0.addressType == parsed.ffiAddressType && $0.hash == parsed.hash
-                }?.balance ?? 0
-                return Policy.Candidate(addressType: parsed.ffiAddressType, hash: parsed.hash, balance: balance)
+                return Policy.Candidate.of(storageBytes: own.storageBytes, among: candidates)
             },
             fundingDuffs: {
                 ContestedUsernameFee.shared.amounts.newIdentityFundingDuffs(isContested: $0, fromShielded: false)
@@ -135,7 +131,7 @@ final class ShieldedChargedFailureExplanationModel: ObservableObject {
 
         if record.returnedDuffs == nil, let current, let snapshotCredits = record.snapshotCredits {
             let fallbackCredits = current.first {
-                Data([$0.addressType]) + $0.hash == record.fallbackAddress
+                $0.storageBytes == record.fallbackAddress
             }?.balance ?? 0
             if let returned = Policy.returnedDuffs(
                 snapshotCredits: snapshotCredits,

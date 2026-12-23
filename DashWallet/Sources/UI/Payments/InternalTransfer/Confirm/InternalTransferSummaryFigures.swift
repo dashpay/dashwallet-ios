@@ -52,8 +52,8 @@ enum InternalTransferSummaryFigures {
     /// Fee estimate for an identity top-up funded from `source`, as fiat.
     /// The number is the top-up policy's own display estimate
     /// (`IdentityTopUpViewModel.estimatedFeeCredits`): the observed
-    /// IdentityTopUp transition fee, plus the unshield minimum when the
-    /// funding starts in the shielded pool. `nil` when that estimate is
+    /// IdentityTopUp transition fee, or the pool's flat fee when the shielded
+    /// balance pays. `nil` when that estimate is
     /// unavailable — the row renders an em dash.
     static func identityTopUpFeeFiat(source: ChainNetwork) -> String? {
         IdentityTopUpViewModel.estimatedFeeCredits(
@@ -62,8 +62,7 @@ enum InternalTransferSummaryFigures {
     }
 
     /// The total row for an identity top-up: the amount itself, mirroring
-    /// the sibling routes' totals — like Shielded → Platform (whose unshield
-    /// this funding shares), the fee is reported in the fee row rather than
+    /// the sibling routes' totals — like Shielded → Platform, the fee is reported in the fee row rather than
     /// inflating the total.
     static func identityTopUpTotal(dashDuffs: Int64) -> String {
         dashDuffs.formattedDashAmount

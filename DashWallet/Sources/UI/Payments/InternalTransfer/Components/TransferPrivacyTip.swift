@@ -116,7 +116,7 @@ struct TransferPrivacyTip: View {
             switch source {
             case .shielded:
                 return String(
-                    localized: "Recommended: a two-step transfer through your own Platform address keeps your identity unlinked from your transparent coins.",
+                    localized: "Recommended: paying from your Shielded balance keeps your identity unlinked from your transparent coins.",
                     comment: "Identity top-up sheet — shielded source note")
             case .core, .platform:
                 return String(

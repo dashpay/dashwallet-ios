@@ -3,137 +3,111 @@ import XCTest
 
 @MainActor final class IdentityTopUpCompatibilityTests: XCTestCase {
     let host = SwiftDashSDKHost.shared
+    let coordinator = PlatformAddressSyncCoordinator.shared
 
     override func setUp() async throws {
         host.wallet = ManagedPlatformWallet()
         host.manager = NativeManager()
         host.modelContainer = ModelContainer()
         host.runningNetwork = .testnet
+        coordinator.fundingAccountIndex = nil
+        coordinator.platformSyncs = 0
+        coordinator.shieldedRefreshes = 0
         SwiftDashSDKTransactionSender.coins = nil
     }
 
-    func topUp() async throws -> UInt64 {
-        try await IdentityTopUpViewModel().topUpFromShielded(
-            identityId: Data([2]), amountDuffs: 100,
-            wallet: host.wallet!, modelContainer: host.modelContainer!)
+    /// Unknown outcomes the SDK reports, whichever balance pays.
+    let unknowns: [Error] = [
+        SDKError.stateTransitionResultUnconfirmed("result unavailable"),
+        PlatformWalletError.transactionBroadcastUnconfirmed("may be sent"),
+        PlatformWalletError.shieldedSpendUnconfirmed("may be spent"),
+        PlatformWalletError.unknown("lost", payment: PlatformPaymentClass(delivery: .maybeSent)),
+        PlatformWalletError.walletOperation("not classified"),
+        CancellationError(),
+    ]
+
+    func testShouldTopUpFromThePoolInOneCallForTheWholeAmount() async {
+        host.manager!.afterTopUp = { [host] in host.wallet!.identityBalance = 90 }
+        let model = IdentityTopUpViewModel()
+        let balance = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertEqual(balance, 90)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(host.manager!.poolTopUpCredits, [100_000])
+        XCTAssertEqual(host.wallet!.topUpCalls, 0)
+        XCTAssertEqual(coordinator.shieldedRefreshes, 1)
     }
 
-    func testAmbiguousSecondLegRetainsUnknownOutcome() async {
-        let unknowns: [Error] = [
-            SDKError.stateTransitionResultUnconfirmed("result unavailable"),
-            PlatformWalletError.transactionBroadcastUnconfirmed("may be sent"),
-            PlatformWalletError.shieldedSpendUnconfirmed("may be spent"),
-        ]
-        for unknown in unknowns {
-            host.wallet = ManagedPlatformWallet()
-            host.manager = NativeManager()
-            host.wallet!.failure = unknown
-            do {
-                _ = try await topUp()
-                XCTFail("Expected unknown broadcast outcome")
-            } catch SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
-                    PlatformWalletError.shieldedSpendUnconfirmed {
-            } catch {
-                XCTFail("Unknown outcome mislabeled as safe top-up from Platform: \(error)")
+    func testShouldReadTheBalanceFromPlatformWhenTheSDKLeftTheIdentityBalanceAlone() async {
+        host.wallet!.networkBalance = 70
+        let balance = await IdentityTopUpViewModel().topUp(
+            identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertEqual(balance, 70)
+    }
+
+    func testShouldExpectTheAmountWhenNoReadShowsTheTopUpYet() async {
+        let balance = await IdentityTopUpViewModel().topUp(
+            identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertEqual(balance, 40 + 100_000)
+    }
+
+    func testShouldTopUpFromTheAccountThatHoldsTheCreditsAndSyncAfterwards() async {
+        coordinator.fundingAccountIndex = 3
+        let balance = await IdentityTopUpViewModel().topUp(
+            identityId: Data([2]), amountDuffs: 100, source: .platform)
+        XCTAssertEqual(balance, 97)
+        XCTAssertEqual(host.wallet!.topUpAccounts, [3])
+        XCTAssertEqual(host.wallet!.topUpCredits, [100_000])
+        XCTAssertEqual(host.wallet!.topUpReserves, [PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits])
+        XCTAssertEqual(coordinator.platformSyncs, 1)
+        XCTAssertTrue(host.manager!.poolTopUpCredits.isEmpty)
+    }
+
+    func testShouldNotOfferARetryAfterAnUnknownOutcome() async {
+        for source in [IdentityTopUpViewModel.FundingSource.shielded, .platform] {
+            for unknown in unknowns {
+                host.wallet = ManagedPlatformWallet()
+                host.manager = NativeManager()
+                host.wallet!.failure = unknown
+                host.manager!.failure = unknown
+                let model = IdentityTopUpViewModel()
+                for _ in 0..<2 {
+                    let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: source)
+                    XCTAssertNil(result)
+                }
+                XCTAssertTrue(model.submittedUnconfirmed, "\(source) \(unknown)")
+                XCTAssertFalse(model.canTopUp, "\(source) \(unknown)")
+                XCTAssertFalse(model.isProcessing)
+                XCTAssertTrue(model.errorMessage?.contains("may have been submitted") == true)
+                XCTAssertEqual(host.manager!.poolTopUpCredits.count + host.wallet!.topUpCalls, 1)
             }
-            XCTAssertEqual(host.manager!.unshieldCalls, 1)
-            XCTAssertEqual(host.wallet!.topUpCalls, 1)
         }
     }
 
-    func testAmbiguousSecondLegSetsNonRetryablePresentationState() async {
-        host.wallet!.failure = PlatformWalletError.transactionBroadcastUnconfirmed("proof unavailable after dispatch")
+    func testShouldAllowAnotherTryAfterARefusal() async {
+        host.manager!.failure = PlatformWalletError.unknown(
+            "rejected", payment: PlatformPaymentClass(delivery: .notSent))
         let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertNil(result)
-        XCTAssertTrue(model.submittedUnconfirmed)
-        XCTAssertFalse(model.isProcessing)
-        XCTAssertTrue(model.errorMessage?.contains("may have been submitted") == true)
-        XCTAssertFalse(model.errorMessage?.contains("Finish the top-up from Platform") == true)
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 1)
-    }
-
-    func testSettledFirstLegCannotUnshieldAgainAfterWarningDismissal() async {
-        host.wallet!.failure = PlatformWalletError.walletOperation("rejected")
-        let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertNil(result)
-        XCTAssertTrue(model.movedToPlatform)
+        let refused = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNil(refused)
         XCTAssertFalse(model.submittedUnconfirmed)
-        model.errorMessage = nil // Dismiss the warning, then try the same action.
-        XCTAssertFalse(model.canTopUp(from: .shielded))
-        XCTAssertTrue(model.canTopUp(from: .platform))
-        let retry = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertNil(retry)
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 1)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(model.canTopUp)
+        XCTAssertEqual(coordinator.shieldedRefreshes, 1)
+        host.manager!.failure = nil
+        let balance = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNotNil(balance)
+        XCTAssertEqual(host.manager!.poolTopUpCredits.count, 2)
     }
 
-    func testSecondLegRefusalKeepsSettledFirstLeg() async {
-        host.wallet!.failure = PlatformWalletError.walletOperation("rejected")
-        do {
-            _ = try await topUp()
-            XCTFail("Expected second-leg refusal")
-        } catch IdentityTopUpViewModel.TopUpError.movedToPlatform(let cause) {
-            guard case PlatformWalletError.walletOperation = cause else {
-                return XCTFail("Lost original refusal: \(cause)")
-            }
-        } catch {
-            XCTFail("Lost settled first leg: \(error)")
-        }
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 1)
-    }
-
-    func testCancelledSecondLegRetainsUnknownOutcome() async {
-        host.wallet!.failure = CancellationError()
-        do {
-            _ = try await topUp()
-            XCTFail("Expected cancellation")
-        } catch IdentityTopUpViewModel.TopUpError.secondLegCancelled {
-        } catch {
-            XCTFail("Cancellation was misclassified: \(error)")
-        }
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 1)
-    }
-
-    func testAmbiguousUnshieldDoesNotStartIdentityTopUp() async {
-        host.manager!.failure = PlatformWalletError.shieldedSpendUnconfirmed("may be sent")
-        do {
-            _ = try await topUp()
-            XCTFail("Expected unknown unshield outcome")
-        } catch PlatformWalletError.shieldedSpendUnconfirmed {
-        } catch {
-            XCTFail("Unshield outcome was misclassified: \(error)")
-        }
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 0)
-    }
-
-    func testCancelledSecondLegBlocksFreshTopUpPresentation() async {
-        host.wallet!.failure = CancellationError()
+    func testShouldNameTheShortfallWhenThePlatformBalanceCannotPay() async {
+        host.wallet!.failure = PlatformWalletError.unknown(
+            "Insufficient balance", payment: PlatformPaymentClass(delivery: .notSent))
         let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .platform)
         XCTAssertNil(result)
-        XCTAssertTrue(model.submittedUnconfirmed)
-        XCTAssertFalse(model.isProcessing)
-        XCTAssertTrue(model.errorMessage?.contains("may have been submitted") == true)
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 1)
-    }
-
-    func testFirstLegFailureNeverClaimsFundsLanded() async {
-        host.manager!.failure = PlatformWalletError.walletOperation("rejected")
-        do {
-            _ = try await topUp()
-            XCTFail("Expected first-leg refusal")
-        } catch PlatformWalletError.walletOperation {
-        } catch {
-            XCTFail("First-leg failure was misclassified: \(error)")
-        }
-        XCTAssertEqual(host.wallet!.topUpCalls, 0)
+        XCTAssertTrue(model.errorMessage?.hasPrefix("Not enough funds in this balance") == true)
+        XCTAssertFalse(model.submittedUnconfirmed)
+        XCTAssertEqual(coordinator.platformSyncs, 0)
     }
 
     func testTransparentInputLimitPreservesConsolidationPresentation() async {
@@ -165,58 +139,34 @@ import XCTest
     func testRunnerDoesNotCarryUnknownOutcomeIntoNextAuthorizedRequest() async {
         let runner = InternalTransferRunner()
         let request = InternalTransferRequest(amountDuffsUnsigned: 100)
-        let firstWallet = host.wallet!
-        firstWallet.failure = PlatformWalletError.transactionBroadcastUnconfirmed("unknown")
+        host.manager!.failure = PlatformWalletError.shieldedSpendUnconfirmed("unknown")
         await runner.runTopUp(.init(identityId: Data([2]), source: .shielded), request)
         XCTAssertEqual(runner.phase, .submittedUnconfirmed)
-        XCTAssertEqual(firstWallet.topUpCalls, 1)
         // A new reviewed request can target another identity/runtime.
+        host.manager = NativeManager()
         host.wallet = ManagedPlatformWallet()
         host.wallet!.managedIdentityIds = [Data([3])]
         await runner.runTopUp(.init(identityId: Data([3]), source: .shielded), request)
         XCTAssertEqual(runner.phase, .success)
         XCTAssertEqual(runner.notice, .succeeded)
-        XCTAssertEqual(host.wallet!.topUpCalls, 1)
-        XCTAssertEqual(host.manager!.unshieldCalls, 2)
-    }
-
-    func testRunnerDoesNotCarryMovedFundsIntoNextAuthorizedRequest() async {
-        let runner = InternalTransferRunner()
-        let request = InternalTransferRequest(amountDuffsUnsigned: 100)
-        let transfer = IdentityTopUpTransfer(identityId: Data([2]), source: .shielded)
-        host.wallet!.failure = PlatformWalletError.walletOperation("refused")
-        await runner.runTopUp(transfer, request)
-        guard case .failed = runner.phase else { return XCTFail("Expected second-leg refusal") }
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        host.wallet!.failure = nil
-        await runner.runTopUp(transfer, request)
-        XCTAssertEqual(runner.phase, .success)
-        XCTAssertEqual(runner.notice, .succeeded)
-        XCTAssertEqual(host.manager!.unshieldCalls, 2)
-        XCTAssertEqual(host.wallet!.topUpCalls, 2)
-    }
-
-    func testSuccessfulTopUpCompletesBothLegs() async throws {
-        let balance = try await topUp()
-        XCTAssertEqual(balance, 97)
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 1)
+        XCTAssertEqual(host.manager!.poolTopUpCredits.count, 1)
     }
 
     func testCompletedTopUpAnnouncesSuppliedCreditsAndLeavesNothingInFlight() async {
-        var events: [IdentityTopUpDidComplete] = []
-        let observer = NotificationCenter.default.addObserver(
-            forName: IdentityTopUpDidComplete.name, object: nil, queue: nil
-        ) { notification in
-            if let event = IdentityTopUpDidComplete(notification: notification) { events.append(event) }
+        for source in [IdentityTopUpViewModel.FundingSource.shielded, .platform] {
+            var events: [IdentityTopUpDidComplete] = []
+            let observer = NotificationCenter.default.addObserver(
+                forName: IdentityTopUpDidComplete.name, object: nil, queue: nil
+            ) { notification in
+                if let event = IdentityTopUpDidComplete(notification: notification) { events.append(event) }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            let result = await IdentityTopUpViewModel().topUp(identityId: Data([2]), amountDuffs: 100, source: source)
+            XCTAssertEqual(events.map(\.balanceAfter), [result])
+            XCTAssertEqual(events.map(\.suppliedCredits), [100 * 1_000])
+            XCTAssertFalse(IdentityTopUpsInFlight.shared.contains(
+                .init(walletId: host.wallet!.walletId, network: .testnet, identityId: Data([2]))))
         }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        let result = await IdentityTopUpViewModel().topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertEqual(result, 97)
-        XCTAssertEqual(events.map(\.balanceAfter), [97])
-        XCTAssertEqual(events.map(\.suppliedCredits), [100 * 1_000 - 5])
-        XCTAssertFalse(IdentityTopUpsInFlight.shared.contains(
-            .init(walletId: host.wallet!.walletId, network: .testnet, identityId: Data([2]))))
     }
 
     func testAnIdentityTheWalletDoesNotManageStopsEveryRouteBeforeAnyCall() async {
@@ -229,73 +179,18 @@ import XCTest
             let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: source)
             XCTAssertNil(result, "\(source)")
             XCTAssertEqual(model.errorMessage, IdentityTopUpViewModel.TopUpError.walletChanged.errorDescription, "\(source)")
-            XCTAssertFalse(model.movedToPlatform, "\(source)")
             XCTAssertFalse(model.submittedUnconfirmed, "\(source)")
-            XCTAssertEqual(host.manager!.unshieldCalls, 0, "\(source)")
+            XCTAssertTrue(host.manager!.poolTopUpCredits.isEmpty, "\(source)")
             XCTAssertEqual(host.wallet!.topUpCalls, 0, "\(source)")
         }
     }
 
-    func testAWalletSwitchDuringTheUnshieldStopsTheSecondLeg() async {
-        let original = host.wallet!
-        host.manager!.afterUnshield = { [host] in
-            let other = ManagedPlatformWallet()
-            other.walletId = Data([9])
-            host.wallet = other
-        }
-        let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertNil(result)
-        XCTAssertTrue(model.movedToPlatform)
-        XCTAssertFalse(model.submittedUnconfirmed)
-        XCTAssertTrue(model.errorMessage?.contains(
-            IdentityTopUpViewModel.TopUpError.walletChanged.errorDescription!) == true)
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(original.topUpCalls, 0)
-        XCTAssertEqual(host.wallet!.topUpCalls, 0)
-    }
-
-    func testTheSecondLegSignsOnTheRunningNetwork() async throws {
+    func testThePlatformRouteSignsOnTheRunningNetwork() async {
         for network in [Network.mainnet, .testnet] {
             host.wallet = ManagedPlatformWallet()
             host.runningNetwork = network
-            _ = try await topUp()
+            _ = await IdentityTopUpViewModel().topUp(identityId: Data([2]), amountDuffs: 100, source: .platform)
             XCTAssertEqual(host.wallet!.signerNetworks, [network])
         }
-    }
-
-    func testAStoreSwitchDuringTheUnshieldStopsTheSecondLeg() async {
-        host.manager!.afterUnshield = { [host] in host.modelContainer = ModelContainer() }
-        let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertNil(result)
-        XCTAssertTrue(model.movedToPlatform)
-        XCTAssertFalse(model.submittedUnconfirmed)
-        XCTAssertTrue(model.errorMessage?.contains(
-            IdentityTopUpViewModel.TopUpError.walletChanged.errorDescription!) == true)
-        XCTAssertEqual(host.manager!.unshieldCalls, 1)
-        XCTAssertEqual(host.wallet!.topUpCalls, 0)
-    }
-
-    func testFromProtocol16TheShieldedRouteSendsNothing() async {
-        PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = 16
-        defer { PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = 15 }
-        let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertNil(result)
-        XCTAssertFalse(model.movedToPlatform)
-        XCTAssertEqual(host.manager!.unshieldCalls, 0)
-        XCTAssertEqual(host.wallet!.topUpCalls, 0)
-    }
-
-    func testWithTheProtocolVersionUnknownTheShieldedRouteSendsNothing() async {
-        PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = nil
-        defer { PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = 15 }
-        let model = IdentityTopUpViewModel()
-        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
-        XCTAssertNil(result)
-        XCTAssertFalse(model.movedToPlatform)
-        XCTAssertEqual(host.manager!.unshieldCalls, 0)
-        XCTAssertEqual(host.wallet!.topUpCalls, 0)
     }
 }

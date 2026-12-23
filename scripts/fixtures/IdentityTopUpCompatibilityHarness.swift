@@ -7,8 +7,19 @@ enum PlatformWalletError: Error {
     case walletOperation(String)
     case assetLockTooManyInputs
     case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64, payment: PlatformPaymentClass? = nil)
+    case unknown(String, payment: PlatformPaymentClass? = nil)
+
+    var payment: PlatformPaymentClass? {
+        switch self {
+        case .assetLockFeeAboveCeiling(_, _, let payment), .unknown(_, let payment): return payment
+        default: return nil
+        }
+    }
 }
-enum PlatformPaymentClass {}
+struct PlatformPaymentClass {
+    enum Delivery { case notSent, maybeSent }
+    let delivery: Delivery
+}
 
 enum TestBoundaryError: Error { case unusedRoute }
 final class ModelContainer {}
@@ -23,60 +34,75 @@ struct KeychainSigner {
     init(modelContainer: ModelContainer, network: Network) { self.network = network }
 }
 enum SwiftDashSDKContactsService { enum ServiceError: Error { case noWallet } }
-enum AddressTransformer {
-    static func parseBech32mAddress(_ address: String) -> Data? { Data(repeating: 1, count: 21) }
-}
 enum PlatformPaymentIdentityFundingPolicy {
     static let creditsPerDuff: UInt64 = 1_000
     static let feeHeadroomCredits: UInt64 = 5
-    enum PlanningError: Error { case insufficient(UInt64, UInt64) }
-    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [Int] {
-        throw TestBoundaryError.unusedRoute
-    }
-    static func makeInputs(candidates: [Int], targetCredits: UInt64) throws -> [ManagedPlatformWallet.IdentityAddressInput] {
-        throw TestBoundaryError.unusedRoute
+    enum PlanningError: Error { case insufficient(required: UInt64, available: UInt64) }
+    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [UInt64] { [7] }
+    /// The production mapping is tested in the app; here a refusal before
+    /// sending stands for a shortfall.
+    static func shortfall(behind error: Error, candidates: [UInt64], targetCredits: UInt64) -> Error {
+        guard case PlatformWalletError.unknown(_, let payment) = error, payment?.delivery == .notSent
+        else { return error }
+        return PlanningError.insufficient(required: targetCredits, available: candidates.reduce(0, +))
     }
 }
 
 @MainActor final class ManagedPlatformWallet {
-    struct IdentityAddressInput { let addressType: UInt8; let hash: Data; let credits: UInt64 }
+    struct ManagedIdentity {
+        let balance: UInt64
+        func getBalance() throws -> UInt64 { balance }
+    }
     var walletId = Data([1])
     /// Identities this wallet manages; `managedIdentity` throws for any other.
     var managedIdentityIds: Set<Data> = [Data([2])]
+    /// The managed identity's balance, which the SDK moves after a pool top-up.
+    var identityBalance: UInt64 = 40
     var topUpCalls = 0
+    var topUpAccounts: [UInt32] = []
+    var topUpCredits: [UInt64] = []
+    var topUpReserves: [UInt64] = []
     /// The network of the signer each identity top-up was given.
     var signerNetworks: [Network] = []
     var failure: Error?
-    var afterTopUp: () -> Void = {}
-    func managedIdentity(identityId: Data) throws -> Data {
+    func managedIdentity(identityId: Data) throws -> ManagedIdentity {
         guard managedIdentityIds.contains(identityId) else { throw TestBoundaryError.unusedRoute }
-        return identityId
+        return ManagedIdentity(balance: identityBalance)
+    }
+    /// What Platform answers for the balance; `nil` fails the read.
+    var networkBalance: UInt64?
+    func refreshIdentityBalance(identityId: Data) async throws -> UInt64 {
+        guard let networkBalance else { throw TestBoundaryError.unusedRoute }
+        return networkBalance
     }
     func topUpIdentityWithFunding(identityId: Data, amountDuffs: UInt64, accountIndex: Int) async throws -> UInt64 {
         throw TestBoundaryError.unusedRoute
     }
-    func topUpIdentityFromAddresses(
-        identityId: Data, inputs: [IdentityAddressInput], addressSigner: KeychainSigner
+    func topUpIdentityFromAccountAddresses(
+        identityId: Data, accountIndex: UInt32, amountCredits: UInt64, feeReserveCredits: UInt64,
+        signer: KeychainSigner
     ) async throws -> UInt64 {
         topUpCalls += 1
-        signerNetworks.append(addressSigner.network)
+        topUpAccounts.append(accountIndex)
+        topUpCredits.append(amountCredits)
+        topUpReserves.append(feeReserveCredits)
+        signerNetworks.append(signer.network)
         if let failure { throw failure }
-        afterTopUp()
         return 97
     }
 }
 
 @MainActor final class NativeManager {
-    var unshieldCalls = 0
+    var poolTopUpCredits: [UInt64] = []
     var failure: Error?
-    var afterUnshield: () -> Void = {}
-    func shieldedUnshield(
-        walletId: Data, resolver: MnemonicResolver, account: Int, toPlatformAddress: String,
-        amount: UInt64
+    /// What the SDK does to the wallet once the top-up landed.
+    var afterTopUp: () -> Void = {}
+    func shieldedIdentityTopUpFromPool(
+        walletId: Data, resolver: MnemonicResolver, account: UInt32, identityId: Data, amount: UInt64
     ) async throws {
-        unshieldCalls += 1
+        poolTopUpCredits.append(amount)
         if let failure { throw failure }
-        afterUnshield()
+        afterTopUp()
     }
 }
 
@@ -91,48 +117,19 @@ enum PlatformPaymentIdentityFundingPolicy {
 
 enum Network: Hashable { case testnet, mainnet }
 
-enum PlatformRecipientPolicy {
-    enum OwnAddressType { case classical, postQuantum }
-    enum OwnFundingRefusal: Error { case versionUnknown }
-}
-
-/// The note about credits on post-quantum addresses is not under test here.
-enum OwnPlatformFunds {
-    static func notUsableForIdentityNote(postQuantumCredits: UInt64) -> String? { nil }
-}
-
 @MainActor final class PlatformAddressSyncCoordinator {
-    struct Address { let address: String }
-    struct Addresses { var nextReceiveAddress: Address? = .init(address: "destination") }
     static let shared = PlatformAddressSyncCoordinator()
-    var derivedAddresses = Addresses()
-    var postQuantumPlatformBalance: UInt64 = 0
-    /// The network's proved protocol version; below 16 unless a test moves it.
-    var verifiedProtocolVersion: UInt32? = 15
-    struct OwnFundingAddress {
-        let bech32m: String
-        let storageBytes: Data
-        let type: PlatformRecipientPolicy.OwnAddressType
-    }
-    func ownFundingAddress(verifiedVersion: UInt32?) throws -> OwnFundingAddress {
-        guard let verifiedVersion else { throw PlatformRecipientPolicy.OwnFundingRefusal.versionUnknown }
-        guard let address = derivedAddresses.nextReceiveAddress?.address,
-              let storageBytes = AddressTransformer.parseBech32mAddress(address) else { throw NoOwnAddress() }
-        return OwnFundingAddress(
-            bech32m: address, storageBytes: storageBytes,
-            type: verifiedVersion < 16 ? .classical : .postQuantum)
-    }
-    struct NoOwnAddress: Error {}
-    func refreshShieldedBalanceAfterSpend(using manager: NativeManager) {}
-    func syncNow() async {}
+    var fundingAccountIndex: UInt32?
+    var platformSyncs = 0
+    var shieldedRefreshes = 0
+    func syncAfterIdentityFunding() { platformSyncs += 1 }
+    func refreshShieldedBalanceAfterSpend(using manager: NativeManager) { shieldedRefreshes += 1 }
 }
 
 @MainActor final class IdentityTopUpViewModel {
     // PRODUCTION_FUNDING_SOURCE
-    var stepLabel: String?
     var isProcessing = false
     var submittedUnconfirmed = false
-    var movedToPlatform = false
     var errorMessage: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
     let authorizer = TestAuthorizer()

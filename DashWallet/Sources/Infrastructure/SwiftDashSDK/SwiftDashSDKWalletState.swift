@@ -583,8 +583,8 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
         }
     }
 
-    /// One Platform-credit tally: fetch the wallet's
-    /// `PersistentPlatformAddress` balances on a background context,
+    /// One Platform-credit tally: fetch the wallet's classical and
+    /// post-quantum address balances on a background context,
     /// then publish the sum. Only `refreshPlatformPaymentCredits`
     /// calls this (inside `platformCreditsTallyTask`), so
     /// `Task.isCancelled` reflects a wipe/switch cancellation from
@@ -610,12 +610,11 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
         // address set equals the account-scoped tally. The persister
         // keeps `balance` upserted by BLAST sync, so fetch + sum is
         // sufficient; no live FFI call needed.
+        let networkRaw = SwiftDashSDKHost.shared.runningNetwork?.rawValue
         let total: UInt64? = await Task.detached(priority: .utility) {
-            let descriptor = FetchDescriptor<PersistentPlatformAddress>(
-                predicate: PersistentPlatformAddress.predicate(walletId: walletId))
             do {
-                let context = ModelContext(container)
-                return try context.fetch(descriptor).reduce(UInt64(0)) { $0 + $1.balance }
+                return try PlatformBalanceReader.totalCredits(
+                    context: ModelContext(container), walletId: walletId, networkRaw: networkRaw)
             } catch {
                 Self.logger.warning("💰 WALLET :: platformPaymentCredits fetch failed: \(error)")
                 return nil
