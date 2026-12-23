@@ -25,10 +25,21 @@ import XCTest
 /// against the smallest transfer fee before any PIN, Identity Shielded's balance refusals in feature 1's texts.
 @MainActor
 final class SendAmountViewModelContactTests: XCTestCase {
+    /// Shielded and Identity Shielded read from `states`, as the live reader reads them (a hold included), with the
+    /// test's hooks around a read; the other sources hold nothing.
     @MainActor
     private final class Balances: ExternalSendBalanceReading {
-        var shielded: UInt64? = 50_000_000
-        var identityShielded: UInt64? = 50_000_000
+        let states: ShieldedSourceStates
+        /// Shielded's balance in duffs; nil is not read.
+        var shielded: UInt64? = 50_000_000 {
+            didSet { states.setShielded(duffs: shielded) }
+        }
+
+        /// Identity Shielded's balance in duffs; nil is not read.
+        var identityShielded: UInt64? = 50_000_000 {
+            didSet { states.setIdentityShielded(duffs: identityShielded) }
+        }
+
         /// Shielded's reads so far; a read whose number is in `heldShieldedReads` keeps the answer it had when it
         /// began until released.
         private(set) var shieldedReads = 0
@@ -36,18 +47,16 @@ final class SendAmountViewModelContactTests: XCTestCase {
         private(set) var identityShieldedReads = 0
         var heldShieldedReads: Set<Int> = []
         private var held: [Int: CheckedContinuation<Void, Never>] = [:]
-        /// Sources held after a transfer: read as held, with no balance read. A test that starts a hold sets it
-        /// without sending the unreadable event: it stages the gap before the live publisher's event arrives, where
-        /// Send's own held check decides (the event's path: `SendAmountViewModelTests`).
-        var heldSources: Set<SendSource> = []
 
-        /// Runs as a held read answers, before Send gets the answer: a hold that ends meanwhile.
-        var onHeldRead: (() -> Void)?
-
-        /// While set, a held read waits before it answers, until `releaseHeldRead()`: the gap a read takes.
+        /// While set, the next read that finds its source held waits before it answers, until `releaseHeldRead()`:
+        /// the time a read takes, during which events land.
         var pauseHeldRead = false
         private var pausedHeldRead: CheckedContinuation<Void, Never>?
         var isHeldReadPaused: Bool { pausedHeldRead != nil }
+
+        init(states: ShieldedSourceStates) {
+            self.states = states
+        }
 
         func releaseHeldRead() {
             pausedHeldRead?.resume()
@@ -55,12 +64,22 @@ final class SendAmountViewModelContactTests: XCTestCase {
         }
 
         func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
-            if heldSources.contains(source) {
-                onHeldRead?()
-                if pauseHeldRead { await withCheckedContinuation { pausedHeldRead = $0 } }
-                return .held
+            guard let answer = states.read(source) else { return .known(0) }
+            switch source {
+            case .shielded:
+                shieldedReads += 1
+                let number = shieldedReads
+                if heldShieldedReads.contains(number) { await withCheckedContinuation { held[number] = $0 } }
+            case .identityShielded:
+                identityShieldedReads += 1
+            case .core, .platform, .identity:
+                break
             }
-            return await balance(of: source).map { .known($0) } ?? .unknown
+            if answer == .held, pauseHeldRead {
+                pauseHeldRead = false
+                await withCheckedContinuation { pausedHeldRead = $0 }
+            }
+            return answer
         }
 
         /// Holds the read numbered `number` (one read held at a time through `isHeld` / `release()`).
@@ -85,21 +104,6 @@ final class SendAmountViewModelContactTests: XCTestCase {
         /// As the live reader: a held source has no spendable balance (one read, through `sourceBalance`).
         func spendableBalance(of source: SendSource) async -> UInt64? {
             await sourceBalance(of: source).known
-        }
-
-        private func balance(of source: SendSource) async -> UInt64? {
-            switch source {
-            case .shielded:
-                shieldedReads += 1
-                let number = shieldedReads
-                let answer = shielded
-                if heldShieldedReads.contains(number) { await withCheckedContinuation { held[number] = $0 } }
-                return answer
-            case .identityShielded:
-                identityShieldedReads += 1
-                return identityShielded
-            case .core, .platform, .identity: return 0
-            }
         }
     }
 
@@ -173,10 +177,10 @@ final class SendAmountViewModelContactTests: XCTestCase {
         }
     }
 
-    private let balances = Balances()
+    /// Shielded's and Identity Shielded's state: what Send reads and the readable events it is told.
+    private let states = ShieldedSourceStates(shieldedDuffs: 50_000_000, identityShieldedDuffs: 50_000_000)
+    private lazy var balances = Balances(states: states)
     private let maxPlanner = MaxPlanner()
-    /// Tells Send a source's balance became readable.
-    private let readable = PassthroughSubject<SourceReadability, Never>()
     private let planChecks = PlanChecks()
     private var smallestFee: UInt64? = 114_140_001
     /// The Current identity Send reads; nil when it is not read.
@@ -197,13 +201,16 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let contact = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
                                           alias: "Alice Smith", createdAt: Date(timeIntervalSince1970: 1))
         let fee = smallestFee
-        return SendAmountViewModel(
+        let vm = SendAmountViewModel(
             destination: Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))), pinnedSource: nil,
             balances: balances, feeEstimator: Fees(), maxPlanner: maxPlanner, converter: Converter(),
             currentIdentity: Identity(id: ownIdentityID),
             initialRestoreSync: Just(false).eraseToAnyPublisher(), initialRestoreSyncNow: { false },
             decimalSeparator: ".", contactSmallestFee: { fee }, contactPlanChecks: planChecks,
-            sourceReadability: readable.eraseToAnyPublisher())
+            sourceReadability: states.readability)
+        // The live publisher's first hop: the events of the state Send opens on.
+        states.deliverEvents()
+        return vm
     }
 
     // MARK: - The starting source (AC-05, OD-04, OD-29)
@@ -322,15 +329,17 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let source = vm.source
         await vm.setAmountText("0.01")
         maxPlanner.plan = nil
-        maxPlanner.whilePlanning = { [balances] in balances.heldSources = [source] }
+        maxPlanner.whilePlanning = { [states] in states.startHold(source) }
         await vm.tapMax()
         XCTAssertEqual(vm.state, .sourceNotRead)
         XCTAssertNil(vm.amountErrorMessage)
+        states.deliverEvents()
+        XCTAssertEqual(vm.state, .sourceNotRead)
 
         maxPlanner.whilePlanning = nil
         maxPlanner.plan = SendMaxPlan(duffs: 40_000_000, sweepCredits: 40_000_000_500)
-        balances.heldSources = []
-        readable.send(SourceReadability(source: source, isReadable: true))
+        states.endHold(source)
+        states.deliverEvents()
         await waitUntil { vm.amountDuffs == 40_000_000 && vm.state == .ready }
         XCTAssertEqual(vm.amountDuffs, 40_000_000, "the Max is planned when the hold ends")
         XCTAssertEqual(vm.state, .ready)
@@ -348,23 +357,24 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let typing = Task { await vm.setAmountText("0.01") }
         await waitUntil { planChecks.isHeld }
         XCTAssertTrue(planChecks.isHeld)
-        balances.heldSources = [source]
+        states.startHold(source)
         planChecks.hold = false
         planChecks.release()
         await typing.value
         XCTAssertEqual(vm.state, .sourceNotRead)
         XCTAssertNil(vm.amountErrorMessage, "no refusal from a held source")
         XCTAssertFalse(vm.isContinueEnabled)
+        states.deliverEvents()
 
-        balances.heldSources = []
         planChecks.outcome = nil
-        readable.send(SourceReadability(source: source, isReadable: true))
+        states.endHold(source)
+        states.deliverEvents()
         await waitUntil { vm.state == .ready }
         XCTAssertEqual(vm.state, .ready, "checked again when the hold ends")
     }
 
-    /// A hold found after a typed amount's check, which ends while Send is told so: the readable event that comes
-    /// meanwhile is answered once Send says the source is not read, so Send does not stay there.
+    /// A hold found after a typed amount's check, which ends while Send reads it: the unreadable event, then the
+    /// readable one, land during that read, and Send does not stay on «source not read».
     func testAHoldThatEndsAsItIsFoundAfterATypedAmountIsReadAgain() async throws {
         let vm = try makeVM()
         await vm.load()
@@ -374,15 +384,19 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let typing = Task { await vm.setAmountText("0.01") }
         await waitUntil { planChecks.isHeld }
         XCTAssertTrue(planChecks.isHeld)
-        balances.heldSources = [source]
-        balances.onHeldRead = { [balances, planChecks, readable] in
-            balances.onHeldRead = nil
-            balances.heldSources = []
-            planChecks.outcome = nil
-            readable.send(SourceReadability(source: source, isReadable: true))
-        }
+        states.startHold(source)
+        balances.pauseHeldRead = true
         planChecks.hold = false
         planChecks.release()
+        await waitUntil { balances.isHeldReadPaused }
+        XCTAssertTrue(balances.isHeldReadPaused)
+
+        // While that read runs: the hold's unreadable event lands, then the hold ends and its readable one lands.
+        states.deliverEvents()
+        planChecks.outcome = nil
+        states.endHold(source)
+        states.deliverEvents()
+        balances.releaseHeldRead()
         await typing.value
         await waitUntil { vm.state == .ready }
         XCTAssertEqual(vm.state, .ready, "the event that came meanwhile is answered")
@@ -406,20 +420,21 @@ final class SendAmountViewModelContactTests: XCTestCase {
         // A newer amount overtakes the pick's estimate; its check is refused, and the hold read finds it held.
         planChecks.hold = false
         planChecks.outcome = .refusedMissing(5_000_000_000)
-        balances.heldSources = [source]
+        states.startHold(source)
         balances.pauseHeldRead = true
         let typing = Task { await vm.setAmountText("0.02") }
         await waitUntil { balances.isHeldReadPaused }
         XCTAssertTrue(balances.isHeldReadPaused)
 
-        // The hold ends while it is read: the event comes, and the pick's read ends and drains.
-        balances.heldSources = []
+        // The hold's unreadable event lands, then the hold ends while it is read: its readable event comes, and the
+        // pick's read ends and drains.
+        states.deliverEvents()
         planChecks.outcome = nil
-        readable.send(SourceReadability(source: source, isReadable: true))
+        states.endHold(source)
+        states.deliverEvents()
         planChecks.release()
         await picking.value
 
-        balances.pauseHeldRead = false
         balances.releaseHeldRead()
         await typing.value
         await waitUntil { vm.state == .ready }
@@ -439,10 +454,13 @@ final class SendAmountViewModelContactTests: XCTestCase {
         let tapping = Task { await vm.tapMax() }
         await waitUntil { planChecks.isHeld }
         XCTAssertTrue(planChecks.isHeld)
-        balances.heldSources = [source]
+        states.startHold(source)
         planChecks.hold = false
         planChecks.release()
         await tapping.value
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isFeeFailureDialogPresented)
+        states.deliverEvents()
         XCTAssertEqual(vm.state, .sourceNotRead)
         XCTAssertFalse(vm.isFeeFailureDialogPresented)
     }
@@ -712,16 +730,17 @@ final class SendAmountViewModelContactTests: XCTestCase {
     /// Once the source's balance can be read, Send reads it again without a new pick.
     func testASourceNotReadIsReadAgainOnceItCanBe() async throws {
         balances.identityShielded = nil
+        balances.shielded = nil
         let vm = try makeVM()
         await vm.load()
         await vm.pickSource(.identityShielded, facts: pickFacts)
         await vm.setAmountText("0.001")
         XCTAssertEqual(vm.state, .sourceNotRead)
 
-        balances.identityShielded = 200_000
         let reads = balances.identityShieldedReads
-        readable.send(SourceReadability(source: .shielded, isReadable: true))
-        readable.send(SourceReadability(source: .identityShielded, isReadable: true))
+        balances.shielded = 30_000_000
+        balances.identityShielded = 200_000
+        states.deliverEvents()
         await waitUntil { vm.sourceBalanceText != nil }
         // A re-read runs in a Task of its own: counted once the source's own read showed, not right after the event.
         XCTAssertEqual(balances.identityShieldedReads, reads + 1, "another source's balance reads nothing")
@@ -766,7 +785,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         await waitUntil { balances.isHeld }
         XCTAssertTrue(balances.isHeld)
         balances.shielded = 30_000_000
-        readable.send(SourceReadability(source: .shielded, isReadable: true))
+        states.deliverEvents()
         balances.release()
         await loading.value
         await waitUntil { vm.sourceBalanceText != nil }
@@ -783,14 +802,14 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(vm.state, .sourceNotRead)
         let first = balances.shieldedReads + 1
         balances.heldShieldedReads = [first, first + 1]
-        let overtaken = Task { await vm.retryFee() }
+        let overtaken = Task { await vm.pickSource(.shielded, facts: pickFacts) }
         await waitUntil { balances.isHeld(first) }
         let current = Task { await vm.pickSource(.shielded, facts: pickFacts) }
         await waitUntil { balances.isHeld(first + 1) }
         XCTAssertTrue(balances.isHeld(first + 1))
 
         balances.shielded = 30_000_000
-        readable.send(SourceReadability(source: .shielded, isReadable: true))
+        states.deliverEvents()
         balances.release(first)
         await overtaken.value
         balances.release(first + 1)
@@ -815,7 +834,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(balances.isHeld(3))
 
         balances.shielded = 30_000_000
-        readable.send(SourceReadability(source: .shielded, isReadable: true))
+        states.deliverEvents()
         balances.release(2)
         await loading.value
         balances.release(3)
@@ -833,13 +852,13 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertEqual(vm.state, .sourceNotRead)
         let next = balances.shieldedReads + 1
         balances.holdShieldedRead = next
-        let retrying = Task { await vm.retryFee() }
+        let retrying = Task { await vm.pickSource(.shielded, facts: pickFacts) }
         await waitUntil { balances.isHeld(next) }
         XCTAssertTrue(balances.isHeld(next))
 
         balances.shielded = 30_000_000
-        readable.send(SourceReadability(source: .shielded, isReadable: true))
-        readable.send(SourceReadability(source: .identityShielded, isReadable: true))
+        balances.identityShielded = 10_000
+        states.deliverEvents()
         balances.release(next)
         await retrying.value
         await waitUntil { vm.sourceBalanceText != nil }

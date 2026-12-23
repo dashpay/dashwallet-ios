@@ -61,7 +61,11 @@ final class ConfirmViewModelContactTests: XCTestCase {
             return outcome
         }
 
-        func discard(_ prepared: PreparedExternalSend) {}
+        private(set) var discards = 0
+
+        func discard(_ prepared: PreparedExternalSend) {
+            discards += 1
+        }
     }
 
     private final class Balances: ExternalSendBalanceReading {
@@ -201,6 +205,25 @@ final class ConfirmViewModelContactTests: XCTestCase {
         await vm.start()
         await vm.confirm()
         XCTAssertEqual(back, [.planChanged])
+        XCTAssertTrue(outcomes.isEmpty, "no result screen")
+    }
+
+    /// ADR-0093: the contact payment's check is asked on Confirm's Send; not given, nothing is sent, the plan is
+    /// dropped and the payer is back on Send (AC-11).
+    func testACheckNotGivenOnSendSendsNothingAndGoesBackToSend() async throws {
+        executor.isSendAuthorized = false
+        let vm = try makeVM()
+        var back: [ConfirmViewModel.BackToSend] = []
+        var outcomes: [SendOutcome] = []
+        vm.onBackToSend = { back.append($0) }
+        vm.onOutcome = { outcomes.append($0) }
+        await vm.start()
+        XCTAssertEqual(executor.authorizations, 0, "no check before Send")
+        await vm.confirm()
+        XCTAssertEqual(executor.authorizations, 1)
+        XCTAssertEqual(executor.sends, 0, "nothing sent")
+        XCTAssertEqual(executor.discards, 1, "the plan is dropped")
+        XCTAssertEqual(back, [.authenticationNotCompleted])
         XCTAssertTrue(outcomes.isEmpty, "no result screen")
     }
 }

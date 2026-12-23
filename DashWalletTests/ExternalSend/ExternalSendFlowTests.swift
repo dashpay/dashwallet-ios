@@ -88,6 +88,8 @@ final class ExternalSendFlowTests: XCTestCase {
         let fetcher: FakePaymentRequests
         let clipboard: FakeClipboard
         let balances: FakeBalances
+        /// Shielded's and Identity Shielded's state: their reads and readable events.
+        let states: ShieldedSourceStates
         let identity: FakeCurrentIdentity
         let restoreSync: RestoreSyncState
         let finishes: FinishLog
@@ -109,7 +111,9 @@ final class ExternalSendFlowTests: XCTestCase {
         proverWarmUp: ShieldedProverWarmUp? = nil, maxPlanner: SendMaxPlanning = FakeMaxPlanner()
     ) -> Harness {
         let table = balances ?? [.core: 5 * oneDash, .shielded: 3 * oneDash, .platform: 2 * oneDash]
-        let fakeBalances = FakeBalances(values: table)
+        let states = ShieldedSourceStates(
+            shieldedDuffs: table[.shielded], identityShieldedDuffs: table[.identityShielded])
+        let fakeBalances = FakeBalances(values: table, states: states)
         let executor = FakeExecutor()
         let estimator = FakeEstimator()
         let lookup = FakeLookup()
@@ -127,12 +131,13 @@ final class ExternalSendFlowTests: XCTestCase {
             proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
                 isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }),
             contactPlanChecks: FakeContactPlanChecks(), contactSmallestFee: { 114_140_001 },
-            sourceReadability: Empty().eraseToAnyPublisher())
+            sourceReadability: states.readability)
         let log = FinishLog()
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
         return Harness(flow: flow, executor: executor, estimator: estimator, lookup: lookup, fetcher: fetcher,
-                       clipboard: clipboard, balances: fakeBalances, identity: identity, restoreSync: restoreSync,
+                       clipboard: clipboard, balances: fakeBalances, states: states, identity: identity,
+                       restoreSync: restoreSync,
                        finishes: log)
     }
 
@@ -1110,11 +1115,13 @@ final class ExternalSendFlowTests: XCTestCase {
         let send = try await openSend(harness, pinned: .shielded)
         XCTAssertTrue(send.isContinueEnabled)
         let reads = harness.balances.reads
-        harness.balances.heldSources = [.shielded]
+        harness.states.startHold(.shielded)
 
         await send.proceed()
         let deadline = Date().addingTimeInterval(5)
         while send.state != .sourceNotRead, Date() < deadline { try? await Task.sleep(nanoseconds: 1_000_000) }
+        // The unreadable event lands after Send found the source held.
+        harness.states.deliverEvents()
 
         XCTAssertEqual(harness.flow.step, .send)
         XCTAssertNil(harness.flow.confirmViewModel)
@@ -1123,9 +1130,12 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(send.isContinueEnabled)
         XCTAssertEqual(send.amountDuffs, oneDash, "the amount is kept")
 
-        // Read once the hold ends: the amount is not marked refused, as «Balance not enough» would mark it.
-        harness.balances.heldSources = []
-        await send.retryFee()
+        // Read once the hold ends, on its readable event: the amount is not marked refused, as «Balance not enough»
+        // would mark it.
+        harness.states.endHold(.shielded)
+        harness.states.deliverEvents()
+        let ready = Date().addingTimeInterval(5)
+        while send.state != .ready, Date() < ready { try? await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertEqual(send.state, .ready)
         XCTAssertTrue(send.isContinueEnabled)
     }
@@ -3242,34 +3252,33 @@ private final class FakeLookup: IdentityLooking {
 
 private final class FakeBalances: ExternalSendBalanceReading {
     let values: [SendSource: UInt64]
+    /// Shielded and Identity Shielded, read as the live reader reads them (a hold included); nil: from `values`.
+    let states: ShieldedSourceStates?
     /// When set, the next read suspends until `release`.
     var holds = false
     private(set) var reads = 0
     private var held: CheckedContinuation<Void, Never>?
-    /// Sources held after a transfer.
-    var heldSources: Set<SendSource> = []
 
-    init(values: [SendSource: UInt64]) {
+    init(values: [SendSource: UInt64], states: ShieldedSourceStates? = nil) {
         self.values = values
+        self.states = states
     }
 
     var isHolding: Bool { held != nil }
 
     func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
-        if heldSources.contains(source) {
-            reads += 1
-            return .held
-        }
-        return await spendableBalance(of: source).map { .known($0) } ?? .unknown
-    }
-
-    func spendableBalance(of source: SendSource) async -> UInt64? {
         reads += 1
         if holds {
             holds = false
             await withCheckedContinuation { held = $0 }
         }
-        return values[source]
+        if let states, let read = await states.read(source) { return read }
+        return values[source].map { .known($0) } ?? .unknown
+    }
+
+    /// As the live reader: a held source has no spendable balance (one read, through `sourceBalance`).
+    func spendableBalance(of source: SendSource) async -> UInt64? {
+        await sourceBalance(of: source).known
     }
 
     func release() {

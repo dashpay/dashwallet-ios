@@ -59,6 +59,7 @@
 		C4A7E5D10000000000000502 /* ContactPaymentOutcomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000501 /* ContactPaymentOutcomeTests.swift */; };
 		C4A7E5D10000000000000702 /* ContactRecipientReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000701 /* ContactRecipientReaderTests.swift */; };
 		C4A7E5D10000000000000A02 /* ContactPayChoiceViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000A01 /* ContactPayChoiceViewModelTests.swift */; };
+		C4A7E5D10000000000000FA2 /* ShieldedSourceStates.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000FA1 /* ShieldedSourceStates.swift */; };
 		C4A7E5D10000000000000F82 /* ContactPayChoiceSheetHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000F81 /* ContactPayChoiceSheetHostTests.swift */; };
 		C4A7E5D10000000000000F86 /* ContactPaymentRecipientStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000F85 /* ContactPaymentRecipientStoreTests.swift */; };
 		C4A7E5D10000000000000D02 /* SendToContactPayChoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E5D10000000000000D01 /* SendToContactPayChoiceTests.swift */; };
@@ -2375,6 +2376,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		C4A7E5D10000000000000501 /* ContactPaymentOutcomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPaymentOutcomeTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000701 /* ContactRecipientReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactRecipientReaderTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000A01 /* ContactPayChoiceViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPayChoiceViewModelTests.swift; sourceTree = "<group>"; };
+		C4A7E5D10000000000000FA1 /* ShieldedSourceStates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedSourceStates.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000F81 /* ContactPayChoiceSheetHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPayChoiceSheetHostTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000F85 /* ContactPaymentRecipientStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPaymentRecipientStoreTests.swift; sourceTree = "<group>"; };
 		C4A7E5D10000000000000D01 /* SendToContactPayChoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendToContactPayChoiceTests.swift; sourceTree = "<group>"; };
@@ -4437,6 +4439,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C4A7E5D10000000000000501 /* ContactPaymentOutcomeTests.swift */,
 				C4A7E5D10000000000000701 /* ContactRecipientReaderTests.swift */,
 				C4A7E5D10000000000000A01 /* ContactPayChoiceViewModelTests.swift */,
+				C4A7E5D10000000000000FA1 /* ShieldedSourceStates.swift */,
 				C4A7E5D10000000000000F81 /* ContactPayChoiceSheetHostTests.swift */,
 				C4A7E5D10000000000000F85 /* ContactPaymentRecipientStoreTests.swift */,
 				C4A7E5D10000000000000D01 /* SendToContactPayChoiceTests.swift */,
@@ -10992,6 +10995,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C4A7E5D10000000000000502 /* ContactPaymentOutcomeTests.swift in Sources */,
 				C4A7E5D10000000000000702 /* ContactRecipientReaderTests.swift in Sources */,
 				C4A7E5D10000000000000A02 /* ContactPayChoiceViewModelTests.swift in Sources */,
+				C4A7E5D10000000000000FA2 /* ShieldedSourceStates.swift in Sources */,
 				C4A7E5D10000000000000F82 /* ContactPayChoiceSheetHostTests.swift in Sources */,
 				C4A7E5D10000000000000F86 /* ContactPaymentRecipientStoreTests.swift in Sources */,
 				C4A7E5D10000000000000D02 /* SendToContactPayChoiceTests.swift in Sources */,
