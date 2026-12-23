@@ -628,8 +628,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// positive answer for exactly this amount keeps Continue closed.
     @Published private(set) var withdrawalAmountState: PlatformWithdrawalAmountCheckState = .idle
     private lazy var withdrawalAmountChecker = PlatformWithdrawalAmountChecker(
-        preflight: { amountCredits in
-            try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
+        preflight: { request in
+            try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: request.amountCredits)
         },
         onChange: { [weak self] state in
             guard let self, self.withdrawalAmountState != state else { return }
@@ -1137,6 +1137,21 @@ final class InternalTransferViewModel: ObservableObject {
     var platformWithdrawalFeeCredits: UInt64? {
         PlatformWithdrawalAmountPolicy.feeCredits(
             requestedCredits: creditsPreview, state: withdrawalAmountState)
+    }
+
+    /// The transition fee the SDK reported for the amount on screen, which
+    /// the withdrawal is held to. `nil` until it confirmed that amount.
+    var platformWithdrawalFeeLimitCredits: UInt64? {
+        PlatformWithdrawalAmountPolicy.feeLimitCredits(
+            requestedCredits: creditsPreview, state: withdrawalAmountState)
+    }
+
+    /// Asks the SDK again about the amount on screen. After a confirmation
+    /// closes: a withdrawal it refused over its fee limit leaves an answer
+    /// that no longer holds.
+    func recheckPlatformWithdrawalAmount() {
+        guard route == .platformToCore else { return }
+        withdrawalAmountChecker.retry()
     }
 
     /// Tells the amount checker what is on screen. Runs after every published
@@ -1739,13 +1754,13 @@ final class InternalTransferViewModel: ObservableObject {
                 return Self.platformShieldPreflightUnavailableMessage
             }
             guard capacity.canShield else {
-                return Self.platformShieldHeadroomUnavailableMessage
+                return withNotShieldableNote(Self.platformShieldHeadroomUnavailableMessage)
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: capacity.maxShieldableCredits,
-                feeReserveCredits: 0)
+                feeReserveCredits: 0).map(withNotShieldableNote)
 
         case .shieldedToCore, .shieldedToPlatform:
             // The protocol refuses a withdrawal whose Core recipient would
@@ -1840,10 +1855,16 @@ final class InternalTransferViewModel: ObservableObject {
             guard let ceiling = platformIdentityFundableDuffs else {
                 return Self.feeEstimateUnavailableMessage
             }
+            // The top-up spends classical addresses only: say so when the
+            // balance card counts credits it cannot reach.
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: source.balanceName,
                 requestedDuffs: dashDuffsUnsigned,
-                spendableDuffs: ceiling)
+                spendableDuffs: ceiling).map {
+                    OwnPlatformFunds.appendingNotUsableForIdentityNote(
+                        to: $0,
+                        postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
+                }
         case .shielded:
             return shieldedSpendValidationMessage(reserveCredits: feeReserveCredits)
         }
@@ -2492,6 +2513,14 @@ final class InternalTransferViewModel: ObservableObject {
         applyPlatformShieldMax(capacity)
     }
 
+    /// `message`, followed by how much of the Platform balance a move to
+    /// Shielded cannot reach, when there is such a part.
+    private func withNotShieldableNote(_ message: String) -> String {
+        OwnPlatformFunds.appendingNotShieldableNote(
+            to: message,
+            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
+    }
+
     private func applyPlatformShieldMax(_ capacity: PlatformShieldCapacity) {
         let preservesCapacityChangeNotice = hasPlatformShieldCapacityChangeNotice
         let preservedNotice = preservesCapacityChangeNotice ? maxNotice : nil
@@ -2507,9 +2536,11 @@ final class InternalTransferViewModel: ObservableObject {
             routeMaxNotice = preservedNotice
             hasPlatformShieldCapacityChangeNotice = true
         } else if sourceDuffs == 0 {
-            routeMaxNotice = capacity.accountBalanceCredits > 0
-                ? Self.platformShieldHeadroomUnavailableMessage
-                : Self.emptyBalanceMessage(.platform)
+            routeMaxNotice = OwnPlatformFunds.shieldMaxUnavailableMessage(
+                classicalCredits: capacity.accountBalanceCredits,
+                postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
+                headroom: Self.platformShieldHeadroomUnavailableMessage,
+                empty: Self.emptyBalanceMessage(.platform))
         }
         // No notice for a Max below the balance card — same reason as the
         // Core branches of `fillMaxFromWallet`.

@@ -250,6 +250,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return feeDuffs
     }
 
+    /// The Platform fee the SDK reported when the current failure refused a
+    /// transfer or a withdrawal from Platform addresses over its confirmed
+    /// fee limit; nil otherwise.
+    var raisedPlatformFeeCredits: UInt64? {
+        guard case CoordinatorError.platformFeeRose(let feeCredits)? = lastFailure else { return nil }
+        return feeCredits
+    }
+
     /// The input check for a Core → Shielded lock of `lockValueDuffs`.
     static func shieldInputCheck(lockValueDuffs: UInt64) -> AssetLockInputLimit.Check {
         AssetLockInputLimit.Check(amountDuffs: lockValueDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
@@ -390,6 +398,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// The asset lock's build would pay a higher miner fee than the one
         /// confirmed. Nothing was sent; the next confirmation shows this fee.
         case assetLockFeeRose(feeDuffs: UInt64)
+        /// A spend from Platform addresses reached the coordinator without
+        /// the fee its confirmation showed.
+        case platformFeeUnavailable
+        /// A transfer or a withdrawal from Platform addresses would keep more
+        /// for its Platform fee than the one confirmed. Nothing was signed.
+        case platformFeeRose(feeCredits: UInt64)
         case transferFailed(Error)
 
         var errorDescription: String? {
@@ -470,6 +484,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "The network fee for this transfer is now \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
                     comment: "Core-funded transfer: the asset lock's miner fee rose above the confirmed one")
+            case .platformFeeUnavailable:
+                return String(
+                    localized: "There was an error, please try again later",
+                    comment: "Spend from Platform: the confirmed fee is missing")
+            case .platformFeeRose(let feeCredits):
+                let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(feeCredits).formattedDashAmountWithoutCurrencySymbol
+                return String(
+                    localized: "The Platform fee for this transfer is now up to \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
+                    comment: "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount")
             case .transferFailed(let underlying):
                 return underlying.localizedDescription
             }
@@ -1839,13 +1862,22 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// asynchronously once the chain processes the withdrawal; it shows as a
     /// regular incoming transaction.
     ///
+    /// `maxFeeCredits` is the transition fee the confirmation was shown for;
+    /// the SDK refuses, before it signs, a plan that would keep more
+    /// (`raisedPlatformFeeCredits`). `nil` fails the withdrawal closed.
+    ///
     /// `toCoreAddress` nil = the wallet's own receive address (the internal
     /// transfer); an external Send passes the recipient's L1 address.
     func performPlatformWithdraw(
         amountCredits: UInt64,
+        maxFeeCredits: UInt64?,
         toCoreAddress destinationOverride: String? = nil
     ) async {
         guard beginTransfer() else { return }
+        guard let maxFeeCredits else {
+            handleFailure(CoordinatorError.platformFeeUnavailable)
+            return
+        }
         Self.logger.info("🛡️ SHIELD-TX :: platform→core withdraw route amount=\(amountCredits, privacy: .private) external=\(destinationOverride != nil)")
 
         // Destination Core (BIP44, Base58Check) address — for the internal
@@ -1875,7 +1907,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
                 amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
-                address: coreAddress)
+                address: coreAddress,
+                maxFeeCredits: maxFeeCredits)
         } catch {
             handlePlatformSpendError(error)
             return
@@ -1982,8 +2015,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// bech32m address, via `PlatformSendExecutor` (credit transfer, inputs
     /// auto-selected largest-first). Stages: `.signing → .broadcasting →
     /// .success` — a single opaque transition, no proof and no asset lock.
-    func performPlatformSend(destination: String, amountCredits: UInt64) async {
+    ///
+    /// `maxFeeCredits` is the fee the confirmation showed; the SDK refuses,
+    /// before it signs, a transfer that would keep more
+    /// (`raisedPlatformFeeCredits`). `nil` fails the transfer closed.
+    func performPlatformSend(destination: String, amountCredits: UInt64, maxFeeCredits: UInt64?) async {
         guard beginTransfer() else { return }
+        guard let maxFeeCredits else {
+            handleFailure(CoordinatorError.platformFeeUnavailable)
+            return
+        }
         Self.logger.info("🛡️ SHIELD-TX :: platform→platform send amount=\(amountCredits, privacy: .private) credits")
 
         do {
@@ -2000,7 +2041,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         do {
             try await PlatformSendExecutor.shared.transfer(
                 destination: destination,
-                amount: amountCredits)
+                amount: amountCredits,
+                maxFeeCredits: maxFeeCredits)
         } catch {
             handlePlatformSpendError(Self.outsideRecipientError(error))
             return
@@ -2346,6 +2388,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Keep the submitted state so this sheet never offers a fresh payment.
     private func handlePlatformSpendError(_ error: Error) {
         switch error {
+        case PlatformWalletError.addressFeeAboveLimit(let feeCredits, _, _):
+            // Refused before signing: the next confirmation shows this fee.
+            handleFailure(CoordinatorError.platformFeeRose(feeCredits: feeCredits))
         case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
              PlatformWalletError.shieldedSpendUnconfirmed:
             phase = .submittedUnconfirmed

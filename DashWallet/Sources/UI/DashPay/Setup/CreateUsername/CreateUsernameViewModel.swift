@@ -502,6 +502,19 @@ class CreateUsernameViewModel: ObservableObject {
         return (shortfallCredits + perDuff - 1) / perDuff
     }
 
+    /// Follows a failing cost row when part of the Platform balance sits on
+    /// post-quantum addresses, which cannot pay for a registration yet, so
+    /// that balance may not be offered as a source at all; `nil` otherwise,
+    /// and where Shielded or an invitation pays.
+    var platformCostNote: String? {
+        switch activeFundingSource {
+        case .shielded, .invitation: return nil
+        case .core, .platformPayment, .none: break
+        }
+        return OwnPlatformFunds.notUsableForIdentityNote(
+            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
+    }
+
     /// The cost row when nothing but the price stops the name: the price,
     /// stated as the least the source must hold.
     nonisolated static func minimumCostMessage(requiredDuffs: UInt64) -> String {

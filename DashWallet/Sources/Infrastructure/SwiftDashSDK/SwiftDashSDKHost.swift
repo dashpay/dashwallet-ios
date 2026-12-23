@@ -1422,7 +1422,9 @@ final class SwiftDashSDKHost {
         do {
             Self.logger.info("🪺 HOST :: stage 3/4 configuring manager for \(network.rawValue, privacy: .public)")
             let started = CFAbsoluteTimeGetCurrent()
-            try newManager.configure(sdk: newSDK, modelContainer: container)
+            // The wallet's own post-quantum Platform addresses are stored so
+            // that it can spend what arrives at them (docs/adr/0103).
+            try newManager.configure(sdk: newSDK, modelContainer: container, storesP2pqkhAddresses: true)
             let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
             DWLogger.log("HOST stage 3/4 manager configured for \(network.rawValue) in \(ms)ms")
         } catch {

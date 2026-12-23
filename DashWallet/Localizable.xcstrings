@@ -11094,6 +11094,12 @@
         }
       }
     },
+    "%@ DASH of your Platform balance can't be moved to Shielded yet. You can send it or withdraw it to your Core balance." : {
+      "comment" : "Platform to Shielded: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
+    },
+    "%@ DASH of your Platform balance can't be used for this yet. You can send it or withdraw it to your Core balance." : {
+      "comment" : "Identity top-up or username payment from Platform: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
+    },
     "%@ fee" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -145147,6 +145153,9 @@
           }
         }
       }
+    },
+    "Could not check this amount against your Platform balance. Sync and try again." : {
+      "comment" : "Send from Platform: the transfer preflight failed"
     },
     "Could not check username availability. Please try again." : {
       "comment" : "DashPay registration recovery",
@@ -360658,6 +360667,9 @@
         }
       }
     },
+    "On Post-Quantum Addresses" : {
+      "comment" : "Sync diagnostics - part of the Platform balance on the wallet's own post-quantum addresses"
+    },
     "On the Dash network" : {
       "comment" : "DashPay Contacts: search results from DPNS, not the local contact list",
       "localizations" : {
@@ -374124,6 +374136,9 @@
           }
         }
       }
+    },
+    "Pay from your Core balance instead." : {
+      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it"
     },
     "Pay from your Dash balance?" : {
       "comment" : "Usernames: confirm the funding source",
@@ -390683,6 +390698,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Platform P2P port"
+          }
+        }
+      }
+    },
+    "Platform Payment needs at least %@ DASH available; you have %@ DASH." : {
+      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Platform Payment needs at least %1$@ DASH available; you have %2$@ DASH."
           }
         }
       }
@@ -501169,6 +501195,9 @@
         }
       }
     },
+    "Still calculating the largest amount you can send. Tap Max again in a moment." : {
+      "comment" : "Send from Platform: transfer preflight not resolved"
+    },
     "Still calculating the withdrawable amount. Tap Max again in a moment." : {
       "comment" : "Platform withdrawal preflight not resolved",
       "localizations" : {
@@ -541144,6 +541173,9 @@
         }
       }
     },
+    "The most you can send is %@." : {
+      "comment" : "Send from Platform: amount above the maximum the wallet reported"
+    },
     "The most you can withdraw is %@." : {
       "comment" : "Platform to Core withdrawal: amount above the maximum the wallet reported",
       "localizations" : {
@@ -547958,6 +547990,9 @@
           }
         }
       }
+    },
+    "The Platform fee for this transfer is now up to %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
+      "comment" : "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount"
     },
     "The price is %@ higher than expected" : {
       "comment" : "DashSpend: the value is a percentage",
@@ -566456,7 +566491,7 @@
       }
     },
     "There was an error, please try again later" : {
-      "comment" : "Coinbase\nCore to Platform funding fee estimate unavailable\nCore to Shielded pool fee estimate unavailable\nExternal send fee estimate unavailable\nInternal transfer fee estimate unavailable",
+      "comment" : "Coinbase\nCore to Platform funding fee estimate unavailable\nCore to Shielded pool fee estimate unavailable\nExternal send fee estimate unavailable\nInternal transfer fee estimate unavailable\nSpend from Platform: the confirmed fee is missing",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570146,6 +570181,9 @@
           }
         }
       }
+    },
+    "This amount cannot be sent right now." : {
+      "comment" : "Send from Platform refused without a reason"
     },
     "This amount cannot be withdrawn right now." : {
       "comment" : "Platform to Core withdrawal refused without a reason",
@@ -634182,6 +634220,9 @@
           }
         }
       }
+    },
+    "Up to %@" : {
+      "comment" : "Send from Platform confirmation: the fee or the total is a limit; the placeholder is an amount with its currency"
     },
     "Up to 10 minutes to spend" : {
       "localizations" : {

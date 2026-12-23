@@ -80,6 +80,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         totalDuffs: Int64?,
         coreToPlatformLockDuffs: UInt64?,
         coreAssetLockFeeDuffs: UInt64? = nil,
+        platformFeeLimitCredits: UInt64? = nil,
         isFullShieldedSweep: Bool,
         platformShieldAmountWasMax: Bool,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -105,6 +106,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
                 creditsAmount: creditsAmount,
                 coreToPlatformLockDuffs: coreToPlatformLockDuffs,
                 coreAssetLockFeeDuffs: coreAssetLockFeeDuffs,
+                platformFeeLimitCredits: platformFeeLimitCredits,
                 isFullShieldedSweep: isFullShieldedSweep,
                 platformShieldAmountWasMax: platformShieldAmountWasMax,
                 coreShieldedDrain: coreShieldedDrain))

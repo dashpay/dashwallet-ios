@@ -851,9 +851,11 @@ struct CreateUsernameView: View {
             let (text, state) = blocker.criterion()
             items.append(DashUIKit.Criterion(id: "cost", text: text, state: state))
         } else {
+            let minimum = CreateUsernameViewModel.minimumCostMessage(requiredDuffs: viewModel.uiState.requiredDash)
+            let note = viewModel.uiState.costRule == .invalid ? viewModel.platformCostNote : nil
             add(
                 id: "cost",
-                text: CreateUsernameViewModel.minimumCostMessage(requiredDuffs: viewModel.uiState.requiredDash),
+                text: [minimum, note].compactMap { $0 }.joined(separator: " "),
                 rule: viewModel.uiState.costRule)
         }
 
