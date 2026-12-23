@@ -1,6 +1,6 @@
 # 0080 — Refuse dash-key and dash-st codes on every network
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-30
 - **Deciders:** romchornyi (owner)
 

@@ -1,6 +1,6 @@
 # 0089 — Hold a login while the username is unknown, and answer it once the names are read
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-27 (#1535)
 - **Deciders:** romchornyi (ADR author)
 - Supersedes [ADR-0058](0058-answer-a-login-without-a-username-with-the-pages-own-state.md).
