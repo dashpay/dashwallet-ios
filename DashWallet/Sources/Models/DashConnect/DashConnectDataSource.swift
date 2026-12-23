@@ -130,7 +130,9 @@ enum DashConnectMockError: LocalizedError, Equatable {
         case .notDashConnectQrCode:
             return String(localized: "This QR code is not a DashConnect QR code.", comment: "DashConnect error")
         case .needsNewerWallet:
-            return String(localized: "This link needs a newer version of the wallet.", comment: "DashConnect")
+            return String(
+                localized: "This link uses a feature that your version of the app doesn't support. Update the app in the App Store, then open the link again.",
+                comment: "DashConnect: a link needs a newer version of the app")
         }
     }
 }

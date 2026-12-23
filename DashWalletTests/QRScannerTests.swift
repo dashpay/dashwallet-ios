@@ -236,7 +236,7 @@ final class QRScannerTests: XCTestCase {
     /// The Connections scanner is a form scanner: it returns the code whole, so
     /// the screen can tell a request to sign from the rest.
     func testFormScannerReturnsADashConnectCodeWhole() {
-        for code in Self.dashConnectCodes {
+        for code in Self.dashConnectCodes + ["dashpay://future?v=3"] {
             let (scanner, recorder) = makeScanner(.addressInput(expectsDashAddress: false))
             scanner.didDetectCodes([code])
             guard case .text(let value) = recorder.results.first else {

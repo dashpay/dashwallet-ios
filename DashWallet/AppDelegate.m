@@ -304,14 +304,19 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     if (![DWURLParser canHandleURL:url]) {
+        // The key window, not self.window: while the PIN lock window is up it is the key one.
+        UIViewController *presentingController = [[UIApplication sharedApplication].keyWindow.rootViewController topController];
+
         // A dashpay:// verb this version does not know is a link from
         // a newer app, not a malformed one.
-        BOOL needsNewerWallet = [DWDashConnectDeepLink isUnsupportedDashpayVerbURL:url];
+        if ([DWDashConnectDeepLink isUnsupportedDashpayVerbURL:url]) {
+            [presentingController dw_presentAppUpdateDialog];
+            return;
+        }
+
         UIAlertController * alert = [UIAlertController
-                                     alertControllerWithTitle:needsNewerWallet
-                                         ? NSLocalizedString(@"This link needs a newer version of the wallet.", nil)
-                                         : NSLocalizedString(@"Not a Dash URL", nil)
-                                     message:needsNewerWallet ? nil : url.absoluteString
+                                     alertControllerWithTitle:NSLocalizedString(@"Not a Dash URL", nil)
+                                     message:url.absoluteString
                                      preferredStyle:UIAlertControllerStyleAlert];
         UIAlertAction* okAction = [UIAlertAction
                                        actionWithTitle:NSLocalizedString(@"OK", nil)
@@ -320,8 +325,6 @@ NS_ASSUME_NONNULL_BEGIN
 
         [alert addAction:okAction];
         
-        // The key window, not self.window: while the PIN lock window is up it is the key one.
-        UIViewController *presentingController = [[UIApplication sharedApplication].keyWindow.rootViewController topController];
         [presentingController presentViewController:alert animated:YES completion:nil];
         
         return;

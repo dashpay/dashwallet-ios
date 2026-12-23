@@ -364,14 +364,37 @@ struct ConnectionsScreen: View {
         // cover it.
         guard viewModel.mayScan() else { return }
         let scanner = QRScannerController.addressScanner(expectsDashAddress: false) { value in
-            // A request to sign has a sheet of its own, over the tab bar.
-            if let code = DashConnectDeepLink.uri(from: value), DashConnectUri.isSignUri(code) {
+            switch ScannedCode(value) {
+            case .signRequest(let code):
                 QRScanResultRouter.route(.dashConnect(code), from: vc)
-            } else {
+            case .needsNewerApp:
+                vc?.presentAppUpdateDialog()
+            case .other:
                 viewModel.onQRScanned(value)
             }
         }
         vc?.present(scanner, animated: true)
+    }
+
+    /// What this page does with a scanned code.
+    enum ScannedCode: Equatable {
+        /// Has a sheet of its own, over the tab bar.
+        case signRequest(String)
+        /// A `dashpay://` link this version does not know.
+        case needsNewerApp
+        /// A request to connect, or a code its view model says why it refuses.
+        case other
+
+        init(_ value: String) {
+            let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if DashConnectUri.isSignUri(code) {
+                self = .signRequest(code)
+            } else if DashConnectUri.isUnsupportedDashpayVerb(code) {
+                self = .needsNewerApp
+            } else {
+                self = .other
+            }
+        }
     }
 }
 

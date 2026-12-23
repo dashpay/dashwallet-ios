@@ -2,6 +2,11 @@ import Combine
 import SwiftUI
 import SwiftDashSDK
 
+/// The app's page in the App Store.
+enum AppStorePage {
+    static let url = URL(string: "https://apps.apple.com/app/dash-wallet/id1206647026")!
+}
+
 @MainActor
 final class ProtocolCompatibilityBannerViewModel: ObservableObject {
     @Published private(set) var snapshot: ProtocolVersionInfo?
@@ -18,7 +23,7 @@ final class ProtocolCompatibilityBannerViewModel: ObservableObject {
     }
 
     var updateURL: URL? {
-        return URL(string: "https://apps.apple.com/app/dash-wallet/id1206647026")
+        AppStorePage.url
     }
 
 }
