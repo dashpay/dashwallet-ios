@@ -1115,6 +1115,7 @@ final class ExternalSendFlowTests: XCTestCase {
         let send = try await openSend(harness, pinned: .shielded)
         XCTAssertTrue(send.isContinueEnabled)
         let reads = harness.balances.reads
+        XCTAssertFalse(harness.states.hasPendingEvents, "the events Send opened on were delivered as it subscribed")
         harness.states.startHold(.shielded)
 
         await send.proceed()

@@ -2538,8 +2538,7 @@ final class SendAmountViewModelTests: XCTestCase {
 
     // MARK: - A held source on every route
 
-    /// A Send on Shielded whose balance and readable events come from `states`, as the live coordinator gives them;
-    /// the events of the state at its start are delivered, as the live publisher's first hop.
+    /// A Send on Shielded whose balance and readable events come from `states`, as the live coordinator gives them.
     private func makeHeldSourceVM(_ states: ShieldedSourceStates) -> SendAmountViewModel {
         balances.states = states
         let vm = SendAmountViewModel(destination: destination(), pinnedSource: .shielded,
@@ -2548,7 +2547,6 @@ final class SendAmountViewModelTests: XCTestCase {
                                      initialRestoreSync: restoreSync(startingAt: false),
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
                                      sourceReadability: states.readability)
-        states.deliverEvents()
         return vm
     }
 

@@ -208,8 +208,6 @@ final class SendAmountViewModelContactTests: XCTestCase {
             initialRestoreSync: Just(false).eraseToAnyPublisher(), initialRestoreSyncNow: { false },
             decimalSeparator: ".", contactSmallestFee: { fee }, contactPlanChecks: planChecks,
             sourceReadability: states.readability)
-        // The live publisher's first hop: the events of the state Send opens on.
-        states.deliverEvents()
         return vm
     }
 

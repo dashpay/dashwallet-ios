@@ -33,11 +33,17 @@ final class ShieldedSourceStates {
     }
 
     /// The events Send subscribes to. As the live publisher, the subscription starts with the current state's
-    /// events; they too wait for `deliverEvents()`.
+    /// events. Live they land one hop after Send opens, before its load reads anything, which drops them; here they
+    /// come at once, with the same effect. Every later event waits for `deliverEvents()`.
     var readability: AnyPublisher<SourceReadability, Never> {
-        events.handleEvents(receiveSubscription: { [weak self] _ in
-            MainActor.assumeIsolated { self?.connect() }
-        }).eraseToAnyPublisher()
+        Deferred { [unowned self] () -> AnyPublisher<SourceReadability, Never> in
+            MainActor.assumeIsolated {
+                self.connect()
+                let opening = self.pending
+                self.pending = []
+                return opening.publisher.append(self.events).eraseToAnyPublisher()
+            }
+        }.eraseToAnyPublisher()
     }
 
     private func connect() {
