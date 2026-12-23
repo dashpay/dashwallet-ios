@@ -324,6 +324,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return feeDuffs
     }
 
+    /// The lock a BIP44 Core → Shielded transfer builds for the recipient to receive `recipientAmountDuffs`: the
+    /// amount inflated by the Type-18 pool fee. nil for a zero amount, a pool fee that cannot be read, or overflow.
+    static func bip44LockValueDuffs(recipientAmountDuffs: UInt64) -> UInt64? {
+        guard recipientAmountDuffs > 0, let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits else {
+            return nil
+        }
+        return CoreToShieldedAmountPolicy.lockValueDuffs(forAmountDuffs: recipientAmountDuffs, poolFeeCredits: poolFeeCredits)
+    }
+
     /// The input check for a Core → Shielded lock of `lockValueDuffs`.
     static func shieldInputCheck(lockValueDuffs: UInt64) -> AssetLockInputLimit.Check {
         AssetLockInputLimit.Check(amountDuffs: lockValueDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
@@ -783,17 +792,22 @@ final class ShieldedTransferCoordinator: ObservableObject {
         guard sweepAll else { return amountCredits }
         // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
         // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
-        let refusal = await Self.sweepRefusalAtSpend(
-            plannedDigest: plan.digest, isSpendWaiting: { Self.spendWaitingForConfirmation() }) {
-            try await manager.shieldedPlanSpend(
-                walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
-                coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
-        }
-        if let refusal {
+        if let refusal = await Self.sweepRefusal(plan: plan, manager: manager, walletId: walletId) {
             handleFailure(refusal)
             return nil
         }
         return amountCredits
+    }
+
+    /// Why the sweep `plan` is no longer sent now (`sweepRefusalAtSpend`), re-planned over `manager`'s account 0 at
+    /// the plan's own kind and Core fee rate. The one reading of a Shielded Max: `submittableAmount` runs it at spend,
+    /// and the external send runs it before Confirm's prompt (`LiveShieldedPlatformSend.refusalBeforeSend`).
+    static func sweepRefusal(plan: ShieldedSpendPlan, manager: PlatformWalletManager, walletId: Data) async -> Error? {
+        await sweepRefusalAtSpend(plannedDigest: plan.digest, isSpendWaiting: { Self.spendWaitingForConfirmation() }) {
+            try await manager.shieldedPlanSpend(
+                walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
+                coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
+        }
     }
 
     /// Why a planned sweep is no longer sent at spend, or nil when it still is. An earlier spend still confirming waits
@@ -1080,12 +1094,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         let bip44LockValueDuffs: UInt64?
         let bip44MaxFeeDuffs: UInt64?
         if case .bip44(let recipientAmountDuffs, let maxFeeDuffs) = funding {
-            guard recipientAmountDuffs > 0,
-                  maxFeeDuffs != nil,
-                  let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits,
-                  let lockDuffs = CoreToShieldedAmountPolicy.lockValueDuffs(
-                      forAmountDuffs: recipientAmountDuffs,
-                      poolFeeCredits: poolFeeCredits)
+            guard maxFeeDuffs != nil,
+                  let lockDuffs = Self.bip44LockValueDuffs(recipientAmountDuffs: recipientAmountDuffs)
             else {
                 handleFailure(CoordinatorError.shieldedPoolFeeUnavailable)
                 return
@@ -1701,19 +1711,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // selector immediately before asking for authentication or building a
         // proof. The form's cached preflight can become stale while Confirm is
         // open, but the confirmed amount must never be reduced silently.
-        do {
-            let preflight = try await PlatformAddressSyncCoordinator.shared.preflightShield()
-            let capacity = PlatformShieldCapacity(preflight)
-            guard PlatformShieldAmountPolicy.canSubmit(
-                requestedCredits: amountCredits,
-                capacity: capacity)
-            else {
-                handleFailure(CoordinatorError.platformShieldCapacityChanged(
-                    maxShieldableCredits: capacity.maxShieldableCredits))
-                return
-            }
-        } catch {
-            handleFailure(CoordinatorError.platformShieldPreflightFailed(error))
+        if let refusal = await Self.shieldCapacityRefusal(amountCredits: amountCredits) {
+            handleFailure(refusal)
             return
         }
 
@@ -1772,6 +1771,22 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // Shield debits the Platform-address balance; refresh it too (the
         // shielded resync above only updates the shielded side).
         schedulePlatformResync()
+    }
+
+    /// Why a shield of `amountCredits` is refused now by the SDK's shield preflight, or nil when it fits: the capacity
+    /// moved below it (`platformShieldCapacityChanged`), or the preflight threw (`platformShieldPreflightFailed`).
+    /// The one capacity reading of Platform to Shielded: `performShield` runs it before its prompt, and the external
+    /// send runs it before Confirm's prompt (`LiveShieldedPlatformSend.refusalBeforeSend`).
+    static func shieldCapacityRefusal(amountCredits: UInt64) async -> CoordinatorError? {
+        do {
+            let capacity = PlatformShieldCapacity(try await PlatformAddressSyncCoordinator.shared.preflightShield())
+            guard PlatformShieldAmountPolicy.canSubmit(requestedCredits: amountCredits, capacity: capacity) else {
+                return .platformShieldCapacityChanged(maxShieldableCredits: capacity.maxShieldableCredits)
+            }
+            return nil
+        } catch {
+            return .platformShieldPreflightFailed(error)
+        }
     }
 
     /// Route 3 (reverse): shielded Orchard notes → Core L1 transparent
