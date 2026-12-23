@@ -509,14 +509,43 @@ final class AppSignServiceTests: XCTestCase {
     func testAnAnswerThatComesAfterTheWaitEndedIsStillKept() async throws {
         timeout = .milliseconds(50)
         let answered = expectation(description: "answered")
-        platform.whileSubmitting = { try? await Task.sleep(for: .milliseconds(300)) }
+        let answer = AppSignTestGate()
+        platform.whileSubmitting = { await answer.wait() }
         let outcome = try await approve(service())
         XCTAssertEqual(outcome, .pending)
+        answer.open()
         Task {
             while record?.state != .confirmed { try await Task.sleep(for: .milliseconds(20)) }
             answered.fulfill()
         }
         await fulfillment(of: [answered], timeout: 5)
+    }
+
+    func testAnAnswerToAnEarlierSendIsPendingWhileALaterOneMayBeOut() async throws {
+        for answer in [AppTransitionOutcome.notSent, .insufficientCredits, .stale, .rejected(message: "no")] {
+            try await setUp()
+            let (first, second) = (AppSignTestGate(), AppSignTestGate())
+            platform.outcomes = [answer, .confirmed]
+            platform.whileSubmitting = { [unowned self] in await (platform.submitted.count == 1 ? first : second).wait() }
+            let approval = Task { try await approve(service()) }
+            try await waitForSubmits(1)
+            let (scope, found) = try await reopen()
+            let resend = Task { try await service().resume(found, scope: scope) }
+            try await waitForSubmits(2)
+
+            first.open()
+            let early = try await approval.value
+            XCTAssertEqual(early, .pending, "\(answer)")
+            XCTAssertEqual(record?.state, .sent)
+            second.open()
+            let late = try await resend.value
+            XCTAssertEqual(late, .confirmed)
+        }
+    }
+
+    private func waitForSubmits(_ count: Int) async throws {
+        for _ in 0 ..< 500 where platform.submitted.count < count { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(platform.submitted.count, count)
     }
 
     func testALateAnswerToAnEarlierSendUndoesNothingOfALaterOne() {
@@ -762,9 +791,11 @@ final class AppSignServiceTests: XCTestCase {
 
     func testALateConfirmationAlsoReadsTheIdentityAgain() async throws {
         timeout = .milliseconds(50)
-        platform.whileSubmitting = { try? await Task.sleep(for: .milliseconds(200)) }
+        let answer = AppSignTestGate()
+        platform.whileSubmitting = { await answer.wait() }
         let outcome = try await approve(service())
         XCTAssertEqual(outcome, .pending)
+        answer.open()
         for _ in 0 ..< 200 where platform.refreshed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(platform.refreshed, [FakeAppSignPlatform.active])
     }
