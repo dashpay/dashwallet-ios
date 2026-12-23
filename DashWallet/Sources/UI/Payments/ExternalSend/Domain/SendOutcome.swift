@@ -128,6 +128,9 @@ enum SendOutcome {
     /// pending (an earlier payment); anything else (a rejection, a signing key, an identity) would speak of steps that
     /// never ran, so it is a plain failure.
     private static func outcome(beforeLock error: Error) -> SendOutcome {
+        // Rust's class outranks where the attempt was (`SpendFailureProof`): one it classes as having maybe left is in
+        // progress.
+        guard SpendFailureProof.sentNothing(error, afterSpendCall: false) else { return .inFlight }
         if case CoreShieldedDrainFileStore.StoreError.pendingOperation = error { return .notSent(.earlierPaymentPending) }
         if let refusal = error as? ShieldedSpendRefusal { return outcome(for: refusal) }
         guard let error = error as? ShieldedTransferCoordinator.CoordinatorError else { return .notSent(.failed) }
@@ -152,6 +155,9 @@ enum SendOutcome {
     }
 
     private static func outcome(for error: ShieldedTransferCoordinator.CoordinatorError) -> SendOutcome {
+        // An SDK failure the coordinator wraps keeps Rust's class (`SpendFailureProof`): one it classes as having maybe
+        // left is in progress, whatever the wrapper says.
+        guard SpendFailureProof.sentNothing(error, afterSpendCall: false) else { return .inFlight }
         switch error {
         case .authCancelled, .authFailed, .noWallet, .noShieldedAddress, .shieldedBalanceUnavailable,
              .coinJoinDrainRequiresSync:

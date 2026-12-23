@@ -2967,13 +2967,17 @@ extension PlatformAddressSyncCoordinator {
 
         /// Whether the helper throws this case before its SDK call, so it
         /// proves the payment sent nothing. Decided per case: a new case
-        /// thrown after the SDK call must answer `false` here.
+        /// thrown after the SDK call must answer `false` here. A case with no
+        /// throw site proves nothing (`mnemonicUnavailable`, `keyDecodeFailed`:
+        /// a signer failure would come from inside the SDK call), so it answers
+        /// `false` until a throw site before the SDK call is shown.
         public var isRaisedBeforeItsSDKCall: Bool {
             switch self {
             case .coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
-                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount, .mnemonicUnavailable,
-                 .keyDecodeFailed:
+                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount:
                 return true
+            case .mnemonicUnavailable, .keyDecodeFailed:
+                return false
             }
         }
 

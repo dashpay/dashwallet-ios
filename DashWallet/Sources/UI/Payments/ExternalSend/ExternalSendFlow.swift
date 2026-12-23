@@ -339,7 +339,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// Confirm's send is running: the money may already be moving, so the flow must not end before its outcome.
-    var isSending: Bool { !isEnded && confirmViewModel?.isDismissLocked == true }
+    var isSending: Bool { !isEnded && confirmViewModel?.isSendRunning == true }
 
     /// A send is running in some flow, until its executor returned, also after Close on a slow network: paying the
     /// same request again before its outcome is known is refused, at a new scan or link and at every Continue.
@@ -481,11 +481,10 @@ final class ExternalSendFlow: ObservableObject {
         step = .send
     }
 
-    /// Authenticates and prepares the send while Send stays on screen, and opens Confirm only once that is over, so
-    /// the authentication prompt is never presented while the Confirm sheet animates in. Any prepare that did not
-    /// succeed keeps the holder on Send: a fee that could not be read shows there with Send's Try again, so no retry
-    /// authenticates over an open sheet. Only the latest preparation can open Confirm: one the flow has left is
-    /// cancelled, which discards its send.
+    /// Prepares the send while Send stays on screen, and opens Confirm only once that is over; the PIN prompt comes
+    /// later, on Confirm's Send (ADR-0093). Any prepare that did not succeed keeps the holder on Send: a fee that could
+    /// not be read shows there with Send's Try again. Only the latest preparation can open Confirm: one the flow has
+    /// left is cancelled, which discards its send.
     private func openConfirm(_ request: SendAmountRequest) async {
         guard !isEnded, let sendViewModel else { return }
         // Whatever opened this flow (the menu, a paste, a scan): no second send while one runs.
@@ -509,7 +508,7 @@ final class ExternalSendFlow: ObservableObject {
             case .amountRefused(let refusal): Task { await sendViewModel.confirmReportedAmountRefused(refusal) }
             case .feeFailed: sendViewModel.confirmReportedFeeFailure()
             case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
-            case .cancelled, .authenticationNotCompleted: break
+            case .cancelled: break
             }
         }
         confirm.onOutcome = { [weak self, weak confirm] outcome in
@@ -541,7 +540,7 @@ final class ExternalSendFlow: ObservableObject {
     private func abandon(_ confirm: ConfirmViewModel) {
         confirm.onBackToSend = nil
         confirm.onOutcome = nil
-        confirm.cancel()
+        confirm.close()
     }
 
     /// An outcome that arrives after the flow ended (the host was dismissed while the send ran) moves no step.
@@ -653,9 +652,9 @@ final class ExternalSendFlow: ObservableObject {
         openTask?.cancel()
         cancelRefetch()
         abandonPreparation()
-        // A ready Confirm left by a dismissal discards its send; a running send is never discarded (the host
-        // detaches the flow first, so its outcome is still reported).
-        if let confirm = confirmViewModel, !confirm.isDismissLocked { abandon(confirm) }
+        // A Confirm left by a dismissal discards its send, also while Send's checks run (they end abandoned); a running
+        // send is never discarded (the host detaches the flow first, so its outcome is still reported).
+        if let confirm = confirmViewModel, !confirm.isSendRunning { abandon(confirm) }
         // Its reads and plans (the Max planned again behind Send failed, a source pick) end with it.
         sendViewModel?.close()
         addressViewModel?.close()
@@ -682,6 +681,11 @@ private final class PreparedSendRecorder: ExternalSendExecuting {
         try await base.prepare(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits,
             destinationOwner: destinationOwner)
+    }
+
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
+        await base.authorize(prepared, promptOpens: promptOpens)
     }
 
     /// Sends running now in any flow, counted until the executor returns.

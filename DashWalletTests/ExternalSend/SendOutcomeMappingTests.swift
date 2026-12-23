@@ -515,17 +515,18 @@ final class SendOutcomeMappingTests: XCTestCase {
             Self.rawSdkText, payment: Self.notSentClass)), .failed)
     }
 
-    // `PlatformAddressSyncCoordinator.SendError` is read by each case's own answer, `isRaisedBeforeItsSDKCall`:
-    // raised before its SDK call it is not sent (a plain failure), otherwise in progress. `noFundedAddress`
-    // (`highestBalanceRow`, `withdrawToCore`) and the signer's `mnemonicUnavailable` / `keyDecodeFailed` are all raised
-    // before anything is signed or submitted.
+    // `highestBalanceRow` (PlatformAddressSyncCoordinator.swift:742, called by `transfer` and `withdrawAllToCore`
+    // before the signer or the SDK call) and `withdrawToCore` (:863, before `addressWallet.withdraw`) throw
+    // `noFundedAddress` before anything is signed or submitted. `mnemonicUnavailable` and `keyDecodeFailed` are
+    // thrown nowhere in the app sources, so their own answer (`isRaisedBeforeItsSDKCall`, the one every reader uses)
+    // proves nothing and they stay `inFlight`.
     func testNoFundedPlatformAddressIsNotSentFailed() {
-        let errors: [PlatformAddressSyncCoordinator.SendError] = [
-            .noFundedAddress, .mnemonicUnavailable, .keyDecodeFailed("x"),
-        ]
-        for error in errors {
-            XCTAssertTrue(error.isRaisedBeforeItsSDKCall, "\(error)")
-            XCTAssertEqual(assertNotSent(error), .failed, "\(error)")
+        guard case .failed? = assertNotSent(PlatformAddressSyncCoordinator.SendError.noFundedAddress) else {
+            return XCTFail("expected reason .failed")
+        }
+        for error: PlatformAddressSyncCoordinator.SendError in [.mnemonicUnavailable, .keyDecodeFailed("x")] {
+            XCTAssertFalse(error.isRaisedBeforeItsSDKCall, "\(error)")
+            assertInFlight(error)
         }
     }
 
