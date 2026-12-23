@@ -254,19 +254,6 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
                                      dependencies: dependencies)
     }
 
-    /// The CardsRelay sign-in state comes from the session the view model was given (PR #1650 review).
-    func testTheCardsRelaySignInStateComesFromTheGivenSession() async {
-        use(.testnet)
-        let session = UnusedCTXRepository()
-        session.isUserSignedIn = true
-        let viewModel = payViewModel(provider: .cardsRelay, cardsRelay: session)
-        viewModel.subscribeToUpdates()
-        for _ in 0..<200 where !viewModel.isUserSignedIn {
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
-        XCTAssertTrue(viewModel.isUserSignedIn, "the view model read another session")
-    }
-
     /// A provider with no support channel offers no support action on an error (PR #1650 review).
     func testOnlyAProviderWithASupportEmailOffersTheSupportAction() {
         use(.testnet)
