@@ -91282,7 +91282,7 @@
       }
     },
     "Between Dash Wallet and Coinbase" : {
-      "comment" : "Coinbase Entry Point\nCoinbase screen: subtitle of the Transfer Dash item, Dash moves between this wallet and the Coinbase account.",
+      "comment" : "Coinbase screen: subtitle of the Transfer Dash item, Dash moves between this wallet and the Coinbase account.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -98964,7 +98964,7 @@
       }
     },
     "Buy & Sell Dash" : {
-      "comment" : "Buy Sell Portal\nTitle of the Buy & Sell Dash screen, which lists the services to buy, sell and convert Dash, and of the Explore menu item that opens it.",
+      "comment" : "Title of the Buy & Sell Dash screen, which lists the services to buy, sell and convert Dash, and of the Explore menu item that opens it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -100277,7 +100277,7 @@
       }
     },
     "Buy Dash" : {
-      "comment" : "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.\nCoinbase/Buy Dash",
+      "comment" : "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -120275,7 +120275,7 @@
       }
     },
     "Coinbase Fee" : {
-      "comment" : "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.\nCoinbase/Buy Dash",
+      "comment" : "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -138779,7 +138779,7 @@
       }
     },
     "Convert Crypto" : {
-      "comment" : "Coinbase\nCoinbase › Convert Crypto: screen title, converting another coin held on Coinbase to Dash for this wallet.",
+      "comment" : "Coinbase › Convert Crypto: screen title, converting another coin held on Coinbase to Dash for this wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -161779,7 +161779,7 @@
       }
     },
     "Credit Card" : {
-      "comment" : "Coinbase › Buy Dash › payment methods: name of a payment type, a credit or debit card.\nCoinbase/Payment Methods",
+      "comment" : "Coinbase › Buy Dash › payment methods: name of a payment type, a credit or debit card.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -179398,7 +179398,7 @@
       }
     },
     "Denied" : {
-      "comment" : "Explore › Merchants filters: status of the app's location permission, an adjective: the user refused access to the location.\nLocation Service Status",
+      "comment" : "Explore › Merchants filters: status of the app's location permission, an adjective: the user refused access to the location.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -214191,7 +214191,7 @@
       }
     },
     "Fee is greater than balance" : {
-      "comment" : "Uphold\nUphold › Transfer: alert message when the Uphold fee is larger than the available balance.",
+      "comment" : "Uphold › Transfer: alert message when the Uphold fee is larger than the available balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -262152,7 +262152,7 @@
       }
     },
     "Initializing" : {
-      "comment" : "Buy & Sell Dash: status under a service while it is starting up.\nBuy Sell Portal",
+      "comment" : "Buy & Sell Dash: status under a service while it is starting up.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -310323,7 +310323,7 @@
       }
     },
     "Maya" : {
-      "comment" : "Dash DEX\nName of the Maya swap service, a brand name: a screen title, a service in Buy & Sell Dash, and the network shown next to a coin in the Dash DEX coin list.\nSwap route provider short",
+      "comment" : "Name of the Maya swap service, a brand name: a screen title, a service in Buy & Sell Dash, and the network shown next to a coin in the Dash DEX coin list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -321951,7 +321951,7 @@
       }
     },
     "NEAR" : {
-      "comment" : "Name of the NEAR swap network, a brand name, shown next to a coin in the Dash DEX coin list.\nSwap route provider short",
+      "comment" : "Name of the NEAR swap network, a brand name, shown next to a coin in the Dash DEX coin list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -326742,6 +326742,7 @@
       }
     },
     "No" : {
+      "comment" : "Coinbase: button of the alert that asks to confirm cancelling, an answer: no, keep it.\nDashPay › Edit profile: button of the dialog asking whether to save the changes, an answer: no, discard them.\nTools › Evonode status: value of a yes/no row, an answer: the condition is false.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -366985,7 +366986,7 @@
       }
     },
     "Order preview" : {
-      "comment" : "Dash DEX\nDash DEX › Order preview: screen title; it shows the swap before it is confirmed. Order = a swap request.",
+      "comment" : "Dash DEX › Order preview: screen title; it shows the swap before it is confirmed. Order = a swap request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -378603,7 +378604,7 @@
       }
     },
     "Payment method" : {
-      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the payment method used.\nCoinbase/Buy Dash",
+      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the payment method used.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -418924,7 +418925,7 @@
       }
     },
     "Receive directly into Coinbase" : {
-      "comment" : "Coinbase Entry Point\nCoinbase screen: subtitle of Sell Dash; the money goes into the Coinbase account.",
+      "comment" : "Coinbase screen: subtitle of Sell Dash; the money goes into the Coinbase account.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -425755,7 +425756,7 @@
       }
     },
     "Refresh quote" : {
-      "comment" : "Dash DEX\nDash DEX › Order preview: button, a verb phrase: get a new price offer after the old one expired. Quote = the price offer.",
+      "comment" : "Dash DEX › Order preview: button, a verb phrase: get a new price offer after the old one expired. Quote = the price offer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -447474,7 +447475,7 @@
       }
     },
     "Results" : {
-      "comment" : "Usernames\nUsernames › Request status: row title, a noun: the result of the vote on the requested username.",
+      "comment" : "Usernames › Request status: row title, a noun: the result of the vote on the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -467977,7 +467978,7 @@
       }
     },
     "Sell Dash" : {
-      "comment" : "A verb phrase, sell Dash: a menu item on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.\nIntegration Entry Point",
+      "comment" : "A verb phrase, sell Dash: a menu item on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -468766,7 +468767,7 @@
       }
     },
     "Send %@ (%@) to this address" : {
-      "comment" : "Dash DEX\nDash DEX › Buy Dash › Deposit address screen: title. First %@ = the coin's ticker (e.g. USDC), second %@ = the coin's network (e.g. Ethereum).",
+      "comment" : "Dash DEX › Buy Dash › Deposit address screen: title. First %@ = the coin's ticker (e.g. USDC), second %@ = the coin's network (e.g. Ethereum).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -494600,7 +494601,7 @@
       }
     },
     "Something went wrong" : {
-      "comment" : "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings).\nUphold",
+      "comment" : "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -506434,7 +506435,7 @@
       }
     },
     "Swap fee" : {
-      "comment" : "Dash DEX\nDash DEX › Order preview: row title, the fee charged for the swap, used when the network name is unknown.",
+      "comment" : "Dash DEX › Order preview: row title, the fee charged for the swap, used when the network name is unknown.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -506697,7 +506698,7 @@
       }
     },
     "Swap in progress" : {
-      "comment" : "Dash DEX\nDash DEX › Order preview: title of the alert shown when another swap is still running.",
+      "comment" : "Dash DEX › Order preview: title of the alert shown when another swap is still running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -526784,7 +526785,7 @@
       }
     },
     "The code is incorrect. Please check and try again!" : {
-      "comment" : "Coinbase\nCoinbase › Two-factor code screen: error shown when the entered code is wrong.",
+      "comment" : "Coinbase › Two-factor code screen: error shown when the entered code is wrong.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682017,7 +682018,7 @@
       }
     },
     "Would you like to make a deposit for your purchase using a linked bank account?" : {
-      "comment" : "Coinbase\nCoinbase › Buy Dash: message of the alert when the Coinbase balance is too low; it offers to pay from a linked bank account.",
+      "comment" : "Coinbase › Buy Dash: message of the alert when the Coinbase balance is too low; it offers to pay from a linked bank account.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -691541,7 +691542,7 @@
       }
     },
     "You don’t have enough balance" : {
-      "comment" : "Coinbase\nCoinbase › Buy Dash: title of the alert when the Coinbase balance is too low for the purchase.",
+      "comment" : "Coinbase › Buy Dash: title of the alert when the Coinbase balance is too low for the purchase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -691804,7 +691805,7 @@
       }
     },
     "You exceeded the authorization limit on Coinbase." : {
-      "comment" : "Coinbase\nCoinbase: error message when the amount is over the limit allowed for this wallet's access to Coinbase. Limit = the largest amount allowed.",
+      "comment" : "Coinbase: error message when the amount is over the limit allowed for this wallet's access to Coinbase. Limit = the largest amount allowed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -697380,7 +697381,7 @@
       }
     },
     "You send" : {
-      "comment" : "Coinbase\nCoinbase › Convert Crypto › Order preview: row title for the amount the user gives.",
+      "comment" : "Coinbase › Convert Crypto › Order preview: row title for the amount the user gives.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

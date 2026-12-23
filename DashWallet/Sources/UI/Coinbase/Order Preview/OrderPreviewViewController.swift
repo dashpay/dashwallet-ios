@@ -65,7 +65,8 @@ class OrderPreviewViewController: BaseViewController, NetworkReachabilityHandlin
     func cancelAction() {
         let alert = UIAlertController(title: nil, message: String(localized: "Are you sure you want to cancel this order?",
             comment: "Coinbase › Buy Dash › Order preview: message of the alert that asks to confirm cancelling the purchase (Yes / No)."), preferredStyle: .alert)
-        let noAction = UIAlertAction(title: String(localized: "No", comment: ""), style: .cancel)
+        let noAction = UIAlertAction(title: String(localized: "No",
+            comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: no, keep it."), style: .cancel)
         alert.addAction(noAction)
         let yesAction = UIAlertAction(title: String(localized: "Yes",
             comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: yes, cancel it."), style: .default) { [weak self] _ in

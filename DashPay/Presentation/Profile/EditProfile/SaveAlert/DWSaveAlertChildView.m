@@ -72,14 +72,18 @@ NS_ASSUME_NONNULL_END
 
         DWActionButton *okButton = [[DWActionButton alloc] init];
         okButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [okButton setTitle:NSLocalizedString(@"Yes", @"DashPay › Edit profile: button of the dialog asking whether to save the changes, an answer: yes, save.") forState:UIControlStateNormal];
+        [okButton setTitle:NSLocalizedString(@"Yes",
+                               @"DashPay › Edit profile: button of the dialog asking whether to save the changes, an answer: yes, save.")
+                  forState:UIControlStateNormal];
         [okButton addTarget:self
                       action:@selector(okButtonAction)
             forControlEvents:UIControlEventTouchUpInside];
 
         DWBorderedActionButton *cancelButton = [[DWBorderedActionButton alloc] initWithFrame:CGRectZero];
         cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [cancelButton setTitle:NSLocalizedString(@"No", nil) forState:UIControlStateNormal];
+        [cancelButton setTitle:NSLocalizedString(@"No",
+                               @"DashPay › Edit profile: button of the dialog asking whether to save the changes, an answer: no, discard them.")
+                      forState:UIControlStateNormal];
         [cancelButton addTarget:self
                          action:@selector(cancelButtonAction)
                forControlEvents:UIControlEventTouchUpInside];

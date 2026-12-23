@@ -262,7 +262,8 @@ extension TwoFactorAuthViewController: NavigationStackControllable {
             let message = String(localized: "Canceling this transaction does not cancel the trade order. You will receive DASH on your Coinbase account shortly.",
                                             comment: "Coinbase › Two-factor code screen: message of the alert shown when the user goes back; the purchase on Coinbase stays and the Dash stays in the Coinbase account.")
             let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            let noAction = UIAlertAction(title: String(localized: "No", comment: ""), style: .cancel)
+            let noAction = UIAlertAction(title: String(localized: "No",
+                comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: no, keep it."), style: .cancel)
             alert.addAction(noAction)
             let yesAction = UIAlertAction(title: String(localized: "Yes",
                 comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: yes, cancel it."), style: .default) { [weak self] _ in

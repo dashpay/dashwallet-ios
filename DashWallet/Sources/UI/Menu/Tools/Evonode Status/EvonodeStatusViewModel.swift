@@ -316,7 +316,9 @@ final class EvonodeStatusViewModel: ObservableObject {
     }
 
     private static func yesNo(_ value: Bool) -> String {
-        value ? String(localized: "Yes", comment: "Tools › Evonode status: value of a yes/no row, an answer: the condition is true.") : String(localized: "No", comment: "")
+        value
+            ? String(localized: "Yes", comment: "Tools › Evonode status: value of a yes/no row, an answer: the condition is true.")
+            : String(localized: "No", comment: "Tools › Evonode status: value of a yes/no row, an answer: the condition is false.")
     }
 
     private static let dateTimeFormatter: DateFormatter = {
