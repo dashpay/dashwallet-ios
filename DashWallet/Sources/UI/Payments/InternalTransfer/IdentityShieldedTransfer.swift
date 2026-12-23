@@ -43,8 +43,9 @@ struct IdentityShieldedSpendPlan: Equatable, Sendable {
     }
 }
 
-/// Credits shown as duffs (1 duff is 1000 credits). What a transfer debits or still needs is never shown as less
-/// than it is, so it rounds up; what it can carry or leaves behind is never shown as more, so it rounds down.
+/// Credits as duffs (1 duff is 1000 credits), for the form's keypad and its refusal texts; the review shows a plan's
+/// exact credits (`PlatformCreditsFormatter`). What a transfer still needs is never shown as less than it is, so it
+/// rounds up; what it can carry is never shown as more, so it rounds down.
 enum IdentityShieldedCreditsDisplay {
     static let creditsPerDuff: UInt64 = 1000
 
@@ -54,20 +55,6 @@ enum IdentityShieldedCreditsDisplay {
 
     static func duffsRoundedDown(_ credits: UInt64) -> UInt64 {
         credits / creditsPerDuff
-    }
-}
-
-/// A plan's figures as shown, in duffs: the total rounds up (never less than is debited), the amount rounds down
-/// (never more than arrives), and the fee is their difference, so the three always add up.
-struct IdentityShieldedPlanDuffs: Equatable {
-    let amount: UInt64
-    let fee: UInt64
-    let total: UInt64
-
-    init(_ plan: IdentityShieldedSpendPlan) {
-        total = IdentityShieldedCreditsDisplay.duffsRoundedUp(plan.totalDebited)
-        amount = min(IdentityShieldedCreditsDisplay.duffsRoundedDown(plan.amount), total)
-        fee = total - amount
     }
 }
 

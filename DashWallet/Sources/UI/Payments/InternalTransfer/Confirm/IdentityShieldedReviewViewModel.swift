@@ -85,13 +85,16 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
     private let replan: @MainActor () async -> IdentityShieldedPlanOutcome
     /// What the confirm sends through: `InternalTransferRunner.shared` in the app.
     let sender: IdentityShieldedPlanSending
+    /// Credits to the holder's fiat currency.
     private let fiat: (UInt64) -> String
 
     init(
         plan: IdentityShieldedSpendPlan, stays: IdentityShieldedStays, direction: IdentityShieldedDirection,
         sourceAccount: UInt32, destinationAccount: UInt32, scope: IdentityShieldedScope,
         replan: @escaping @MainActor () async -> IdentityShieldedPlanOutcome, sender: IdentityShieldedPlanSending,
-        fiat: @escaping (UInt64) -> String = { CurrencyExchanger.shared.fiatAmountString(for: $0.dashAmount) }
+        fiat: @escaping (UInt64) -> String = {
+            CurrencyExchanger.shared.fiatAmountString(for: PlatformCreditsFormatter.dashDecimal($0))
+        }
     ) {
         self.fiat = fiat
         self.plan = plan
@@ -105,13 +108,12 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
 
     // MARK: - Display
 
-    /// The plan's figures in duffs, fee and total rounded up (`IdentityShieldedPlanDuffs`).
-    private var shown: IdentityShieldedPlanDuffs { IdentityShieldedPlanDuffs(plan) }
-    var amountText: String { shown.amount.formattedDashAmountWithoutCurrencySymbol }
-    /// The amount in the holder's fiat currency, from duffs.
-    var fiatText: String { fiat(shown.amount) }
-    var feeText: String { shown.fee.formattedDashAmount }
-    var totalText: String { shown.total.formattedDashAmount }
+    /// The plan's own credits at credit precision: the figures the confirm sends, never rounded to duffs.
+    var amountText: String { PlatformCreditsFormatter.numberString(plan.amount) }
+    /// The amount in the holder's fiat currency, from the plan's credits.
+    var fiatText: String { fiat(plan.amount) }
+    var feeText: String { PlatformCreditsFormatter.dashString(plan.fee) }
+    var totalText: String { PlatformCreditsFormatter.dashString(plan.totalDebited) }
     var feeTitle: String { String(localized: "Transfer fee", comment: "") }
     var totalTitle: String { String(localized: "Total", comment: "") }
 
@@ -137,11 +139,10 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
             return nil
         case .movable(let credits):
             return StaysRow(
-                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
-                note: nil)
+                title: title, amountText: PlatformCreditsFormatter.dashString(credits), note: nil)
         case .unmovableRemainder(let credits):
             return StaysRow(
-                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
+                title: title, amountText: PlatformCreditsFormatter.dashString(credits),
                 note: String(localized: "cannot be moved", comment: "Identity Shielded review: an unmovable remainder"))
         }
     }

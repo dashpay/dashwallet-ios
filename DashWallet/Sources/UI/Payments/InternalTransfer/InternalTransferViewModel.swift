@@ -3090,12 +3090,13 @@ final class InternalTransferViewModel: ObservableObject {
         return identityShieldedPlanner.state
     }
 
-    /// A sweep that fits fills the amount on screen, while Max is still the holder's choice.
+    /// A sweep that fits fills the amount on screen, while Max is still the holder's choice. The keypad is in duffs,
+    /// so it gets the plan's amount cut to whole duffs; the review shows the plan's exact credits.
     private func applyPairMaxFill() {
         guard isPairMax, pairSlotKey?.request == .sweep,
               case .result(.fits(let plan, _, _, _, _)) = pairPlannerState else { return }
         isApplyingMax = true
-        applyMaxAmountText(IdentityShieldedPlanDuffs(plan).amount)
+        applyMaxAmountText(IdentityShieldedCreditsDisplay.duffsRoundedDown(plan.amount))
         isApplyingMax = false
     }
 
@@ -3231,7 +3232,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard let key = pairSlotKey, key.request.amount != nil, dashDuffsUnsigned > 0,
               case let .result(.fits(plan, _, _, _, stays)) = pairPlannerState else { return nil }
         // A sweep is reviewed once its amount is the one on screen (Max fills it on the next turn).
-        if key.request == .sweep, dashDuffsUnsigned != IdentityShieldedPlanDuffs(plan).amount { return nil }
+        if key.request == .sweep, dashDuffsUnsigned != IdentityShieldedCreditsDisplay.duffsRoundedDown(plan.amount) { return nil }
         return IdentityShieldedReviewInputs(
             side: key.side, plan: plan, stays: stays, scope: key.scope,
             identityAccount: IdentityShieldedAccountStore.accountBase + key.scope.identityIndex, account: key.account,
