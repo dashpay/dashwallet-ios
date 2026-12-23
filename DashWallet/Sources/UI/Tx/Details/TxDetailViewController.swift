@@ -207,6 +207,8 @@ class SuccessTxDetailViewController: TXDetailViewController {
     /// and the sent payment leaves the form.
     override func accessibilityPerformEscape() -> Bool {
         guard presentedViewController == nil else { return super.accessibilityPerformEscape() }
+        // Escape is a close too: held while a removal's outcome is due.
+        if viewModel.holdsScreenForRemoval { return true }
         closeAction()
         return true
     }

@@ -77,6 +77,27 @@ final class TXDetailAccessibilityEscapeTests: XCTestCase {
         XCTAssertEqual(delegate.finishes, 0)
     }
 
+    /// A removal's outcome is still due: escape closes nothing, on the send
+    /// success screen and on the plain detail alike.
+    func testEscapeClosesNothingWhileARemovalIsHeld() {
+        let success = RecordingSuccessDetail(model: makeModel())
+        let delegate = FinishCounter()
+        success.delegate = delegate
+        success.viewModel.holdsScreenForRemoval = true
+
+        XCTAssertTrue(success.accessibilityPerformEscape())
+        XCTAssertEqual(success.dismissals, 0)
+        XCTAssertEqual(delegate.finishes, 0)
+
+        let detail = makeDetail()
+        let hook = CountingHook(returning: true)
+        detail.onAccessibilityEscape = hook.callAsFunction
+        detail.viewModel.holdsScreenForRemoval = true
+
+        XCTAssertTrue(detail.accessibilityPerformEscape())
+        XCTAssertEqual(hook.calls, 0)
+    }
+
     // MARK: - Helpers
 
     /// A success screen that records its dismissal instead of running one.

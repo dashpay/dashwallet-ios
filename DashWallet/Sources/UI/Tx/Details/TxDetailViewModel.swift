@@ -108,7 +108,7 @@ final class TxDetailViewModel: ObservableObject {
     /// host must not let the screen close in between, because only this
     /// screen can tell the user what the removal did and, when the wallet
     /// stopped, the two steps that recover it.
-    @Published private(set) var holdsScreenForRemoval = false
+    @Published internal(set) var holdsScreenForRemoval = false
 
     /// Asks the host to close the screen, with a message to show where the
     /// user lands (this screen's own toast would leave with it).
