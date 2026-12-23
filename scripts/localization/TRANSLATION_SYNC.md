@@ -589,10 +589,10 @@ A key used in several places gets the comment of each place, and Xcode joins the
 meaning is the same, write the same comment. A text that means something else in another place is a key of its own
 (one key per meaning, as #1561 split them).
 
-`python3 scripts/ci/check_translator_comments.py --check` runs on every pull request and fails on a text in use
-whose comment is missing, has fewer than five words, or leaves out a placeholder of the key (an unpositioned one,
-`%@`, as often as the key has it). Each comment line of a key is checked. The comment lines written before the check
-are listed in `scripts/ci/translator_comments_baseline.json` until they are rewritten; a pull request is checked
-against its base branch's list, so recording a finding in its own list does not accept it. `--write-baseline`
-records the list again, and a list that shrinks is the only kind of change it should show. A place that gives no
-comment adds no line to the Catalog: a new place of a key that already has a comment is left to the review.
+`python3 scripts/ci/check_translator_comments.py --check --base origin/develop` runs on every pull request (against its
+base branch) and every push (against the commit before it). It fails on a text in use whose comment is missing, has
+fewer than five words, or leaves out a format code of the key (an unnumbered one, `%@`, as often as the key has
+it), read as the pull reads format codes, unless the base's Catalog has the same finding: a comment written before
+the check stays accepted until it is rewritten, and each comment line of a key is checked. A Catalog the check
+cannot read at the base stops it. Without `--check` it lists every finding. A place that gives no comment adds no
+line to the Catalog: a new place of a key that already has a comment is left to the review.

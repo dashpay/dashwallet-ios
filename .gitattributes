@@ -1,2 +1,1 @@
 *.strings text diff
-scripts/ci/translator_comments_baseline.json linguist-generated=true
