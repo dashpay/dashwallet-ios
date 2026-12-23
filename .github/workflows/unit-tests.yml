@@ -50,6 +50,10 @@ jobs:
       # NSLocalizedString stays only in Objective-C.
       - run: python3 scripts/ci/test_check_no_old_swift_lookup.py
       - run: python3 scripts/ci/check_no_old_swift_lookup.py
+      # Every text in use reaches Translators with a comment that explains it
+      # (scripts/localization/TRANSLATION_SYNC.md §11); older texts are in the baseline.
+      - run: python3 scripts/ci/test_check_translator_comments.py
+      - run: python3 scripts/ci/check_translator_comments.py --check
       - run: python3 scripts/test_convert_strings_to_utf8.py
       # Every identity top-up is announced as the wallet's own (ADR-0034), so
       # Receive raises no Receipt for it.
