@@ -50,6 +50,7 @@ class Transaction: TransactionDataItem, Identifiable {
     /// once at wrap time. Holding values (not the SwiftData model) is what keeps
     /// a `Transaction` valid after the model's context is reset/rebuilt.
     private struct SDKSnapshot {
+        let walletId: Data?
         let txid: Data
         /// FFI direction encoding: 0=incoming, 1=outgoing, 2=internal, 3=coinjoin.
         let direction: UInt32?
@@ -85,6 +86,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// fetch thread) — reads `p`'s relationships (`outputs`/`inputs`),
         /// which are bound to that context.
         init(_ p: PersistentTransaction, walletId: Data) {
+            self.walletId = walletId
             txid = p.txid
             let view = WalletTransaction(record: p, walletId: walletId)
             direction = view?.direction
@@ -109,6 +111,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// persisted.
         init(syntheticTxid: Data, direction: UInt32, netAmount: Int64,
              fee: UInt64?, context: UInt32, externalSentAddresses: [String]) {
+            walletId = nil
             txid = syntheticTxid
             self.direction = direction
             self.netAmount = netAmount
@@ -135,6 +138,9 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     private let snapshot: SDKSnapshot
+    var snapshotWalletId: Data? { snapshot.walletId }
+    /// Available even before accounting establishes the direction.
+    var ownedOutputAddresses: [String] { snapshot.outputAddresses }
 
     /// Number of inputs (UTXOs consumed) in this transaction. For a CoinJoin
     /// sweep this is the count of mixed coins the tx moved. Raw count — not

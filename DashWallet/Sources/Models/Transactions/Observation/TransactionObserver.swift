@@ -16,6 +16,7 @@
 //
 
 import Combine
+import CoreData
 import Foundation
 import SwiftData
 import SwiftDashSDK
@@ -105,6 +106,13 @@ public final class TransactionObserver {
         let container: ModelContainer
         let walletId: Data
         let network: Network
+    }
+
+    static func saveTouchesAccounting(_ notification: Notification) -> Bool {
+        [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey].contains { key in
+            guard let objects = notification.userInfo?[key] as? Set<NSManagedObject> else { return false }
+            return objects.contains { $0.entity.name == "PersistentTransactionAccounting" }
+        }
     }
 
     // MARK: Shared row scanner

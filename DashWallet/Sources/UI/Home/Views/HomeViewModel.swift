@@ -463,13 +463,12 @@ class HomeViewModel: ObservableObject {
             .filter { Self.saveTouchesFeedRows($0) }
             // Inspected before the main-queue hop, like the filter above —
             // the userInfo object sets belong to the posting thread.
-            .map { Self.saveDeletesFeedRows($0) }
+            .map { Self.saveDeletesFeedRows($0) || TransactionObserver.saveTouchesAccounting($0) }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] deletedFeedRows in
+            .sink { [weak self] needsRefetch in
                 guard let self else { return }
-                if deletedFeedRows {
-                    // A deleted row is invisible to the lastUpdated delta —
-                    // flag the next reconcile to re-read the loaded window.
+                if needsRefetch {
+                    // Neither deletion nor a child-only save has to advance lastUpdated.
                     self.queue.async { self.pendingWindowRefetch = true }
                 }
                 self.txReloadRequests.send()
@@ -883,6 +882,10 @@ class HomeViewModel: ObservableObject {
                 return nil
             }
 
+            // Both groups sum SDK net amounts. Keep pending rows individually visible.
+            guard wrappedTx.sdkNetAmount != nil else {
+                return .tx(wrappedTx, self.resolveMetadata(for: wrappedTx.txHashData, in: metadataSnapshots))
+            }
             if wrappedTx.isCoinJoinMixing {
                 // CoinJoin mixing tx — group it into the per-day
                 // "Mixing Transactions" set.
@@ -2961,17 +2964,16 @@ class SwiftDashSDKWalletSource: TransactionSource {
         let txos = (try? context.fetch(txoDescriptor)) ?? []
 
         var rollup = WalletTxRollup()
-        // The three classification ingredients (rules 1–3 of
-        // `isCoinJoinMixingTx`), accumulated per txid.
-        var kindOrDepositMixing: Set<Data> = []
+        // Mirror the wallet's input and output roles in isCoinJoinMixingTx.
+        var depositsToCoinJoin: Set<Data> = []
         var spendsCoinJoin: Set<Data> = []
         var depositsToStandard: Set<Data> = []
         for txo in txos {
             let ownerType = ownerAccountType(txo)
             if let producing = txo.transaction {
                 rollup.txids.insert(producing.txid)
-                if producing.typedKind == .coinJoin || ownerType == coinJoinAccountType {
-                    kindOrDepositMixing.insert(producing.txid)
+                if ownerType == coinJoinAccountType {
+                    depositsToCoinJoin.insert(producing.txid)
                 }
                 if ownerType == PersistentAccount.standardAccountType {
                     depositsToStandard.insert(producing.txid)
@@ -2979,15 +2981,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
             }
             if let spending = txo.spendingTransaction {
                 rollup.txids.insert(spending.txid)
-                if spending.typedKind == .coinJoin {
-                    kindOrDepositMixing.insert(spending.txid)
-                }
                 if ownerType == coinJoinAccountType {
                     spendsCoinJoin.insert(spending.txid)
                 }
             }
         }
-        rollup.mixingTxids = kindOrDepositMixing
+        rollup.mixingTxids = depositsToCoinJoin
             .union(spendsCoinJoin.subtracting(depositsToStandard))
 
         // Payload-only membership (e.g. a ProRegTx matched purely through
@@ -3002,9 +3001,6 @@ class SwiftDashSDKWalletSource: TransactionSource {
             for account in wallet.accounts {
                 for transaction in account.involvedTransactions {
                     rollup.txids.insert(transaction.txid)
-                    if transaction.typedKind == .coinJoin {
-                        rollup.mixingTxids.insert(transaction.txid)
-                    }
                 }
             }
         }
@@ -3111,8 +3107,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
     ///      collateral spend (the tiny "Sent 0.0001" txs). A Standard output
     ///      marks the CoinJoin→BIP44 sweep or an internal transfer out, which
     ///      must stay an individual row — matching DashSync's "Send" exclusion.
-    private static func isCoinJoinMixingTx(_ p: PersistentTransaction, walletId: Data) -> Bool {
-        if p.typedKind == .coinJoin { return true }
+    static func isCoinJoinMixingTx(_ p: PersistentTransaction, walletId: Data) -> Bool {
         if p.outputs.contains(where: { $0.walletId == walletId && ownerAccountType($0) == coinJoinAccountType }) {
             return true
         }
