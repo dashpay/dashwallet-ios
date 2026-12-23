@@ -939,6 +939,7 @@ enum ShieldedHistoryContactNames {
         let shieldedAddress: Data?
     }
 
+    #if DASHPAY
     /// What the names read from the contact list, by contact: a contact-list change that leaves it equal changes no
     /// name, so History need not be read again for it.
     static func facts(_ contacts: [ContactItem]) -> [Data: ContactFacts] {
@@ -976,6 +977,7 @@ enum ShieldedHistoryContactNames {
         }
         return names
     }
+    #endif
 
     /// Whether a named Sent row's recipient is the wallet's own: each address in `namedAddresses` a Sent row paid,
     /// asked of every account of the wallet (Shielded and each identity account, the paying one included). A

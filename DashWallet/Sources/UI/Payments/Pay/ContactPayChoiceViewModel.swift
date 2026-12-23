@@ -17,6 +17,8 @@
 
 import Foundation
 
+#if DASHPAY
+
 /// The pay choice of an established contact (SCR-02, AC-01, AC-02, AC-03): Core always, Shielded once a fresh read
 /// shows the contact can be paid privately. One read per opening and one per Check again; a new opening reuses
 /// nothing. The app never picks the way on its own.
@@ -133,3 +135,4 @@ final class ContactPayChoiceViewModel: ObservableObject {
         }
     }
 }
+#endif

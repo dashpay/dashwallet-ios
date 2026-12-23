@@ -17,6 +17,8 @@
 
 import Foundation
 
+#if DASHPAY
+
 /// What a tap on a row of Send to username does (AC-01, AC-09, AC-10): an established
 /// contact of the active identity gets the pay choice; every other row does what it does today.
 enum SendToContactEntry {
@@ -43,3 +45,4 @@ enum SendToContactEntry {
         ContactTarget(contact: contact).map(Destination.init(contact:))
     }
 }
+#endif

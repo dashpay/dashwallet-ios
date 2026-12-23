@@ -19,6 +19,8 @@ import DashUIKit
 import SwiftDashSDK
 import SwiftUI
 
+#if DASHPAY
+
 /// SCR-02 Pay choice: Core always, Shielded once the contact can be paid privately, with the reason while it
 /// cannot. Draws `ContactPayChoiceViewModel`; the host closes it and opens the next step.
 struct ContactPayChoiceSheet: View {
@@ -149,4 +151,5 @@ private let previewReview = ShieldedTipReview(
     previewSheet(.couldNotBeChecked).environment(\.dynamicTypeSize, .accessibility5)
 }
 
+#endif
 #endif

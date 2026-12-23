@@ -2319,9 +2319,14 @@ class SwiftDashSDKWalletSource: TransactionSource {
             return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
         }
         let accounts = onMain { historyIdentityAccounts(walletId: walletId) }
+        // Without DashPay the wallet holds no contacts, so no row is named for one.
+        #if DASHPAY
         let contactNames = onMain {
             historyContactNames(walletId: walletId, contacts: SwiftDashSDKContactsService.shared.contacts)
         }
+        #else
+        let contactNames: [Data: String] = [:]
+        #endif
         return fetchShieldedActivity(container: container, walletId: walletId,
                                      coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
                                      activeIdentityAccount: accounts.active,
@@ -2330,6 +2335,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                                      answering: ownershipAnswering(walletId: walletId))
     }
 
+    #if DASHPAY
     /// The contact names History's shielded rows of `walletId` take: the contact list's, and each recorded contact
     /// payment's (`paidContactRecipients`).
     @MainActor
@@ -2340,6 +2346,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         ShieldedHistoryContactNames.byAddress(
             contacts, paid: paidContactRecipients(walletId: walletId, coordinator: coordinator, store: store))
     }
+    #endif
 
     /// The contacts this wallet's contact payments paid, for the active identity on the running network: none while
     /// the identity's scope is another wallet's or not known.
