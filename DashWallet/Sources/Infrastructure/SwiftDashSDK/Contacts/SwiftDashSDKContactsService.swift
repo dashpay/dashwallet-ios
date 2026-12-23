@@ -102,6 +102,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
     // MARK: - Private state
 
     private let authorizer = DWIdentityAuthorizer()
+
+    /// Decides whether the running network still takes the contact requests
+    /// this service sends. Every action that would send one, or add the keys
+    /// for one, runs through it; screens read its `availability`.
+    let requestGate = ClassicContactRequestGate()
     private var saveObserverCancellable: AnyCancellable?
     private var activeWalletCancellable: AnyCancellable?
 
@@ -374,26 +379,33 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// Platform document). `usernameHint` is the DPNS label the user
     /// picked in search — stored locally so the pending-outgoing row
     /// can render a name before the profile cache syncs.
+    ///
+    /// Throws `ClassicContactRequestGate.Refusal` before the PIN prompt
+    /// where the network no longer takes the request.
     func sendContactRequest(to recipientId: Data, usernameHint: String?) async throws {
         let (wallet, modelContainer, ownerId) = try requireContext()
 
-        try await authorize()
-        try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
-
-        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-            throw ServiceError.noWallet
-        }
-        do {
-            _ = try await wallet.sendContactRequest(
-                senderIdentityId: ownerId,
-                recipientIdentityId: recipientId,
-                accountLabel: nil,
-                autoAcceptProof: nil,
-                signer: signer)
-        } catch {
-            Self.logger.error("👥 CONTACTS :: sendContactRequest failed: \(error)")
-            throw ServiceError.sdk(error)
-        }
+        try await requestGate.run(
+            authorize: { try await self.authorize() },
+            ensureOwnKeys: {
+                try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            send: { _ in
+                guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                    throw ServiceError.noWallet
+                }
+                do {
+                    _ = try await wallet.sendContactRequest(
+                        senderIdentityId: ownerId,
+                        recipientIdentityId: recipientId,
+                        accountLabel: nil,
+                        autoAcceptProof: nil,
+                        signer: signer)
+                } catch {
+                    Self.logger.error("👥 CONTACTS :: sendContactRequest failed: \(error)")
+                    throw ServiceError.sdk(error)
+                }
+            })
 
         if let usernameHint, !usernameHint.isEmpty {
             setUsernameHint(usernameHint, for: recipientId)
@@ -409,6 +421,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// request — PIN/biometric-gated). The SDK registers the external
     /// contact account on establish, which is what later makes
     /// `sendDashPayPayment` to this contact possible.
+    ///
+    /// Throws `ClassicContactRequestGate.Refusal` before the PIN prompt
+    /// where the network no longer takes the reciprocal request.
     func acceptContactRequest(from senderId: Data) async throws {
         let (wallet, modelContainer, ownerId) = try requireContext()
 
@@ -450,18 +465,22 @@ final class SwiftDashSDKContactsService: ObservableObject {
             throw ServiceError.sdk(error)
         }
 
-        try await authorize()
-        try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
-
-        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-            throw ServiceError.noWallet
-        }
-        do {
-            _ = try await wallet.acceptContactRequest(request, signer: signer)
-        } catch {
-            Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(error)")
-            throw ServiceError.sdk(error)
-        }
+        try await requestGate.run(
+            authorize: { try await self.authorize() },
+            ensureOwnKeys: {
+                try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            send: { _ in
+                guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                    throw ServiceError.noWallet
+                }
+                do {
+                    _ = try await wallet.acceptContactRequest(request, signer: signer)
+                } catch {
+                    Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(error)")
+                    throw ServiceError.sdk(error)
+                }
+            })
         Self.logger.info("👥 CONTACTS :: accepted request from \(senderId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…")
 
         Task { await self.syncNow() }
@@ -879,13 +898,17 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// the ENCRYPTION/DECRYPTION pair the identity is missing on Platform
     /// (`DWIdentityKeyUpgrader` — the same lazy repair the contact actions
     /// run). No-op returning false when Platform already has both keys.
+    ///
+    /// Throws `ClassicContactRequestGate.Refusal` before the PIN prompt
+    /// where the network no longer takes the requests the pair is for.
     func enableDashPay() async throws -> Bool {
         let (wallet, modelContainer, ownerId) = try requireContext()
-        try await authorize()
-        let upgraded = try await ensureOwnDashPayKeys(
-            wallet: wallet,
-            ownerId: ownerId,
-            modelContainer: modelContainer)
+        let upgraded = try await requestGate.run(
+            authorize: { try await self.authorize() },
+            ensureOwnKeys: {
+                try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            send: { keysAdded in keysAdded })
         Self.logger.info("👥 CONTACTS :: enable DashPay finished (broadcast=\(upgraded, privacy: .public))")
         return upgraded
     }
@@ -908,9 +931,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// version 16; the fallback serves the identities without it, because
     /// both `sendContactRequest` and the reciprocal request inside
     /// `acceptContactRequest` need our own enabled ECDSA ENCRYPTION
-    /// key for DIP-15 ECDH. No-op once both keys exist; called after
-    /// the PIN gate so any IdentityUpdate is covered by the same user
-    /// approval as the contact action it unblocks. Returns true when
+    /// key for DIP-15 ECDH. No-op once both keys exist; called only from
+    /// `requestGate.run`, after the gate and the PIN prompt, so any
+    /// IdentityUpdate is covered by the same user approval as the
+    /// contact action it unblocks and never runs where the network no
+    /// longer takes that action. Returns true when
     /// an IdentityUpdate was broadcast (the explicit Enable DashPay
     /// flow surfaces this; the contact actions ignore it).
     @discardableResult
