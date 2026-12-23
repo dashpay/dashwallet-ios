@@ -691,6 +691,33 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "a pass that read after the hold started ends it")
     }
 
+    // A newer transfer on an account already held is newer evidence too: a pass that read before its row ends no hold.
+    func testAPassWhoseEvidenceIsOlderThanANewerRowOnAHeldAccountEndsNoHold() async throws {
+        let coordinator = await readCoordinator()
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        try insertChangeNote()
+        holdReads = true
+        let reads = localReads
+        coordinator.handleShieldedSyncEvent(
+            .init(isCurrent: true, result: .init(success: true, skipped: false, cooldownSkip: false),
+                  completedSecond: nil),
+            applyBalance: {})
+        await waitUntil { self.localReads > reads }
+        try context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: 0, entryId: Data(repeating: 2, count: 32), kindTag: 3, direction: 1,
+            status: 0, amount: 200, fee: 100, hasFee: true, blockHeight: 0, hasBlockHeight: false,
+            createdAtMs: 1_800_000_060_000, identityId: Data(), counterparty: otherAddress, memo: Data(),
+            noteCmxs: Data(), spentNullifiers: Data(repeating: 0xF2, count: 32)))
+        try context.save()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+
+        releaseRead(heldReads.count - 1, with: 4_000)
+        for _ in 0 ..< 20 { await Task.yield() }
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the pass read its evidence before the newer transfer")
+    }
+
     func testAPassWhoseBalanceReadFailsEndsNoHold() async throws {
         let coordinator = await readCoordinator()
         try insertHeldPayment()

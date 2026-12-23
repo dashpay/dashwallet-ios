@@ -662,8 +662,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedHoldScope: ShieldedBalanceController.Scope?
     /// Which held figures have a balance read beside them; reset with the holds' wallet.
     private var shieldedHoldFigures = ShieldedHoldFigureBaseline()
-    /// Counts the holds evaluations started (an account held that the previous publication did not hold). A pass
-    /// ends holds only from evidence read after the last start: evidence it read before one cannot know that hold.
+    /// Counts the evaluations that published newer holding evidence than the publication before: an account held
+    /// that was not, a newer holding row on a held account, or another reason. A pass ends holds only from evidence
+    /// read after the last of them: evidence it read before one cannot know that row.
     private var shieldedHoldStarts: UInt64 = 0
 
     /// Evaluates the hold predicate for the bound wallet and publishes it: at launch and sync start, at each
@@ -696,8 +697,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(kept, read.held),
                 readFailed: read.readFailed)
         }
-        for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
+        if read.held.contains(where: { account, hold in
+            guard let before = previous?[account] else { return true }
+            return hold.latest > before.latest || hold.reason != before.reason
+        }) {
             shieldedHoldStarts &+= 1
+        }
+        for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
             let source = IdentityShieldedLog.source(account)
             if previous == nil {
                 holdLog("SHIELDED-HOLD present \(source) reason=\(hold.reason.logName) "
