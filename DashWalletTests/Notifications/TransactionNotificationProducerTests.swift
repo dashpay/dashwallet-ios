@@ -252,6 +252,32 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(watchBodies.count, 1)
     }
 
+    func testBackfillOutsideCurrentWindowDoesNotMirrorWatchedReceipt() async {
+        let wallet = Data(repeating: 1, count: 32)
+        let receipt = candidate(17, direction: 0, wallet: wallet)
+        var recent = [candidate(17, direction: nil, wallet: wallet)]
+        var clock = Self.referenceNow
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { _, _ in recent },
+            deferredRows: { _ in .init(walletId: wallet, rows: [receipt.txid: receipt]) },
+            isCurrentWallet: { _, _ in true },
+            platformActivitySource: { _, _ in [] }, appState: appState,
+            watchBridge: { [weak self] in self?.watchBodies.append($0) },
+            fiatFormatter: { _ in "" }, catchUpBoundary: { nil }, now: { clock })
+
+        appState.isApplicationActive = true
+        let waiting = await subject.scanAndNotify()
+        XCTAssertFalse(waiting)
+        recent = []
+        appState.isApplicationActive = false
+        clock = clock.addingTimeInterval(TransactionNotificationProducer.freshnessWindow + 1)
+        let covered = await subject.scanAndNotify()
+        XCTAssertTrue(covered)
+        XCTAssertEqual(store.events[expectedId(txidByte: 17)]?.seen, true)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertTrue(watchBodies.isEmpty)
+    }
+
     func testFailedMarkerWriteStopsBeforeConsumingSharedReceipt() async {
         let wallet = Data(repeating: 2, count: 32)
         let receipt = candidate(12, direction: 0, wallet: wallet)
@@ -1021,6 +1047,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
 
         client.addError = nil
         let recovered = await subject.scanAndNotify(since: boundary)
+        client.authorizationStatusValue = .notDetermined
         let duplicate = await subject.scanAndNotify(since: boundary)
         XCTAssertTrue(recovered)
         XCTAssertTrue(duplicate)

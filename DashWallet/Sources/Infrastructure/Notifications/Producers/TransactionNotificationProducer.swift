@@ -307,7 +307,7 @@ final class TransactionNotificationProducer {
         // Keep the original cutoff until delivery is settled. Overlapping
         // scans can observe the same key; the dispatcher serializes dedup.
         func processRow(_ row: ObservedTransaction, pendingKey: PendingKey? = nil, since floor: Date) async {
-            let outcome = await process(row, cutoff: max(earliest, floor))
+            let outcome = await process(row, cutoff: max(earliest, floor), watchCutoff: cutoff)
             outcomes[outcome, default: 0] += 1
             if outcome == .retryable {
                 coreCovered = false
@@ -578,7 +578,7 @@ final class TransactionNotificationProducer {
     }
 
     @discardableResult
-    private func process(_ tx: ObservedTransaction, cutoff: Date) async -> Outcome {
+    private func process(_ tx: ObservedTransaction, cutoff: Date, watchCutoff: Date) async -> Outcome {
         // Incoming only — the SDK direction classifier is authoritative.
         // `.moved` (CoinJoin, self-sends, the Core → Shielded deposit leg)
         // and sends never notify.
@@ -603,7 +603,9 @@ final class TransactionNotificationProducer {
         }
         let current = SwiftDashSDKWalletSource.onMain {
             guard isCurrent() else { return false }
-            self.mirrorToWatch(notification)
+            // The retained cutoff extends phone retries only. Keep the
+            // Watch on the current scan's window, including explicit catch-up.
+            if stamp >= watchCutoff { self.mirrorToWatch(notification) }
             return true
         }
         guard current else { return .retryable }

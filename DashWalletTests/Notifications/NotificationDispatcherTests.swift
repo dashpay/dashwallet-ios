@@ -90,6 +90,32 @@ final class NotificationDispatcherTests: XCTestCase {
         XCTAssertTrue(store.events.isEmpty)
     }
 
+    func testDisabledPermissionSettlesOnlyRecordedEvents() async {
+        let payment = makeNotification()
+        store.seed(id: payment.id, topic: payment.topic)
+        preferences.userWantsNotifications = false
+        let posted = await dispatcher.postResult(payment)
+        XCTAssertEqual(posted, .duplicate)
+        XCTAssertEqual(store.events[payment.id]?.seen, false)
+
+        preferences.userWantsNotifications = true
+        client.authorizationStatusValue = .denied
+        store.seed(id: payment.id, topic: payment.topic, seen: true)
+        let consumed = await dispatcher.postResult(payment)
+        XCTAssertEqual(consumed, .duplicate)
+        XCTAssertEqual(store.events[payment.id]?.seen, true)
+
+        let fresh = makeNotification(id: "tx.new")
+        let unrecorded = await dispatcher.postResult(fresh)
+        XCTAssertEqual(unrecorded, .retryable)
+        XCTAssertNil(store.events[fresh.id])
+        store.markerReadError = NSError(domain: "test.dedup", code: 1)
+        let unavailable = await dispatcher.postResult(payment)
+        XCTAssertEqual(unavailable, .retryable)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertTrue(store.unmarkedIds.isEmpty)
+    }
+
     func testFailedAddUnmarksSoRetryReachesTheClient() async {
         client.addError = NSError(domain: "test.add", code: 1)
 
@@ -109,7 +135,7 @@ final class NotificationDispatcherTests: XCTestCase {
         XCTAssertEqual(client.addedRequests.map(\.identifier), ["tx.retry"])
     }
 
-    func testPostDroppedWithoutStoreInteractionWhileAwaitingAuthorization() async {
+    func testPostDroppedWithoutClaimWhileAwaitingAuthorization() async {
         client.authorizationStatusValue = .notDetermined
 
         let posted = await dispatcher.post(makeNotification())

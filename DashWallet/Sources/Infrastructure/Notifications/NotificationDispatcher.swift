@@ -99,15 +99,6 @@ final class NotificationDispatcher {
                     suppressedBy marker: String? = nil,
                     isCurrent: @escaping () -> Bool = { true }) async -> PostResult {
         let state = await permissions.effectiveState()
-        guard state == .on else {
-            // Dropped before the dedup mark on purpose: for
-            // `.awaitingAuthorization` (and the off/blocked states) the OS
-            // would swallow the request, so consuming the id here would
-            // suppress the event forever — it stays postable for the
-            // post-grant catch-up scan instead.
-            DWLogger.log("NotificationDispatcher: dropped \(notification.id) — permission state \(state)")
-            return .retryable
-        }
         // Serialized end to end: the mark, the count it implies, and the
         // request that carries that count must not interleave with another
         // post's, or the badge lands out of order (see `submissions`).
@@ -115,6 +106,12 @@ final class NotificationDispatcher {
             // Permission resolution and earlier submissions can both outlive
             // the wallet that supplied this notification.
             guard isCurrent() else { return .retryable }
+            guard state == .on else {
+                // Wait for earlier submissions to commit or roll back before
+                // treating an id as settled. Never claim a new id while off.
+                let recorded = try? await store.contains(id: notification.id)
+                return recorded == true ? .duplicate : .retryable
+            }
             let claimed: Bool
             if let marker {
                 do {
