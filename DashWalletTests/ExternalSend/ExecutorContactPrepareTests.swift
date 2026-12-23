@@ -53,9 +53,12 @@ final class ExecutorContactPrepareTests: XCTestCase {
     private final class Reader: ContactRecipientReading {
         var answer: ContactRecipientAnswer = .couldNotBeChecked
         private(set) var calls: [String] = []
+        /// Runs while the recipient is read, as anything that happens meanwhile.
+        var whileReading: (() -> Void)?
 
         func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
             calls.append(username)
+            whileReading?()
             return answer
         }
     }
@@ -138,10 +141,13 @@ final class ExecutorContactPrepareTests: XCTestCase {
     private final class Balances: ExternalSendBalanceReading {
         var heldSources: Set<SendSource> = []
         var unreadSources: Set<SendSource> = []
+        /// Runs while the source is read, as anything that happens meanwhile.
+        var whileReading: (() -> Void)?
 
         func spendableBalance(of source: SendSource) async -> UInt64? { 10_000_000 }
 
         func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
+            whileReading?()
             if heldSources.contains(source) { return .held }
             return unreadSources.contains(source) ? .unknown : .known(10_000_000)
         }
@@ -251,6 +257,38 @@ final class ExecutorContactPrepareTests: XCTestCase {
         balances.heldSources = [.identityShielded]
         _ = try await prepare(route: .shieldedToContact)
         XCTAssertEqual(planner.calls.count, 1, "another source's hold refuses nothing")
+    }
+
+    /// A hold that starts after the first check, while the recipient is read, still refuses the plan, on both contact
+    /// routes.
+    func testAHoldThatStartsDuringTheReadRefusesThePlan() async throws {
+        for (route, source) in [(SendRoute.shieldedToContact, SendSource.shielded),
+                                (.identityShieldedToContact, .identityShielded)] {
+            balances.heldSources = []
+            reader.whileReading = { [balances] in balances.heldSources = [source] }
+            do {
+                _ = try await prepare(route: route)
+                XCTFail("prepared \(route)")
+            } catch let error as ExternalSendError {
+                XCTAssertEqual(error, .sourceHeld, "\(route)")
+            }
+        }
+        XCTAssertEqual(reader.calls.count, 2, "the check before the read passed both times")
+        XCTAssertTrue(planner.calls.isEmpty, "nothing planned from a source held during the read")
+    }
+
+    /// A change of scope while Confirm's Send reads the source is that change (the scope first), not the source the
+    /// new scope cannot read yet.
+    func testAScopeChangeWhileConfirmReadsTheSourceIsTheScopeChange() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare()
+        balances.whileReading = { [weak self, balances] in
+            balances.unreadSources = [.shielded]
+            self?.context = ExternalSendContext(walletId: Data([2]), network: .testnet)
+        }
+        guard case .refused(let outcome) = await executor.authorize(prepared) else { return XCTFail("refused") }
+        XCTAssertEqual(reason(outcome), .contactScopeChanged)
+        XCTAssertTrue(payments.reviews.isEmpty)
     }
 
     /// A hold that starts while Confirm is open is refused by Confirm's Send before its PIN, and one that starts

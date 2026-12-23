@@ -1190,7 +1190,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// trusted. nil when the send may go on.
     private func preflight(_ prepared: PreparedExternalSend) async -> SendDecision? {
         if let refusal = syncRefusal(prepared) { return refusal }
-        if let refusal = await readRefusalWithinDeadline(prepared) { return refusal }
+        // A change of wallet, network, identity or contact while the reads ran outranks what they read under it.
+        if let refusal = await readRefusalWithinDeadline(prepared) { return syncRefusal(prepared) ?? refusal }
         return syncRefusal(prepared)
     }
 
