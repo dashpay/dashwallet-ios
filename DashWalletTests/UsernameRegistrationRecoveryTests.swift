@@ -841,6 +841,18 @@ extension UsernameRegistrationRecoveryTests {
             XCTAssertGreaterThan(paid, 0, path)
             XCTAssertEqual(clears, paid, path)
         }
+
+        // The coordinator's helper forwards the attempt's scope and reads no selection itself.
+        let coordinator = try String(contentsOf: root.appendingPathComponent(
+            "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift"),
+            encoding: .utf8)
+        let signature = "private func clearShieldedChargedFailureRecord(walletId: Data, network: Network) {"
+        let helper = try XCTUnwrap(coordinator.range(of: signature).map { start in
+            coordinator[start.upperBound...].prefix { $0 != "}" }
+        }, "The helper's signature changed")
+        XCTAssertEqual(
+            helper.trimmingCharacters(in: .whitespacesAndNewlines),
+            "collaborators.shieldedFailureStore.clear(walletId: walletId, network: network)")
     }
 
     @MainActor

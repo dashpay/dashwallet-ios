@@ -30,7 +30,7 @@ After a charged Shielded registration failure ([ADR-0086](0086-classify-a-charge
 - "Checking where the money went" maps directly onto "not seen yet".
 
 **Negative**
-- A payment from elsewhere that reaches the same address before the return is synced is counted in when the total still lies in the return's range (at most 0.00368 DASH wide), and the figure is then wrong for good: it never changes once stated. A spend from that address synced together with the return is netted the same way: if the net increase still lies in the range, it is stated, understated by the spend, for good. Any net change outside the range, from a payment or a spend, leaves the checking message for good.
+- A payment from elsewhere that reaches the same address before the return is synced is counted in when the total still lies in the return's range (at most 0.00368 DASH wide), and the figure is then wrong for good: it never changes once stated. A spend from that address synced together with the return is netted the same way: if the net increase still lies in the range, it is stated, understated by the spend, for good. Any net change outside the range, from a payment or a spend, leaves the checking message in place unless a later sync shows a qualifying increase.
 - The explanation waits for Platform address sync; if a qualifying increase is never seen, or the sync before sending failed, the checking message stays.
 - A penalty above the bound (a processing fee far beyond today's) would leave the checking message instead of an amount.
 - The registration waits for one Platform address sync before the create is sent.
