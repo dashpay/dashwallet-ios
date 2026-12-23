@@ -2259,7 +2259,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // unknown" for an own-initiated operation.
                 let address = unshieldDestinationAddress(counterparty: row.counterparty)
                 let isExternal = address.map {
-                    !isActiveWalletPlatformAddress($0, walletId: walletId, in: context)
+                    !isActiveWalletPlatformAddress(
+                        $0, storageBytes: row.counterparty, walletId: walletId, in: context)
                 } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -2281,7 +2282,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits))
             case ShieldedActivityItem.Kind.shieldedSpend.rawValue:
                 if let address = unshieldDestinationAddress(counterparty: row.counterparty) {
-                    let isExternal = !isActiveWalletPlatformAddress(address, walletId: walletId, in: context)
+                    let isExternal = !isActiveWalletPlatformAddress(
+                        address, storageBytes: row.counterparty, walletId: walletId, in: context)
                     items.append(ShieldedActivityItem(
                         row: row,
                         kindOverride: .unshield,
@@ -2556,9 +2558,19 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// as `isActiveWalletCoreAddress`).
     private static func isActiveWalletPlatformAddress(
         _ address: String,
+        storageBytes: Data,
         walletId: Data,
         in context: ModelContext
     ) -> Bool {
+        // A post-quantum address (type byte 0x02, then the 32-byte hash) has
+        // its own store, which keeps the hash and no text.
+        if storageBytes.count == 33, storageBytes.first == 0x02 {
+            let hash = Data(storageBytes.dropFirst())
+            var descriptor = FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+                predicate: #Predicate { $0.addressHash == hash && $0.walletId == walletId })
+            descriptor.fetchLimit = 1
+            return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
+        }
         var descriptor = FetchDescriptor<PersistentPlatformAddress>(
             predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1

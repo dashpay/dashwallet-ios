@@ -82,6 +82,17 @@ enum OwnPlatformFunds {
             .min { ($0.isUsed ? 1 : 0, $0.addressIndex) < ($1.isUsed ? 1 : 0, $1.addressIndex) }
     }
 
+    /// Whether a pass over the own addresses may be compared with the last
+    /// one for received payments. Every post-quantum address has its text
+    /// form, or the read of the forms finished and the ones still without a
+    /// form hold nothing.
+    static func activityCanBeObserved(
+        slots: [Slot], hasForm: (Data) -> Bool, formsReadFinished: Bool
+    ) -> Bool {
+        let formless = slots.filter { !hasForm($0.hash) }
+        return formless.isEmpty || (formsReadFinished && formless.allSatisfy { $0.balance == 0 })
+    }
+
     /// Says that `credits` of the Platform balance cannot be moved to
     /// Shielded yet; `nil` when there are none.
     static func notShieldableNote(postQuantumCredits credits: UInt64) -> String? {

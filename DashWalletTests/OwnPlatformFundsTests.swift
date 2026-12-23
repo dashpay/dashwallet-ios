@@ -98,6 +98,33 @@ final class OwnPlatformFundsTests: XCTestCase {
         XCTAssertNil(OwnPlatformFunds.remainderSlot(among: slots, recipient: Data(repeating: 9, count: 32)))
     }
 
+    // MARK: - Observing received payments
+
+    func testActivityIsObservedOnceEveryPostQuantumAddressHasItsForm() {
+        let slots = [slot(1, index: 0), slot(2, index: 1)]
+        XCTAssertTrue(OwnPlatformFunds.activityCanBeObserved(
+            slots: slots, hasForm: { _ in true }, formsReadFinished: false))
+        XCTAssertTrue(OwnPlatformFunds.activityCanBeObserved(
+            slots: [], hasForm: { _ in false }, formsReadFinished: false))
+    }
+
+    func testActivityWaitsWhileTheFormsAreStillBeingRead() {
+        XCTAssertFalse(OwnPlatformFunds.activityCanBeObserved(
+            slots: [slot(1, index: 0)], hasForm: { _ in false }, formsReadFinished: false))
+    }
+
+    /// A funded address that gets its form later would read as a payment.
+    func testActivityWaitsForAFundedAddressWithoutAForm() {
+        var funded = slot(2, index: 1)
+        funded.balance = 5
+        let slots = [slot(1, index: 0), funded]
+        XCTAssertFalse(OwnPlatformFunds.activityCanBeObserved(
+            slots: slots, hasForm: { $0 == slots[0].hash }, formsReadFinished: true))
+        XCTAssertTrue(OwnPlatformFunds.activityCanBeObserved(
+            slots: [slot(1, index: 0), slot(2, index: 1)],
+            hasForm: { $0 == slots[0].hash }, formsReadFinished: true))
+    }
+
     // MARK: - Notes
 
     func testNoNoteWithoutPostQuantumCredits() {

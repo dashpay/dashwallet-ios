@@ -169,6 +169,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// hash. Rust encodes them; the stored rows carry the hash only.
     private var postQuantumForms: [Data: ManagedPlatformAddressWallet.P2pqkhAddress] = [:]
     private var postQuantumFormsLoad: Task<Void, Never>?
+    /// Raised when the forms are discarded, so a read begun for the wallet
+    /// selected before does not store what it returns.
+    private var postQuantumFormsEpoch: UInt64 = 0
     /// The wallet gave no form for a stored address. Kept so the read that
     /// follows a load does not start the next one; a derivation clears it.
     private var postQuantumFormsIncomplete = false
@@ -382,6 +385,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         platformBalanceSession = nil
         activeAddressCount = 0
         derivedAddresses = []
+        derivedPostQuantumAddresses = []
+        postQuantumSlots = []
+        discardPostQuantumForms()
+    }
+
+    /// Drops the forms read for the wallet so far, and the result of a read
+    /// still under way.
+    private func discardPostQuantumForms() {
+        postQuantumFormsLoad?.cancel()
+        postQuantumFormsLoad = nil
+        postQuantumFormsEpoch &+= 1
+        postQuantumForms = [:]
+        postQuantumFormsIncomplete = false
     }
 
     /// Platform recovery must never turn a failed Core start into a periodic
@@ -1697,10 +1713,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         wallet = nil
         postQuantumDerivation?.cancel()
         postQuantumDerivation = nil
-        postQuantumFormsLoad?.cancel()
-        postQuantumFormsLoad = nil
-        postQuantumForms = [:]
-        postQuantumFormsIncomplete = false
+        discardPostQuantumForms()
         platformAddressWallet = nil
         sdk = nil
         runningNetwork = nil
@@ -2052,9 +2065,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard postQuantumFormsLoad == nil, !postQuantumFormsIncomplete, !hasEveryPostQuantumForm,
               let addressWallet = platformAddressWallet else { return }
         let generation = lifecycleGeneration
+        let epoch = postQuantumFormsEpoch
         postQuantumFormsLoad = Task { [weak self] in
             let records = try? await Self.postQuantumRecords(of: addressWallet)
-            guard let self, self.lifecycleGeneration == generation else { return }
+            guard let self, self.lifecycleGeneration == generation,
+                  self.postQuantumFormsEpoch == epoch else { return }
             self.postQuantumFormsLoad = nil
             for record in records ?? [] {
                 self.postQuantumForms[record.address.hash] = record.address
@@ -2088,9 +2103,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         else { return }
         loadPostQuantumFormsIfDue()
         // Both types in one pass, so credits moved between them cancel out.
-        // A stored address without its form yet waits for the load: seen
-        // later with its balance, it would read as a payment received.
-        guard hasEveryPostQuantumForm || postQuantumFormsIncomplete else { return }
+        // A stored address without its form waits for the load, and one that
+        // holds credits waits until it has a form: seen later with that
+        // balance, it would read as a payment received.
+        guard OwnPlatformFunds.activityCanBeObserved(
+            slots: postQuantumSlots, hasForm: { postQuantumForms[$0] != nil },
+            formsReadFinished: postQuantumFormsIncomplete) else { return }
         PlatformAddressActivityRecorder.observe(
             addresses: derivedAddresses + derivedPostQuantumAddresses, walletId: walletId,
             network: network, container: container)
