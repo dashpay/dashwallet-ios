@@ -4447,8 +4447,8 @@ extension BIP70ConfirmationBox {
     /// A verified payment request paying `amount` to `address`, as the BIP70 fetch hands it over.
     static func fixture(address: String, amount: UInt64, merchantName: String? = "Merchant",
                         memo: String? = "Order 7", isSecure: Bool = false,
-                        callbackScheme: String? = nil) -> BIP70ConfirmationBox {
-        let details = PaymentDetails(network: "test", outputs: [], memo: memo)
+                        callbackScheme: String? = nil, expires: UInt64 = 0) -> BIP70ConfirmationBox {
+        let details = PaymentDetails(network: "test", outputs: [], expires: expires, memo: memo)
         return BIP70ConfirmationBox(Confirmation(
             merchantName: merchantName, isSecure: isSecure, recipients: [(address: address, amount: amount)],
             amount: amount, estimatedFee: 226, network: .testnet, paymentURL: nil, scheme: "dash",
@@ -4580,9 +4580,28 @@ final class LiveCorePaymentRequestSendTests: XCTestCase {
     private struct NoAuth: SendAuthorizing { func authorize(spendAmount: UInt64) async throws {} }
     private let address = "yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW"
 
-    private func send(_ wallet: Wallet) -> LiveCorePaymentRequestSend {
+    private func send(_ wallet: Wallet, clock: @escaping () -> Date = Date.init) -> LiveCorePaymentRequestSend {
         LiveCorePaymentRequestSend(
-            makeService: { BIP70PaymentService(wallet: wallet, receiveAddress: NoReceive(), auth: NoAuth()) })
+            makeService: {
+                BIP70PaymentService(wallet: wallet, receiveAddress: NoReceive(), auth: NoAuth(), clock: clock)
+            })
+    }
+
+    /// A request that expired while Confirm stayed open is refused by Confirm's Send before its prompt.
+    func testARequestExpiredWhileConfirmWasOpenRefusesBeforeThePrompt() async throws {
+        let wallet = Wallet()
+        let expires: UInt64 = 1_900_000_000
+        var now = Date(timeIntervalSince1970: TimeInterval(expires - 60))
+        let request = BIP70ConfirmationBox.fixture(address: address, amount: 100_000, expires: expires)
+        let prepared = try await send(wallet, clock: { now }).preparePaymentRequestSend(request)
+        try prepared.checkSendable()
+
+        now = Date(timeIntervalSince1970: TimeInterval(expires + 60))
+        do {
+            try prepared.checkSendable()
+            XCTFail("an expired request was offered")
+        } catch BIP70Error.expired {}
+        XCTAssertEqual(wallet.broadcasts, 0)
     }
 
     func testPreparingBuildsWithTheBuiltFeeAndNeitherPostsNorBroadcasts() async throws {

@@ -1531,7 +1531,7 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
     }
 
     /// The send's own refusals that need no PIN, as develop's sends check them: another send in the one send slot, a
-    /// stopping wallet, offline. A payment request adds its signer's check (`refuseIfSignerChanged`).
+    /// stopping wallet, offline. A payment request adds its signer's check and its expiry at Confirm's Send.
     private static func checkSendable() throws {
         try SendInFlight.refuseIfActive()
         try WalletSendService.ensureOnline()
@@ -1580,6 +1580,8 @@ struct LiveCorePaymentRequestSend: CorePaymentRequestSending {
             checkSendable: {
                 try Self.checkSendable()
                 try service.refuseIfSignerChanged(built)
+                // Confirm may have stayed open past the request's expiry: refused here, it asks for no PIN.
+                try service.refuseIfExpired(built)
             })
     }
 }

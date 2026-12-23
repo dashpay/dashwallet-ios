@@ -33,7 +33,7 @@ this section describes the flow as it works once all three are in.
   without a prompt, Confirm shows the prepared fee and total, and its Send asks for the PIN (or
   biometrics) for the amount plus the fee, then broadcasts. A refusal that needs no PIN (offline,
   another send running, the wallet changed) comes before the prompt and is the send's outcome; a
-  cancelled or failed prompt keeps Confirm open with Send on and sends nothing
+  cancelled or failed prompt sends nothing, releases the prepared send and goes back to Send
   ([ADR-0093](../../adr/0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md)). A fee
   that no longer fits sends the holder back to Send. The fee is exact where the send is built
   before Confirm (Core → Core and payment requests) and on a Shielded source, whose spend the SDK

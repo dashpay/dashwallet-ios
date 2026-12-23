@@ -270,7 +270,8 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(outcomes.count, 1)
     }
 
-    func testARefusedPromptKeepsConfirmOpenWithSendOnAndSendsNothing() async {
+    /// ADR-0093: a cancelled or failed prompt sends nothing, releases the prepared send and goes back to Send.
+    func testARefusedPromptReleasesThePreparedSendAndGoesBackToSend() async {
         for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
             resetFakes()
             let vm = await readyVM(route: .platformToCore)
@@ -279,16 +280,13 @@ final class ConfirmViewModelTests: XCTestCase {
             await vm.confirm()
 
             XCTAssertEqual(executor.events, [.authorize], "\(refusal)")
-            XCTAssertEqual(vm.state, .ready, "\(refusal)")
-            XCTAssertTrue(vm.isConfirmEnabled, "\(refusal): Send can be tapped again")
-            XCTAssertEqual(executor.discarded, 0, "\(refusal): the prepared send is kept")
-            XCTAssertTrue(backToSend.isEmpty, "\(refusal)")
+            XCTAssertEqual(executor.discarded, 1, "\(refusal): the prepared send is released")
+            XCTAssertEqual(backToSend, [.cancelled], "\(refusal)")
+            XCTAssertFalse(vm.isConfirmEnabled, "\(refusal)")
             XCTAssertTrue(outcomes.isEmpty, "\(refusal): a refused prompt is not an outcome")
 
             await vm.confirm()
-
-            XCTAssertEqual(executor.events, [.authorize, .authorize, .send], "\(refusal)")
-            XCTAssertEqual(outcomes.count, 1, "\(refusal)")
+            XCTAssertEqual(executor.events, [.authorize], "\(refusal): nothing is sent from the closed sheet")
         }
     }
 

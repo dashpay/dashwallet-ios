@@ -231,8 +231,8 @@ final class ConfirmViewModel: ObservableObject {
     }
 
     /// Asks for the PIN for the whole debit, then sends. A refusal that needs no PIN comes before the prompt and is the
-    /// send's outcome; a prompt the holder cancelled or failed sends nothing and keeps Confirm open with Send on, the
-    /// prepared send kept for another tap.
+    /// send's outcome; a prompt the holder cancelled or failed sends nothing, releases the prepared send and goes back
+    /// to Send, where Continue prepares it again (ADR-0093).
     func confirm() async {
         guard isConfirmEnabled, let prepared else { return }
         isAuthorizing = true
@@ -274,16 +274,20 @@ final class ConfirmViewModel: ObservableObject {
     }
 
     /// What a Send whose prompt did not pass does: a refusal before the prompt ends the send with its own words, as one
-    /// found while preparing does; anything else sent nothing and leaves Confirm as it was.
+    /// found while preparing does; a cancelled or failed prompt sent nothing, releases the prepared send and goes back
+    /// to Send (ADR-0093). `authorize` throws nothing else.
     private func authorizationFailed(_ error: ExternalSendError, prepared: PreparedExternalSend) {
+        guard !isClosed, self.prepared === prepared else { return }
         switch error {
         case .refused:
-            guard !isClosed, self.prepared === prepared else { return }
             executor.discard(prepared)
             self.prepared = nil
             handle(error)
-        case .authenticationCancelled, .authenticationFailed, .feeUnavailable, .balanceNotEnough, .balanceUnavailable,
-             .initialRestoreSync, .amountRefused:
+        case .authenticationCancelled, .authenticationFailed:
+            executor.discard(prepared)
+            self.prepared = nil
+            backToSend(.cancelled)
+        case .feeUnavailable, .balanceNotEnough, .balanceUnavailable, .initialRestoreSync, .amountRefused:
             return
         }
     }
