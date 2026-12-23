@@ -633,7 +633,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
             if providerIsFixed == true {
                 self.denominations = localDenominations
-            } else if localDenominationType == DenominationType.Range.rawValue, localDenominations.count >= 2 {
+            } else if DenominationType.isRange(localDenominationType), localDenominations.count >= 2 {
                 self.minimumAmount = Decimal(localDenominations[0])
                 self.maximumAmount = Decimal(localDenominations[1])
             }

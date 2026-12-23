@@ -26,7 +26,8 @@ final class ExploreFixtureDatabase {
     }
 
     struct ProviderRow {
-        var merchantId: String
+        /// Nil for a row the explore data ties to no merchant; the column is nullable.
+        var merchantId: String?
         var provider: String
         var savingsBasisPoints = 0
         var denominationsType = "fixed"
