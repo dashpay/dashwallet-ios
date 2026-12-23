@@ -366,7 +366,7 @@ struct ConnectionsScreen: View {
         let scanner = QRScannerController.addressScanner(expectsDashAddress: false) { value in
             // A request to sign has a sheet of its own, over the tab bar.
             if let code = DashConnectDeepLink.uri(from: value), DashConnectUri.isSignUri(code) {
-                (vc?.tabBarController as? MainTabbarController)?.openDashConnect(code, scanned: true)
+                QRScanResultRouter.route(.dashConnect(code), from: vc)
             } else {
                 viewModel.onQRScanned(value)
             }

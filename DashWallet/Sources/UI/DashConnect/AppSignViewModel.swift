@@ -254,7 +254,7 @@ final class AppSignViewModel: ObservableObject {
                         phase = .sending
                         isApproving = false
                     })
-                await finish(outcome, signedBy: opening.review.ownerId)
+                await finish(outcome, signedBy: opening.review.ownerId, scope: opening.context.scope)
             } catch AppSignService.Interruption.changed {
                 isApproving = false
                 check(note: String(
@@ -359,14 +359,14 @@ final class AppSignViewModel: ObservableObject {
             // Approved, but Platform did not take it: the user sends it again,
             // not the link. Only a balance too low is a refusal kept like that.
             if record.neverSentIn == nil {
-                await askForCredits(of: record.identityId)
+                await askForCredits(of: record.identityId, scope: scope)
             } else {
                 phase = .finished(service.mayHaveBeenSent(record) ? .pending : .notSent)
             }
         case .signed, .sent:
             phase = .sending
             do {
-                await finish(try await service.resume(record, scope: scope), signedBy: record.identityId)
+                await finish(try await service.resume(record, scope: scope), signedBy: record.identityId, scope: scope)
             } catch {
                 // The wallet is not running: an earlier copy may still be out.
                 phase = .finished(service.mayHaveBeenSent(record) ? .pending : .notSent)
@@ -376,11 +376,11 @@ final class AppSignViewModel: ObservableObject {
 
     // MARK: - Results
 
-    private func finish(_ outcome: AppTransitionOutcome, signedBy identityId: Data) async {
+    private func finish(_ outcome: AppTransitionOutcome, signedBy identityId: Data, scope: AppSignScope) async {
         expiry?.cancel()
         note = nil
         if outcome == .insufficientCredits {
-            await askForCredits(of: identityId)
+            await askForCredits(of: identityId, scope: scope)
         } else {
             phase = .finished(Self.result(of: outcome))
         }
@@ -399,9 +399,10 @@ final class AppSignViewModel: ObservableObject {
 
     /// A top-up is always of the active identity: if that is another one by
     /// now, the user switches first.
-    private func askForCredits(of identityId: Data) async {
+    private func askForCredits(of identityId: Data, scope: AppSignScope) async {
+        guard let request else { return }
         do {
-            let isActive = try await service.isActive(identity: identityId)
+            let isActive = try await service.isActive(identity: identityId, of: request, scope: scope)
             guard !Task.isCancelled else { return }
             phase = isActive
                 ? .finished(.insufficientCredits)

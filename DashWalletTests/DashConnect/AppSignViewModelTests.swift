@@ -465,6 +465,33 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(platform.submitted.count, 1)
     }
 
+    /// The same identity id on another chain or in another wallet is not the
+    /// one whose balance was too low.
+    func testNoTopUpIsOfferedOnceTheWalletOrItsChainChanged() async {
+        let changes: [(FakeAppSignPlatform) -> Void] = [{ $0.endpoint = "https://other" }, { $0.walletIdHex = "bb" }]
+        for change in changes {
+            try? await setUp()
+            platform.outcomes = [.insufficientCredits]
+            platform.whileSubmitting = { [unowned self] in change(platform) }
+            let viewModel = viewModel()
+            viewModel.receive(AppSignVector.uri, carrier: .link)
+            _ = await waitForApproval(viewModel)
+            viewModel.approve()
+            await wait(for: viewModel) { $0.phase == .unreadable }
+        }
+    }
+
+    func testABalanceTooLowOnANetworkTheWalletLeftSaysSo() async {
+        platform.outcomes = [.insufficientCredits]
+        platform.whileSubmitting = { [unowned self] in platform.network = .mainnet }
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        guard case .refused(.failed, let reason) = await waitForResult(viewModel) else { return XCTFail("not refused") }
+        XCTAssertTrue(reason.contains(DashConnectNetwork.mainnet.displayName), reason)
+    }
+
     /// The top-up button is of the active identity.
     func testATopUpOfAnotherIdentityAsksToSwitchFirst() async {
         platform.outcomes = [.insufficientCredits, .insufficientCredits]

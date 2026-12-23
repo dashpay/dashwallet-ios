@@ -130,8 +130,13 @@ final class AppSignService {
         return keys
     }
 
-    func isActive(identity identityId: Data) async throws -> Bool {
-        try await platform.context().identityId == identityId
+    /// Whether the identity that signed `request` is the active one. Another
+    /// wallet or chain answers nothing: it can have an identity with the same id.
+    func isActive(identity identityId: Data, of request: AppSignUri, scope: AppSignScope) async throws -> Bool {
+        let context = try await platform.context()
+        try Self.requireNetwork(context.network, for: request)
+        guard context.scope == scope else { throw Interruption.changed }
+        return context.identityId == identityId
     }
 
     private func answeredBefore(_ hash: Data, scope: AppSignScope) throws -> Opening? {
@@ -276,11 +281,15 @@ final class AppSignService {
             }
         }
         _ = await executor.run(.sendSigned(transitionHash: record.transitionHash))
+        switch store.record(of: record.transitionHash, scope: scope)?.state {
         // An earlier send of the same bytes may have been confirmed while this
         // one waited.
-        if store.record(of: record.transitionHash, scope: scope)?.state == .confirmed { return .confirmed }
-        // Without an answer (an error, or the wait timed out) a copy may be out.
-        return answer.outcome ?? .pending
+        case .confirmed: return .confirmed
+        // Without an answer (an error, or the wait timed out) a copy may be out,
+        // and so may one of a later send, which this one's answer says nothing of.
+        case .sent: return .pending
+        case .signed, nil: return answer.outcome ?? .pending
+        }
     }
 
     @MainActor
