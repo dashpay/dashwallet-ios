@@ -47,6 +47,15 @@ final class ConfirmViewModelContactTests: XCTestCase {
             return prepared
         }
 
+        /// Confirm's Send asks the check of a contact payment here (ADR-0093); false: not given.
+        var isSendAuthorized = true
+        private(set) var authorizations = 0
+
+        func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool {
+            authorizations += 1
+            return isSendAuthorized
+        }
+
         func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
             sends += 1
             return outcome

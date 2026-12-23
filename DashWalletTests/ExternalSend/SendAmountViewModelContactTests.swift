@@ -169,7 +169,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
     private let balances = Balances()
     private let maxPlanner = MaxPlanner()
     /// Tells Send a source's balance became readable.
-    private let readable = PassthroughSubject<SendSource, Never>()
+    private let readable = PassthroughSubject<SourceReadability, Never>()
     private let planChecks = PlanChecks()
     private var smallestFee: UInt64? = 114_140_001
     /// The Current identity Send reads; nil when it is not read.
@@ -196,7 +196,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
             currentIdentity: Identity(id: ownIdentityID),
             initialRestoreSync: Just(false).eraseToAnyPublisher(), initialRestoreSyncNow: { false },
             decimalSeparator: ".", contactSmallestFee: { fee }, contactPlanChecks: planChecks,
-            sourceBecameReadable: readable.eraseToAnyPublisher())
+            sourceReadability: readable.eraseToAnyPublisher())
     }
 
     // MARK: - The starting source (AC-05, OD-04, OD-29)
@@ -323,7 +323,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         maxPlanner.whilePlanning = nil
         maxPlanner.plan = SendMaxPlan(duffs: 40_000_000, sweepCredits: 40_000_000_500)
         balances.heldSources = []
-        readable.send(source)
+        readable.send(SourceReadability(source: source, isReadable: true))
         await waitUntil { vm.amountDuffs == 40_000_000 && vm.state == .ready }
         XCTAssertEqual(vm.amountDuffs, 40_000_000, "the Max is planned when the hold ends")
         XCTAssertEqual(vm.state, .ready)
@@ -351,7 +351,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
 
         balances.heldSources = []
         planChecks.outcome = nil
-        readable.send(source)
+        readable.send(SourceReadability(source: source, isReadable: true))
         await waitUntil { vm.state == .ready }
         XCTAssertEqual(vm.state, .ready, "checked again when the hold ends")
     }
@@ -372,7 +372,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
             balances.onHeldRead = nil
             balances.heldSources = []
             planChecks.outcome = nil
-            readable.send(source)
+            readable.send(SourceReadability(source: source, isReadable: true))
         }
         planChecks.hold = false
         planChecks.release()
@@ -408,7 +408,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         // The hold ends while it is read: the event comes, and the pick's read ends and drains.
         balances.heldSources = []
         planChecks.outcome = nil
-        readable.send(source)
+        readable.send(SourceReadability(source: source, isReadable: true))
         planChecks.release()
         await picking.value
 
@@ -713,8 +713,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
 
         balances.identityShielded = 200_000
         let reads = balances.identityShieldedReads
-        readable.send(.shielded)
-        readable.send(.identityShielded)
+        readable.send(SourceReadability(source: .shielded, isReadable: true))
+        readable.send(SourceReadability(source: .identityShielded, isReadable: true))
         await waitUntil { vm.sourceBalanceText != nil }
         // A re-read runs in a Task of its own: counted once the source's own read showed, not right after the event.
         XCTAssertEqual(balances.identityShieldedReads, reads + 1, "another source's balance reads nothing")
@@ -730,17 +730,20 @@ final class SendAmountViewModelContactTests: XCTestCase {
             held: [0: ShieldedBalanceHold(reason: .awaitingScan, since: Date(timeIntervalSince1970: 1))],
             shieldedReconciling: false))
         let identity = CurrentValueSubject<IdentityShieldedState, Never>(.held(expected: 5))
-        var events: [SendSource] = []
-        let cancellable = SendAmountViewModel.sourceBecameReadable(
+        var events: [SourceReadability] = []
+        let cancellable = SendAmountViewModel.sourceReadability(
             shielded: balance.eraseToAnyPublisher(), holds: holds.eraseToAnyPublisher(),
             identityShielded: identity.eraseToAnyPublisher()
         ).sink { events.append($0) }
 
-        XCTAssertEqual(events, [], "both held: neither is readable")
+        let shieldedHeld = SourceReadability(source: .shielded, isReadable: false)
+        let identityHeld = SourceReadability(source: .identityShielded, isReadable: false)
+        XCTAssertEqual(events, [shieldedHeld, identityHeld], "both held: neither is readable")
         holds.send(.none)
-        XCTAssertEqual(events, [.shielded])
+        XCTAssertEqual(events.last, SourceReadability(source: .shielded, isReadable: true))
         identity.send(.available(5))
-        XCTAssertEqual(events, [.shielded, .identityShielded])
+        XCTAssertEqual(events.last, SourceReadability(source: .identityShielded, isReadable: true))
+        XCTAssertEqual(events.count, 4)
         cancellable.cancel()
     }
 
@@ -756,7 +759,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         await waitUntil { balances.isHeld }
         XCTAssertTrue(balances.isHeld)
         balances.shielded = 30_000_000
-        readable.send(.shielded)
+        readable.send(SourceReadability(source: .shielded, isReadable: true))
         balances.release()
         await loading.value
         await waitUntil { vm.sourceBalanceText != nil }
@@ -780,7 +783,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(balances.isHeld(first + 1))
 
         balances.shielded = 30_000_000
-        readable.send(.shielded)
+        readable.send(SourceReadability(source: .shielded, isReadable: true))
         balances.release(first)
         await overtaken.value
         balances.release(first + 1)
@@ -805,7 +808,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(balances.isHeld(3))
 
         balances.shielded = 30_000_000
-        readable.send(.shielded)
+        readable.send(SourceReadability(source: .shielded, isReadable: true))
         balances.release(2)
         await loading.value
         balances.release(3)
@@ -828,8 +831,8 @@ final class SendAmountViewModelContactTests: XCTestCase {
         XCTAssertTrue(balances.isHeld(next))
 
         balances.shielded = 30_000_000
-        readable.send(.shielded)
-        readable.send(.identityShielded)
+        readable.send(SourceReadability(source: .shielded, isReadable: true))
+        readable.send(SourceReadability(source: .identityShielded, isReadable: true))
         balances.release(next)
         await retrying.value
         await waitUntil { vm.sourceBalanceText != nil }

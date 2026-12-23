@@ -34,6 +34,7 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
             throw refusal
         }
 
+        func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool { true }
         func send(_ prepared: PreparedExternalSend) async -> SendOutcome { .sent }
         func discard(_ prepared: PreparedExternalSend) {}
     }

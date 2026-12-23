@@ -127,7 +127,7 @@ final class ExternalSendFlowTests: XCTestCase {
             proverWarmUp: proverWarmUp ?? ShieldedProverWarmUp(
                 isHostReady: { false }, shieldedCredits: { nil }, isProverReady: { true }, build: {}, log: { _ in }),
             contactPlanChecks: FakeContactPlanChecks(), contactSmallestFee: { 114_140_001 },
-            sourceBecameReadable: Empty().eraseToAnyPublisher())
+            sourceReadability: Empty().eraseToAnyPublisher())
         let log = FinishLog()
         flow.onFinish = { log.all.append($0) }
         flow.onRequestFailed = { log.requestFailures.append($0) }
