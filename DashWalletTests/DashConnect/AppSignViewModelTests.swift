@@ -173,6 +173,30 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(platform.calls.filter { $0 == "review" }.count, 1)
     }
 
+    /// The SDK refuses a key the identity already holds, or limits that raise
+    /// nothing, before the sheet offers anything and again before it signs.
+    func testARequestDashPlatformWouldRefuseSignsNothingAndTheAppIsTold() async {
+        let refusal = AppTransitionError.invalid(message: "identity 1 already holds the keys the update adds: [4]")
+        for isRefusedAfterApproval in [false, true] {
+            platform = FakeAppSignPlatform()
+            platform.reviewError = isRefusedAfterApproval ? nil : refusal
+            platform.signError = isRefusedAfterApproval ? refusal : nil
+            opened = []
+            let viewModel = viewModel()
+            viewModel.receive(AppSignVector.uri, carrier: .link)
+            if isRefusedAfterApproval {
+                _ = await waitForApproval(viewModel)
+                viewModel.approve()
+            }
+            guard case .refused(.invalid, let reason) = await waitForResult(viewModel) else { return XCTFail("\(viewModel.phase)") }
+            XCTAssertTrue(reason.contains("nothing was signed"), reason)
+            XCTAssertEqual(platform.calls.contains("authorize"), isRefusedAfterApproval)
+            XCTAssertFalse(platform.calls.contains("submit"))
+            viewModel.returnToApp()
+            XCTAssertEqual(opened.map(\.query), ["contract=social&ac=invalid"])
+        }
+    }
+
     func testAKeyToTurnOffThatIsNotKnownCanBeCheckedAgain() async {
         platform.summary = FakeAppSignPlatform.summary(
             .identityUpdate(.init(identityId: FakeAppSignPlatform.active, addPublicKeys: [], disablePublicKeyIds: [4])),

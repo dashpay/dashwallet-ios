@@ -558968,9 +558968,6 @@
         }
       }
     },
-    "The wallet cannot read this request. Ask the app for a new one. If that does not help, update the wallet." : {
-      "comment" : "DashConnect sign: a request that breaks the format"
-    },
     "The wallet could not be fully removed. Please try again." : {
       "comment" : "Wallets",
       "localizations" : {
@@ -587089,6 +587086,9 @@
     },
     "This request is for the identity %@, which is not in this wallet." : {
       "comment" : "DashConnect sign: the placeholder is an identity id"
+    },
+    "This request is not valid, so nothing was signed. Ask the app for a new one. If that does not help, update the wallet." : {
+      "comment" : "DashConnect sign: a request that breaks the format, or asks for a key or key limits that Dash Platform refuses"
     },
     "This request is out of date" : {
       "comment" : "DashConnect sign"

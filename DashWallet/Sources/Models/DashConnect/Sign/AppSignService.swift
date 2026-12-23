@@ -320,8 +320,8 @@ final class AppSignService {
 
     private static var invalid: AppConnect.Refusal {
         AppConnect.Refusal(.invalid, String(
-            localized: "The wallet cannot read this request. Ask the app for a new one. If that does not help, update the wallet.",
-            comment: "DashConnect sign: a request that breaks the format"))
+            localized: "This request is not valid, so nothing was signed. Ask the app for a new one. If that does not help, update the wallet.",
+            comment: "DashConnect sign: a request that breaks the format, or asks for a key or key limits that Dash Platform refuses"))
     }
 
     static var unsupported: AppConnect.Refusal {
