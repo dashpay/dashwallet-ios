@@ -725,6 +725,13 @@ private final class FakeWallet: WalletSending {
         if let broadcastError { throw broadcastError }
         return p.txHashDisplay.map { String(format: "%02x", $0) }.joined()
     }
+    /// Thrown by the signer check: another wallet or network became active since the build.
+    var signerError: Error?
+    private(set) var signerChecks = 0
+    func refuseIfSignerChanged(_ prepared: PreparedSend) throws {
+        signerChecks += 1
+        if let signerError { throw signerError }
+    }
 }
 
 private final class FakeReceive: ReceiveAddressProviding {
@@ -962,6 +969,25 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let rebuilt = try await svc.buildForSend(c, now: beforeExpiry)
         _ = try await svc.postAndBroadcast(rebuilt, now: beforeExpiry)
         XCTAssertEqual(w.calls, ["build", "build", "post", "broadcast"])
+    }
+
+    /// Built by a wallet or network that is no longer active: refused before the merchant sees the bytes (it could
+    /// broadcast them), nothing is broadcast, and the claim is released so the request can be built again.
+    func testAChangedSignerIsRefusedBeforeThePostAndReleasesTheClaim() async throws {
+        let w = FakeWallet(); let t = FakeTransport(unsigned()); t.onPost = { w.calls.append("post") }
+        let svc = service(t, w)
+        let c = try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .testnet)
+        let built = try await svc.buildForSend(c)
+        w.signerError = SwiftDashSDKTransactionSender.SendError.signerChanged
+
+        do {
+            _ = try await svc.postAndBroadcast(built)
+            XCTFail("a stale build was sent")
+        } catch SwiftDashSDKTransactionSender.SendError.signerChanged {}
+        XCTAssertNil(t.postedPayment, "the merchant never saw the bytes")
+        XCTAssertEqual(w.calls, ["build"])
+        XCTAssertEqual(w.signerChecks, 1)
+        XCTAssertFalse(c.sendGuard.isClaimed, "the claim is released")
     }
 
     /// Valid when the Payment is POSTed, expired when the merchant's ACK comes back: the merchant holds the signed
@@ -2508,5 +2534,21 @@ final class BIP70PaymentServiceTests: XCTestCase {
     func testAnyExpiryAMerchantSendsIsPrintable() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         XCTAssertTrue(BIP70PaymentService.expiryDescription(UInt64.max, now: now).hasPrefix("in "))
+    }
+}
+
+/// The BIP70 wallet adapter broadcasts only its own build, which carries the wallet and network that signed it: a
+/// handle without that signer is refused before anything is submitted (dashwallet-ios#1624, the BIP70 half).
+final class SwiftDashSDKWalletSendingTests: XCTestCase {
+    func testAHandleWithoutItsSignerIsNeverBroadcast() async {
+        let unsigned = PreparedSend(txData: Data([1]), fee: 226, txHashDisplay: Data(repeating: 2, count: 32),
+                                    sdkTransaction: NSObject())
+        do {
+            _ = try await SwiftDashSDKWalletSending().broadcast(unsigned)
+            XCTFail("a handle without its signer was broadcast")
+        } catch SwiftDashSDKTransactionSender.SendError.invalidInput {
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
     }
 }

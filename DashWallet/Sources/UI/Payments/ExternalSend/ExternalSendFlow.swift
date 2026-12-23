@@ -360,7 +360,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// Confirm's send is running: the money may already be moving, so the flow must not end before its outcome.
-    var isSending: Bool { !isEnded && confirmViewModel?.isDismissLocked == true }
+    var isSending: Bool { !isEnded && confirmViewModel?.isSendRunning == true }
 
     /// A send is running in some flow, until its executor returned, also after Close on a slow network: paying the
     /// same request again before its outcome is known is refused, at a new scan or link and at every Continue.
@@ -504,12 +504,10 @@ final class ExternalSendFlow: ObservableObject {
         step = .send
     }
 
-    /// Authenticates and prepares the send while Send stays on screen, and opens Confirm only once that is over, so
-    /// the authentication prompt is never presented while the Confirm sheet animates in (a contact payment asks on
-    /// Confirm's tap instead, over the sheet already up: ADR-0093). Any prepare that did not
-    /// succeed keeps the holder on Send: a fee that could not be read shows there with Send's Try again, so no retry
-    /// authenticates over an open sheet. Only the latest preparation can open Confirm: one the flow has left is
-    /// cancelled, which discards its send.
+    /// Prepares the send while Send stays on screen, and opens Confirm only once that is over; the PIN prompt comes
+    /// later, on Confirm's Send (ADR-0093). Any prepare that did not succeed keeps the holder on Send: a fee that could
+    /// not be read shows there with Send's Try again. Only the latest preparation can open Confirm: one the flow has
+    /// left is cancelled, which discards its send.
     private func openConfirm(_ request: SendAmountRequest) async {
         guard !isEnded, let sendViewModel else { return }
         // Whatever opened this flow (the menu, a paste, a scan): no second send while one runs.
@@ -554,7 +552,7 @@ final class ExternalSendFlow: ObservableObject {
     private func endDetached(returningToSend reason: ConfirmViewModel.BackToSend, request: SendAmountRequest) {
         DWLogger.log("External send: a detached flow's return to Send (\(reason)) ends it")
         switch reason {
-        case .cancelled, .authenticationNotCompleted:
+        case .cancelled:
             finish(.closed)
         case .planChanged, .sourceHeld, .balanceNotEnough, .feeFailed, .initialRestoreSync, .amountRefused,
              .contactRefused:
@@ -572,7 +570,7 @@ final class ExternalSendFlow: ObservableObject {
         case .contactRefused(let refusal): sendViewModel.confirmReportedContactRefusal(refusal)
         case .planChanged: Task { await sendViewModel.confirmReportedPlanChanged() }
         case .sourceHeld: Task { await sendViewModel.confirmReportedSourceHeld() }
-        case .cancelled, .authenticationNotCompleted: break
+        case .cancelled: break
         }
     }
 
@@ -587,7 +585,7 @@ final class ExternalSendFlow: ObservableObject {
     private func abandon(_ confirm: ConfirmViewModel) {
         confirm.onBackToSend = nil
         confirm.onOutcome = nil
-        confirm.cancel()
+        confirm.close()
     }
 
     /// An outcome that arrives after the flow ended (the host was dismissed while the send ran) moves no step.
@@ -699,9 +697,9 @@ final class ExternalSendFlow: ObservableObject {
         openTask?.cancel()
         cancelRefetch()
         abandonPreparation()
-        // A ready Confirm left by a dismissal discards its send; a running send is never discarded (the host
-        // detaches the flow first, so its outcome is still reported).
-        if let confirm = confirmViewModel, !confirm.isDismissLocked { abandon(confirm) }
+        // A Confirm left by a dismissal discards its send, also while Send's checks run (they end abandoned); a running
+        // send is never discarded (the host detaches the flow first, so its outcome is still reported).
+        if let confirm = confirmViewModel, !confirm.isSendRunning { abandon(confirm) }
         // Its reads and plans (the Max planned again behind Send failed, a source pick) end with it.
         sendViewModel?.close()
         addressViewModel?.close()
@@ -730,12 +728,13 @@ private final class PreparedSendRecorder: ExternalSendExecuting {
             destinationOwner: destinationOwner)
     }
 
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
+        await base.authorize(prepared, promptOpens: promptOpens)
+    }
+
     /// Sends running now in any flow, counted until the executor returns.
     private(set) static var runningSends = 0
-
-    func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool {
-        await base.authorizeSend(prepared)
-    }
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         lastSent = prepared
