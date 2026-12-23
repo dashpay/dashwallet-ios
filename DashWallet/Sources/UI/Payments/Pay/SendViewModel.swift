@@ -41,7 +41,7 @@ final class SendViewModel: ObservableObject {
         case platformToPlatform
         case platformToCore
         /// Platform Payment credits → Type 15 shield note assigned to the
-        /// recipient's Orchard address (`shieldedShieldToRecipient`). Same
+        /// recipient's Orchard address (`shieldedShieldToRecipientWithP2pqkh`). Same
         /// input selection and flat fee as the internal shield; the note
         /// funds the RECIPIENT's pool.
         case platformToShielded
@@ -1223,7 +1223,7 @@ final class SendViewModel: ObservableObject {
     /// Platform credits or the shielded pool (there is no external
     /// core → platform funding); shielded addresses from any bucket — the
     /// pool (`shieldedTransfer`), the Core balance (asset-lock shield), or
-    /// Platform credits (`shieldedShieldToRecipient`).
+    /// Platform credits (`shieldedShieldToRecipientWithP2pqkh`).
     var validSources: [ChainNetwork] {
         #if DASHPAY
         if contactRecipient != nil { return Self.contactValidSources }
@@ -1606,14 +1606,6 @@ final class SendViewModel: ObservableObject {
     /// `FEE_RESERVE_CREDITS`) — see `InternalTransferViewModel`.
     private static let shieldSelectionReserveCredits: UInt64 = 1_000_000_000
 
-    /// `message`, followed by how much of the Platform balance a move to
-    /// Shielded cannot reach, when there is such a part.
-    private func withNotShieldableNote(_ message: String) -> String {
-        OwnPlatformFunds.appendingNotShieldableNote(
-            to: message,
-            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
-    }
-
     /// Fee/selection headroom (credits) the route requires ON TOP of the
     /// amount. `nil` = requirement unavailable → callers fail closed.
     private var feeReserveCredits: UInt64? {
@@ -1826,14 +1818,13 @@ final class SendViewModel: ObservableObject {
                     : nil
             }
             guard capacity.canShield else {
-                return withNotShieldableNote(
-                    InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
+                return InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: capacity.maxShieldableCredits,
-                feeReserveCredits: 0).map(withNotShieldableNote)
+                feeReserveCredits: 0)
 
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // The protocol refuses a withdrawal whose Core recipient would
@@ -2041,8 +2032,7 @@ final class SendViewModel: ObservableObject {
             }
             sourceDuffs = PlatformShieldAmountPolicy.maximumDuffs(capacity: capacity)
             if sourceDuffs == 0 {
-                shieldedMaxNotice = withNotShieldableNote(
-                    InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
+                shieldedMaxNotice = InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
         case .platformToCore, .platformToPlatform:
             guard let platformWithdrawalMaximum else { return }

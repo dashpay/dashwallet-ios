@@ -390,6 +390,14 @@ enum PlatformShieldAmountPolicy {
         return capacity.maxShieldableCredits / 1000
     }
 
+    /// Why Max filled in nothing: `empty` when no address of the account holds
+    /// credits, of either type, `headroom` when they hold too little to move.
+    static func maxUnavailableMessage(
+        capacity: PlatformShieldCapacity, headroom: String, empty: String
+    ) -> String {
+        capacity.accountBalanceCredits > 0 ? headroom : empty
+    }
+
     /// Unknown/loading/failed preflight is deliberately unaffordable. The SDK
     /// preflight is the sole authority; the aggregate Platform balance is not.
     static func canSubmit(
@@ -1208,7 +1216,7 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// DIP-17 Platform Payment credits (1e11 per DASH). Sourced from
     /// `PlatformAddressSyncCoordinator.platformBalance`. Used to validate
-    /// `.platform` source transfers (which go through `shieldedShield`,
+    /// `.platform` source transfers (which go through `PlatformShieldSpend`,
     /// drawing transparent credits directly).
     @Published private(set) var platformCredits: UInt64 = 0
     @Published private(set) var platformBalanceState: PlatformBalanceState = .unavailable
@@ -1753,13 +1761,13 @@ final class InternalTransferViewModel: ObservableObject {
                 return Self.platformShieldPreflightUnavailableMessage
             }
             guard capacity.canShield else {
-                return withNotShieldableNote(Self.platformShieldHeadroomUnavailableMessage)
+                return Self.platformShieldHeadroomUnavailableMessage
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: capacity.maxShieldableCredits,
-                feeReserveCredits: 0).map(withNotShieldableNote)
+                feeReserveCredits: 0)
 
         case .shieldedToCore, .shieldedToPlatform:
             // The protocol refuses a withdrawal whose Core recipient would
@@ -2504,14 +2512,6 @@ final class InternalTransferViewModel: ObservableObject {
         applyPlatformShieldMax(capacity)
     }
 
-    /// `message`, followed by how much of the Platform balance a move to
-    /// Shielded cannot reach, when there is such a part.
-    private func withNotShieldableNote(_ message: String) -> String {
-        OwnPlatformFunds.appendingNotShieldableNote(
-            to: message,
-            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
-    }
-
     private func applyPlatformShieldMax(_ capacity: PlatformShieldCapacity) {
         let preservesCapacityChangeNotice = hasPlatformShieldCapacityChangeNotice
         let preservedNotice = preservesCapacityChangeNotice ? maxNotice : nil
@@ -2527,9 +2527,8 @@ final class InternalTransferViewModel: ObservableObject {
             routeMaxNotice = preservedNotice
             hasPlatformShieldCapacityChangeNotice = true
         } else if sourceDuffs == 0 {
-            routeMaxNotice = OwnPlatformFunds.shieldMaxUnavailableMessage(
-                classicalCredits: capacity.accountBalanceCredits,
-                postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
+            routeMaxNotice = PlatformShieldAmountPolicy.maxUnavailableMessage(
+                capacity: capacity,
                 headroom: Self.platformShieldHeadroomUnavailableMessage,
                 empty: Self.emptyBalanceMessage(.platform))
         }

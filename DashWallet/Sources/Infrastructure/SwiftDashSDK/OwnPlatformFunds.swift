@@ -24,8 +24,8 @@ import Foundation
 ///
 /// Classical addresses are P2PKH (`dash1k…`); post-quantum ones are the
 /// wallet's own P2PQKH addresses (`dash1q…`). A transfer, a withdrawal to
-/// Core, an identity top-up and a registration paid from the Platform balance
-/// spend both. A move to Shielded spends classical addresses only.
+/// Core, a move to Shielded, an identity top-up and a registration paid from
+/// the Platform balance spend both.
 enum OwnPlatformFunds {
     /// One address: its Platform payment account and its balance in credits.
     struct Row: Equatable {
@@ -91,38 +91,5 @@ enum OwnPlatformFunds {
     ) -> Bool {
         let formless = slots.filter { !hasForm($0.hash) }
         return formless.isEmpty || (formsReadFinished && formless.allSatisfy { $0.balance == 0 })
-    }
-
-    /// Says that `credits` of the Platform balance cannot be moved to
-    /// Shielded yet; `nil` when there are none.
-    static func notShieldableNote(postQuantumCredits credits: UInt64) -> String? {
-        guard let amount = dashAmount(credits) else { return nil }
-        return String(
-            localized: "\(amount) DASH of your Platform balance can't be moved to Shielded yet. You can send it or withdraw it to your Core balance.",
-            comment: "Platform to Shielded: the part of the balance on post-quantum addresses; the placeholder is a DASH amount")
-    }
-
-    /// `message`, followed by `notShieldableNote` when there is one.
-    static func appendingNotShieldableNote(to message: String, postQuantumCredits: UInt64) -> String {
-        guard let note = notShieldableNote(postQuantumCredits: postQuantumCredits) else { return message }
-        return message + " " + note
-    }
-
-    /// Why Max of a move to Shielded filled in nothing: `headroom` when the
-    /// classical addresses hold credits the move cannot carry, the
-    /// not-shieldable note alone when only post-quantum addresses hold
-    /// credits, `empty` when nothing does.
-    static func shieldMaxUnavailableMessage(
-        classicalCredits: UInt64, postQuantumCredits: UInt64, headroom: String, empty: String
-    ) -> String {
-        if classicalCredits > 0 {
-            return appendingNotShieldableNote(to: headroom, postQuantumCredits: postQuantumCredits)
-        }
-        return notShieldableNote(postQuantumCredits: postQuantumCredits) ?? empty
-    }
-
-    private static func dashAmount(_ credits: UInt64) -> String? {
-        let duffs = credits / 1000
-        return duffs > 0 ? duffs.formattedDashAmountWithoutCurrencySymbol : nil
     }
 }

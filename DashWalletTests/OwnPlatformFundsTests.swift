@@ -124,48 +124,4 @@ final class OwnPlatformFundsTests: XCTestCase {
             slots: [slot(1, index: 0), slot(2, index: 1)],
             hasForm: { $0 == slots[0].hash }, formsReadFinished: true))
     }
-
-    // MARK: - Notes
-
-    func testNoNoteWithoutPostQuantumCredits() {
-        XCTAssertNil(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 0))
-        // Less than one duff shows as nothing, so it is not mentioned.
-        XCTAssertNil(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 999))
-        XCTAssertEqual(
-            OwnPlatformFunds.appendingNotShieldableNote(to: "Too low.", postQuantumCredits: 0), "Too low.")
-    }
-
-    func testTheNoteNamesTheAmountAndFollowsTheMessage() throws {
-        let credits: UInt64 = 150_000_000_000 // 1.5 DASH
-        let amount = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        let note = try XCTUnwrap(OwnPlatformFunds.notShieldableNote(postQuantumCredits: credits))
-        XCTAssertTrue(note.contains(amount))
-        XCTAssertEqual(
-            OwnPlatformFunds.appendingNotShieldableNote(to: "Too low.", postQuantumCredits: credits),
-            "Too low. " + note)
-    }
-
-    func testShieldMaxNamesTheHeadroomWhenClassicalAddressesHoldCredits() throws {
-        let message = OwnPlatformFunds.shieldMaxUnavailableMessage(
-            classicalCredits: 5, postQuantumCredits: 0, headroom: "headroom", empty: "empty")
-        XCTAssertEqual(message, "headroom")
-
-        let both = OwnPlatformFunds.shieldMaxUnavailableMessage(
-            classicalCredits: 5, postQuantumCredits: 200_000_000, headroom: "headroom", empty: "empty")
-        let note = try XCTUnwrap(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 200_000_000))
-        XCTAssertEqual(both, "headroom " + note)
-    }
-
-    func testShieldMaxDoesNotCallAPostQuantumOnlyBalanceEmpty() throws {
-        let message = OwnPlatformFunds.shieldMaxUnavailableMessage(
-            classicalCredits: 0, postQuantumCredits: 200_000_000, headroom: "headroom", empty: "empty")
-        XCTAssertEqual(message, try XCTUnwrap(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 200_000_000)))
-    }
-
-    func testShieldMaxCallsAWalletWithoutCreditsEmpty() {
-        XCTAssertEqual(
-            OwnPlatformFunds.shieldMaxUnavailableMessage(
-                classicalCredits: 0, postQuantumCredits: 0, headroom: "headroom", empty: "empty"),
-            "empty")
-    }
 }

@@ -10,7 +10,7 @@
 //   - PIN/biometric gate via `DWIdentityAuthorizer`.
 //   - Shielded-centric legs call `PlatformWalletManager` directly:
 //       * Core → Shielded   `shieldedFundFromAssetLock` (Type 18 lock,
-//         Halo 2 proof); Platform → Shielded `shieldedShield` (Type 15);
+//         Halo 2 proof); Platform → Shielded `PlatformShieldSpend` (Type 15);
 //       * Shielded → Core   `shieldedWithdraw`; Shielded → Platform
 //         `shieldedUnshield`.
 //   - Core ↔ Platform legs go through `PlatformAddressSyncCoordinator`
@@ -1353,8 +1353,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `recipientRaw43` nil = the wallet's own pool (the internal
     /// transfer); an external Send passes the recipient's raw 43-byte
     /// Orchard address and the note funds THAT wallet's pool instead
-    /// (`shieldedShieldToRecipient`). Capacity preflight and fees are
-    /// identical — the recipient does not change input selection.
+    /// (`PlatformShieldSpend`). Capacity preflight and fees are identical —
+    /// the recipient does not change input selection.
     func performShield(amountCredits: UInt64, recipientRaw43: Data? = nil) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: shield route amount=\(amountCredits, privacy: .private) credits external=\(recipientRaw43 != nil)")
@@ -1401,22 +1401,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
             network: env.network)
 
         do {
-            if let recipientRaw43 {
-                try await env.manager.shieldedShieldToRecipient(
-                    walletId: env.walletId,
-                    shieldedAccount: 0,
-                    paymentAccount: 0,
-                    recipientRaw43: recipientRaw43,
-                    amount: amountCredits,
-                    addressSigner: signer)
-            } else {
-                try await env.manager.shieldedShield(
-                    walletId: env.walletId,
-                    shieldedAccount: 0,
-                    paymentAccount: 0,
-                    amount: amountCredits,
-                    addressSigner: signer)
-            }
+            try await PlatformShieldSpend.run(
+                on: env.manager,
+                walletId: env.walletId,
+                amountCredits: amountCredits,
+                recipientRaw43: recipientRaw43,
+                signer: signer)
         } catch {
             if case PlatformWalletError.shieldedInsufficientBalance = error {
                 handleFailure(CoordinatorError.platformShieldCapacityChanged(

@@ -898,11 +898,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// SDK-owned affordability preflight for Platform Payment → Shielded.
     ///
     /// The Platform balance shown by this coordinator is the sum of every
-    /// address of both types, but the shield transition spends classical
-    /// addresses only, and of those the suffix selected by the Rust wallet.
-    /// Keep that selection rule in the SDK and
-    /// expose its exact result to the internal-transfer UI instead of
-    /// reimplementing it from `derivedAddresses` here.
+    /// address of both types, but one shield spends only the addresses the
+    /// Rust wallet selects among them. Keep that selection rule in the SDK
+    /// and expose its exact result to the internal-transfer UI instead of
+    /// reimplementing it from `derivedAddresses` here. A post-quantum address
+    /// counts with the balance the last sync pass proved for it; below
+    /// protocol 16 the SDK counts classical addresses only.
     public func preflightShield(
         paymentAccount: UInt32 = 0
     ) async throws -> PlatformWalletManager.ShieldedShieldPreflight {
@@ -911,7 +912,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
               let walletId = wallet?.walletId
         else { throw SendError.coordinatorNotReady }
 
-        return try await manager.shieldedShieldPreflight(
+        return try await manager.shieldedShieldPreflightWithP2pqkh(
             walletId: walletId,
             paymentAccount: paymentAccount)
     }

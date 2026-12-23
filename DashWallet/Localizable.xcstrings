@@ -11094,9 +11094,6 @@
         }
       }
     },
-    "%@ DASH of your Platform balance can't be moved to Shielded yet. You can send it or withdraw it to your Core balance." : {
-      "comment" : "Platform to Shielded: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
-    },
     "%@ fee" : {
       "comment" : "Dash DEX",
       "localizations" : {
