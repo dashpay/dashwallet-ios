@@ -135573,6 +135573,9 @@
         }
       }
     },
+    "Contact requests are temporarily unavailable on this network. Your existing contacts and payments to them work as before." : {
+      "comment" : "DashPay Contacts: the network stopped taking the contact requests this version sends"
+    },
     "Contact settings" : {
       "comment" : "DashPay Contacts",
       "localizations" : {
@@ -151201,6 +151204,9 @@
           }
         }
       }
+    },
+    "Couldn't check whether contact requests are available right now. Nothing was sent. Please try again." : {
+      "comment" : "DashPay Contacts: the network did not answer whether it still takes contact requests"
     },
     "Couldn't check which keys of this evonode are in the wallet." : {
       "comment" : "Evonode withdrawal",
@@ -404660,6 +404666,7 @@
     },
     "Private contact requests are in development and expected around September–October 2026. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted. Once private contact requests ship, you will have the choice of having your friendship be public or private." : {
       "comment" : "DashPay FAQ",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -404920,6 +404927,9 @@
           }
         }
       }
+    },
+    "Private contact requests are in development, with no date yet. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted." : {
+      "comment" : "DashPay FAQ"
     },
     "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet." : {
       "comment" : "DashPay intro: coming-soon body",
