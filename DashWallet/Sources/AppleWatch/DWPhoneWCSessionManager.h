@@ -31,6 +31,7 @@
 
 + (instancetype)sharedInstance;
 
-- (void)notifyTransactionString:(NSString *)notification;
+/// YES once sendMessage is invoked. A missing reply does not rule out delivery.
+- (BOOL)notifyTransactionString:(NSString *)notification;
 
 @end

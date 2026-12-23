@@ -136,7 +136,7 @@ final class TransactionNotificationProducer {
     private let platformActivitySource: (Date, Int) -> [PlatformAddressActivityRecord]
     private let appState: AppStateProvider
     private let isCurrentPlatformActivity: (PlatformAddressActivityRecord) -> Bool
-    private let watchBridge: ((String) -> Void)?
+    private let watchBridge: ((String) -> Bool)?
     /// The fiat half of the received-payment copy, for a DASH amount.
     private let fiatFormatter: (Decimal) async -> String
     /// The boundary a later background catch-up sweep would reach back to
@@ -158,7 +158,7 @@ final class TransactionNotificationProducer {
          isCurrentPlatformActivity: @escaping (PlatformAddressActivityRecord) -> Bool =
              TransactionNotificationProducer.defaultIsCurrentPlatformActivity,
          appState: AppStateProvider = UIApplicationStateProvider(),
-         watchBridge: ((String) -> Void)? = nil,
+         watchBridge: ((String) -> Bool)? = nil,
          fiatFormatter: @escaping (Decimal) async -> String = TransactionNotificationProducer.defaultFiatFormatter,
          catchUpBoundary: @escaping () -> Date? = TransactionNotificationProducer.defaultCatchUpBoundary,
          isShieldedWithdrawalPayout: @escaping (ObservedTransaction) -> Bool = { $0.wrapped.isShieldedWithdrawalReceipt },
@@ -280,9 +280,9 @@ final class TransactionNotificationProducer {
         func processRow(_ row: ObservedTransaction, pendingKey: PendingKey? = nil, since floor: Date) async {
             let outcome = await process(row, cutoff: max(earliest, floor), watchCutoff: cutoff)
             outcomes[outcome, default: 0] += 1
-            if outcome == .permissionRequired {
-                // Preserve genuine pending work, but permission alone must
-                // not turn a fresh receipt into an extended Core retry.
+            if outcome == .retryWithinWindow {
+                // Preserve existing retries. Neither a read failure nor a
+                // missing permission extends an ordinary receipt's window.
                 coreCovered = false
             } else if outcome == .retryable {
                 coreCovered = false
@@ -341,9 +341,11 @@ final class TransactionNotificationProducer {
         for key in missing { byWallet[key.wallet, default: []].insert(key.txid) }
         if !missing.isEmpty, let lookup = deferredRows(byWallet) {
             for key in missing {
-                // The catch-up boundary is shared. A lookup can settle only
-                // the active wallet's entries, even if its own page is empty.
-                guard key.wallet == lookup.walletId, key.network == lookup.network else {
+                // DWGlobalOptions persists the boundary per wallet. Keep
+                // other wallets' retries without holding this wallet back.
+                guard key.wallet == lookup.walletId else { continue }
+                // Networks for the same wallet share its boundary.
+                guard key.network == lookup.network else {
                     coreCovered = false
                     continue
                 }
@@ -535,7 +537,7 @@ final class TransactionNotificationProducer {
             switch await dispatcher.postResult(notification, isCurrent: isCurrent) {
             case .posted: posted += 1
             case .duplicate: break
-            case .retryable, .permissionRequired: covered = false
+            case .retryable, .retryWithinWindow: covered = false
             }
         }
         DWLogger.log("TransactionNotificationProducer: scanned \(records.count) platform activity row(s) — posted \(posted)")
@@ -555,7 +557,7 @@ final class TransactionNotificationProducer {
         case appActive = "app-active"
         case duplicate
         case retryable
-        case permissionRequired = "permission-required"
+        case retryWithinWindow = "retry-within-window"
     }
 
     @discardableResult
@@ -597,7 +599,7 @@ final class TransactionNotificationProducer {
         if !foreground, let marker {
             // A failed read cannot establish that the phone may show the
             // amount. Leave both the pending key and sweep boundary intact.
-            guard let observed = try? await store.contains(id: marker) else { return .retryable }
+            guard let observed = try? await store.contains(id: marker) else { return .retryWithinWindow }
             foreground = observed
         }
         if foreground {
@@ -611,10 +613,10 @@ final class TransactionNotificationProducer {
         switch result {
         case .posted: return .posted
         case .duplicate: return .duplicate
-        case .retryable, .permissionRequired:
+        case .retryable, .retryWithinWindow:
             // The app may have returned while permission or the badge was pending.
             guard appState.isApplicationActive else {
-                return result == .permissionRequired ? .permissionRequired : .retryable
+                return result == .retryWithinWindow ? .retryWithinWindow : .retryable
             }
             return await consumeForegroundReceipt(tx) ? .appActive : .retryable
         }
@@ -633,12 +635,8 @@ final class TransactionNotificationProducer {
         // this attempt. Keep the marker only after handing off the copy.
         let handedOff = SwiftDashSDKWalletSource.onMain {
             guard isCurrent(), available() else { return false }
-            if let bridge = self.watchBridge {
-                bridge(notification.body)
-            } else {
-                Self.defaultWatchBridge(notification.body)
-            }
-            return true
+            let submit = self.watchBridge ?? Self.defaultWatchBridge
+            return submit(notification.body)
         }
         if !handedOff { await store.unmark(id: marker) }
     }
@@ -771,10 +769,13 @@ final class TransactionNotificationProducer {
         #endif
     }
 
-    /// Sends a custom notification to the watch if the watch app is up.
-    static func defaultWatchBridge(_ body: String) {
+    /// Only confirmed non-submission permits another attempt. The Watch
+    /// might already have displayed the payment when a reply times out.
+    static func defaultWatchBridge(_ body: String) -> Bool {
         #if !IGNORE_WATCH_TARGET
-        DWPhoneWCSessionManager.sharedInstance().notifyTransactionString(body)
+        return DWPhoneWCSessionManager.sharedInstance().notifyTransactionString(body)
+        #else
+        return false
         #endif
     }
 }

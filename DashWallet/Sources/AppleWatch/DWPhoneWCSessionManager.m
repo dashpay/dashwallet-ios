@@ -122,23 +122,27 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
     return self.session.reachable;
 }
 
-- (void)notifyTransactionString:(NSString *)notification {
-    if (self.reachable) {
-        NSDictionary *msg = @{
-            AW_PHONE_NOTIFICATION_KEY : notification,
-            AW_PHONE_NOTIFICATION_TYPE_KEY : @(AWPhoneNotificationTypeTxReceive)
-        };
-
-        [self.session sendMessage:msg
-            replyHandler:^(NSDictionary<NSString *, id> *_Nonnull replyMessage) {
-                DWLog(@"received response from balance update notification to watch");
-            }
-            errorHandler:^(NSError *_Nonnull error) {
-                DWLog(@"got an error sending a balance update notification to watch");
-            }];
-
-        DWLog(@"sent a balance update notification to watch");
+- (BOOL)notifyTransactionString:(NSString *)notification {
+    WCSession *session = self.session;
+    if (!session.reachable) {
+        return NO;
     }
+
+    NSDictionary *msg = @{
+        AW_PHONE_NOTIFICATION_KEY : notification,
+        AW_PHONE_NOTIFICATION_TYPE_KEY : @(AWPhoneNotificationTypeTxReceive)
+    };
+
+    [session sendMessage:msg
+        replyHandler:^(NSDictionary<NSString *, id> *_Nonnull replyMessage) {
+            DWLog(@"received response from balance update notification to watch");
+        }
+        errorHandler:^(NSError *_Nonnull error) {
+            DWLog(@"got an error sending a balance update notification to watch");
+        }];
+
+    DWLog(@"sent a balance update notification to watch");
+    return YES;
 }
 
 // MARK: - WKSession delegate

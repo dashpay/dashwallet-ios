@@ -71,9 +71,16 @@ final class TransactionNotificationProducerTests: XCTestCase {
             },
             isCurrentWallet: { _, _ in true },
             appState: appState,
-            watchBridge: { [weak self] body in self?.watchBodies.append(body) },
+            watchBridge: recordWatchSubmission,
             catchUpBoundary: { [weak self] in self?.catchUpBoundary },
             now: { Self.referenceNow })
+    }
+
+    private var recordWatchSubmission: (String) -> Bool {
+        { [weak self] body in
+            self?.watchBodies.append(body)
+            return true
+        }
     }
 
     private static func epoch(_ secondsAgo: TimeInterval) -> UInt64 {
@@ -237,7 +244,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             dispatcher: dispatcher, store: store, rowSource: { [weak self] _, _ in self?.rows ?? [] },
             isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState,
-            watchBridge: { [weak self] in self?.watchBodies.append($0) },
+            watchBridge: recordWatchSubmission,
             fiatFormatter: { _ in "" }, now: { Self.referenceNow })
         store.markerReadError = NSError(domain: "test.marker", code: 1)
         let failed = await restarted.scanAndNotify()
@@ -262,7 +269,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             deferredRows: { _ in .init(walletId: wallet, rows: [receipt.txid: receipt]) },
             isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState,
-            watchBridge: { [weak self] in self?.watchBodies.append($0) },
+            watchBridge: recordWatchSubmission,
             fiatFormatter: { _ in "" }, catchUpBoundary: { nil }, now: { clock })
 
         appState.isApplicationActive = true
@@ -320,7 +327,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in overlap ? [record] : [] },
             isCurrentPlatformActivity: { _ in true },
-            appState: appState, watchBridge: { _ in },
+            appState: appState, watchBridge: { _ in true },
             fiatFormatter: { [weak self] _ in
                 guard let self, overlap else { return "" }
                 overlap = false
@@ -360,7 +367,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
                 },
                 isCurrentWallet: { id, _ in id == wallet },
                 platformActivitySource: { _, _ in [] }, appState: appState,
-                watchBridge: { _ in }, fiatFormatter: { _ in "" },
+                watchBridge: { _ in true }, fiatFormatter: { _ in "" },
                 catchUpBoundary: { boundary }, now: { Self.referenceNow })
             await subject.scanAndNotify()
             XCTAssertEqual(store.events[marker]?.seen, true)
@@ -511,7 +518,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             },
             isCurrentWallet: { $0 == active && $1 == .mainnet },
             platformActivitySource: { _, _ in [] }, appState: appState,
-            watchBridge: { [weak self] in self?.watchBodies.append($0) },
+            watchBridge: recordWatchSubmission,
             fiatFormatter: { _ in
                 if switchWhileFormatting { active = other }
                 return ""
@@ -556,7 +563,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             },
             isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState,
-            watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
+            watchBridge: { _ in true }, fiatFormatter: { _ in "" }, now: { clock })
 
         client.onAuthorizationStatus = { [weak self] in
             self?.store.markerReadError = NSError(domain: "test.claim", code: 1)
@@ -605,7 +612,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             },
             isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in [] }, appState: appState,
-            watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
+            watchBridge: { _ in true }, fiatFormatter: { _ in "" }, now: { clock })
         let covered = await subject.scanAndNotify(since: start)
         XCTAssertFalse(covered)
         XCTAssertTrue(client.addedRequests.isEmpty)
@@ -628,7 +635,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertFalse(undecodable)
         retry = .init(walletId: other, rows: [row.txid: observed(other)])
         let foreign = await subject.scanAndNotify(since: clock)
-        XCTAssertFalse(foreign)
+        XCTAssertTrue(foreign, "Only the original wallet still has work to do")
         XCTAssertTrue(client.addedRequests.isEmpty)
         current = observed(wallet)
         retry = .init(walletId: wallet, rows: [row.txid: current])
@@ -721,7 +728,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             rowSource: { [weak self] _, _ in self?.rows ?? [] },
             isCurrentWallet: { _, _ in true },
             appState: appState,
-            watchBridge: { [weak self] body in self?.watchBodies.append(body) },
+            watchBridge: recordWatchSubmission,
             catchUpBoundary: { nil },
             isShieldedWithdrawalPayout: { _ in true },
             now: { Self.referenceNow })
@@ -1008,6 +1015,39 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertTrue(watchBodies[0].contains(UInt64(150_000).formattedDashAmount))
     }
 
+    func testUnsubmittedWatchCopiesRetryAfterRelaunchWithoutRepeatingPhone() async {
+        let row = candidate(20, direction: 0)
+        let record = PlatformAddressActivityRecord(
+            id: 45, walletId: Data(repeating: 1, count: 32), networkRaw: 0,
+            address: "tdash1platformtest", amountDuffs: 70_000, balanceAfterDuffs: 70_000,
+            observedAt: Self.referenceNow)
+        var attempts = 0
+        func relaunched(accept: Bool) -> TransactionNotificationProducer {
+            TransactionNotificationProducer(
+                dispatcher: dispatcher, store: store, rowSource: { _, _ in [row] },
+                isCurrentWallet: { _, _ in true },
+                platformActivitySource: { _, _ in [record] }, isCurrentPlatformActivity: { _ in true },
+                appState: appState, watchBridge: { _ in
+                    attempts += 1
+                    return accept
+                }, fiatFormatter: { _ in "" }, now: { Self.referenceNow })
+        }
+
+        let markers = ["watch.platform-activity.45", "watch." + expectedId(txidByte: 20)]
+        await relaunched(accept: false).scanAndNotify()
+        XCTAssertEqual(store.unmarkedIds, markers)
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(client.addedRequests.count, 2)
+        await relaunched(accept: true).scanAndNotify()
+        XCTAssertEqual(attempts, 4)
+        for marker in markers { XCTAssertEqual(store.events[marker]?.seen, true) }
+        await relaunched(accept: true).scanAndNotify()
+        XCTAssertEqual(attempts, 4)
+        XCTAssertEqual(client.addedRequests.count, 2)
+        let unseen = await store.unseenCount()
+        XCTAssertEqual(unseen, 2)
+    }
+
     func testWatchMirrorsCoreAndPlatformOnceAcrossRelaunchBeforePermissionGrant() async {
         let row = candidate(18, direction: 0)
         let record = PlatformAddressActivityRecord(
@@ -1019,7 +1059,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
                 dispatcher: dispatcher, store: store, rowSource: { _, _ in [row] },
                 isCurrentWallet: { _, _ in true },
                 platformActivitySource: { _, _ in [record] }, isCurrentPlatformActivity: { _ in true },
-                appState: appState, watchBridge: { [weak self] in self?.watchBodies.append($0) },
+                appState: appState, watchBridge: recordWatchSubmission,
                 fiatFormatter: { _ in "" }, now: { Self.referenceNow })
         }
         client.authorizationStatusValue = .notDetermined
@@ -1039,21 +1079,25 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(watchBodies.count, 2)
     }
 
-    func testPermissionAloneDoesNotExtendAccountedReceiptPastOrdinaryWindow() async {
+    func testPermissionAndMarkerReadFailureDoNotExtendAccountedReceiptPastOrdinaryWindow() async {
         let row = candidate(19, direction: 0)
         var clock = Self.referenceNow
         var recent = [row]
         let subject = TransactionNotificationProducer(
             dispatcher: dispatcher, store: store, rowSource: { _, _ in recent },
             deferredRows: { _ in
-                XCTFail("Permission alone must not create a deferred lookup")
+                XCTFail("A permission or marker check must not create a deferred lookup")
                 return nil
             },
             isCurrentWallet: { _, _ in true }, platformActivitySource: { _, _ in [] },
-            appState: appState, watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
+            appState: appState, watchBridge: { _ in true }, fiatFormatter: { _ in "" }, now: { clock })
         client.authorizationStatusValue = .notDetermined
         let waiting = await subject.scanAndNotify()
         XCTAssertFalse(waiting)
+        store.markerReadError = NSError(domain: "test.read", code: 1)
+        let unreadable = await subject.scanAndNotify()
+        XCTAssertFalse(unreadable)
+        store.markerReadError = nil
         recent = []
         clock = clock.addingTimeInterval(TransactionNotificationProducer.freshnessWindow + 1)
         client.authorizationStatusValue = .authorized
@@ -1088,7 +1132,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             dispatcher: dispatcher, store: store, rowSource: { _, _ in [] },
             platformActivitySource: { cutoff, _ in record.observedAt >= cutoff ? [record] : [] },
             isCurrentPlatformActivity: { _ in true },
-            appState: appState, watchBridge: { _ in }, fiatFormatter: { _ in "" },
+            appState: appState, watchBridge: { _ in true }, fiatFormatter: { _ in "" },
             now: { Self.referenceNow })
 
         client.authorizationStatusValue = .notDetermined
@@ -1127,7 +1171,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             platformActivitySource: { _, _ in [record] },
             isCurrentPlatformActivity: { _ in true },
             appState: appState,
-            watchBridge: { [weak self] body in self?.watchBodies.append(body) },
+            watchBridge: recordWatchSubmission,
             catchUpBoundary: { nil },
             now: { Self.referenceNow })
 
