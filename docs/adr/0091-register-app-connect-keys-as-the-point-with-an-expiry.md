@@ -65,8 +65,8 @@ private keys only, with no key type or id.
   7 days after the block time proved with the identity read it is planned from
   (`AppConnect.fenceKey`, `fenceExpiry`). A key holds its id after it expires, so the fence still
   closes the window for good. When the read carries no block time the device's clock stands in, so
-  the pending sign-in can still be fenced; 7 days is half of Platform's bound, which leaves a clock
-  that is off the same room either way.
+  the pending sign-in can still be fenced. The 7 days are the wallet's own fixed choice, half of
+  Platform's bound today, which leaves a clock that is off the same room either way.
 - **Keys from before.** Intents keep the type and data they recorded, so earlier keys stay
   ECDSA_HASH160. Wherever the wallet asks "is this key this derived key" it accepts either form
   (`AppConnect.DerivedPublicKey.isKey`): the answered-before check, the check before signing, and

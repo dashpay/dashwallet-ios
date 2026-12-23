@@ -149,13 +149,15 @@ final class IdentityWithdrawViewModel: ObservableObject {
         target: IdentityWithdrawalTarget
     ) async -> Bool {
         guard !isProcessing else { return false }
+        // The runner keeps one instance: an earlier outcome must not answer for this attempt.
+        submittedUnconfirmed = false
+        errorMessage = nil
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
             return false
         }
         isProcessing = true
-        submittedUnconfirmed = false
         defer { isProcessing = false }
 
         do {
@@ -165,7 +167,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
             return false
         }
 
-        let startedAt = Date()
+        let recordedBefore = target == .transparent
+            ? Self.recordedOperations(walletId: wallet.walletId).map { Set($0.map(\.id)) } : nil
         do {
             guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
                 errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
@@ -192,9 +195,11 @@ final class IdentityWithdrawViewModel: ObservableObject {
             }
             return true
         } catch {
-            let record = target == .transparent
-                ? Self.recordedWithdrawal(of: identityId, walletId: wallet.walletId, since: startedAt) : nil
-            switch Self.failure(for: error, record: record?.status) {
+            let record = recordedBefore.flatMap { before in
+                Self.newWithdrawal(
+                    of: identityId, in: Self.recordedOperations(walletId: wallet.walletId) ?? [], besides: before)
+            }
+            switch Self.failure(for: error, target: target, record: record?.status) {
             case .unconfirmed: submittedUnconfirmed = true
             case .failed(let message): errorMessage = message
             }
@@ -212,10 +217,13 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// Reads the SDK's own answer on whether the withdrawal may still
     /// execute: the error's payment class and, because a withdrawal proved to
     /// have failed carries the same class as one still open, `record`, where
-    /// the wallet's pending operation of this withdrawal stands. A credit
-    /// transfer has no such record, and one not found or not read leaves the
-    /// outcome unknown unless the error itself carries the network's verdict.
-    static func failure(for error: Error, record: PendingOperationStatus?) -> Failure {
+    /// the wallet's pending operation of this withdrawal stands. A record not
+    /// found or not read leaves the outcome unknown, whatever a node answered.
+    /// A credit transfer (`.platform`) keeps no record, so there the network's
+    /// verdict the error carries decides.
+    static func failure(
+        for error: Error, target: IdentityWithdrawalTarget, record: PendingOperationStatus?
+    ) -> Failure {
         let maybeSent = (error as? PlatformWalletError)?.payment?.delivery == .maybeSent
         guard maybeSent || PlatformRefusal.isUnconfirmedOutcome(error) else {
             return .failed(message: userFacingMessage(for: error))
@@ -227,7 +235,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
             return .failed(message: String(
                 localized: "The withdrawal did not go through. The amount is still in your Identity. Please try again.",
                 comment: "Identity withdrawal — proved never to execute"))
-        case nil where PlatformRefusal.consensusError(in: error) != nil:
+        case nil where target == .platform
+            && (isBalanceTooLow(error) || PlatformRefusal.consensusError(in: error) != nil):
             return .failed(message: userFacingMessage(for: error))
         default:
             return .unconfirmed
@@ -235,23 +244,28 @@ final class IdentityWithdrawViewModel: ObservableObject {
     }
 
     private static func refusedMessage(code: UInt32) -> String {
-        if PlatformRefusal(code: code) == .identityBalanceTooLow { return balanceTooLowMessage }
-        return String(
+        let refused = String(
             localized: "The network refused the withdrawal and charged its fee. The amount is still in your Identity.",
             comment: "Identity withdrawal — failed in a block that charged for it")
+        guard PlatformRefusal(code: code) == .identityBalanceTooLow else { return refused }
+        return [refused, balanceTooLowMessage].joined(separator: " ")
     }
 
-    /// The wallet's record of the withdrawal started at `since`; `nil` when
-    /// there is none or the records could not be read. The records are oldest
-    /// first and carry whole seconds.
-    private static func recordedWithdrawal(of identityId: Data, walletId: Data, since: Date) -> PendingOperation? {
-        guard let operations = try? SwiftDashSDKHost.shared.manager?.pendingOperations(walletId: walletId) else {
-            return nil
+    /// The wallet's pending operations; `nil` when they could not be read.
+    private static func recordedOperations(walletId: Data) -> [PendingOperation]? {
+        try? SwiftDashSDKHost.shared.manager?.pendingOperations(walletId: walletId)
+    }
+
+    /// The record this withdrawal made: the one of `identityId` that is in
+    /// `operations` and was not among the ids recorded before it. `nil` when
+    /// there is none, or more than one and nothing tells which is this one's.
+    static func newWithdrawal(
+        of identityId: Data, in operations: [PendingOperation], besides recordedBefore: Set<Data>
+    ) -> PendingOperation? {
+        let new = operations.filter {
+            $0.kind == .identityCreditWithdrawal(identityId: identityId) && !recordedBefore.contains($0.id)
         }
-        let earliest = Date(timeIntervalSince1970: since.timeIntervalSince1970.rounded(.down))
-        return operations.last {
-            $0.kind == .identityCreditWithdrawal(identityId: identityId) && $0.createdAt >= earliest
-        }
+        return new.count == 1 ? new[0] : nil
     }
 
     /// Wording for a failed withdrawal: Platform's balance refusal
