@@ -164,11 +164,15 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
 
+    // Kept until the outcome: the screen that owns the delegate can go away while the send waits
+    // (a Face ID unlock releases the lock screen), and a failure must still be shown.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
         [preparedSend broadcastAndReturnError:&error];
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            (void)delegate;
             if (error) {
                 NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
                 if ([DWWalletSendService isBroadcastUnknownError:error]) {
@@ -250,6 +254,15 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
+    // Another send is waiting for the network, or the wallet is stopping: refused before the PIN
+    // rather than after it.
+    NSError *refusal = DWSendInFlight.currentRefusal;
+    if (refusal) {
+        [self failedWithError:refusal
+                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                      message:refusal.localizedDescription];
+        return;
+    }
     // An unsigned request always asks for the PIN / biometric, even with spending confirmation
     // turned off: nothing vouches for its recipient. So does any request made while the wallet is
     // locked: before the PIN or biometric has been given this session (the first send after
@@ -281,14 +294,14 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
-    [self.delegate paymentProcessor:self showProgressHUDWithMessage:NSLocalizedString(@"Sending", nil)];
-
     DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
     self.bip70Coordinator = coordinator; // retain for the duration of the async send
+    // Kept until the outcome, as for a standard send.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
 
     [coordinator confirmAndSend:paymentOutput.bip70Confirmation
                      completion:^(DWBIP70SendResultBox *_Nullable result, NSError *_Nullable error) {
-                         [self.delegate paymentInputProcessorHideProgressHUD:self];
+                         (void)delegate;
                          self.bip70Coordinator = nil;
 
                          // The built fee was above the one confirmed: nothing was sent, so the
@@ -374,8 +387,11 @@ static NSString *DWReversedHexString(NSData *data) {
                                                if (error || !preparedSend) {
                                                    // No PIN has been given yet, and on the lock screen the balance is
                                                    // hidden: the build's error text can carry wallet figures, so a
-                                                   // fixed message stands in for it there.
-                                                   NSString *message = self.onLockScreen
+                                                   // fixed message stands in for it there. A refusal below the
+                                                   // minimum names only the minimum, and unlocking cannot fix it.
+                                                   BOOL showsOwnText = !self.onLockScreen ||
+                                                                       (error && [DWWalletSendService isOutputBelowMinimumError:error]);
+                                                   NSString *message = !showsOwnText
                                                                            ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet and try again.",
                                                                                                @"Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures")
                                                                            : error.localizedDescription;

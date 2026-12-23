@@ -89,6 +89,7 @@ where they disagree, ADR-0001 wins.
 | [0097](0097-keep-each-session-and-its-email-in-one-device-only-keychain-item.md) | Keep each CardsRelay session and its email in one device-only Keychain item | storage | Proposed | |
 | [0098](0098-retire-unremovable-sessions-in-a-list-outside-the-keychain.md) | Retire unremovable CardsRelay sessions in a list outside the Keychain | storage | Proposed | |
 | [0099](0099-sign-out-of-cardsrelay-through-its-own-throwing-call.md) | Sign out of CardsRelay through its own throwing call | payments | Proposed | |
+| [0101](0101-redeem-ctx-link-gift-cards-in-a-restricted-in-app-web-view.md) | Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback | ui | Proposed | |
 | [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
 | [0110](0110-turn-the-live-merchant-details-into-one-pure-cardsrelay-offer.md) | Turn the live merchant details into one pure CardsRelay offer | payments | Proposed | |
 | [0111](0111-gate-cardsrelays-pay-on-a-load-state-of-its-own-and-re-read-it-on-every-appearance.md) | Gate CardsRelay's Pay on a load state of its own and re-read it on every appearance | payments | Proposed | |

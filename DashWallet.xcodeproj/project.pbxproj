@@ -435,9 +435,7 @@
 		47AE8BAD28BFAE6700490F5E /* DWLocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BAC28BFAE6700490F5E /* DWLocationManager.swift */; };
 		47AE8BB028BFF28700490F5E /* explore.db in Resources */ = {isa = PBXBuildFile; fileRef = 47AE8BAF28BFF28400490F5E /* explore.db */; };
 		47AE8BB228BFF61A00490F5E /* FileManager+DashWallet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BB128BFF61A00490F5E /* FileManager+DashWallet.swift */; };
-		47AE8BF028C1306000490F5E /* AtmItemCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BC928C1305E00490F5E /* AtmItemCell.swift */; };
-		47AE8BF228C1306000490F5E /* PointOfUseItemCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BCB28C1305E00490F5E /* PointOfUseItemCell.swift */; };
-		47AE8BF328C1306000490F5E /* MerchantItemCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BCC28C1305E00490F5E /* MerchantItemCell.swift */; };
+		47AE8BF328C1306000490F5E /* PointOfUseRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BCC28C1305E00490F5E /* PointOfUseRow.swift */; };
 		47AE8BF428C1306000490F5E /* FetchingNextPageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BCE28C1305E00490F5E /* FetchingNextPageCell.swift */; };
 		47AE8BF528C1306000490F5E /* MerchantListLocationOffCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BD128C1305E00490F5E /* MerchantListLocationOffCell.swift */; };
 		47AE8BF628C1306000490F5E /* ExplorePointOfUseListViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BD228C1305E00490F5E /* ExplorePointOfUseListViewController.swift */; };
@@ -761,6 +759,12 @@
 		F53DF196CA83FD16B1ACA5C1 /* CardsRelaySupportAddressDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24A59896ACE0F5BF0B5775F3 /* CardsRelaySupportAddressDialog.swift */; };
 		753F75352DD0D42300D40DFE /* DashSpendPayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 753F75332DD0D41900D40DFE /* DashSpendPayScreen.swift */; };
 		8A83F6E588C6C4572F705867 /* CardsRelaySupportAddressDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24A59896ACE0F5BF0B5775F3 /* CardsRelaySupportAddressDialog.swift */; };
+		A0EAF824BE4DC4633AA6503E /* GiftCardRedeemWebScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A7A4522009F3280D38D4A40 /* GiftCardRedeemWebScreen.swift */; };
+		0A5EF58D979FA6542678C747 /* GiftCardRedeemWebScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A7A4522009F3280D38D4A40 /* GiftCardRedeemWebScreen.swift */; };
+		AC8440AA3AC64B249ADEA616 /* GiftCardRedeemWebViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5453F0A928FF22656097D8F /* GiftCardRedeemWebViewModel.swift */; };
+		773DB70E730FBAD7D782F74F /* GiftCardRedeemWebViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5453F0A928FF22656097D8F /* GiftCardRedeemWebViewModel.swift */; };
+		450C788599E34B459F0CE734 /* RedeemLinkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FA64B8C730AE715B55FD0B4 /* RedeemLinkPolicy.swift */; };
+		0EDF4FF583CEC0E818F77FA9 /* RedeemLinkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FA64B8C730AE715B55FD0B4 /* RedeemLinkPolicy.swift */; };
 		753F75372DD0D76400D40DFE /* DashSpendPayViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 753F75362DD0D75F00D40DFE /* DashSpendPayViewModel.swift */; };
 		753F75382DD0D76400D40DFE /* DashSpendPayViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 753F75362DD0D75F00D40DFE /* DashSpendPayViewModel.swift */; };
 		753FDBEA2AEA422F0005EEC3 /* VotingPrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 753FDBE92AEA422F0005EEC3 /* VotingPrefs.swift */; };
@@ -979,6 +983,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		7A30000230A1000000000097 /* InSheetPushStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30000130A1000000000096 /* InSheetPushStackTests.swift */; };
 		7A32000230A3000000000002 /* PooledSendableBalanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A32000130A3000000000001 /* PooledSendableBalanceTests.swift */; };
 		7A33000230A3000000000002 /* ContactPaymentReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A33000130A3000000000001 /* ContactPaymentReviewTests.swift */; };
+		7A33100230A3100000000002 /* SendHandOffAmountMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A33100130A3100000000001 /* SendHandOffAmountMessageTests.swift */; };
 		7A31000230A2000000000002 /* CoinJoinMoveDestinationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A31000130A2000000000001 /* CoinJoinMoveDestinationPolicyTests.swift */; };
 		7A30001230A1000000000012 /* StuckAssetLockRetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30001130A1000000000011 /* StuckAssetLockRetryTests.swift */; };
 		BABA1000000000000000001F /* AssetLockDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000001E /* AssetLockDiagnosticsTests.swift */; };
@@ -1435,7 +1440,6 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		C9D2C6A42A320AA000D15901 /* CoinbaseEntryPointModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47838B91290701470003E8AB /* CoinbaseEntryPointModel.swift */; };
 		C9D2C6A52A320AA000D15901 /* SyncingAlertViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F451EA2A0BF10B00825057 /* SyncingAlertViewController.swift */; };
 		C9D2C6A82A320AA000D15901 /* FileManager+DashWallet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BB128BFF61A00490F5E /* FileManager+DashWallet.swift */; };
-		C9D2C6A92A320AA000D15901 /* PointOfUseItemCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BCB28C1305E00490F5E /* PointOfUseItemCell.swift */; };
 		C9D2C6AC2A320AA000D15901 /* PayableViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F42F9E29DA82E5001BC549 /* PayableViewController.swift */; };
 		C9D2C6AD2A320AA000D15901 /* HairlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8C1428C6378E00490F5E /* HairlineView.swift */; };
 		C9D2C6AE2A320AA000D15901 /* DWInitialViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 2A913E9423A3F75F006A2A59 /* DWInitialViewController.m */; };
@@ -1698,7 +1702,6 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		C9D2C84A2A320AA000D15901 /* (null) in Sources */ = {isa = PBXBuildFile; };
 		C9D2C84B2A320AA000D15901 /* UITableView+DashWallet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47F005FE297164600029EB10 /* UITableView+DashWallet.swift */; };
 		C9D2C84F2A320AA000D15901 /* UIColor+DWStyle.m in Sources */ = {isa = PBXBuildFile; fileRef = 2A44312022CCA2A0009BAF7F /* UIColor+DWStyle.m */; };
-		C9D2C8512A320AA000D15901 /* AtmItemCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BC928C1305E00490F5E /* AtmItemCell.swift */; };
 		C9D2C8522A320AA000D15901 /* CoinbaseService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F6EDFB628C896BC000427E7 /* CoinbaseService.swift */; };
 		C9D2C8532A320AA000D15901 /* DWControllerCollectionView.m in Sources */ = {isa = PBXBuildFile; fileRef = 2A8B9E5522FEDF2900FF8653 /* DWControllerCollectionView.m */; };
 		C9D2C8542A320AA000D15901 /* SFSafariViewController+DashWallet.m in Sources */ = {isa = PBXBuildFile; fileRef = 2A9FFDF22230FF1A00956D5F /* SFSafariViewController+DashWallet.m */; };
@@ -1732,7 +1735,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		C9D2C8882A320AA000D15901 /* ExploreMapAnnotationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BDA28C1305E00490F5E /* ExploreMapAnnotationView.swift */; };
 		C9D2C88A2A320AA000D15901 /* DWHomeModel.m in Sources */ = {isa = PBXBuildFile; fileRef = 2A4E533722F023AB00E5168A /* DWHomeModel.m */; };
 		C9D2C88F2A320AA000D15901 /* DWSegmentedControl.m in Sources */ = {isa = PBXBuildFile; fileRef = 2A8B9E3F22FD75C000FF8653 /* DWSegmentedControl.m */; };
-		C9D2C8902A320AA000D15901 /* MerchantItemCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BCC28C1305E00490F5E /* MerchantItemCell.swift */; };
+		C9D2C8902A320AA000D15901 /* PointOfUseRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AE8BCC28C1305E00490F5E /* PointOfUseRow.swift */; };
 		C9D2C8912A320AA000D15901 /* PaymentMethodCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478C98362943A60000FAA0F0 /* PaymentMethodCell.swift */; };
 		C9D2C8932A320AA000D15901 /* CBUserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47EEE23A293F041E00049E0B /* CBUserManager.swift */; };
 		C9D2C8942A320AA000D15901 /* DerivationPathKeysHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C909615A29F6535300002D82 /* DerivationPathKeysHeaderView.swift */; };
@@ -1850,6 +1853,8 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		CB9000022FE1000000000002 /* CoinbaseTransactionMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB9000012FE1000000000001 /* CoinbaseTransactionMetadataTests.swift */; };
 		CB9100022FE2000000000002 /* CoinbaseTransferAmountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB9100012FE2000000000001 /* CoinbaseTransferAmountTests.swift */; };
 		B22765F5EC05E5EE8186D9E2 /* RetiredCrowdNodeDefaultsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4466DE8A4A8417FA6C235BE /* RetiredCrowdNodeDefaultsTests.swift */; };
+		D0571A2B3C4D5E6F70819205 /* SendInFlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0571A2B3C4D5E6F70819206 /* SendInFlightTests.swift */; };
+		D0571A2B3C4D5E6F70819203 /* DustOutputMinimumTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0571A2B3C4D5E6F70819204 /* DustOutputMinimumTests.swift */; };
 		3E5F7A9C1B3D5F7092B4D6F8 /* MaxSendFeeReserveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C3E5F9B2D4F6081A3C5E7 /* MaxSendFeeReserveTests.swift */; };
 		5D1E7C3A9F2B4E6081C3A5D7 /* CoinbaseDepositFailedErrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B2F4D6A1C3E5F7092A4B6C8 /* CoinbaseDepositFailedErrorTests.swift */; };
 		6E2A8C4B1D3F5A7092C4E6B8 /* WiperRemovesCrowdNodeKeysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3E5A7B2D4F6081B3D5F7A9 /* WiperRemovesCrowdNodeKeysTests.swift */; };
@@ -1894,6 +1899,8 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		D9B1027C784C2F7ABE856C66 /* PaymentIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2DE6B63FE6B9E24278B870E /* PaymentIntent.swift */; };
 		DA38F1C5CD32A52891D02D0E /* MayaConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7708BBFDD14AFF237FB72D71 /* MayaConstants.swift */; };
 		DA57A1010000000000000002 /* PastedAmountNormalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA57A1010000000000000001 /* PastedAmountNormalizationTests.swift */; };
+		A9475BBD4E309D4183785587 /* RedeemLinkPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFE877CE1445B1DAAC168D78 /* RedeemLinkPolicyTests.swift */; };
+		4B0022A87D66290F12480317 /* GiftCardLinkRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B83DE832367DF64F32A3BBB /* GiftCardLinkRulesTests.swift */; };
 		DA5A00000000000000000001 /* DWDashPayIdentityKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5A00000000000000000003 /* DWDashPayIdentityKeys.swift */; };
 		DA5A00000000000000000002 /* DWDashPayIdentityKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5A00000000000000000003 /* DWDashPayIdentityKeys.swift */; };
 		DA5A00000000000000000004 /* DashPayIdentityKeysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5A00000000000000000005 /* DashPayIdentityKeysTests.swift */; };
@@ -2080,6 +2087,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		0CC58E06B79948481E52B517 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2ABCA9172357A61B00092C09 /* Foundation.framework */; };
 		104ED77DD2298A025814CF83 /* SwiftDashSDKProtocolCompatibilityClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4994DE8F1D303A26F3CA8F48 /* SwiftDashSDKProtocolCompatibilityClient.swift */; };
 		1FED152A2C6BCE50AFB0445B /* WalletProtocolCompatibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE98C99944BC32EA668EBF52 /* WalletProtocolCompatibilityTests.swift */; };
+		B4C0DE5A7E57000000000B01 /* BarcodeFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C0DE5A7E57000000000F01 /* BarcodeFormatTests.swift */; };
 		3825BD7459C4884DD70D9A90 /* WalletProtocolCompatibilityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 465C77403526106317A41475 /* WalletProtocolCompatibilityController.swift */; };
 		A976B61C558151C1AC300A54 /* ProtocolCompatibilityBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E28E4AA75ADC1A7BAAA6C5E7 /* ProtocolCompatibilityBanner.swift */; };
 		C25AD4D28CA0532D65F80780 /* ProtocolCompatibilityBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E28E4AA75ADC1A7BAAA6C5E7 /* ProtocolCompatibilityBanner.swift */; };
@@ -2785,9 +2793,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		47AE8BAC28BFAE6700490F5E /* DWLocationManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DWLocationManager.swift; sourceTree = "<group>"; };
 		47AE8BAF28BFF28400490F5E /* explore.db */ = {isa = PBXFileReference; lastKnownFileType = file; path = explore.db; sourceTree = "<group>"; };
 		47AE8BB128BFF61A00490F5E /* FileManager+DashWallet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FileManager+DashWallet.swift"; sourceTree = "<group>"; };
-		47AE8BC928C1305E00490F5E /* AtmItemCell.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AtmItemCell.swift; sourceTree = "<group>"; };
-		47AE8BCB28C1305E00490F5E /* PointOfUseItemCell.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PointOfUseItemCell.swift; sourceTree = "<group>"; };
-		47AE8BCC28C1305E00490F5E /* MerchantItemCell.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MerchantItemCell.swift; sourceTree = "<group>"; };
+		47AE8BCC28C1305E00490F5E /* PointOfUseRow.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PointOfUseRow.swift; sourceTree = "<group>"; };
 		47AE8BCE28C1305E00490F5E /* FetchingNextPageCell.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FetchingNextPageCell.swift; sourceTree = "<group>"; };
 		47AE8BD128C1305E00490F5E /* MerchantListLocationOffCell.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MerchantListLocationOffCell.swift; sourceTree = "<group>"; };
 		47AE8BD228C1305E00490F5E /* ExplorePointOfUseListViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ExplorePointOfUseListViewController.swift; sourceTree = "<group>"; };
@@ -2988,6 +2994,9 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		753E46E72DE1E24300A3FF2A /* CTXSpendModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CTXSpendModels.swift; sourceTree = "<group>"; };
 		753F75332DD0D41900D40DFE /* DashSpendPayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashSpendPayScreen.swift; sourceTree = "<group>"; };
 		24A59896ACE0F5BF0B5775F3 /* CardsRelaySupportAddressDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardsRelaySupportAddressDialog.swift; sourceTree = "<group>"; };
+		3A7A4522009F3280D38D4A40 /* GiftCardRedeemWebScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftCardRedeemWebScreen.swift; sourceTree = "<group>"; };
+		A5453F0A928FF22656097D8F /* GiftCardRedeemWebViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftCardRedeemWebViewModel.swift; sourceTree = "<group>"; };
+		1FA64B8C730AE715B55FD0B4 /* RedeemLinkPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedeemLinkPolicy.swift; sourceTree = "<group>"; };
 		753F75362DD0D75F00D40DFE /* DashSpendPayViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashSpendPayViewModel.swift; sourceTree = "<group>"; };
 		753FD7E12CA44BDD00B7751F /* CoinJoinProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinJoinProgress.swift; sourceTree = "<group>"; };
 		753FDBE92AEA422F0005EEC3 /* VotingPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VotingPrefs.swift; sourceTree = "<group>"; };
@@ -3144,6 +3153,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		7A30000130A1000000000096 /* InSheetPushStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InSheetPushStackTests.swift; sourceTree = "<group>"; };
 		7A32000130A3000000000001 /* PooledSendableBalanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PooledSendableBalanceTests.swift; sourceTree = "<group>"; };
 		7A33000130A3000000000001 /* ContactPaymentReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactPaymentReviewTests.swift; sourceTree = "<group>"; };
+		7A33100130A3100000000001 /* SendHandOffAmountMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendHandOffAmountMessageTests.swift; sourceTree = "<group>"; };
 		7A31000130A2000000000001 /* CoinJoinMoveDestinationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinJoinMoveDestinationPolicyTests.swift; sourceTree = "<group>"; };
 		7A30001130A1000000000011 /* StuckAssetLockRetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StuckAssetLockRetryTests.swift; sourceTree = "<group>"; };
 		BABA1000000000000000001E /* AssetLockDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetLockDiagnosticsTests.swift; sourceTree = "<group>"; };
@@ -3693,6 +3703,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		CB9000012FE1000000000001 /* CoinbaseTransactionMetadataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseTransactionMetadataTests.swift; sourceTree = "<group>"; };
 		CB9100012FE2000000000001 /* CoinbaseTransferAmountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseTransferAmountTests.swift; sourceTree = "<group>"; };
 		D4466DE8A4A8417FA6C235BE /* RetiredCrowdNodeDefaultsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetiredCrowdNodeDefaultsTests.swift; sourceTree = "<group>"; };
+		D0571A2B3C4D5E6F70819206 /* SendInFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendInFlightTests.swift; sourceTree = "<group>"; };
+		D0571A2B3C4D5E6F70819204 /* DustOutputMinimumTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DustOutputMinimumTests.swift; sourceTree = "<group>"; };
 		7A1C3E5F9B2D4F6081A3C5E7 /* MaxSendFeeReserveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaxSendFeeReserveTests.swift; sourceTree = "<group>"; };
 		8B2F4D6A1C3E5F7092A4B6C8 /* CoinbaseDepositFailedErrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinbaseDepositFailedErrorTests.swift; sourceTree = "<group>"; };
 		9C3E5A7B2D4F6081B3D5F7A9 /* WiperRemovesCrowdNodeKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiperRemovesCrowdNodeKeysTests.swift; sourceTree = "<group>"; };
@@ -3730,6 +3742,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		D9155233A128831C0ABF18A3 /* BIP70PaymentService+App.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "BIP70PaymentService+App.swift"; sourceTree = "<group>"; };
 		D99130732DE8F2E95F635F6B /* SwapConvertCardRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapConvertCardRow.swift; sourceTree = "<group>"; };
 		DA57A1010000000000000001 /* PastedAmountNormalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PastedAmountNormalizationTests.swift; sourceTree = "<group>"; };
+		FFE877CE1445B1DAAC168D78 /* RedeemLinkPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedeemLinkPolicyTests.swift; sourceTree = "<group>"; };
+		7B83DE832367DF64F32A3BBB /* GiftCardLinkRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GiftCardLinkRulesTests.swift; sourceTree = "<group>"; };
 		DA5A00000000000000000003 /* DWDashPayIdentityKeys.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DWDashPayIdentityKeys.swift; sourceTree = "<group>"; };
 		DA5A00000000000000000005 /* DashPayIdentityKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashPayIdentityKeysTests.swift; sourceTree = "<group>"; };
 		DA8890030000000000000003 /* DWSecureAllocator.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DWSecureAllocator.h; sourceTree = "<group>"; };
@@ -3880,6 +3894,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		465C77403526106317A41475 /* WalletProtocolCompatibilityController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletProtocolCompatibilityController.swift; path = DashWallet/Sources/Infrastructure/SwiftDashSDK/WalletProtocolCompatibilityController.swift; sourceTree = "<group>"; };
 		4994DE8F1D303A26F3CA8F48 /* SwiftDashSDKProtocolCompatibilityClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SwiftDashSDKProtocolCompatibilityClient.swift; path = DashWallet/Sources/Infrastructure/SwiftDashSDK/SwiftDashSDKProtocolCompatibilityClient.swift; sourceTree = "<group>"; };
 		DE98C99944BC32EA668EBF52 /* WalletProtocolCompatibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletProtocolCompatibilityTests.swift; path = DashWalletTests/WalletProtocolCompatibilityTests.swift; sourceTree = "<group>"; };
+		B4C0DE5A7E57000000000F01 /* BarcodeFormatTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BarcodeFormatTests.swift; path = DashWalletTests/BarcodeFormatTests.swift; sourceTree = "<group>"; };
 		E28E4AA75ADC1A7BAAA6C5E7 /* ProtocolCompatibilityBanner.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ProtocolCompatibilityBanner.swift; path = DashWallet/Sources/UI/Main/ProtocolCompatibilityBanner.swift; sourceTree = "<group>"; };
 		0E6EC867403319C64E4E6101 /* ShieldedWithdrawalHistoryFixture.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedWithdrawalHistoryFixture.swift; sourceTree = "<group>"; };
 		E12F7F1F376A7ED784840839 /* ShieldedWithdrawalHistoryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedWithdrawalHistoryTests.swift; sourceTree = "<group>"; };
@@ -6390,9 +6405,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		47AE8BC628C1305E00490F5E /* Cells */ = {
 			isa = PBXGroup;
 			children = (
-				47AE8BCB28C1305E00490F5E /* PointOfUseItemCell.swift */,
-				47AE8BCC28C1305E00490F5E /* MerchantItemCell.swift */,
-				47AE8BC928C1305E00490F5E /* AtmItemCell.swift */,
+				47AE8BCC28C1305E00490F5E /* PointOfUseRow.swift */,
 				47AE8BCE28C1305E00490F5E /* FetchingNextPageCell.swift */,
 				47AE8BD128C1305E00490F5E /* MerchantListLocationOffCell.swift */,
 				47AE8C0228C1F0C600490F5E /* PointOfUseListSegmentedCell.swift */,
@@ -6907,6 +6920,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				D6C0D000D6C0D000D6C0D000 /* GiftCardDetails */,
 				753F75332DD0D41900D40DFE /* DashSpendPayScreen.swift */,
 				24A59896ACE0F5BF0B5775F3 /* CardsRelaySupportAddressDialog.swift */,
+				3A7A4522009F3280D38D4A40 /* GiftCardRedeemWebScreen.swift */,
+				A5453F0A928FF22656097D8F /* GiftCardRedeemWebViewModel.swift */,
+				1FA64B8C730AE715B55FD0B4 /* RedeemLinkPolicy.swift */,
 				75EE9F412DE2F74B000AD1AD /* DashSpendConfirmationDialog.swift */,
 				6C1F7A00000000000000A013 /* DashSpendPriceUpdatedDialog.swift */,
 				753F75362DD0D75F00D40DFE /* DashSpendPayViewModel.swift */,
@@ -7078,6 +7094,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				4994DE8F1D303A26F3CA8F48 /* SwiftDashSDKProtocolCompatibilityClient.swift */,
 				E28E4AA75ADC1A7BAAA6C5E7 /* ProtocolCompatibilityBanner.swift */,
 				DE98C99944BC32EA668EBF52 /* WalletProtocolCompatibilityTests.swift */,
+				B4C0DE5A7E57000000000F01 /* BarcodeFormatTests.swift */,
 				C9D2C9552A320AC100D15901 /* DashPay */,
 				2ADF83FB23632D55008459A7 /* Shared */,
 				75D5F3C7191EC270004AB296 /* DashWallet */,
@@ -7276,6 +7293,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				CB9000012FE1000000000001 /* CoinbaseTransactionMetadataTests.swift */,
 				CB9100012FE2000000000001 /* CoinbaseTransferAmountTests.swift */,
 				D4466DE8A4A8417FA6C235BE /* RetiredCrowdNodeDefaultsTests.swift */,
+				D0571A2B3C4D5E6F70819206 /* SendInFlightTests.swift */,
+				D0571A2B3C4D5E6F70819204 /* DustOutputMinimumTests.swift */,
 				7A1C3E5F9B2D4F6081A3C5E7 /* MaxSendFeeReserveTests.swift */,
 				8B2F4D6A1C3E5F7092A4B6C8 /* CoinbaseDepositFailedErrorTests.swift */,
 				9C3E5A7B2D4F6081B3D5F7A9 /* WiperRemovesCrowdNodeKeysTests.swift */,
@@ -7286,6 +7305,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				7A30000130A1000000000096 /* InSheetPushStackTests.swift */,
 				7A32000130A3000000000001 /* PooledSendableBalanceTests.swift */,
 				7A33000130A3000000000001 /* ContactPaymentReviewTests.swift */,
+				7A33100130A3100000000001 /* SendHandOffAmountMessageTests.swift */,
 				7A31000130A2000000000001 /* CoinJoinMoveDestinationPolicyTests.swift */,
 				7A30001130A1000000000011 /* StuckAssetLockRetryTests.swift */,
 				BABA1000000000000000001E /* AssetLockDiagnosticsTests.swift */,
@@ -7323,6 +7343,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C5A11E000000000000000F04 /* SwapConvertOverBalanceMessageTests.swift */,
 				5EAD222130A0000000A1B202 /* DashAmountFormatterTests.swift */,
 				DA57A1010000000000000001 /* PastedAmountNormalizationTests.swift */,
+				FFE877CE1445B1DAAC168D78 /* RedeemLinkPolicyTests.swift */,
+				7B83DE832367DF64F32A3BBB /* GiftCardLinkRulesTests.swift */,
 				DA5A00000000000000000005 /* DashPayIdentityKeysTests.swift */,
 				D5E2D975669CB53883D56803 /* DWAvatarUploadClientTests.swift */,
 				3C93B6251F7249EC7C152D70 /* ExploreQueryFailureLogTests.swift */,
@@ -9568,7 +9590,6 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				A11E57A7000BC0DE000BB00B /* SyncingAlertView.swift in Sources */,
 				47AE8BB228BFF61A00490F5E /* FileManager+DashWallet.swift in Sources */,
 				7545ED532DA91A2F0075F45C /* DashSpend/CTXConstants.swift in Sources */,
-				47AE8BF228C1306000490F5E /* PointOfUseItemCell.swift in Sources */,
 				C9F42F9F29DA82E5001BC549 /* PayableViewController.swift in Sources */,
 				75FFD6C12BF493A60032879E /* HomeViewController+SecureWalletDelegateImpl.swift in Sources */,
 				47AE8C1528C6378E00490F5E /* HairlineView.swift in Sources */,
@@ -9996,6 +10017,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				2A9CEBAD22E1DA4000A50237 /* DWAppRootViewController.m in Sources */,
 				753F75352DD0D42300D40DFE /* DashSpendPayScreen.swift in Sources */,
 				8A83F6E588C6C4572F705867 /* CardsRelaySupportAddressDialog.swift in Sources */,
+				A0EAF824BE4DC4633AA6503E /* GiftCardRedeemWebScreen.swift in Sources */,
+				AC8440AA3AC64B249ADEA616 /* GiftCardRedeemWebViewModel.swift in Sources */,
+				450C788599E34B459F0CE734 /* RedeemLinkPolicy.swift in Sources */,
 				D6C0C001D6C0C001D6C0C001 /* GiftCardDetailsInfoCard.swift in Sources */,
 				D6C0C002D6C0C002D6C0C002 /* GiftCardDetailsMerchantHeader.swift in Sources */,
 				D6C0C003D6C0C003D6C0C003 /* GiftCardPurchaseSelectionSheet.swift in Sources */,
@@ -10020,7 +10044,6 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				5AEEB0012F9C000000000009 /* NodesShortcutIcon.swift in Sources */,
 				75B3C1A22E36100100CAFE02 /* ShortcutSelectionView.swift in Sources */,
 				2A44312122CCA2A0009BAF7F /* UIColor+DWStyle.m in Sources */,
-				47AE8BF028C1306000490F5E /* AtmItemCell.swift in Sources */,
 				0F6EDFD728C896BD000427E7 /* CoinbaseService.swift in Sources */,
 				2A8B9E5622FEDF2900FF8653 /* DWControllerCollectionView.m in Sources */,
 				2A9FFDF52230FF1A00956D5F /* SFSafariViewController+DashWallet.m in Sources */,
@@ -10070,7 +10093,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				757B937D2BFF4F93002046A5 /* GroupedTransactionsScreen.swift in Sources */,
 				2A4E533822F023AB00E5168A /* DWHomeModel.m in Sources */,
 				2A8B9E4022FD75C000FF8653 /* DWSegmentedControl.m in Sources */,
-				47AE8BF328C1306000490F5E /* MerchantItemCell.swift in Sources */,
+				47AE8BF328C1306000490F5E /* PointOfUseRow.swift in Sources */,
 				478C98372943A60000FAA0F0 /* PaymentMethodCell.swift in Sources */,
 				47EEE23B293F041E00049E0B /* CBUserManager.swift in Sources */,
 				C909615B29F6535300002D82 /* DerivationPathKeysHeaderView.swift in Sources */,
@@ -10374,6 +10397,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				AE4A372E7EC798A350694542 /* ShieldedWithdrawalHistoryTests.swift in Sources */,
 				A11C00001274000000000032 /* AssetLockInputPolicyTests.swift in Sources */,
 				1FED152A2C6BCE50AFB0445B /* WalletProtocolCompatibilityTests.swift in Sources */,
+				B4C0DE5A7E57000000000B01 /* BarcodeFormatTests.swift in Sources */,
 				2A2120EC22145CAE009906DC /* DWAmountInputValidatorTests.m in Sources */,
 				17E47391430C11AC728B69A3 /* DWRegistrationPhaseAdapterTests.swift in Sources */,
 				F44028CBF49F4A2FE6268874 /* UsernameRegistrationRecoveryTests.swift in Sources */,
@@ -10456,6 +10480,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				CB9000022FE1000000000002 /* CoinbaseTransactionMetadataTests.swift in Sources */,
 				CB9100022FE2000000000002 /* CoinbaseTransferAmountTests.swift in Sources */,
 				B22765F5EC05E5EE8186D9E2 /* RetiredCrowdNodeDefaultsTests.swift in Sources */,
+				D0571A2B3C4D5E6F70819205 /* SendInFlightTests.swift in Sources */,
+				D0571A2B3C4D5E6F70819203 /* DustOutputMinimumTests.swift in Sources */,
 				3E5F7A9C1B3D5F7092B4D6F8 /* MaxSendFeeReserveTests.swift in Sources */,
 				5D1E7C3A9F2B4E6081C3A5D7 /* CoinbaseDepositFailedErrorTests.swift in Sources */,
 				6E2A8C4B1D3F5A7092C4E6B8 /* WiperRemovesCrowdNodeKeysTests.swift in Sources */,
@@ -10466,6 +10492,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				7A30000230A1000000000097 /* InSheetPushStackTests.swift in Sources */,
 				7A32000230A3000000000002 /* PooledSendableBalanceTests.swift in Sources */,
 				7A33000230A3000000000002 /* ContactPaymentReviewTests.swift in Sources */,
+				7A33100230A3100000000002 /* SendHandOffAmountMessageTests.swift in Sources */,
 				7A31000230A2000000000002 /* CoinJoinMoveDestinationPolicyTests.swift in Sources */,
 				7A30001230A1000000000012 /* StuckAssetLockRetryTests.swift in Sources */,
 				BABA1000000000000000001F /* AssetLockDiagnosticsTests.swift in Sources */,
@@ -10503,6 +10530,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C5A11E000000000000000F05 /* SwapConvertOverBalanceMessageTests.swift in Sources */,
 				5EAD222230A0000000A1B202 /* DashAmountFormatterTests.swift in Sources */,
 				DA57A1010000000000000002 /* PastedAmountNormalizationTests.swift in Sources */,
+				A9475BBD4E309D4183785587 /* RedeemLinkPolicyTests.swift in Sources */,
+				4B0022A87D66290F12480317 /* GiftCardLinkRulesTests.swift in Sources */,
 				DA5A00000000000000000004 /* DashPayIdentityKeysTests.swift in Sources */,
 				215F9BB0CAADF4D47D95C444 /* DWAvatarUploadClientTests.swift in Sources */,
 				D896E070D7E03D03C7F9265D /* ExploreQueryFailureLogTests.swift in Sources */,
@@ -10584,7 +10613,6 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C9D2C6A52A320AA000D15901 /* SyncingAlertViewController.swift in Sources */,
 				A11E57A7000AC0DE000AB00A /* SyncingAlertView.swift in Sources */,
 				C9D2C6A82A320AA000D15901 /* FileManager+DashWallet.swift in Sources */,
-				C9D2C6A92A320AA000D15901 /* PointOfUseItemCell.swift in Sources */,
 				C9D2C6AC2A320AA000D15901 /* PayableViewController.swift in Sources */,
 				C9D2C6AD2A320AA000D15901 /* HairlineView.swift in Sources */,
 				C9D2C6AE2A320AA000D15901 /* DWInitialViewController.m in Sources */,
@@ -10755,6 +10783,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C943B5262A40A54600AF23C5 /* DWDashPayAnimationView.m in Sources */,
 				753F75342DD0D42300D40DFE /* DashSpendPayScreen.swift in Sources */,
 				F53DF196CA83FD16B1ACA5C1 /* CardsRelaySupportAddressDialog.swift in Sources */,
+				0A5EF58D979FA6542678C747 /* GiftCardRedeemWebScreen.swift in Sources */,
+				773DB70E730FBAD7D782F74F /* GiftCardRedeemWebViewModel.swift in Sources */,
+				0EDF4FF583CEC0E818F77FA9 /* RedeemLinkPolicy.swift in Sources */,
 				510336D02FEBB0C9002E0899 /* GiftCardDetailsInfoCard.swift in Sources */,
 				510336D12FEBB0C9002E0899 /* GiftCardDetailsMerchantHeader.swift in Sources */,
 				510336D22FEBB0C9002E0899 /* GiftCardPurchaseSelectionSheet.swift in Sources */,
@@ -11107,7 +11138,6 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				516C63E52FE9BE0A00DD6BC3 /* AboutDashView.swift in Sources */,
 				516C63E92FE9BE0A00DD6BC3 /* AboutDashViewModel.swift in Sources */,
 				C9D2C84F2A320AA000D15901 /* UIColor+DWStyle.m in Sources */,
-				C9D2C8512A320AA000D15901 /* AtmItemCell.swift in Sources */,
 				C9D2C8522A320AA000D15901 /* CoinbaseService.swift in Sources */,
 				C9D2C8532A320AA000D15901 /* DWControllerCollectionView.m in Sources */,
 				C9D2C8542A320AA000D15901 /* SFSafariViewController+DashWallet.m in Sources */,
@@ -11162,7 +11192,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				751B61C12ADFF98800D1C2EF /* BaseIntegrationModel.swift in Sources */,
 				C943B3342A408CED00AF23C5 /* DWTextViewFormCellModel.m in Sources */,
 				C9D2C88F2A320AA000D15901 /* DWSegmentedControl.m in Sources */,
-				C9D2C8902A320AA000D15901 /* MerchantItemCell.swift in Sources */,
+				C9D2C8902A320AA000D15901 /* PointOfUseRow.swift in Sources */,
 				C9D2C8912A320AA000D15901 /* PaymentMethodCell.swift in Sources */,
 				C9D2C8932A320AA000D15901 /* CBUserManager.swift in Sources */,
 				75FFD6BC2BF48DF80032879E /* HomeViewController+JailbreakCheck.swift in Sources */,

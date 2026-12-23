@@ -47,6 +47,32 @@ struct PointOfUseDetailsRequest {
     let filters: PointOfUseListFilters?
 }
 
+// MARK: - PointOfUseRowModel
+
+/// What one list row shows, worked out by the view model so the row only
+/// draws it.
+struct PointOfUseRowModel: Equatable {
+    enum PaymentMethod: Equatable {
+        case dash
+        case giftCard
+    }
+
+    enum Accessory: Equatable {
+        /// The best discount across the gift card providers ("~4%"), if any,
+        /// and how the merchant is paid.
+        case merchant(savings: String?, paymentMethod: PaymentMethod)
+        /// Which operations the ATM supports.
+        case atm(buy: Bool, sell: Bool)
+        case none
+    }
+
+    let title: String
+    let logoURL: URL?
+    /// Distance for a physical merchant; distance and operator for an ATM.
+    let subtitle: String?
+    let accessory: Accessory
+}
+
 // MARK: - PointOfUseListViewModel
 
 /// State and behaviour of a point-of-use list (ATMs, Where to Spend): the
@@ -316,6 +342,46 @@ final class PointOfUseListViewModel: ObservableObject {
         }
     }
 
+    // MARK: Rows
+
+    func rowModel(for pointOfUse: ExplorePointOfUse) -> PointOfUseRowModel {
+        let logoURL = pointOfUse.logoLocation.flatMap(URL.init(string:))
+
+        if let atm = pointOfUse.atm {
+            // ATMs measure from the device, not a panned map center.
+            let distance = location.isAuthorized ? distanceText(to: pointOfUse, from: location.currentLocation) : nil
+            let subtitle = [distance, pointOfUse.source].compactMap { $0 }.joined(separator: " • ")
+            return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL,
+                                      subtitle: subtitle.isEmpty ? nil : subtitle,
+                                      accessory: .atm(buy: atm.type != .sell,
+                                                      sell: atm.type == .sell || atm.type == .buySell))
+        }
+
+        guard let merchant = pointOfUse.merchant else {
+            return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL, subtitle: nil, accessory: .none)
+        }
+
+        var subtitle: String?
+        if merchant.type != .online {
+            // From the panned map center when there is one, else the device.
+            let origin = searchCenterCoordinate.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+                ?? (location.isAuthorized ? location.currentLocation : nil)
+            subtitle = distanceText(to: pointOfUse, from: origin)
+        }
+
+        let savings = Self.listSavingsText(for: merchant)
+
+        return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL, subtitle: subtitle,
+                                  accessory: .merchant(savings: savings,
+                                                       paymentMethod: merchant.paymentMethod == .giftCard ? .giftCard : .dash))
+    }
+
+    private func distanceText(to pointOfUse: ExplorePointOfUse, from origin: CLLocation?) -> String? {
+        guard let origin, let latitude = pointOfUse.latitude, let longitude = pointOfUse.longitude else { return nil }
+        let distance = CLLocation(latitude: latitude, longitude: longitude).distance(from: origin)
+        return ExploreDash.distanceFormatter.string(from: Measurement(value: floor(distance), unit: UnitLength.meters))
+    }
+
     // MARK: Details
 
     /// `nil` for a Where to Spend row that is not a merchant.
@@ -468,5 +534,47 @@ final class PointOfUseListViewModel: ObservableObject {
             return ExploreDash.distanceFormatter
                 .string(from: Measurement(value: model.currentRadiusMiles, unit: UnitLength.miles))
         }
+    }
+}
+
+// MARK: - List savings label
+
+extension PointOfUseListViewModel {
+    /// The list label of a merchant, or nil when it shows none.
+    /// For a merchant listed by a filter, the savings are those of its enabled entries of the filter's providers
+    /// and, when a card type is checked, of that type. A merchant with no such entry, like the «Discount» sort,
+    /// shows its merchant-level discount.
+    nonisolated static func listSavingsText(for merchant: ExplorePointOfUse.Merchant) -> String? {
+        var providers = merchant.giftCardProviders
+        if let filterProviders = merchant.filterProviders {
+            providers = providers.filter { $0.isEnabled == true && $0.provider.map(filterProviders.contains) == true }
+        }
+        if let cardTypes = merchant.filterCardTypes {
+            // Each provider's shown entry, then its type: another row of the same provider does not stand in.
+            providers = GiftCardProvider.allCases
+                .filter { merchant.filterProviders?.contains($0) ?? true }
+                .compactMap { merchant.entry(for: $0) }
+                .filter { $0.isEnabled == true && cardTypes.contains($0.denominationsType) }
+        }
+        let basisPoints = listSavingsBasisPoints(providers: providers,
+                                                 merchantLevelBasisPoints: merchant.savingsBasisPoints)
+        guard let basisPoints else { return nil }
+        return listSavingsText(basisPoints: basisPoints)
+    }
+
+    /// The best positive savings among the enabled provider entries, in basis points.
+    /// Without provider entries, the merchant-level discount (legacy) is used.
+    nonisolated static func listSavingsBasisPoints(providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo],
+                                                   merchantLevelBasisPoints: Int) -> Int? {
+        let basisPoints = providers.isEmpty
+            ? merchantLevelBasisPoints
+            : providers.filter { $0.isEnabled == true }.map { $0.savingsPercentage }.max() ?? 0
+        return basisPoints > 0 ? basisPoints : nil
+    }
+
+    /// Converts basis points to a percentage rounded to the nearest whole number (e.g., 400 -> ~4%).
+    nonisolated static func listSavingsText(basisPoints: Int) -> String {
+        let discountPercentage = round(Double(basisPoints) / 100.0)
+        return String(format: String(localized: "~%.0f%%", comment: "Savings percentage"), discountPercentage)
     }
 }

@@ -255,7 +255,7 @@ class MerchantDAO: PointOfUseDAO {
     }
 
     /// Builds the shared WHERE clause for merchant queries: name search, merchant types,
-    /// payment/provider filters, redeemType/nothing-to-buy exclusions, denomination type and
+    /// payment/provider filters, nothing-to-buy exclusions, denomination type and
     /// the territory-or-bounds region filter.
     private func merchantQueryFilter(query: String?,
                                      bounds: ExploreMapBounds?,
@@ -309,10 +309,6 @@ class MerchantDAO: PointOfUseDAO {
                 queryFilter = queryFilter && providerFilter
             }
         }
-
-        // Filter out URL-based redemption merchants (not supported)
-        // Using literal expression to handle cases where redeemType column might not exist
-        queryFilter = queryFilter && Expression<Bool>(literal: "(redeemType IS NULL OR redeemType != 'url')")
 
         // Hide a gift card merchant that nothing can be bought from here: its rows name known providers, and none
         // of them is an active entry of an offered one (CardsRelay on mainnet, PiggyCards in a restricted region or

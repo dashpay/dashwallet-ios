@@ -28,7 +28,7 @@ final class MerchantItemCellLabelTests: XCTestCase {
     }
 
     private func label(_ providers: [Info], merchantLevel: Int = 0) -> Int? {
-        MerchantItemCell.listSavingsBasisPoints(providers: providers, merchantLevelBasisPoints: merchantLevel)
+        PointOfUseListViewModel.listSavingsBasisPoints(providers: providers, merchantLevelBasisPoints: merchantLevel)
     }
 
     func testPremiumOnlyShowsNoLabel() {
@@ -87,17 +87,17 @@ final class MerchantItemCellLabelTests: XCTestCase {
     }
 
     func testMerchantWithNoEntriesShowsItsMerchantLevelDiscount() {
-        XCTAssertEqual(MerchantItemCell.listSavingsText(for: merchant(savingsBasisPoints: 1000, providers: [])), "~10%")
+        XCTAssertEqual(PointOfUseListViewModel.listSavingsText(for: merchant(savingsBasisPoints: 1000, providers: [])), "~10%")
     }
 
     func testMerchantWithEntriesShowsTheBestEnabledEntry() {
         let merchant = merchant(savingsBasisPoints: 1000, providers: [entry("ctx", 400, enabled: true)])
-        XCTAssertEqual(MerchantItemCell.listSavingsText(for: merchant), "~4%")
+        XCTAssertEqual(PointOfUseListViewModel.listSavingsText(for: merchant), "~4%")
     }
 
     func testTextKeepsTodaysRoundedTildeFormat() {
-        XCTAssertEqual(MerchantItemCell.listSavingsText(basisPoints: 400), "~4%")
-        XCTAssertEqual(MerchantItemCell.listSavingsText(basisPoints: 350), "~4%")
-        XCTAssertEqual(MerchantItemCell.listSavingsText(basisPoints: 349), "~3%")
+        XCTAssertEqual(PointOfUseListViewModel.listSavingsText(basisPoints: 400), "~4%")
+        XCTAssertEqual(PointOfUseListViewModel.listSavingsText(basisPoints: 350), "~4%")
+        XCTAssertEqual(PointOfUseListViewModel.listSavingsText(basisPoints: 349), "~3%")
     }
 }
