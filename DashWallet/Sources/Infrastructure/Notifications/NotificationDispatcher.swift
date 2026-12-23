@@ -158,6 +158,20 @@ final class NotificationDispatcher {
             // Deliver immediately: a delayed trigger races the user's return
             // to the foreground.
             let request = UNNotificationRequest(identifier: notification.id, content: content, trigger: nil)
+            // A foreground scan can record a receipt after the claim while
+            // we await the badge. Retire our provisional unseen row first.
+            if let marker {
+                guard let observed = try? await store.contains(id: marker) else {
+                    await store.unmark(id: notification.id)
+                    return .retryable
+                }
+                if observed {
+                    await store.unmark(id: notification.id)
+                    guard isCurrent() else { return .retryable }
+                    let recorded = await store.consume(id: notification.id, topic: notification.topic)
+                    return recorded ? .duplicate : .retryable
+                }
+            }
             guard isCurrent() else {
                 await store.unmark(id: notification.id)
                 return .retryable

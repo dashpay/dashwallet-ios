@@ -137,8 +137,11 @@ final class InMemoryNotifiedEventStore: NotifiedEventStoring {
         events.removeValue(forKey: id)
     }
 
+    var onUnseenCount: (() -> Void)?
+
     func unseenCount() async -> Int {
-        events.values.filter { !$0.seen }.count
+        onUnseenCount?()
+        return events.values.filter { !$0.seen }.count
     }
 
     func markAllSeen(topic: NotificationTopic) async {

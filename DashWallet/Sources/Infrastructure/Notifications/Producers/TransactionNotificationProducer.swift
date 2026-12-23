@@ -505,22 +505,27 @@ final class TransactionNotificationProducer {
         var offset = 0
         var fetches = 0
         var posted = 0
+        var covered = true
         while true {
             let records = platformActivitySource(cutoff, offset)
-            await postPlatformActivity(records, cutoff: cutoff, posted: &posted)
+            // Keep scanning later pages even if an earlier payment needs a retry.
+            if !(await postPlatformActivity(records, cutoff: cutoff, posted: &posted)) {
+                covered = false
+            }
             fetches += 1
             guard records.count >= Self.scanFetchLimit else { break }
             guard paging, fetches < Self.maxCatchUpFetches else { return false }
             offset += records.count
         }
-        return true
+        return covered
     }
 
     /// One fetch's worth of ledger rows, posted or consumed.
     private func postPlatformActivity(_ records: [PlatformAddressActivityRecord],
                                       cutoff: Date,
-                                      posted: inout Int) async {
-        guard !records.isEmpty else { return }
+                                      posted: inout Int) async -> Bool {
+        guard !records.isEmpty else { return true }
+        var covered = true
         for record in records where record.amountDuffs > 0 && record.observedAt >= cutoff {
             let amount = UInt64(record.amountDuffs)
             let amountText = amount.formattedDashAmount
@@ -534,7 +539,7 @@ final class TransactionNotificationProducer {
                 // No txid to open: a Platform-address receive has no Core
                 // transaction of its own, so this lands on the feed.
                 route: .home,
-                foregroundBehavior: .banner)
+                foregroundBehavior: .suppress)
 
             mirrorToWatch(notification)
 
@@ -542,14 +547,19 @@ final class TransactionNotificationProducer {
             // dropped, so a later scan cannot re-post what the user watched
             // arrive in the foreground.
             if appState.isApplicationActive {
-                await store.consume(id: notification.id, topic: notification.topic)
+                if !(await store.consume(id: notification.id, topic: notification.topic)) {
+                    covered = false
+                }
                 continue
             }
-            if await dispatcher.post(notification) {
-                posted += 1
+            switch await dispatcher.postResult(notification) {
+            case .posted: posted += 1
+            case .duplicate: break
+            case .retryable: covered = false
             }
         }
         DWLogger.log("TransactionNotificationProducer: scanned \(records.count) platform activity row(s) — posted \(posted)")
+        return covered
     }
 
     /// What one row's pass decided, for the scan's log line.
@@ -618,10 +628,14 @@ final class TransactionNotificationProducer {
 
         // The early check consumes a watched receipt even with notifications
         // disabled. Recheck at claim time in case a foreground scan raced us.
-        switch await dispatcher.postResult(notification, suppressedBy: marker, isCurrent: isCurrent) {
+        let canSubmit = { [appState] in isCurrent() && !appState.isApplicationActive }
+        switch await dispatcher.postResult(notification, suppressedBy: marker, isCurrent: canSubmit) {
         case .posted: return .posted
         case .duplicate: return .duplicate
-        case .retryable: return .retryable
+        case .retryable:
+            // The app may have returned while permission or the badge was pending.
+            guard appState.isApplicationActive else { return .retryable }
+            return await consumeForegroundReceipt(tx) ? .appActive : .retryable
         }
     }
 
@@ -677,7 +691,8 @@ final class TransactionNotificationProducer {
             // the notification silently.
             sound: UNNotificationSound(named: UNNotificationSoundName(rawValue: "coinflip.aiff")),
             route: .transactionDetail(txid: tx.txid),
-            foregroundBehavior: .banner)
+            // The app can still become active between submission and willPresent.
+            foregroundBehavior: .suppress)
     }
 
     /// The dedup identity of a received row's notification.

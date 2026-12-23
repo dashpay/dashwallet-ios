@@ -365,6 +365,50 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(watchBodies.count, 1)
     }
 
+    func testForegroundMarkerDuringBadgeReadSettlesClaimWithoutPosting() async {
+        let wallet = Data(repeating: 1, count: 32)
+        let row = candidate(14, direction: 0, wallet: wallet)
+        rows = [row]
+        let marker = "foreground-core.\(wallet.base64EncodedString()).\(row.txidHexDisplay)"
+        let id = expectedId(txidByte: 14)
+        store.onUnseenCount = { [weak self] in
+            self?.store.seed(id: marker, topic: .transactions, seen: true)
+        }
+
+        let covered = await producer.scanAndNotify()
+        XCTAssertTrue(covered)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertEqual(store.events[id]?.seen, true)
+        XCTAssertEqual(store.events[marker]?.seen, true)
+    }
+
+    func testReturnToForegroundDuringBadgeReadConsumesReceipt() async {
+        rows = [candidate(15, direction: 0)]
+        store.onUnseenCount = { [weak self] in self?.appState.isApplicationActive = true }
+        let covered = await producer.scanAndNotify()
+        XCTAssertTrue(covered)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertEqual(store.events[expectedId(txidByte: 15)]?.seen, true)
+    }
+
+    func testFailedMarkerReadAfterClaimRollsBackForRetry() async {
+        rows = [candidate(16, direction: 0)]
+        let id = expectedId(txidByte: 16)
+        store.onUnseenCount = { [weak self] in
+            self?.store.markerReadError = NSError(domain: "test.lateMarker", code: 1)
+        }
+        let covered = await producer.scanAndNotify()
+        XCTAssertFalse(covered)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertNil(store.events[id])
+
+        store.onUnseenCount = nil
+        store.markerReadError = nil
+        let recovered = await producer.scanAndNotify()
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), [id])
+    }
+
     func testFailedMarkerRecheckKeepsThePaymentRetryable() async {
         rows = [candidate(6, direction: 0)]
         client.onAuthorizationStatus = { [weak self] in
@@ -608,6 +652,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
         // rates, so assert the stable parts.
         XCTAssertTrue(request.content.body.contains(UInt64(150_000).formattedDashAmount))
         XCTAssertNotNil(request.content.sound)
+        XCTAssertTrue(NotificationLifecycle.presentationOptions(forUserInfo: request.content.userInfo).isEmpty)
         XCTAssertEqual(DeepLinkRoute.decode(fromUserInfo: request.content.userInfo),
                        .transactionDetail(txid: Data(repeating: 0xab, count: 32)))
     }
@@ -952,6 +997,36 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertEqual(watchBodies.count, 1)
     }
 
+    func testPlatformRetryKeepsCatchUpBoundaryUntilDelivery() async {
+        let boundary = Self.referenceNow.addingTimeInterval(-3600)
+        let record = PlatformAddressActivityRecord(
+            id: 43, walletId: Data(repeating: 1, count: 32), networkRaw: 0,
+            address: "tdash1platformtest", amountDuffs: 70_000, balanceAfterDuffs: 70_000,
+            observedAt: Self.referenceNow.addingTimeInterval(-1800))
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { _, _ in [] },
+            platformActivitySource: { cutoff, _ in record.observedAt >= cutoff ? [record] : [] },
+            appState: appState, watchBridge: { _ in }, fiatFormatter: { _ in "" },
+            now: { Self.referenceNow })
+
+        client.authorizationStatusValue = .notDetermined
+        let waiting = await subject.scanAndNotify(since: boundary)
+        XCTAssertFalse(waiting)
+        client.authorizationStatusValue = .authorized
+        client.addError = NSError(domain: "test.platformAdd", code: 1)
+        let failed = await subject.scanAndNotify(since: boundary)
+        XCTAssertFalse(failed)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+        XCTAssertEqual(store.unmarkedIds, ["platform-activity.43"])
+
+        client.addError = nil
+        let recovered = await subject.scanAndNotify(since: boundary)
+        let duplicate = await subject.scanAndNotify(since: boundary)
+        XCTAssertTrue(recovered)
+        XCTAssertTrue(duplicate)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), ["platform-activity.43"])
+    }
+
     func testWatchBridgeMirrorsPlatformActivityWhenNotificationsAreOff() async {
         preferences.userWantsNotifications = false
         let record = PlatformAddressActivityRecord(
@@ -972,9 +1047,16 @@ final class TransactionNotificationProducerTests: XCTestCase {
             catchUpBoundary: { nil },
             now: { Self.referenceNow })
 
-        await producer.scanAndNotify()
-        await producer.scanAndNotify()
-
+        let disabled = await producer.scanAndNotify()
+        XCTAssertFalse(disabled)
+        appState.isApplicationActive = true
+        store.failingConsumptionID = "platform-activity.42"
+        let failed = await producer.scanAndNotify()
+        XCTAssertFalse(failed)
+        store.failingConsumptionID = nil
+        let consumed = await producer.scanAndNotify()
+        XCTAssertTrue(consumed)
+        XCTAssertEqual(store.events["platform-activity.42"]?.seen, true)
         XCTAssertTrue(client.addedRequests.isEmpty)
         XCTAssertEqual(watchBodies.count, 1)
     }
