@@ -1010,7 +1010,8 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertFalse(send.isContinueLoading)
     }
 
-    func testARefusedPromptOnConfirmsSendStaysOnConfirm() async throws {
+    /// ADR-0093: a cancelled or failed prompt sends nothing and goes back to Send, where Continue prepares again.
+    func testARefusedPromptOnConfirmsSendGoesBackToSend() async throws {
         for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
             let harness = makeHarness()
             harness.executor.authorizeResults = [refusal]
@@ -1022,12 +1023,17 @@ final class ExternalSendFlowTests: XCTestCase {
             await confirm.confirm()
 
             XCTAssertEqual(harness.executor.authorizations, 1, "\(refusal)")
-            XCTAssertEqual(harness.flow.step, .confirm, "\(refusal): nothing was sent; Confirm stays with Send on")
-            XCTAssertTrue(confirm.isConfirmEnabled, "\(refusal)")
+            XCTAssertEqual(harness.flow.step, .send, "\(refusal): nothing was sent; back on Send")
+            XCTAssertNil(harness.flow.confirmViewModel, "\(refusal)")
             XCTAssertEqual(harness.executor.sends, 0, "\(refusal)")
             XCTAssertTrue(harness.finishes.all.isEmpty, "\(refusal)")
 
             await confirm.confirm()
+            XCTAssertEqual(harness.executor.sends, 0, "\(refusal): the closed Confirm sends nothing")
+
+            await send.proceed()
+            let again = try XCTUnwrap(harness.flow.confirmViewModel, "\(refusal): Continue prepares again")
+            await again.confirm()
 
             XCTAssertEqual(harness.executor.authorizations, 2, "\(refusal): the next Send asks again, once")
             XCTAssertEqual(harness.executor.sends, 1, "\(refusal)")

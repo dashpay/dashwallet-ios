@@ -282,7 +282,6 @@ final class ConfirmViewModelTests: XCTestCase {
             XCTAssertEqual(executor.events, [.authorize], "\(refusal)")
             XCTAssertEqual(executor.discarded, 1, "\(refusal): the prepared send is released")
             XCTAssertEqual(backToSend, [.cancelled], "\(refusal)")
-            XCTAssertFalse(vm.isConfirmEnabled, "\(refusal)")
             XCTAssertTrue(outcomes.isEmpty, "\(refusal): a refused prompt is not an outcome")
 
             await vm.confirm()
