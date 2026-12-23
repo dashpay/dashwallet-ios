@@ -491,13 +491,16 @@ final class SendOutcomeMappingTests: XCTestCase {
     // `highestBalanceRow` (PlatformAddressSyncCoordinator.swift:742, called by `transfer` and `withdrawAllToCore`
     // before the signer or the SDK call) and `withdrawToCore` (:863, before `addressWallet.withdraw`) throw
     // `noFundedAddress` before anything is signed or submitted. `mnemonicUnavailable` and `keyDecodeFailed` are
-    // declared (:2011) but thrown nowhere in the app sources, so they stay `inFlight`.
+    // thrown nowhere in the app sources, so their own answer (`isRaisedBeforeItsSDKCall`, the one every reader uses)
+    // proves nothing and they stay `inFlight`.
     func testNoFundedPlatformAddressIsNotSentFailed() {
         guard case .failed? = assertNotSent(PlatformAddressSyncCoordinator.SendError.noFundedAddress) else {
             return XCTFail("expected reason .failed")
         }
-        assertInFlight(PlatformAddressSyncCoordinator.SendError.mnemonicUnavailable)
-        assertInFlight(PlatformAddressSyncCoordinator.SendError.keyDecodeFailed("x"))
+        for error: PlatformAddressSyncCoordinator.SendError in [.mnemonicUnavailable, .keyDecodeFailed("x")] {
+            XCTAssertFalse(error.isRaisedBeforeItsSDKCall, "\(error)")
+            assertInFlight(error)
+        }
     }
 
     // `AssetLockInputLimit.requireFits` refuses before authorizing and before any lock
