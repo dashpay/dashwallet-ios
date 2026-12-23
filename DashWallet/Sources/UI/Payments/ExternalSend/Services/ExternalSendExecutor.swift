@@ -501,8 +501,9 @@ protocol PlatformSendFundingChecking {
     /// the preflight threw.
     func shieldCapacity() async -> PlatformShieldCapacity?
     /// Shielded sources: the most one transition can carry for `feeKind`, in credits
-    /// (`ShieldedTransferCoordinator.spendCeilingCredits`): 0 when no note pays its fee; nil while the notes cannot
-    /// establish one, when what is spendable now is not known (`SendFundingLimit.unread`).
+    /// (`ShieldedTransferCoordinator.sendSpendCeilingCredits`): 0 when no note pays its fee; nil while the notes cannot
+    /// establish one (the balance not available, Shielded held, the notes not matching it), when what is spendable now
+    /// is not known (`SendFundingLimit.unread`).
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64?
     /// Whether an earlier Shielded spend still confirms, as the app's records say.
     func shieldedSpendWaiting() async -> ShieldedSpendWaiting
@@ -1881,7 +1882,7 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
     }
 
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
-        await MainActor.run { ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind, account: 0) }
+        await MainActor.run { ShieldedTransferCoordinator.sendSpendCeilingCredits(feeKind: feeKind) }
     }
 
     func shieldedSpendWaiting() async -> ShieldedSpendWaiting {
@@ -2282,6 +2283,11 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
     /// The reader of a Shielded Max's sweep before its spend; the coordinator's spend runs the same one
     /// (`ShieldedTransferCoordinator.sweepRefusal`).
     var sweepRefusal: @MainActor (ShieldedSpendPlan) async -> Error? = { await Self.liveSweepRefusal($0) }
+    /// The one waiting reading of a Shielded source (`ShieldedTransferCoordinator.spendWaitingForConfirmation`): the
+    /// published hold, then the app's records. Continue's funding limit asks the same one.
+    var shieldedSpendWaiting: @MainActor () -> ShieldedSpendWaiting = {
+        ShieldedTransferCoordinator.spendWaitingForConfirmation()
+    }
     /// The reader of Platform to Shielded's shield capacity for the credits; `performShield` runs the same one
     /// (`ShieldedTransferCoordinator.shieldCapacityRefusal`).
     var shieldCapacityRefusal: @MainActor (UInt64) async -> Error? = {
@@ -2338,6 +2344,15 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
             // No plan to spend: the send itself reports it (`notStarted`).
             case .refused(.completed), .refused(.unconfirmed), .refused(.notStarted): return nil
             case .call: break
+            }
+            // A held Shielded balance, or an earlier spend still confirming, is refused here, before the prompt: the
+            // same one reading Continue's funding limit asked (`spendWaitingForConfirmation`).
+            switch shieldedSpendWaiting() {
+            case .clear: break
+            case .waiting: return Self.readBeforeSpend(
+                ShieldedSpendRefusal.held(.pending), route: request.route, isMax: request.isMax)
+            case .unknown: return Self.readBeforeSpend(
+                ShieldedSpendRefusal.balanceNotRead, route: request.route, isMax: request.isMax)
             }
             // Only a Max re-plans its sweep before the spend; a typed amount runs its plan as it is.
             guard request.isMax, let sdkPlan = request.shieldedPlan?.sdkPlan else { return nil }

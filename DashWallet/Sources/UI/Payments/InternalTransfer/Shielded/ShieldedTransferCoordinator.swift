@@ -698,23 +698,52 @@ final class ShieldedTransferCoordinator: ObservableObject {
             noteValues: noteValues, publishedBalance: published, feeForActions: feeForActions)
     }
 
-    /// Whether an earlier outgoing spend of the active wallet's account 0 is still pending or the balance is
-    /// reconciling (`.waiting` with the published Shielded balance): the persisted notes may then include inputs Rust
-    /// has reserved in memory. `.unknown` when the records cannot be read (no wallet or store open, a failed fetch).
+    /// Whether a spend from the active wallet's account 0 must wait, the one reading every check before the PIN
+    /// asks (Send's funding limit, its Max, Confirm's checks before the prompt): the sync owner's one published hold
+    /// first (`checkShieldedSpendNow`), then the app's records of an earlier pending spend or a reconciling balance
+    /// (`.waiting` with the published Shielded balance: the persisted notes may then include inputs Rust has reserved
+    /// in memory). `.unknown` when the holds are not read for this wallet yet or the records cannot be read (no
+    /// wallet or store open, a failed fetch).
     static func spendWaitingForConfirmation() -> ShieldedSpendWaiting {
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer
         else { return .unknown }
         let walletId = wallet.walletId
+        let balanceCoordinator = PlatformAddressSyncCoordinator.shared
+        let holdRefusal: ShieldedSpendRefusal?
+        do {
+            try balanceCoordinator.checkShieldedSpendNow(account: 0, walletId: walletId)
+            holdRefusal = nil
+        } catch let refusal as ShieldedSpendRefusal {
+            holdRefusal = refusal
+        } catch {
+            holdRefusal = .balanceNotRead
+        }
         let pendingDescriptor = FetchDescriptor<PersistentShieldedActivity>(
             predicate: #Predicate {
                 $0.walletId == walletId && $0.accountIndex == 0 && $0.status == 0
             })
-        guard let pending = try? modelContainer.mainContext.fetch(pendingDescriptor) else { return .unknown }
-        let hasPendingSpend = pending.contains { !$0.spentNullifiers.isEmpty }
-        let balanceCoordinator = PlatformAddressSyncCoordinator.shared
-        guard hasPendingSpend || balanceCoordinator.isShieldedBalanceReconciling else { return .clear }
-        return .waiting(balanceCoordinator.shieldedBalance)
+        let hasPendingSpend = (try? modelContainer.mainContext.fetch(pendingDescriptor))
+            .map { rows in rows.contains { !$0.spentNullifiers.isEmpty } }
+        return spendWaiting(
+            holdRefusal: holdRefusal, hasPendingSpend: hasPendingSpend,
+            reconciling: balanceCoordinator.isShieldedBalanceReconciling,
+            publishedBalance: balanceCoordinator.shieldedBalance)
+    }
+
+    /// `spendWaitingForConfirmation` over what it read: a held account 0 waits whatever the records say; holds not
+    /// read for this wallet, or records not read, are not known; otherwise a pending spend or a reconciling balance
+    /// waits.
+    nonisolated static func spendWaiting(
+        holdRefusal: ShieldedSpendRefusal?, hasPendingSpend: Bool?, reconciling: Bool, publishedBalance: UInt64
+    ) -> ShieldedSpendWaiting {
+        switch holdRefusal {
+        case .some(.held(.pending)), .some(.held(.awaitingScan)): return .waiting(publishedBalance)
+        case .some(.balanceNotRead): return .unknown
+        case .none: break
+        }
+        guard let hasPendingSpend else { return .unknown }
+        return hasPendingSpend || reconciling ? .waiting(publishedBalance) : .clear
     }
 
     /// A pending spend is an activity row whose outcome is not settled (status 0) and that carries
@@ -810,6 +839,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
         case .known(let credits): return min(credits, maximumSpendCredits(feeKind: feeKind) ?? .max)
         case .atLeast, .noNotes, .unreadable: return nil
         }
+    }
+
+    /// The new Send's one-transition ceiling for `feeKind` from Shielded: the sweep's answer (`ceilingCredits(of:)`),
+    /// so it is nil, and Send's funding limit unread, whenever the published balance is not available, account 0 is
+    /// held, or the stored notes do not add up to the published balance. The older screens keep
+    /// `spendCeilingCredits`, which reads the notes whatever holds Shielded.
+    static func sendSpendCeilingCredits(feeKind: PlatformWalletManager.ShieldedFeeKind) -> UInt64? {
+        ceilingCredits(of: sweepAvailability(feeKind: feeKind, account: 0), feeKind: feeKind)
     }
 
     /// The one-transition ceiling a sweep answer gives, in what the recipient
