@@ -107,7 +107,7 @@ final class NotificationDispatcherTests: XCTestCase {
 
         let fresh = makeNotification(id: "tx.new")
         let unrecorded = await dispatcher.postResult(fresh)
-        XCTAssertEqual(unrecorded, .retryable)
+        XCTAssertEqual(unrecorded, .permissionRequired)
         XCTAssertNil(store.events[fresh.id])
         store.markerReadError = NSError(domain: "test.dedup", code: 1)
         let unavailable = await dispatcher.postResult(payment)

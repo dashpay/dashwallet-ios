@@ -319,6 +319,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             deferredRows: { _ in .init(walletId: wallet, rows: [receipt.txid: receipt]) },
             isCurrentWallet: { _, _ in true },
             platformActivitySource: { _, _ in overlap ? [record] : [] },
+            isCurrentPlatformActivity: { _ in true },
             appState: appState, watchBridge: { _ in },
             fiatFormatter: { [weak self] _ in
                 guard let self, overlap else { return "" }
@@ -1007,6 +1008,60 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertTrue(watchBodies[0].contains(UInt64(150_000).formattedDashAmount))
     }
 
+    func testWatchMirrorsCoreAndPlatformOnceAcrossRelaunchBeforePermissionGrant() async {
+        let row = candidate(18, direction: 0)
+        let record = PlatformAddressActivityRecord(
+            id: 44, walletId: Data(repeating: 1, count: 32), networkRaw: 0,
+            address: "tdash1platformtest", amountDuffs: 70_000, balanceAfterDuffs: 70_000,
+            observedAt: Self.referenceNow)
+        func relaunched() -> TransactionNotificationProducer {
+            TransactionNotificationProducer(
+                dispatcher: dispatcher, store: store, rowSource: { _, _ in [row] },
+                isCurrentWallet: { _, _ in true },
+                platformActivitySource: { _, _ in [record] }, isCurrentPlatformActivity: { _ in true },
+                appState: appState, watchBridge: { [weak self] in self?.watchBodies.append($0) },
+                fiatFormatter: { _ in "" }, now: { Self.referenceNow })
+        }
+        client.authorizationStatusValue = .notDetermined
+        for _ in 0..<2 {
+            let covered = await relaunched().scanAndNotify(since: Self.referenceNow)
+            XCTAssertFalse(covered)
+            XCTAssertTrue(client.addedRequests.isEmpty)
+            XCTAssertEqual(watchBodies.count, 2)
+        }
+        let unseen = await store.unseenCount()
+        XCTAssertEqual(unseen, 0)
+
+        client.authorizationStatusValue = .authorized
+        let delivered = await relaunched().scanAndNotify()
+        XCTAssertTrue(delivered)
+        XCTAssertEqual(client.addedRequests.map(\.identifier), ["platform-activity.44", expectedId(txidByte: 18)])
+        XCTAssertEqual(watchBodies.count, 2)
+    }
+
+    func testPermissionAloneDoesNotExtendAccountedReceiptPastOrdinaryWindow() async {
+        let row = candidate(19, direction: 0)
+        var clock = Self.referenceNow
+        var recent = [row]
+        let subject = TransactionNotificationProducer(
+            dispatcher: dispatcher, store: store, rowSource: { _, _ in recent },
+            deferredRows: { _ in
+                XCTFail("Permission alone must not create a deferred lookup")
+                return nil
+            },
+            isCurrentWallet: { _, _ in true }, platformActivitySource: { _, _ in [] },
+            appState: appState, watchBridge: { _ in }, fiatFormatter: { _ in "" }, now: { clock })
+        client.authorizationStatusValue = .notDetermined
+        let waiting = await subject.scanAndNotify()
+        XCTAssertFalse(waiting)
+        recent = []
+        clock = clock.addingTimeInterval(TransactionNotificationProducer.freshnessWindow + 1)
+        client.authorizationStatusValue = .authorized
+        let covered = await subject.scanAndNotify()
+        XCTAssertTrue(covered)
+        XCTAssertTrue(client.addedRequests.isEmpty)
+    }
+
     func testWatchBridgeMirrorsOnceAcrossRescansAndALaterGrant() async {
         preferences.userWantsNotifications = false
         rows = [makeRow(txidByte: 0x08)]
@@ -1032,6 +1087,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
         let subject = TransactionNotificationProducer(
             dispatcher: dispatcher, store: store, rowSource: { _, _ in [] },
             platformActivitySource: { cutoff, _ in record.observedAt >= cutoff ? [record] : [] },
+            isCurrentPlatformActivity: { _ in true },
             appState: appState, watchBridge: { _ in }, fiatFormatter: { _ in "" },
             now: { Self.referenceNow })
 
@@ -1069,6 +1125,7 @@ final class TransactionNotificationProducerTests: XCTestCase {
             store: store,
             rowSource: { _, _ in [] },
             platformActivitySource: { _, _ in [record] },
+            isCurrentPlatformActivity: { _ in true },
             appState: appState,
             watchBridge: { [weak self] body in self?.watchBodies.append(body) },
             catchUpBoundary: { nil },

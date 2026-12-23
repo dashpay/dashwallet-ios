@@ -52,6 +52,22 @@ final class NotifiedEventStoreTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    func testWatchClaimSurvivesReopeningWithoutBadgingOrClaimingPhone() async throws {
+        let db = try Connection(.inMemory)
+        try AddNotifiedEventsTable().migrateDatabase(db)
+        let first = NotifiedEventStore(connection: db)
+        let admitted = try await first.markSeenIfNew(id: "watch.tx.1", topic: .transactions)
+        XCTAssertTrue(admitted)
+
+        let reopened = NotifiedEventStore(connection: db)
+        let duplicate = try await reopened.markSeenIfNew(id: "watch.tx.1", topic: .transactions)
+        let unseen = await reopened.unseenCount()
+        let phone = await reopened.markIfNew(id: "tx.1", topic: .transactions)
+        XCTAssertFalse(duplicate)
+        XCTAssertEqual(unseen, 0)
+        XCTAssertTrue(phone)
+    }
+
     func testGuardedClaimConsumesLateForegroundMarkerWithoutBadging() async throws {
         let earlier = try await store.contains(id: "foreground")
         XCTAssertFalse(earlier)

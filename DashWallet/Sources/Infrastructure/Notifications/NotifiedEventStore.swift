@@ -31,6 +31,8 @@ protocol NotifiedEventStoring: AnyObject {
     /// Atomically checks the wallet's foreground marker and claims the event.
     /// A suppressed event is recorded as seen. A database failure must be retried.
     func markIfNew(id: String, topic: NotificationTopic, suppressedBy marker: String) async throws -> Bool
+    /// Atomically inserts a seen marker. Only the first writer may proceed.
+    func markSeenIfNew(id: String, topic: NotificationTopic) async throws -> Bool
     /// Records the event as notified AND already seen, without a post — for
     /// an event whose content the user was watching in the app when it
     /// occurred, so a later scan cannot notify it and the badge never counts
@@ -167,6 +169,10 @@ actor NotifiedEventStore: NotifiedEventStoring {
         try claim(id: id, topic: topic, marker: marker)
     }
 
+    func markSeenIfNew(id: String, topic: NotificationTopic) async throws -> Bool {
+        try claim(id: id, topic: topic, marker: nil, initiallySeen: true)
+    }
+
     /// Reconcile an earlier fail-open post without changing its badge.
     private func recoverAdmission(id: String) throws -> Bool {
         typealias S = NotifiedEventSchema
@@ -182,7 +188,8 @@ actor NotifiedEventStore: NotifiedEventStoring {
         return true
     }
 
-    private func claim(id: String, topic: NotificationTopic, marker: String?) throws -> Bool {
+    private func claim(id: String, topic: NotificationTopic, marker: String?,
+                       initiallySeen: Bool = false) throws -> Bool {
         typealias S = NotifiedEventSchema
         if try recoverAdmission(id: id) { return false }
         // A foreground write may have failed during the permission check.
@@ -210,10 +217,12 @@ actor NotifiedEventStore: NotifiedEventStoring {
                 // original DELETE is still failing.
                 let previous = S.table.filter(S.colId == id)
                 if marker == nil, try connection.scalar(previous.count) > 0 {
+                    let stamp = epochSeconds(now())
+                    let seenAt: Int64? = initiallySeen ? stamp : nil
                     try connection.run(previous.update(
                         S.colTopic <- topic.rawValue,
-                        S.colCreatedAt <- epochSeconds(now()),
-                        S.colSeenAt <- nil))
+                        S.colCreatedAt <- stamp,
+                        S.colSeenAt <- seenAt))
                     shouldPost = true
                     return
                 }
@@ -230,7 +239,7 @@ actor NotifiedEventStore: NotifiedEventStoring {
                 suppressed = false
             }
             let stamp = epochSeconds(now())
-            let seenAt: Int64? = suppressed ? stamp : nil
+            let seenAt: Int64? = (initiallySeen || suppressed) ? stamp : nil
             try connection.run(S.table.insert(
                 S.colId <- id,
                 S.colTopic <- topic.rawValue,

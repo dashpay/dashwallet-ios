@@ -114,6 +114,12 @@ final class InMemoryNotifiedEventStore: NotifiedEventStoring {
         return !suppressed
     }
 
+    func markSeenIfNew(id: String, topic: NotificationTopic) async throws -> Bool {
+        guard events[id] == nil else { return false }
+        events[id] = Event(topic: topic, seen: true)
+        return true
+    }
+
     var failingConsumptionID: String?
 
     @discardableResult

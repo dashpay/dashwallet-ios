@@ -42,36 +42,6 @@ final class UIApplicationStateProvider: AppStateProvider {
     }
 }
 
-// MARK: - WatchMirrorLedger
-
-/// The notification ids this process has already mirrored to the Apple Watch.
-///
-/// The watch notice does not go through the dispatcher — it mirrors every
-/// received payment whatever the notification permission or app state — so
-/// the dispatcher's persisted dedup does not bound it. Scans overlap and
-/// re-read the same rows on every signal; this ledger keeps one row to one
-/// watch notice within a process. It is in memory only: a relaunch inside a
-/// row's freshness window can mirror that row once more. Bounded, oldest id
-/// evicted first.
-private final class WatchMirrorLedger {
-    private let lock = NSLock()
-    private var ids: Set<String> = []
-    private var insertionOrder: [String] = []
-    private let capacity = 512
-
-    /// Records `id`; `false` when this process already recorded it.
-    func markIfNew(_ id: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard ids.insert(id).inserted else { return false }
-        insertionOrder.append(id)
-        if insertionOrder.count > capacity {
-            ids.remove(insertionOrder.removeFirst())
-        }
-        return true
-    }
-}
-
 // MARK: - TransactionNotificationProducer
 
 /// Translates newly persisted incoming transactions into `AppNotification`s
@@ -165,10 +135,8 @@ final class TransactionNotificationProducer {
     /// ordering, cap and offset contract.
     private let platformActivitySource: (Date, Int) -> [PlatformAddressActivityRecord]
     private let appState: AppStateProvider
-    /// Sends a received payment's copy to the Apple Watch app; see
-    /// `mirrorToWatch(_:)`.
-    private let watchBridge: (String) -> Void
-    private let watchMirrors = WatchMirrorLedger()
+    private let isCurrentPlatformActivity: (PlatformAddressActivityRecord) -> Bool
+    private let watchBridge: ((String) -> Void)?
     /// The fiat half of the received-payment copy, for a DASH amount.
     private let fiatFormatter: (Decimal) async -> String
     /// The boundary a later background catch-up sweep would reach back to
@@ -187,8 +155,10 @@ final class TransactionNotificationProducer {
          isCurrentWallet: @escaping (Data?, SwiftDashSDK.Network?) -> Bool = TransactionObserver.isCurrentWallet,
          platformActivitySource: @escaping (Date, Int) -> [PlatformAddressActivityRecord] =
              TransactionNotificationProducer.defaultPlatformActivitySource,
+         isCurrentPlatformActivity: @escaping (PlatformAddressActivityRecord) -> Bool =
+             TransactionNotificationProducer.defaultIsCurrentPlatformActivity,
          appState: AppStateProvider = UIApplicationStateProvider(),
-         watchBridge: @escaping (String) -> Void = TransactionNotificationProducer.defaultWatchBridge,
+         watchBridge: ((String) -> Void)? = nil,
          fiatFormatter: @escaping (Decimal) async -> String = TransactionNotificationProducer.defaultFiatFormatter,
          catchUpBoundary: @escaping () -> Date? = TransactionNotificationProducer.defaultCatchUpBoundary,
          isShieldedWithdrawalPayout: @escaping (ObservedTransaction) -> Bool = { $0.wrapped.isShieldedWithdrawalReceipt },
@@ -199,6 +169,7 @@ final class TransactionNotificationProducer {
         self.deferredRows = deferredRows
         self.isCurrentWallet = isCurrentWallet
         self.platformActivitySource = platformActivitySource
+        self.isCurrentPlatformActivity = isCurrentPlatformActivity
         self.appState = appState
         self.watchBridge = watchBridge
         self.fiatFormatter = fiatFormatter
@@ -309,7 +280,11 @@ final class TransactionNotificationProducer {
         func processRow(_ row: ObservedTransaction, pendingKey: PendingKey? = nil, since floor: Date) async {
             let outcome = await process(row, cutoff: max(earliest, floor), watchCutoff: cutoff)
             outcomes[outcome, default: 0] += 1
-            if outcome == .retryable {
+            if outcome == .permissionRequired {
+                // Preserve genuine pending work, but permission alone must
+                // not turn a fresh receipt into an extended Core retry.
+                coreCovered = false
+            } else if outcome == .retryable {
                 coreCovered = false
                 // A fully accounted receipt can fail on its first submission
                 // too. Retain the original cutoff beyond the next scan window.
@@ -541,7 +516,12 @@ final class TransactionNotificationProducer {
                 route: .home,
                 foregroundBehavior: .suppress)
 
-            mirrorToWatch(notification)
+            let isCurrent = { [isCurrentPlatformActivity] in isCurrentPlatformActivity(record) }
+            await mirrorToWatch(notification, isCurrent: isCurrent)
+            guard isCurrent() else {
+                covered = false
+                continue
+            }
 
             // Same app-state policy as a received Core payment: consumed, not
             // dropped, so a later scan cannot re-post what the user watched
@@ -552,10 +532,10 @@ final class TransactionNotificationProducer {
                 }
                 continue
             }
-            switch await dispatcher.postResult(notification) {
+            switch await dispatcher.postResult(notification, isCurrent: isCurrent) {
             case .posted: posted += 1
             case .duplicate: break
-            case .retryable: covered = false
+            case .retryable, .permissionRequired: covered = false
             }
         }
         DWLogger.log("TransactionNotificationProducer: scanned \(records.count) platform activity row(s) — posted \(posted)")
@@ -575,6 +555,7 @@ final class TransactionNotificationProducer {
         case appActive = "app-active"
         case duplicate
         case retryable
+        case permissionRequired = "permission-required"
     }
 
     @discardableResult
@@ -601,14 +582,9 @@ final class TransactionNotificationProducer {
         let isCurrent = { [isCurrentWallet, wallet = tx.wrapped.snapshotWalletId, network = tx.network] in
             isCurrentWallet(wallet, network)
         }
-        let current = SwiftDashSDKWalletSource.onMain {
-            guard isCurrent() else { return false }
-            // The retained cutoff extends phone retries only. Keep the
-            // Watch on the current scan's window, including explicit catch-up.
-            if stamp >= watchCutoff { self.mirrorToWatch(notification) }
-            return true
-        }
-        guard current else { return .retryable }
+        // A retained cutoff only extends the phone retry window.
+        if stamp >= watchCutoff { await mirrorToWatch(notification, isCurrent: isCurrent) }
+        guard isCurrent() else { return .retryable }
 
         // App-state policy, preserved from the balance-delta notifier: a
         // plain received payment posts only while the app is backgrounded
@@ -631,28 +607,40 @@ final class TransactionNotificationProducer {
         // The early check consumes a watched receipt even with notifications
         // disabled. Recheck at claim time in case a foreground scan raced us.
         let canSubmit = { [appState] in isCurrent() && !appState.isApplicationActive }
-        switch await dispatcher.postResult(notification, suppressedBy: marker, isCurrent: canSubmit) {
+        let result = await dispatcher.postResult(notification, suppressedBy: marker, isCurrent: canSubmit)
+        switch result {
         case .posted: return .posted
         case .duplicate: return .duplicate
-        case .retryable:
+        case .retryable, .permissionRequired:
             // The app may have returned while permission or the badge was pending.
-            guard appState.isApplicationActive else { return .retryable }
+            guard appState.isApplicationActive else {
+                return result == .permissionRequired ? .permissionRequired : .retryable
+            }
             return await consumeForegroundReceipt(tx) ? .appActive : .retryable
         }
     }
 
-    /// Sends a received payment's copy to the Apple Watch, once per id per
-    /// process.
-    ///
-    /// Called only for rows that passed the replay guard, and ahead of the
-    /// app-state policy and the dispatcher's permission gate: the watch shows
-    /// every received payment — payments that arrive while the app is
-    /// frontmost or notifications are off included — as the retired
-    /// `DWBalanceNotifier` did, not only the ones that produced a phone
-    /// notification.
-    private func mirrorToWatch(_ notification: AppNotification) {
-        guard watchMirrors.markIfNew(notification.id) else { return }
-        watchBridge(notification.body)
+    /// One Watch handoff per payment across scans and relaunches. The seen
+    /// marker is independent of phone permission, claims and badge counts.
+    private func mirrorToWatch(_ notification: AppNotification, isCurrent: @escaping () -> Bool) async {
+        let available = { [watchBridge] in watchBridge != nil || Self.watchReachable }
+        let ready = SwiftDashSDKWalletSource.onMain { isCurrent() && available() }
+        guard ready else { return }
+        let marker = "watch." + notification.id
+        guard (try? await store.markSeenIfNew(id: marker, topic: notification.topic)) == true else { return }
+
+        // A wallet switch or lost connection during the write cancels
+        // this attempt. Keep the marker only after handing off the copy.
+        let handedOff = SwiftDashSDKWalletSource.onMain {
+            guard isCurrent(), available() else { return false }
+            if let bridge = self.watchBridge {
+                bridge(notification.body)
+            } else {
+                Self.defaultWatchBridge(notification.body)
+            }
+            return true
+        }
+        if !handedOff { await store.unmark(id: marker) }
     }
 
     /// The point in time a row must prove is recent.
@@ -738,20 +726,28 @@ final class TransactionNotificationProducer {
         // uses, through the same main-thread trampoline: the
         // handles are read on the main actor, the DAO's own SQLite connection
         // serializes the query from whatever executor the scan landed on.
-        let handles: (walletId: Data, networkRaw: Int64)? = SwiftDashSDKWalletSource.onMain {
-            guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
-                  let network = SwiftDashSDKHost.shared.runningNetwork else {
-                return nil
-            }
-            return (walletId, Int64(network.rawValue))
-        }
-        guard let handles else { return [] }
+        guard let handles = currentPlatformWallet() else { return [] }
         return PlatformAddressActivityDAO.shared.activities(
             walletId: handles.walletId,
             networkRaw: handles.networkRaw,
             since: cutoff,
             limit: scanFetchLimit,
             offset: offset)
+    }
+
+    static func defaultIsCurrentPlatformActivity(_ record: PlatformAddressActivityRecord) -> Bool {
+        guard let handles = currentPlatformWallet() else { return false }
+        return handles.walletId == record.walletId && handles.networkRaw == record.networkRaw
+    }
+
+    private static func currentPlatformWallet() -> (walletId: Data, networkRaw: Int64)? {
+        SwiftDashSDKWalletSource.onMain {
+            guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
+                  let network = SwiftDashSDKHost.shared.runningNetwork else {
+                return nil
+            }
+            return (walletId, Int64(network.rawValue))
+        }
     }
 
     /// Production fiat copy, formatted on the main actor. Scans run on
@@ -765,6 +761,14 @@ final class TransactionNotificationProducer {
         await MainActor.run {
             CurrencyExchanger.shared.fiatAmountString(for: dashAmount)
         }
+    }
+
+    private static var watchReachable: Bool {
+        #if !IGNORE_WATCH_TARGET
+        return DWPhoneWCSessionManager.sharedInstance().reachable
+        #else
+        return false
+        #endif
     }
 
     /// Sends a custom notification to the watch if the watch app is up.

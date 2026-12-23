@@ -91,6 +91,8 @@ final class NotificationDispatcher {
 
     enum PostResult: Sendable, Equatable {
         case posted, duplicate, retryable
+        // Retry on a fresh scan without extending the original window.
+        case permissionRequired
     }
 
     /// A duplicate is settled. Permission and submission failures leave
@@ -109,8 +111,8 @@ final class NotificationDispatcher {
             guard state == .on else {
                 // Wait for earlier submissions to commit or roll back before
                 // treating an id as settled. Never claim a new id while off.
-                let recorded = try? await store.contains(id: notification.id)
-                return recorded == true ? .duplicate : .retryable
+                guard let recorded = try? await store.contains(id: notification.id) else { return .retryable }
+                return recorded ? .duplicate : .permissionRequired
             }
             let claimed: Bool
             if let marker {
