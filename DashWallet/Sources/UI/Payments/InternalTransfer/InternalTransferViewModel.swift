@@ -390,6 +390,14 @@ enum PlatformShieldAmountPolicy {
         return capacity.maxShieldableCredits / 1000
     }
 
+    /// Why Max filled in nothing: `empty` when no address of the account holds
+    /// credits, of either type, `headroom` when they hold too little to move.
+    static func maxUnavailableMessage(
+        capacity: PlatformShieldCapacity, headroom: String, empty: String
+    ) -> String {
+        capacity.accountBalanceCredits > 0 ? headroom : empty
+    }
+
     /// Unknown/loading/failed preflight is deliberately unaffordable. The SDK
     /// preflight is the sole authority; the aggregate Platform balance is not.
     static func canSubmit(
@@ -401,6 +409,18 @@ enum PlatformShieldAmountPolicy {
               capacity.canShield
         else { return false }
         return requestedCredits <= capacity.maxShieldableCredits
+    }
+
+    /// The fee a confirmation of `requestedCredits` shows and is held to: the
+    /// reserve the SDK keeps on the paying address for the largest shield of
+    /// the account, so the most it budgets for a smaller one. The SDK has no
+    /// quote for a single amount. `nil` when the amount cannot be shielded.
+    static func feeLimitCredits(
+        requestedCredits: UInt64,
+        capacity: PlatformShieldCapacity?
+    ) -> UInt64? {
+        guard canSubmit(requestedCredits: requestedCredits, capacity: capacity) else { return nil }
+        return capacity?.feeReserveCredits
     }
 
     /// A refreshed capacity may rewrite only an amount explicitly derived from
@@ -1146,6 +1166,20 @@ final class InternalTransferViewModel: ObservableObject {
             requestedCredits: creditsPreview, state: withdrawalAmountState)
     }
 
+    /// The Platform fee the confirmation is held to on the routes that spend
+    /// Platform addresses; `nil` on the others.
+    var platformFeeLimitCredits: UInt64? {
+        switch route {
+        case .platformToCore:
+            return platformWithdrawalFeeLimitCredits
+        case .platformToShielded:
+            return PlatformShieldAmountPolicy.feeLimitCredits(
+                requestedCredits: creditsPreview, capacity: platformShieldCapacity)
+        case .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToPlatform:
+            return nil
+        }
+    }
+
     /// Asks the SDK again about the amount on screen. After a confirmation
     /// closes: a withdrawal it refused over its fee limit leaves an answer
     /// that no longer holds.
@@ -1208,7 +1242,7 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// DIP-17 Platform Payment credits (1e11 per DASH). Sourced from
     /// `PlatformAddressSyncCoordinator.platformBalance`. Used to validate
-    /// `.platform` source transfers (which go through `shieldedShield`,
+    /// `.platform` source transfers (which go through `PlatformShieldSpend`,
     /// drawing transparent credits directly).
     @Published private(set) var platformCredits: UInt64 = 0
     @Published private(set) var platformBalanceState: PlatformBalanceState = .unavailable
@@ -1753,13 +1787,13 @@ final class InternalTransferViewModel: ObservableObject {
                 return Self.platformShieldPreflightUnavailableMessage
             }
             guard capacity.canShield else {
-                return withNotShieldableNote(Self.platformShieldHeadroomUnavailableMessage)
+                return Self.platformShieldHeadroomUnavailableMessage
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: capacity.maxShieldableCredits,
-                feeReserveCredits: 0).map(withNotShieldableNote)
+                feeReserveCredits: 0)
 
         case .shieldedToCore, .shieldedToPlatform:
             // The protocol refuses a withdrawal whose Core recipient would
@@ -2105,9 +2139,10 @@ final class InternalTransferViewModel: ObservableObject {
             let feeCredits = feeDuffs.partialValue.multipliedReportingOverflow(by: 1000)
             return feeDuffs.overflow || feeCredits.overflow ? nil : feeCredits.partialValue
         case .platformToShielded:
-            // Shield (Type 15): base shielded fee. Real metered storage is
-            // extra and only knowable on-chain, so this is a lower bound.
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .transfer, numActions: 2)
+            // Shield (Type 15): the most the SDK budgets for it. The base
+            // shielded fee alone leaves out storage and the archive fee,
+            // which grows with every post-quantum input.
+            return platformFeeLimitCredits
         case .shieldedToCore:
             return Self.shieldedWithdrawalFeeCredits(numActions: 2)
         case .shieldedToPlatform:
@@ -2204,7 +2239,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Resolved "Total" row (duffs) for the confirm sheet — what actually
     /// leaves the source balance. Both Core-funded asset-lock routes charge
     /// their fee/headroom on top of the amount (the executed lock value), and
-    /// Platform → Core pays the transition fee the SDK reported on top;
+    /// Platform → Core pays the transition fee the SDK reported on top, and
+    /// Platform → Shielded at most the reserve the SDK budgets on top;
     /// every other route's total is the amount itself. `nil` (rendered "—")
     /// when the fee estimate is unavailable or the sum overflows —
     /// `canContinue` fails closed before that can be confirmed, but the row
@@ -2217,8 +2253,8 @@ final class InternalTransferViewModel: ObservableObject {
             guard let lockDuffs = coreRouteLockDuffs, let minerFeeDuffs = coreAssetLockFeeDuffs else { return nil }
             let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
             return total.overflow ? nil : Int64(exactly: total.partialValue)
-        case .platformToCore:
-            guard let feeCredits = platformWithdrawalFeeCredits,
+        case .platformToCore, .platformToShielded:
+            guard let feeCredits = confirmNetworkFeeCredits,
                   let total = PlatformWithdrawalAmountPolicy.totalDuffs(
                       amountDuffs: dashDuffsUnsigned, feeCredits: feeCredits)
             else { return nil }
@@ -2504,14 +2540,6 @@ final class InternalTransferViewModel: ObservableObject {
         applyPlatformShieldMax(capacity)
     }
 
-    /// `message`, followed by how much of the Platform balance a move to
-    /// Shielded cannot reach, when there is such a part.
-    private func withNotShieldableNote(_ message: String) -> String {
-        OwnPlatformFunds.appendingNotShieldableNote(
-            to: message,
-            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
-    }
-
     private func applyPlatformShieldMax(_ capacity: PlatformShieldCapacity) {
         let preservesCapacityChangeNotice = hasPlatformShieldCapacityChangeNotice
         let preservedNotice = preservesCapacityChangeNotice ? maxNotice : nil
@@ -2527,9 +2555,8 @@ final class InternalTransferViewModel: ObservableObject {
             routeMaxNotice = preservedNotice
             hasPlatformShieldCapacityChangeNotice = true
         } else if sourceDuffs == 0 {
-            routeMaxNotice = OwnPlatformFunds.shieldMaxUnavailableMessage(
-                classicalCredits: capacity.accountBalanceCredits,
-                postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance,
+            routeMaxNotice = PlatformShieldAmountPolicy.maxUnavailableMessage(
+                capacity: capacity,
                 headroom: Self.platformShieldHeadroomUnavailableMessage,
                 empty: Self.emptyBalanceMessage(.platform))
         }

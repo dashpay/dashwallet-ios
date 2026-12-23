@@ -10,7 +10,7 @@
 //   - PIN/biometric gate via `DWIdentityAuthorizer`.
 //   - Shielded-centric legs call `PlatformWalletManager` directly:
 //       * Core → Shielded   `shieldedFundFromAssetLock` (Type 18 lock,
-//         Halo 2 proof); Platform → Shielded `shieldedShield` (Type 15);
+//         Halo 2 proof); Platform → Shielded `PlatformShieldSpend` (Type 15);
 //       * Shielded → Core   `shieldedWithdraw`; Shielded → Platform
 //         `shieldedUnshield`.
 //   - Core ↔ Platform legs go through `PlatformAddressSyncCoordinator`
@@ -251,11 +251,40 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// The Platform fee the SDK reported when the current failure refused a
-    /// transfer or a withdrawal from Platform addresses over its confirmed
+    /// transfer, a withdrawal or a shield from Platform addresses over its confirmed
     /// fee limit; nil otherwise.
     var raisedPlatformFeeCredits: UInt64? {
         guard case CoordinatorError.platformFeeRose(let feeCredits)? = lastFailure else { return nil }
         return feeCredits
+    }
+
+    /// Asks the SDK's preflight again and throws `shieldRefusal`, if any.
+    private static func checkShield(amountCredits: UInt64, maxFeeCredits: UInt64) async throws {
+        let capacity: PlatformShieldCapacity
+        do {
+            capacity = PlatformShieldCapacity(
+                try await PlatformAddressSyncCoordinator.shared.preflightShield())
+        } catch {
+            throw CoordinatorError.transferFailed(error)
+        }
+        if let refusal = shieldRefusal(
+            amountCredits: amountCredits, maxFeeCredits: maxFeeCredits, capacity: capacity) {
+            throw refusal
+        }
+    }
+
+    /// Why a confirmed shield must not start against the capacity the SDK
+    /// reports now; `nil` when it may.
+    static func shieldRefusal(
+        amountCredits: UInt64, maxFeeCredits: UInt64, capacity: PlatformShieldCapacity
+    ) -> CoordinatorError? {
+        guard PlatformShieldAmountPolicy.canSubmit(requestedCredits: amountCredits, capacity: capacity) else {
+            return .platformShieldCapacityChanged(maxShieldableCredits: capacity.maxShieldableCredits)
+        }
+        guard capacity.feeReserveCredits <= maxFeeCredits else {
+            return .platformFeeRose(feeCredits: capacity.feeReserveCredits)
+        }
+        return nil
     }
 
     /// The input check for a Core → Shielded lock of `lockValueDuffs`.
@@ -401,7 +430,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// A spend from Platform addresses reached the coordinator without
         /// the fee its confirmation showed.
         case platformFeeUnavailable
-        /// A transfer or a withdrawal from Platform addresses would keep more
+        /// A transfer, a withdrawal or a shield from Platform addresses would keep more
         /// for its Platform fee than the one confirmed. Nothing was signed.
         case platformFeeRose(feeCredits: UInt64)
         case transferFailed(Error)
@@ -1353,11 +1382,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `recipientRaw43` nil = the wallet's own pool (the internal
     /// transfer); an external Send passes the recipient's raw 43-byte
     /// Orchard address and the note funds THAT wallet's pool instead
-    /// (`shieldedShieldToRecipient`). Capacity preflight and fees are
-    /// identical — the recipient does not change input selection.
-    func performShield(amountCredits: UInt64, recipientRaw43: Data? = nil) async {
+    /// (`PlatformShieldSpend`). Capacity preflight and fees are identical —
+    /// the recipient does not change input selection.
+    ///
+    /// `maxFeeCredits` is the fee reserve the confirmation showed. A shield
+    /// the SDK would now reserve more for is refused before `authorize`, and
+    /// again after it: a Platform sync can change the inputs while the PIN
+    /// prompt is up (`raisedPlatformFeeCredits`). `nil` fails it closed.
+    ///
+    /// TODO(SwiftDashSDK): pass the limit to the shield calls, which select
+    /// their inputs once more and take no limit today.
+    func performShield(amountCredits: UInt64, maxFeeCredits: UInt64?, recipientRaw43: Data? = nil) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: shield route amount=\(amountCredits, privacy: .private) credits external=\(recipientRaw43 != nil)")
+        guard let maxFeeCredits else {
+            handleFailure(CoordinatorError.platformFeeUnavailable)
+            return
+        }
 
         let env: Environment
         do {
@@ -1372,23 +1413,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // proof. The form's cached preflight can become stale while Confirm is
         // open, but the confirmed amount must never be reduced silently.
         do {
-            let preflight = try await PlatformAddressSyncCoordinator.shared.preflightShield()
-            let capacity = PlatformShieldCapacity(preflight)
-            guard PlatformShieldAmountPolicy.canSubmit(
-                requestedCredits: amountCredits,
-                capacity: capacity)
-            else {
-                handleFailure(CoordinatorError.platformShieldCapacityChanged(
-                    maxShieldableCredits: capacity.maxShieldableCredits))
-                return
-            }
-        } catch {
-            handleFailure(CoordinatorError.transferFailed(error))
-            return
-        }
-
-        do {
+            try await Self.checkShield(amountCredits: amountCredits, maxFeeCredits: maxFeeCredits)
             try await authorize()
+            try await Self.checkShield(amountCredits: amountCredits, maxFeeCredits: maxFeeCredits)
         } catch {
             handleFailure(error)
             return
@@ -1401,22 +1428,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
             network: env.network)
 
         do {
-            if let recipientRaw43 {
-                try await env.manager.shieldedShieldToRecipient(
-                    walletId: env.walletId,
-                    shieldedAccount: 0,
-                    paymentAccount: 0,
-                    recipientRaw43: recipientRaw43,
-                    amount: amountCredits,
-                    addressSigner: signer)
-            } else {
-                try await env.manager.shieldedShield(
-                    walletId: env.walletId,
-                    shieldedAccount: 0,
-                    paymentAccount: 0,
-                    amount: amountCredits,
-                    addressSigner: signer)
-            }
+            try await PlatformShieldSpend.run(
+                on: env.manager,
+                walletId: env.walletId,
+                amountCredits: amountCredits,
+                recipientRaw43: recipientRaw43,
+                signer: signer)
         } catch {
             if case PlatformWalletError.shieldedInsufficientBalance = error {
                 handleFailure(CoordinatorError.platformShieldCapacityChanged(

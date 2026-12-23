@@ -477,7 +477,7 @@ final class AppLoggerTests: XCTestCase {
         let shield = randomAmount()
         try await assertRedactedInExport(
             ":: shield route amount=<private> credits external=false", amounts: [shield]) {
-            await coordinator().performShield(amountCredits: shield)
+            await coordinator().performShield(amountCredits: shield, maxFeeCredits: 1)
         }
         let withdraw = randomAmount()
         try await assertRedactedInExport(

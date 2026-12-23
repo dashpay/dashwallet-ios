@@ -88,9 +88,10 @@ struct TransferConfirmSummary {
         let endpoints = InternalTransferSummaryFigures.endpoints(of: route)
         from = InternalTransferSummaryFigures.balanceName(endpoints.from)
         to = InternalTransferSummaryFigures.balanceName(endpoints.to)
+        let isLimit = InternalTransferSummaryFigures.feeIsLimit(route: route)
         networkFee = InternalTransferSummaryFigures.networkFeeFiat(
-            credits: networkFeeCredits) ?? Self.unavailable
+            credits: networkFeeCredits, isLimit: isLimit) ?? Self.unavailable
         total = InternalTransferSummaryFigures.totalLeavingSource(
-            totalDuffs: totalDuffs) ?? Self.unavailable
+            totalDuffs: totalDuffs, isLimit: isLimit) ?? Self.unavailable
     }
 }

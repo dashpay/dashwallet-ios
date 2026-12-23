@@ -41,7 +41,7 @@ final class SendViewModel: ObservableObject {
         case platformToPlatform
         case platformToCore
         /// Platform Payment credits → Type 15 shield note assigned to the
-        /// recipient's Orchard address (`shieldedShieldToRecipient`). Same
+        /// recipient's Orchard address (`shieldedShieldToRecipientWithP2pqkh`). Same
         /// input selection and flat fee as the internal shield; the note
         /// funds the RECIPIENT's pool.
         case platformToShielded
@@ -310,8 +310,8 @@ final class SendViewModel: ObservableObject {
         frozenCoreDrainSubmission = CoreDrainSubmission(
             confirmation: confirmation, dashDuffs: dashDuffs, fiatText: fiatAmountString)
     }
-    /// What the Platform → Core and Platform → Platform confirm sheets show
-    /// and submit: the amount the SDK accepted and the fee it reported for
+    /// What the confirm sheets of the routes that spend Platform addresses
+    /// (to Core, to Platform and to Shielded) show and submit: the amount the SDK accepted and the fee it reported for
     /// it, taken together at Continue. The sheet must not read them live — a
     /// rate change under a typed fiat amount would put an unchecked amount
     /// on it.
@@ -325,18 +325,22 @@ final class SendViewModel: ObservableObject {
 
     private(set) var frozenPlatformWithdrawal: PlatformWithdrawalSubmission?
 
-    /// Freezes the Platform → Core or Platform → Platform submission.
+    /// Freezes the submission of a route that spends Platform addresses.
     /// `false` when such a route is active and the SDK has not accepted
     /// exactly the amount on screen now; the sheet must not open then.
     func freezePlatformWithdrawal() -> Bool {
-        guard checkedPlatformSpend != nil else {
+        let isShield = route == .platformToShielded
+        guard isShield || checkedPlatformSpend != nil else {
             frozenPlatformWithdrawal = nil
             return true
         }
         let credits = creditsPreview
-        guard let fee = PlatformWithdrawalAmountPolicy.feeLimitCredits(
-            requestedCredits: credits, state: withdrawalAmountState)
-        else {
+        let feeLimit = isShield
+            ? PlatformShieldAmountPolicy.feeLimitCredits(
+                requestedCredits: credits, capacity: platformShieldCapacity)
+            : PlatformWithdrawalAmountPolicy.feeLimitCredits(
+                requestedCredits: credits, state: withdrawalAmountState)
+        guard let fee = feeLimit else {
             frozenPlatformWithdrawal = nil
             // The screen showed an open Continue for an earlier amount:
             // redraw it, which also sends the current amount to the checker.
@@ -353,6 +357,8 @@ final class SendViewModel: ObservableObject {
     /// closes: a spend it refused over its fee limit leaves an answer that
     /// no longer holds.
     func recheckPlatformSpendAmount() {
+        // Asks only on Platform → Shielded.
+        refreshShieldPreflight()
         guard checkedPlatformSpend != nil else { return }
         withdrawalAmountChecker.retry()
     }
@@ -1223,7 +1229,7 @@ final class SendViewModel: ObservableObject {
     /// Platform credits or the shielded pool (there is no external
     /// core → platform funding); shielded addresses from any bucket — the
     /// pool (`shieldedTransfer`), the Core balance (asset-lock shield), or
-    /// Platform credits (`shieldedShieldToRecipient`).
+    /// Platform credits (`shieldedShieldToRecipientWithP2pqkh`).
     var validSources: [ChainNetwork] {
         #if DASHPAY
         if contactRecipient != nil { return Self.contactValidSources }
@@ -1606,14 +1612,6 @@ final class SendViewModel: ObservableObject {
     /// `FEE_RESERVE_CREDITS`) — see `InternalTransferViewModel`.
     private static let shieldSelectionReserveCredits: UInt64 = 1_000_000_000
 
-    /// `message`, followed by how much of the Platform balance a move to
-    /// Shielded cannot reach, when there is such a part.
-    private func withNotShieldableNote(_ message: String) -> String {
-        OwnPlatformFunds.appendingNotShieldableNote(
-            to: message,
-            postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
-    }
-
     /// Fee/selection headroom (credits) the route requires ON TOP of the
     /// amount. `nil` = requirement unavailable → callers fail closed.
     private var feeReserveCredits: UInt64? {
@@ -1826,14 +1824,13 @@ final class SendViewModel: ObservableObject {
                     : nil
             }
             guard capacity.canShield else {
-                return withNotShieldableNote(
-                    InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
+                return InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: balanceName,
                 requestedCredits: creditsPreview,
                 balanceCredits: capacity.maxShieldableCredits,
-                feeReserveCredits: 0).map(withNotShieldableNote)
+                feeReserveCredits: 0)
 
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
             // The protocol refuses a withdrawal whose Core recipient would
@@ -2041,8 +2038,7 @@ final class SendViewModel: ObservableObject {
             }
             sourceDuffs = PlatformShieldAmountPolicy.maximumDuffs(capacity: capacity)
             if sourceDuffs == 0 {
-                shieldedMaxNotice = withNotShieldableNote(
-                    InternalTransferViewModel.platformShieldHeadroomUnavailableMessage)
+                shieldedMaxNotice = InternalTransferViewModel.platformShieldHeadroomUnavailableMessage
             }
         case .platformToCore, .platformToPlatform:
             guard let platformWithdrawalMaximum else { return }
