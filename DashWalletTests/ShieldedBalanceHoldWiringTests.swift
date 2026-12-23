@@ -691,8 +691,17 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "a pass that read after the hold started ends it")
     }
 
-    // A newer transfer on an account already held is newer evidence too: a pass that read before its row ends no hold.
+    // Another transfer on an account already held is newer evidence too, whatever its row's timestamp (a clock moved
+    // back, or a row stored after a later-started one): a pass that read before its row ends no hold.
     func testAPassWhoseEvidenceIsOlderThanANewerRowOnAHeldAccountEndsNoHold() async throws {
+        try await assertAnotherRowOnAHeldAccountKeepsTheHold(createdAtMs: 1_800_000_060_000)
+    }
+
+    func testAPassWhoseEvidenceIsOlderThanARowWithAnEarlierTimestampOnAHeldAccountEndsNoHold() async throws {
+        try await assertAnotherRowOnAHeldAccountKeepsTheHold(createdAtMs: 1_799_999_000_000)
+    }
+
+    private func assertAnotherRowOnAHeldAccountKeepsTheHold(createdAtMs: UInt64) async throws {
         let coordinator = await readCoordinator()
         try insertHeldPayment()
         coordinator.evaluateShieldedHolds(trigger: "outcome")
@@ -708,7 +717,7 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         try context.insert(PersistentShieldedActivity(
             walletId: walletId, accountIndex: 0, entryId: Data(repeating: 2, count: 32), kindTag: 3, direction: 1,
             status: 0, amount: 200, fee: 100, hasFee: true, blockHeight: 0, hasBlockHeight: false,
-            createdAtMs: 1_800_000_060_000, identityId: Data(), counterparty: otherAddress, memo: Data(),
+            createdAtMs: createdAtMs, identityId: Data(), counterparty: otherAddress, memo: Data(),
             noteCmxs: Data(), spentNullifiers: Data(repeating: 0xF2, count: 32)))
         try context.save()
         coordinator.evaluateShieldedHolds(trigger: "outcome")

@@ -662,9 +662,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedHoldScope: ShieldedBalanceController.Scope?
     /// Which held figures have a balance read beside them; reset with the holds' wallet.
     private var shieldedHoldFigures = ShieldedHoldFigureBaseline()
-    /// Counts the evaluations that published newer holding evidence than the publication before: an account held
-    /// that was not, a newer holding row on a held account, or another reason. A pass ends holds only from evidence
-    /// read after the last of them: evidence it read before one cannot know that row.
+    /// Counts the evaluations other than a pass's own that published a hold. Such an evaluation may have seen a
+    /// holding row a pass's earlier evidence did not (a new account held, or another row on one already held, whatever
+    /// its timestamp), so a pass ends holds only from evidence read after the last of them.
     private var shieldedHoldStarts: UInt64 = 0
 
     /// Evaluates the hold predicate for the bound wallet and publishes it: at launch and sync start, at each
@@ -697,10 +697,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(kept, read.held),
                 readFailed: read.readFailed)
         }
-        if read.held.contains(where: { account, hold in
-            guard let before = previous?[account] else { return true }
-            return hold.latest > before.latest || hold.reason != before.reason
-        }) {
+        if !endsHolds, !read.held.isEmpty {
             shieldedHoldStarts &+= 1
         }
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
@@ -1044,8 +1041,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         #if DASHPAY
         DWCurrentUserIdentityInfo.shared.hostWalletIdentityShieldedCandidates()
         #else
-        // Identities are a DashPay feature: without it the wallet has no identity scope.
-        nil
+        // Identities are a DashPay feature: without it the wallet has no identity, which is known now.
+        []
         #endif
     }
 
