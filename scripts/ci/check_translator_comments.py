@@ -74,16 +74,15 @@ def identity(finding):
 def load_baseline(path):
     try:
         with open(path, encoding="utf-8") as f:
-            return {(item["key"], item["rule"], item["comment"]) for item in json.load(f)}
+            return {tuple(item) for item in json.load(f)}
     except FileNotFoundError:
         return set()
 
 
 def write_baseline(path, found):
     entries = sorted({identity(f) for f in found})
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump([{"key": k, "rule": r, "comment": c} for k, r, c in entries], f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    with open(path, "w", encoding="utf-8") as f:  # one finding per line: a fixed comment is a one-line deletion
+        f.write("[\n" + ",\n".join(json.dumps([k, r, c], ensure_ascii=False) for k, r, c in entries) + "\n]\n")
     return len(entries)
 
 
