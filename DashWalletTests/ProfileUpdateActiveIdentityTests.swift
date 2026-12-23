@@ -48,7 +48,7 @@ final class ProfileUpdateActiveIdentityTests: XCTestCase {
 
     // MARK: - Every consumer uses it
 
-    func testTheScopeAndEditProfileAgreeOnEveryWallet() {
+    func testTheScopeEditProfileAndTheSectionGateAgreeOnEveryWallet() {
         let walletId = Data(repeating: 7, count: 32)
         let manager = ObjectIdentifier(NSObject.self)
         let wallets: [[IdentityShieldedIdentityCandidate]] = [
@@ -62,6 +62,35 @@ final class ProfileUpdateActiveIdentityTests: XCTestCase {
             let scope = IdentityShieldedScopeResolver.scope(walletId: walletId, network: "1", candidates: wallet,
                                                             managerInstance: manager)
             XCTAssertEqual(scope?.identityId, active(wallet))
+            XCTAssertEqual(SDKIdentityProfileSheet.showsShieldedAddressSection(hasIdentity: !wallet.isEmpty,
+                                                                               candidates: wallet,
+                                                                               state: .unresolved),
+                           active(wallet) != nil)
+        }
+    }
+
+    // MARK: - When the section is shown (AC-10, AC-13; Roman 2026-12-21)
+
+    func testTheSectionIsHiddenWhenTheWalletHasNoActiveIdentity() {
+        let shows = SDKIdentityProfileSheet.showsShieldedAddressSection
+        // No identity at all, whatever the scope owner says yet.
+        XCTAssertFalse(shows(false, nil, .unresolved))
+        XCTAssertFalse(shows(false, [], .unresolved))
+        // Identities, none active (a registration in progress, no main): hidden at once, no «not ready» first.
+        XCTAssertFalse(shows(true, candidates([(first, 0)], mainPick: first, creatingIdentityIndex: 0), .unresolved))
+        // The scope owner decided there is none.
+        XCTAssertFalse(shows(true, nil, .noIdentity))
+        XCTAssertFalse(shows(true, candidates([(first, 0)], mainPick: first), .noIdentity))
+    }
+
+    func testTheSectionIsShownWhileAnActiveIdentityIsNotKnownYet() {
+        let shows = SDKIdentityProfileSheet.showsShieldedAddressSection
+        // The host is starting: the stored identities cannot be read yet, the wallet has an identity.
+        XCTAssertTrue(shows(true, nil, .unresolved))
+        // An active identity stored, the scope owner not decided yet (a runtime stop and start).
+        XCTAssertTrue(shows(true, candidates([(first, 0)], mainPick: first), .unresolved))
+        for state: IdentityShieldedState in [.syncing, .unknown, .available(1), .held(expected: nil)] {
+            XCTAssertTrue(shows(true, candidates([(first, 0)], mainPick: first), state), "\(state)")
         }
     }
 
