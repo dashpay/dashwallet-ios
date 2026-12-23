@@ -1246,14 +1246,17 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return nil
     }
 
-    /// A contact payment whose source was held since Continue (a transfer started meanwhile): the notes its plan spends
-    /// are not there to spend. Nothing was sent; back to Send, which reads the source again (AC-14, AC-15), as the
-    /// coordinator's own gate answers at the send.
+    /// A contact payment whose source is held since Continue (a transfer started meanwhile) or cannot be read now: the
+    /// notes its plan spends are not known to be there. Nothing was sent; back to Send, which reads the source again
+    /// (AC-14, AC-15), as the coordinator's own gate answers a held or unread source at the send.
     private func contactHoldRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
         switch prepared.route {
         case .shieldedToContact, .identityShieldedToContact:
-            guard await balances.sourceBalance(of: prepared.route.source) == .held else { return nil }
-            return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld")
+            switch await balances.sourceBalance(of: prepared.route.source) {
+            case .known: return nil
+            case .held: return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld")
+            case .unknown: return SendDecision(.notSent(.balanceChanged), cause: "sourceUnread")
+            }
         case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
@@ -1912,10 +1915,6 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Contact payment
 
-    /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the Continue's
-    /// authentication. The scope is checked to be unchanged first, then the contact to be still established. A
-    /// pending tip is split by a second read made now, not by the read of Continue: an earlier payment may have
-    /// become unresolved since (OD-37). Whom it pays is written before it is handed over (AC-18).
     /// A contact payment's refusals that need no PIN: another identity, wallet or network is a changed scope before it
     /// is a contact that is no longer established. Confirm's Send runs them before its prompt (`syncRefusal`), and the
     /// send in the turn it hands the payment over.
@@ -1932,6 +1931,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return nil
     }
 
+    /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the PIN of Confirm's Send
+    /// (`authorize`). The scope is checked to be unchanged first, then the contact to be still established. A pending
+    /// tip is split by a second read made now, not by the read of Continue: an earlier payment may have become
+    /// unresolved since (OD-37). Whom it pays is written before it is handed over (AC-18).
     private func runContactPayment(
         _ prepared: PreparedExternalSend, to destination: Destination
     ) async -> SendDecision {

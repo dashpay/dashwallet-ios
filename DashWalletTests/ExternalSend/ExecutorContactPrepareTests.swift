@@ -137,11 +137,13 @@ final class ExecutorContactPrepareTests: XCTestCase {
     /// The source's read: known unless the test holds it.
     private final class Balances: ExternalSendBalanceReading {
         var heldSources: Set<SendSource> = []
+        var unreadSources: Set<SendSource> = []
 
         func spendableBalance(of source: SendSource) async -> UInt64? { 10_000_000 }
 
         func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
-            heldSources.contains(source) ? .held : .known(10_000_000)
+            if heldSources.contains(source) { return .held }
+            return unreadSources.contains(source) ? .unknown : .known(10_000_000)
         }
     }
 
@@ -276,6 +278,19 @@ final class ExecutorContactPrepareTests: XCTestCase {
             let outcome = await executor.send(during)
             XCTAssertEqual(reason(outcome), .balanceChanged, "\(route)")
             prompt.whileAsked = nil
+
+            // A source that cannot be read on Confirm's Send is refused before the PIN too.
+            balances.heldSources = []
+            let unread = try await executor.prepare(
+                route: route, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            balances.unreadSources = [source]
+            let calls = prompt.calls
+            guard case .refused(.notSent(.balanceChanged)) = await executor.authorize(unread) else {
+                return XCTFail("\(route): an unread source refused before the PIN")
+            }
+            XCTAssertEqual(prompt.calls, calls, "\(route)")
+            balances.unreadSources = []
         }
         XCTAssertTrue(payments.reviews.isEmpty)
     }
