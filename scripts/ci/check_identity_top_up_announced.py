@@ -26,16 +26,16 @@ SCANNED_DIR = os.path.join("DashWallet", "Sources")
 # Every public SwiftDashSDK method that adds credits to an existing identity,
 # deprecated spellings included.
 TOP_UP_CALL = re.compile(
-    r"\.(topUpIdentityWithFunding|topUpIdentityFromAddresses|topUpFromAddresses|"
+    r"\.(topUpIdentityWithFunding|topUpIdentityFromAccountAddresses|topUpIdentityFromAddresses|topUpFromAddresses|"
     r"topUpExternalIdentityFromAddresses|resumeTopUpWithAssetLock|shieldedIdentityTopUpFromPool)\s*\("
 )
 # The explicit exception for one call, written on the line above it.
 NOT_ANNOUNCED = re.compile(r"^\s*//\s*top-up not announced:\s*\S")
 ANNOUNCING = re.compile(r"\bIdentityTopUpDidComplete\s*\.\s*announcing\s*\(")
-# executeTopUp runs every route of the profile sheet's top-up (topUpFromShielded is
-# its shielded leg); IdentityTopUpViewModel.topUp posts the event with its result.
+# executeTopUp runs every route of the profile sheet's top-up (topUpFromPlatform and
+# topUpFromShielded are two of them); IdentityTopUpViewModel.topUp posts the event with its result.
 ALLOWED_FUNCTIONS = {
-    "SDKIdentityProfileSheet.swift": ("executeTopUp", "topUpFromShielded"),
+    "SDKIdentityProfileSheet.swift": ("executeTopUp", "topUpFromPlatform", "topUpFromShielded"),
 }
 PAIRS = {"(": ")", "{": "}"}
 

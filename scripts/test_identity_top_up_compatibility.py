@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the production two-leg top-up with deterministic SDK refusals."""
+"""Exercise the production identity top-up routes with deterministic SDK refusals."""
 from pathlib import Path
 import os
 import subprocess
@@ -35,11 +35,12 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     # The production control flow and error classification are unchanged.
     # Only the native SDK, persistence, and address-provider boundaries are fakes.
     methods = "\n".join(declaration(marker) for marker in (
-        "    func canTopUp(",
+        "    var canTopUp: Bool",
         "    func topUp(",
-        "    static func suppliedCredits(",
         "    private func executeTopUp(",
         "    enum TopUpError: LocalizedError {",
+        "    nonisolated static func isOutcomeUnknown(",
+        "    private func topUpFromPlatform(",
         "    private func topUpFromShielded(",
         "    private func requireActiveWallet(",
     ))

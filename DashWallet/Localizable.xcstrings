@@ -11097,9 +11097,6 @@
     "%@ DASH of your Platform balance can't be moved to Shielded yet. You can send it or withdraw it to your Core balance." : {
       "comment" : "Platform to Shielded: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
     },
-    "%@ DASH of your Platform balance can't be used for this yet. You can send it or withdraw it to your Core balance." : {
-      "comment" : "Identity top-up or username payment from Platform: the part of the balance on post-quantum addresses; the placeholder is a DASH amount"
-    },
     "%@ fee" : {
       "comment" : "Dash DEX",
       "localizations" : {
@@ -170731,6 +170728,7 @@
     },
     "Dash was moved to your Platform balance. Finish the top-up from Platform after reviewing the amount again." : {
       "comment" : "Identity top-up stopped after successful unshield",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -214727,6 +214725,7 @@
     },
     "Fees are taken from the amount; from Shielded, a small remainder may stay in your Platform balance." : {
       "comment" : "Identity top-up sheet — fee note",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -228190,6 +228189,9 @@
           }
         }
       }
+    },
+    "From Core, fees are taken from the amount. From Shielded and Platform, they are added on top." : {
+      "comment" : "Identity top-up sheet — fee note"
     },
     "From Dash Wallet to any crypto" : {
       "comment" : "Dash DEX Portal",
@@ -374140,9 +374142,6 @@
         }
       }
     },
-    "Pay from your Core balance instead." : {
-      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it"
-    },
     "Pay from your Dash balance?" : {
       "comment" : "Usernames: confirm the funding source",
       "localizations" : {
@@ -390701,17 +390700,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Platform P2P port"
-          }
-        }
-      }
-    },
-    "Platform Payment needs at least %@ DASH available; you have %@ DASH." : {
-      "comment" : "DashPay Platform Payment funding shortfall, when part of the Platform balance cannot pay for it",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Platform Payment needs at least %1$@ DASH available; you have %2$@ DASH."
           }
         }
       }
@@ -422103,6 +422091,7 @@
     },
     "Recommended: a two-step transfer through your own Platform address keeps your identity unlinked from your transparent coins." : {
       "comment" : "Identity top-up sheet — shielded source note",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -422363,6 +422352,9 @@
           }
         }
       }
+    },
+    "Recommended: paying from your Shielded balance keeps your identity unlinked from your transparent coins." : {
+      "comment" : "Identity top-up sheet — shielded source note"
     },
     "Reconnect" : {
       "comment" : "DashConnect connection sheet",
@@ -500674,6 +500666,7 @@
     },
     "Step 1 of 2 — moving Dash out of your Shielded balance…" : {
       "comment" : "Identity top-up sheet — shielded route progress",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -500937,6 +500930,7 @@
     },
     "Step 2 of 2 — topping up your identity…" : {
       "comment" : "Identity top-up sheet — shielded route progress",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -535918,6 +535912,7 @@
     },
     "The identity top-up result could not be confirmed. Check your balances before continuing." : {
       "comment" : "Identity top-up second leg cancelled",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -606457,9 +606452,6 @@
           }
         }
       }
-    },
-    "Topping up from your Shielded balance isn't available on this network yet. Choose another balance to top up from." : {
-      "comment" : "Identity top-up refused: from protocol 16 the Shielded route cannot be completed yet"
     },
     "Total" : {
       "comment" : "Coinbase/Buy Dash\nDash DEX\nWallet accounts",

@@ -129,7 +129,6 @@ final class OwnPlatformFundsTests: XCTestCase {
 
     func testNoNoteWithoutPostQuantumCredits() {
         XCTAssertNil(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 0))
-        XCTAssertNil(OwnPlatformFunds.notUsableForIdentityNote(postQuantumCredits: 0))
         // Less than one duff shows as nothing, so it is not mentioned.
         XCTAssertNil(OwnPlatformFunds.notShieldableNote(postQuantumCredits: 999))
         XCTAssertEqual(
@@ -144,7 +143,6 @@ final class OwnPlatformFundsTests: XCTestCase {
         XCTAssertEqual(
             OwnPlatformFunds.appendingNotShieldableNote(to: "Too low.", postQuantumCredits: credits),
             "Too low. " + note)
-        XCTAssertTrue(try XCTUnwrap(OwnPlatformFunds.notUsableForIdentityNote(postQuantumCredits: credits)).contains(amount))
     }
 
     func testShieldMaxNamesTheHeadroomWhenClassicalAddressesHoldCredits() throws {
@@ -169,14 +167,5 @@ final class OwnPlatformFundsTests: XCTestCase {
             OwnPlatformFunds.shieldMaxUnavailableMessage(
                 classicalCredits: 0, postQuantumCredits: 0, headroom: "headroom", empty: "empty"),
             "empty")
-    }
-
-    func testTheIdentityNoteFollowsTheMessageOnlyWithPostQuantumCredits() throws {
-        XCTAssertEqual(
-            OwnPlatformFunds.appendingNotUsableForIdentityNote(to: "short", postQuantumCredits: 0), "short")
-        let note = try XCTUnwrap(OwnPlatformFunds.notUsableForIdentityNote(postQuantumCredits: 200_000_000))
-        XCTAssertEqual(
-            OwnPlatformFunds.appendingNotUsableForIdentityNote(to: "short", postQuantumCredits: 200_000_000),
-            "short " + note)
     }
 }

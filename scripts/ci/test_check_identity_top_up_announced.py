@@ -32,12 +32,16 @@ class IdentityTopUpAnnouncedGuardTest(unittest.TestCase):
                    "    _ = try await wallet.topUpIdentityWithFunding(identityId: id)\n"
                    "    _ = try await wallet.topUpIdentityFromAddresses(identityId: id)\n"
                    "    _ = try await wallet.resumeTopUpWithAssetLock(identityId: id)\n"
+                   "    _ = try await wallet.topUpIdentityFromAccountAddresses(identityId: id)\n"
+                   "    try await manager.shieldedIdentityTopUpFromPool(identityId: id)\n"
                    "}\n")
         res = self.run_guard()
         self.assertEqual(res.returncode, 1)
         self.assertIn("DashWallet/Sources/A.swift:2: topUpIdentityWithFunding outside", res.stdout)
         self.assertIn("DashWallet/Sources/A.swift:3: topUpIdentityFromAddresses outside", res.stdout)
         self.assertIn("DashWallet/Sources/A.swift:4: resumeTopUpWithAssetLock outside", res.stdout)
+        self.assertIn("DashWallet/Sources/A.swift:5: topUpIdentityFromAccountAddresses outside", res.stdout)
+        self.assertIn("DashWallet/Sources/A.swift:6: shieldedIdentityTopUpFromPool outside", res.stdout)
 
     def test_a_call_in_the_trailing_closure_of_announcing_passes(self):
         self.write("DashWallet/Sources/B.swift",

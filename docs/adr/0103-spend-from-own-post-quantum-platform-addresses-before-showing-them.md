@@ -9,8 +9,8 @@
 From protocol 16 Platform credits only post-quantum addresses, so the wallet's own receiving address becomes a P2PQKH one
 (`dash1q…`). The SDK keeps such addresses only for a manager told to store them, derives them from the mnemonic on
 request, and spends them through separate calls. It spends them in a transfer and in a withdrawal to Core. It does not
-spend them in a move to Shielded, an identity top-up or a registration paid from the Platform balance, and it reports no
-fee for a transfer before the transfer is made.
+spend them in a move to Shielded. An identity top-up and a registration paid from the Platform balance select among both
+types too, but the SDK reports no fee for them before the call.
 
 Credits can reach these addresses before the app shows one: the same seed may be used in another wallet.
 
@@ -42,8 +42,11 @@ The owner accepted that exception on 2026-12-18.
   address types. The confirmation shows that fee as a limit, and the spend passes it to the SDK, which selects its
   inputs again and refuses, before it signs, a spend that would keep more. The refusal names the new fee; the next
   confirmation shows it.
-- A move to Shielded, an identity top-up and a registration keep spending classical addresses. Where one of them falls
-  short, the message names the amount that sits on post-quantum addresses and what can be done with it.
+- An identity top-up and a registration use the SDK calls that select among both types, from the same account. The app
+  offers amounts up to the balance less the fee headroom it already kept; the SDK decides the fee and refuses, before it
+  signs, what the balance cannot pay.
+- A move to Shielded keeps spending classical addresses. Where it falls short, the message names the amount that sits on
+  post-quantum addresses and what can be done with it.
 - Which type an own address shown or funded has follows the rule of
   [ADR-0102](0102-judge-a-platform-recipients-address-type-by-the-proved-protocol-version.md): the proved protocol
   version decides, and with the version unknown no own address is funded.
@@ -51,8 +54,9 @@ The owner accepted that exception on 2026-12-18.
   payment to it, so no credits move. From 16 it shows the post-quantum address and the classical one below it, marked
   as no longer credited.
 - Funding from Core, a move from Shielded and a move from the identity credit the own address of the type the proved
-  version names. An identity top-up from Shielded passes through an own address and then spends it, so from protocol 16
-  it stops with a message before anything is sent.
+  version names. So does the fallback address of a registration paid from Shielded.
+- An identity top-up from Shielded is one SDK call that pays the identity from the pool, so it passes through no own
+  address.
 
 ## Consequences
 
@@ -61,7 +65,9 @@ The owner accepted that exception on 2026-12-18.
   address.
 
 **Negative**
-- Such credits cannot be moved to Shielded or pay for an identity until the SDK supports it.
+- Such credits cannot be moved to Shielded until the SDK supports it.
+- An identity amount very close to the whole Platform balance can be offered by the app and refused by the SDK, because
+  from protocol 16 the fee can exceed the headroom.
 - Every amount typed for a transfer costs one proof query before Continue opens.
 - Deriving the addresses reads the mnemonic from the keychain outside a user action.
 

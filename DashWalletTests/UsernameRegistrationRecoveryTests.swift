@@ -822,6 +822,7 @@ extension UsernameRegistrationRecoveryTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let paidCalls = [
             "wallet.registerIdentityWithFunding(", "wallet.registerIdentityFromAddresses(",
+            "wallet.registerIdentityFromAccountAddresses(", "wallet.topUpIdentityFromAccountAddresses(",
             "wallet.claimInvitation(", "wallet.resumeIdentityWithAssetLock(",
             "wallet.topUpIdentityWithFunding(", "wallet.topUpIdentityFromAddresses(",
             "wallet.registerDpnsName(", "wallet.purchaseDpnsName(",

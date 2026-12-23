@@ -1120,6 +1120,20 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             recipients: .classical([recipient, remainder]))
     }
 
+    // MARK: - Paying for an identity
+
+    /// The Platform payment account an identity top-up or registration spends
+    /// from, by the balances last read. `nil` when no address holds credits.
+    var fundingAccountIndex: UInt32? {
+        OwnPlatformFunds.transferAccount(classical: classicalFunds, postQuantum: postQuantumFunds)
+    }
+
+    /// Refreshes the balances after an identity was paid for from the
+    /// wallet's own addresses: the SDK call returns none of them.
+    func syncAfterIdentityFunding() {
+        Task { await syncNow() }
+    }
+
     // MARK: - Own addresses by protocol version (docs/adr/0103)
 
     /// The protocol version the network proved, or `nil` until it has.

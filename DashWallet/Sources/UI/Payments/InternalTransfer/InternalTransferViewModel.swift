@@ -606,7 +606,7 @@ final class InternalTransferViewModel: ObservableObject {
     private var identityBalanceRefreshTask: Task<Void, Never>?
 
     /// Ceiling (duffs) for an identity top-up funded from the Platform
-    /// balance, per the executor's own planner
+    /// balance, per the funding policy
     /// (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`). `nil`
     /// while the candidates are unread — affordability fails closed. Cached
     /// because reading candidates is a SwiftData fetch: refreshed on
@@ -1509,12 +1509,11 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     /// Fee kind of the shielded spend the CURRENT selection would execute.
-    /// The Identity destination's shielded funding starts with an unshield to
-    /// the wallet's own Platform address, so it prices exactly like the
-    /// Shielded → Platform route.
+    /// The Identity destination's shielded funding pays the identity straight
+    /// from the pool.
     private var activeShieldedFeeKind: PlatformWalletManager.ShieldedFeeKind? {
         if isIdentityDestination {
-            return source == .shielded ? .unshield : nil
+            return source == .shielded ? .identityTopUpFromPool : nil
         }
         return shieldedFeeKind(for: route)
     }
@@ -1855,16 +1854,10 @@ final class InternalTransferViewModel: ObservableObject {
             guard let ceiling = platformIdentityFundableDuffs else {
                 return Self.feeEstimateUnavailableMessage
             }
-            // The top-up spends classical addresses only: say so when the
-            // balance card counts credits it cannot reach.
             return TransferSpendAmountPolicy.insufficientBalanceMessage(
                 balanceName: source.balanceName,
                 requestedDuffs: dashDuffsUnsigned,
-                spendableDuffs: ceiling).map {
-                    OwnPlatformFunds.appendingNotUsableForIdentityNote(
-                        to: $0,
-                        postQuantumCredits: PlatformAddressSyncCoordinator.shared.postQuantumPlatformBalance)
-                }
+                spendableDuffs: ceiling)
         case .shielded:
             return shieldedSpendValidationMessage(reserveCredits: feeReserveCredits)
         }
@@ -1998,10 +1991,9 @@ final class InternalTransferViewModel: ObservableObject {
     /// - Core: an asset lock that carves its processing fee from the locked
     ///   value — bounded by the fee-aware spendable balance, exactly like
     ///   Core → Platform.
-    /// - Platform: the executor's own planner ceiling
+    /// - Platform: the funding policy's ceiling
     ///   (`platformIdentityFundableDuffs`); `nil` fails closed.
-    /// - Shielded: the funding's first step is an unshield with its fee on
-    ///   top, so the Shielded → Platform envelope applies verbatim.
+    /// - Shielded: the pool pays the top-up's fee on top of the amount.
     /// The floor is the top-up executor's own minimum; the executor's plan
     /// remains the final authority at Confirm and surfaces its own error.
     /// Continue gate for the Identity source: an identity exists, the amount
@@ -2058,11 +2050,10 @@ final class InternalTransferViewModel: ObservableObject {
                 // folded into `platformIdentityFundableDuffs`.
                 return nil
             case .shielded:
-                // The funding unshield's fee scales with the spent notes —
-                // reserve the worst case, same as the Shielded → Platform
-                // route below.
+                // The pool fee scales with the spent notes — reserve the
+                // worst case, as the Shielded → Platform route below does.
                 return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
-                    kind: .unshield,
+                    kind: .identityTopUpFromPool,
                     numActions: ShieldedActionBudget.maxActionsPerTransition)
             }
         }
