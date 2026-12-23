@@ -915,9 +915,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
         let decision: SendDecision
-        // A send that already took the plan may have spent: fail closed, never offer a Retry.
+        // A send that already took the plan may have spent: fail closed, never offer a Retry. That send writes the
+        // outcome line, with what really happened; this call writes none.
         if prepared.sendTookPlan {
-            return report(SendDecision(.inFlight, cause: "planAlreadySent"), of: prepared)
+            return .inFlight
         }
         // Nothing leaves the wallet without the prompt of Confirm's Send.
         guard prepared.isAuthorized else {

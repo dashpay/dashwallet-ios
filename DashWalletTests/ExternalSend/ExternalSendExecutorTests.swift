@@ -4759,8 +4759,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertFalse(loggedLines.contains { $0.contains(Self.rawText) })
     }
 
-    /// A second Send of the same plan is refused in flight (`planAlreadySent`) and writes no second line: one line
-    /// per send.
+    /// A second Send of the same plan is refused in flight and writes no line of its own: the send that took the plan
+    /// writes the one line, with what really happened.
     func testASecondSendOfTheSamePlanWritesNoSecondOutcomeLine() async throws {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .shieldedToCore)

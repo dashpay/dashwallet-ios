@@ -152,7 +152,9 @@ struct ConfirmSheet: View {
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue)
-                .accessibilityIdentifier("send_confirm_button")
+                // The busy button shows only a spinner; VoiceOver still names it.
+                .accessibilityLabel(String(localized: "Confirm", comment: "External send"))
+                .accessibilityIdentifier("send_confirm_checking")
         } else {
             VStack(spacing: 8) {
                 if viewModel.isWaitingForNetwork {
@@ -171,6 +173,7 @@ struct ConfirmSheet: View {
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue)
+                    .accessibilityLabel(String(localized: "Sending…", comment: "External send"))
                 if viewModel.isWaitingForNetwork {
                     DashUIKit.DashButton(
                         text: String(localized: "Close", comment: "External send"),
