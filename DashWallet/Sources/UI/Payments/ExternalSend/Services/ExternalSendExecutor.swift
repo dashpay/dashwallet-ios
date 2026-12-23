@@ -898,7 +898,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// Confirm's Send: the refusals that need no PIN first (the wallet, network or Current identity changed; for a
-    /// Core to Core send or a payment request, another send in the one send slot, a stopping wallet, offline), then
+    /// Core to Core send or a payment request, another send in the one send slot, a stopping wallet, offline; for a
+    /// routed send, an amount below the minimum or a Max no longer confirmed), then
     /// the PIN (or biometrics) for what the send takes from the source: the amount plus the fee, an identity's credits
     /// counted in DASH, so the biometric spending limit counts the fee too (ADR-0093).
     func authorize(_ prepared: PreparedExternalSend) async throws {
@@ -910,6 +911,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             DWLogger.log("External send: refused before Confirm's prompt for \(prepared.route): \(refusal)")
             if case .refused = refusal { throw refusal }
             throw ExternalSendError.refused(.failed)
+        }
+        // A routed send's own refusals that need no PIN (below the minimum, a Max no longer confirmed) come before the
+        // prompt too; `runRouted` runs them again after it, as they can change meanwhile.
+        if let refusal = await routedRefusal(prepared) {
+            DWLogger.log("External send: refused before Confirm's prompt for \(prepared.route): \(refusal)")
+            throw refusal
         }
         let (debit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
         guard !overflow else { throw ExternalSendError.refused(.failed) }
@@ -1275,6 +1282,26 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return .notSent(.balanceChanged)
         }
         return nil
+    }
+
+    /// A routed send's refusals that need no PIN, as `runRouted` checks them, read as a refusal of Confirm's Send.
+    private func routedRefusal(_ prepared: PreparedExternalSend) async -> ExternalSendError? {
+        if let refusal = Self.minimumAmountRefusal(prepared) { return Self.refusal(of: refusal) }
+        if let outcome = await platformMaxRefusal(prepared) { return Self.refusal(of: outcome) }
+        if let outcome = await identityMaxRefusal(prepared) { return Self.refusal(of: outcome) }
+        return nil
+    }
+
+    private static func refusal(of error: Error) -> ExternalSendError {
+        if case .refused = preparationError(error) { return preparationError(error) }
+        return .refused(.failed)
+    }
+
+    private static func refusal(of outcome: SendOutcome) -> ExternalSendError {
+        switch outcome {
+        case .notSent(let reason): return .refused(reason)
+        case .sent, .inFlight, .lockHeld: return .refused(.failed)
+        }
     }
 
     /// The user authenticated on Confirm's Send (`authorize`), so the seam's own prompt is suppressed for the run.

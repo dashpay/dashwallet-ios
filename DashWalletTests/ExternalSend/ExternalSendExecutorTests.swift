@@ -526,11 +526,50 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// Confirm's Send: the prompt (`authorize`), then the send, as `ConfirmViewModel.confirm` runs them. A prompt or a
-    /// refusal that does not pass leaves the send unauthorized, which `send` refuses.
+    /// Confirm's Send: the prompt (`authorize`), then the send, as `ConfirmViewModel.confirm` runs them. A refusal
+    /// before the prompt is the send's outcome (`ConfirmViewModel.handle`); a prompt that does not pass leaves the send
+    /// unauthorized, which `send` refuses.
     private func confirmSend(_ executor: ExternalSendExecutor, _ prepared: PreparedExternalSend) async -> SendOutcome {
-        try? await executor.authorize(prepared)
+        do {
+            try await executor.authorize(prepared)
+        } catch ExternalSendError.refused(let reason) {
+            return .notSent(reason)
+        } catch {}
         return await executor.send(prepared)
+    }
+
+    /// ADR-0093: a Max no longer confirmed is refused before Confirm's prompt, on Platform to Core and from an Identity.
+    func testAMaxNoLongerConfirmedIsRefusedBeforeConfirmsPrompt() async throws {
+        balances.spendable = Self.amount * 10
+        let platform = makeExecutor()
+        let platformMax = try await prepare(platform, .platformToCore, isMax: true)
+        platformFunding.withdrawalProbe = .failed
+        let asked = prompt.spendAmounts.count
+        do {
+            try await platform.authorize(platformMax)
+            XCTFail("a Platform Max not confirmed was offered")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .refused(.balanceChanged))
+        }
+        XCTAssertEqual(prompt.spendAmounts.count, asked, "no PIN for a Platform Max not confirmed")
+        platformFunding.withdrawalProbe = nil
+
+        guard case .amount(let max) = AmountRules.identityMax(
+            balanceCredits: Self.identityBalance, feeCredits: Self.identityFee)
+        else { return XCTFail("identity Max is available") }
+        scriptIdentity()
+        let identity = makeExecutor()
+        let identityMax = try await prepare(identity, .identityToCore, amount: max, isMax: true)
+        identityNetwork.credits = nil
+        do {
+            try await identity.authorize(identityMax)
+            XCTFail("an Identity Max not confirmed was offered")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .refused(.balanceChanged))
+        }
+        XCTAssertEqual(prompt.spendAmounts.count, asked, "no PIN for an Identity Max not confirmed")
+        XCTAssertTrue(credits.runs.isEmpty)
+        XCTAssertTrue(identityCredits.runs.isEmpty)
     }
 
     /// On every route of `routes`, a prompt of Confirm's Send cancelled or failed throws its own error after Continue
