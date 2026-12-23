@@ -92,6 +92,21 @@ class ShieldedSpendOutcomeGuardTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("ShieldedTransferCoordinator.swift:2: shieldedWithdraw outside", res.stdout)
 
+    def test_the_spend_sdk_adapter_calls_the_sdk_and_its_callers_are_checked(self):
+        self.write("DashWallet/Sources/A.swift",
+                   "final class Live: ShieldedSpendSDK {\n"
+                   "    func shieldedWithdraw(account: UInt32) async throws {\n"
+                   "        try await manager.shieldedWithdraw(walletId: w, account: account)\n"
+                   "    }\n"
+                   "}\n"
+                   "func a() async throws {\n"
+                   "    try await env.sdk.shieldedWithdraw(account: 0)\n"
+                   "}\n")
+        res = self.run_guard()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("A.swift:7: shieldedWithdraw outside", res.stdout)
+        self.assertNotIn("A.swift:3:", res.stdout)
+
     def test_the_app_sources_pass_today(self):
         res = self.run_guard(ROOT)
         self.assertEqual(res.returncode, 0, res.stdout)

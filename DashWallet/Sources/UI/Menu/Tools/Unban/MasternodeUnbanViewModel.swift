@@ -133,7 +133,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         shieldedBalanceObserver = PlatformAddressSyncCoordinator.shared.$shieldedBalanceState
             .receive(on: RunLoop.main)
             .sink { [weak self] state in
-                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
+                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal, account: 0)
                 self?.isShieldedBalanceAvailable = state.isAvailable
             }
         // The hold as it stands now, so the sheet never offers a held top-up for a turn.
@@ -145,7 +145,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
             .sink { [weak self] holds in
                 self?.isShieldedHeld = holds.isHeld(0)
                 self?.shieldedHoldReason = holds.reason(of: 0)
-                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
+                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal, account: 0)
             }
         if let pending = PendingMasternodeUnbanStore.shared.pending(forProTxHash: record.proTxHash) {
             if let port = pending.platformP2PPort {
@@ -203,7 +203,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let balance = (try? SwiftDashSDKHost.shared.wallet?.balance()) ?? nil
         spendableDuffs = balance?.spendable ?? 0
         let shieldedState = PlatformAddressSyncCoordinator.shared.shieldedBalanceState
-        shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
+        shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal, account: 0)
         isShieldedBalanceAvailable = shieldedState.isAvailable
         switch phase {
         case .ready, .needsFunds:
@@ -244,7 +244,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         errorText = nil
         phase = .toppingUp
 
-        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits)
+        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits, sourceAccount: 0)
 
         switch topUpCoordinator.phase {
         case .success, .submittedUnconfirmed:

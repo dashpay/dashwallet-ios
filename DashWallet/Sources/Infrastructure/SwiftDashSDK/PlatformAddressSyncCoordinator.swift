@@ -216,9 +216,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// The Shielded balance and the wallet and network it is for; internal so tests restore a scope.
     let shieldedBalances = ShieldedBalanceController()
     /// The active identity's Identity Shielded state for this session. Fed by
-    /// `updateIdentityShieldedScope`, `identityShieldedSyncPassFinished` and
-    /// `resetIdentityShieldedScopeForWipe`.
+    /// `updateIdentityShieldedScope`, `markIdentityShieldedUnresolved` (missing inputs and
+    /// `resetIdentityShieldedScopeForWipe`) and `identityShieldedSyncPassFinished`.
     let identityShielded: IdentityShieldedAccountStore
+    /// The shielded-address change of the active identity's profile and its «sent, not confirmed» mark, for this
+    /// session. Its scope is set on the line that sets `identityShielded`'s.
+    let profileShieldedAddress: ProfileShieldedAddressStore
     private(set) var identityShieldedPassesSinceKnown = 0
     /// Whether a pass was running when the identity became known: its end is not counted.
     private var identityShieldedSkipsRunningPass = false
@@ -281,6 +284,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         @MainActor (PlatformAddressSyncCoordinator) -> IdentityShieldedScopeInputs?
 
     private let identityShieldedScopeInputs: IdentityShieldedScopeInputsRead
+    /// The stored identities of the host's wallet while it is the selected wallet on the host's running network,
+    /// readable before sync binds (offline included); `nil` otherwise (no wallet yet, or a switch in progress that
+    /// may still hold the previous wallet). Tests bring their own.
+    private let localIdentityCandidates: @MainActor (PlatformAddressSyncCoordinator) -> [IdentityShieldedIdentityCandidate]?
 
     /// Evaluates the hold predicate for the bound wallet, `nil` when there is none; tests bring their own.
     typealias ShieldedHoldReading = @MainActor (PlatformAddressSyncCoordinator) -> ShieldedHoldRead?
@@ -308,6 +315,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         identityShieldedScopeInputs: @escaping IdentityShieldedScopeInputsRead = {
             $0.liveIdentityShieldedScopeInputs()
         },
+        localIdentityCandidates: @escaping @MainActor (PlatformAddressSyncCoordinator)
+            -> [IdentityShieldedIdentityCandidate]? = { $0.selectedHostWalletIdentityCandidates() },
+        profileShieldedAddressStore: ProfileShieldedAddressStore? = nil,
         shieldedHoldReading: ShieldedHoldReading? = nil,
         holdClock: @escaping () -> Date = Date.init,
         holdLog: @escaping (String) -> Void = { DWLogger.log($0) },
@@ -321,8 +331,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         shieldedLocalCredits: ShieldedLocalCreditsRead? = nil
     ) {
         self.identityShielded = identityShieldedStore
+        self.profileShieldedAddress = profileShieldedAddressStore ?? Self.liveProfileShieldedAddressStore()
         self.shieldedResolver = shieldedResolver
         self.identityShieldedScopeInputs = identityShieldedScopeInputs
+        self.localIdentityCandidates = localIdentityCandidates
         self.shieldedHoldReading = shieldedHoldReading ?? { $0.liveShieldedHoldRead() }
         self.holdClock = holdClock
         self.holdLog = holdLog
@@ -379,6 +391,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "wallet-change") }
             .store(in: &balanceObservers)
+    }
+
+    /// A reader of the active identity's profile over the host's SDK; the section reads through one of its own.
+    static func liveProfileShieldedAddressReader() -> ProfileShieldedAddressReader {
+        let host = SwiftDashSDKHost.shared
+        return ProfileShieldedAddressReader(calls: SwiftDashSDKProfileShieldedAddressCalls(
+            manager: { host.manager }, wallet: { host.wallet }, sdk: { host.sdk }, network: { host.runningNetwork }))
+    }
+
+    /// The store over the host's SDK, the PIN or biometric gate and the profile coordinator.
+    private static func liveProfileShieldedAddressStore() -> ProfileShieldedAddressStore {
+        ProfileShieldedAddressStore(reader: liveProfileShieldedAddressReader(), authorizer: DWIdentityAuthorizer(),
+                                    writer: DWProfileUpdateCoordinator.shared)
     }
 
     /// Asks the running manager for a shielded sync pass now; the identity's store asks once its account is prepared.
@@ -788,15 +813,29 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     // MARK: - Identity Shielded scope
 
+    private static var launchSpendLogDone = false
+
+    /// Logs, once per process, the pending shielded spends of the first selected, bound wallet whose shielded
+    /// sync is started or already running (also when the start fails) while the model container is open.
+    private func logUnsettledSpendsOncePerProcess(walletId: Data) {
+        guard !Self.launchSpendLogDone, let container = SwiftDashSDKHost.shared.modelContainer else { return }
+        Self.launchSpendLogDone = true
+        ShieldedTransferCoordinator.logUnsettledSpendsAtLaunch(
+            in: container.mainContext, walletId: walletId, now: Date())
+    }
+
     /// Pushes the scope for the bound wallet and its active identity into the store. The scope is nil without a
     /// bound wallet and manager, without the host's own manager, without a running network on which the wallet is
     /// selected, without readable identities, or without an active (registered and main) identity. When the
-    /// inputs are missing the scope is reset, and a scope that was set logs `no active identity trigger=reset`.
+    /// inputs are missing the selected host wallet's stored identities decide `noIdentity` if none is active, else
+    /// the store turns unresolved (a decided scope logs `active identity not resolved trigger=reset`); inputs
+    /// without an active identity decide `noIdentity`.
     func refreshIdentityShieldedScope(trigger: String) {
         defer { evaluateShieldedHolds(trigger: trigger) }
         guard let inputs = identityShieldedScopeInputs(self) else {
-            updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil,
-                                        trigger: "reset")
+            if !decideNoIdentityFromStoredIdentities(trigger: trigger) {
+                markIdentityShieldedUnresolved(trigger: "reset")
+            }
             return
         }
         updateIdentityShieldedScope(walletId: inputs.walletId, network: inputs.network,
@@ -856,9 +895,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         if walletAccounts != identityShieldedWalletAccounts {
             identityShieldedWalletAccounts = walletAccounts
         }
-        guard scope != identityShielded.scope else { return }
+        guard scope != identityShielded.scope || !identityShielded.isResolved else { return }
         identityShielded.setScope(scope)
         applyIdentityShieldedHold(shieldedHolds)
+        profileShieldedAddress.setScope(scope)
         identityShieldedPassesSinceKnown = 0
         identityShieldedSkipsRunningPass = scope != nil && isShieldedPassRunning(self)
         identityShieldedFirstReadLogged = false
@@ -902,7 +942,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard !identityShieldedFirstReadLogged, identityShielded.scope == passScope else { return }
         // The NFR counts passes until a balance is read; a failed read is not one.
         switch identityShielded.state {
-        case .syncing, .noIdentity, .unknown, .held(expected: .none):
+        case .syncing, .unresolved, .noIdentity, .unknown, .held(expected: .none):
             return
         case .available, .held(expected: .some):
             identityShieldedFirstReadLogged = true
@@ -913,9 +953,23 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// A stop, a wipe or a network switch: the identity's scope is reset and the outcome's pass requests stop. The
     /// holds stay with the Shielded balance they were read for; its clear or another wallet's restore drops them.
     func resetIdentityShieldedScopeForWipe() {
-        updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil, trigger: "reset")
+        markIdentityShieldedUnresolved(trigger: "reset")
         outcomePassesTask?.cancel()
         outcomePassesTask = nil
+    }
+
+    /// Without the scope's inputs the wallet's identity is not known: the store turns unresolved (Home's total is
+    /// partial) rather than claiming there is no identity.
+    private func markIdentityShieldedUnresolved(trigger: String) {
+        identityShieldedWalletAccounts = nil
+        // Not known for a while: the profile's shielded-address change keeps its session (AC-12, OD-23).
+        profileShieldedAddress.scopeUnresolved()
+        guard identityShielded.isResolved else { return }
+        identityShielded.markUnresolved()
+        identityShieldedPassesSinceKnown = 0
+        identityShieldedSkipsRunningPass = false
+        identityShieldedFirstReadLogged = false
+        DWLogger.log("IDENTITY-SHIELDED active identity not resolved trigger=\(trigger)")
     }
 
     /// Publish the selected wallet's persisted Platform amount before the
@@ -935,9 +989,29 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             return
         }
         let outcome = readPlatformBalance(container: container, session: session, network: network)
+        decideNoIdentityFromStoredIdentities(trigger: "local-state")
         let milliseconds = Int((CFAbsoluteTimeGetCurrent() - started) * 1_000)
         let completedAtMilliseconds = Int64(Date().timeIntervalSince1970 * 1_000)
         DWLogger.log("PLATFORM-BALANCE local-read result=\(outcome.rawValue) duration_ms=\(milliseconds) completed_unix_ms=\(completedAtMilliseconds)")
+    }
+
+    /// Without scope inputs (before sync binds, offline included): the selected host wallet's stored identities
+    /// decide `noIdentity` when none is active, so Home's total does not wait for sync start. A restored wallet
+    /// whose identities are not discovered yet has none stored and reads as `noIdentity` until discovery posts its
+    /// identity change (accepted, 2026-12-19). Returns whether the store is `noIdentity` from that; an identity
+    /// scope already set is kept.
+    @discardableResult
+    func decideNoIdentityFromStoredIdentities(trigger: String) -> Bool {
+        guard identityShielded.scope == nil, let local = localIdentityCandidates(self),
+              IdentityShieldedIdentityCandidate.active(in: local) == nil else { return false }
+        updateIdentityShieldedScope(walletId: nil, network: nil, candidates: [], managerInstance: nil,
+                                    trigger: trigger)
+        return true
+    }
+
+    /// The stored identities of the host's wallet, only while it is the selected wallet on the host's network.
+    private func selectedHostWalletIdentityCandidates() -> [IdentityShieldedIdentityCandidate]? {
+        DWCurrentUserIdentityInfo.shared.hostWalletIdentityShieldedCandidates()
     }
 
     private func beginPlatformBalanceSession(
@@ -1111,6 +1185,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// Shared lifecycle guard: rejects an obsolete wallet/network after an
     /// await. Shielded binding/readiness is checked separately for its own loop.
     private func isSelectedWalletScope(walletId: Data, network: Network) -> Bool {
+        Self.isSelectedWalletScope(walletId: walletId, network: network)
+    }
+
+    /// Whether `walletId` on `network` is the wallet and network the user has selected now.
+    static func isSelectedWalletScope(walletId: Data, network: Network) -> Bool {
         guard WalletEnvironment.network == network else { return false }
         // The registry has a key per network kind, devnet included, so the
         // lookup goes through the shared mapping: reading devnet's wallet id
@@ -1830,6 +1909,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         detachSyncSubscriptions()
         clearDisplay()
         resetIdentityShieldedScopeForWipe()
+        // A network switch ends the profile's shielded-address session (AC-12, OD-23).
+        profileShieldedAddress.endSession(reason: "networkSwitch")
     }
 
     /// Clear the UI counters/display without tearing down the sync loop.
@@ -2002,6 +2083,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 shieldedBalances.recordSyncStartFailure(error.localizedDescription)
                 Self.logger.error("Shielded sync start failed: \(error)")
             }
+            logUnsettledSpendsOncePerProcess(walletId: resolvedWallet.walletId)
         }
 
 #if DASHPAY
@@ -2134,6 +2216,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         await cancelAndAwaitIdentityRecovery()
         isShieldedRunning = false
         resetIdentityShieldedScopeForWipe()
+        if deletingPersistedWallet {
+            // A wipe ends the profile's shielded-address session, even if the same wallet comes back (AC-12).
+            profileShieldedAddress.endSession(reason: "wipe")
+        }
         if preservingRecovery {
             shieldedRecovery.suspendForRuntimeRestart()
         } else {

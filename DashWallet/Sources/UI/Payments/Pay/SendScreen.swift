@@ -1820,11 +1820,13 @@ struct SendConfirmSheet: View {
             case .shieldedToCore:
                 await coordinator.performWithdraw(
                     amountCredits: creditsAmount,
+                    sourceAccount: 0,
                     sweepAll: isFullShieldedSweep,
                     toCoreAddress: destinationAddress)
             case .shieldedToPlatform:
                 await coordinator.performUnshield(
                     amountCredits: creditsAmount,
+                    sourceAccount: 0,
                     sweepAll: isFullShieldedSweep,
                     toPlatformAddress: destinationAddress)
             case .shieldedToShielded:
@@ -1834,6 +1836,7 @@ struct SendConfirmSheet: View {
                 }
                 await coordinator.performShieldedTransfer(
                     amountCredits: creditsAmount,
+                    sourceAccount: 0,
                     sweepAll: isFullShieldedSweep,
                     recipientRaw43: destinationRaw43)
             case .coreToCore:

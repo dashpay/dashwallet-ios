@@ -33,7 +33,16 @@ SPEND_CALL = re.compile(
     r"createPrivateDocumentEntry|shieldedTokenTransfer|shieldedTokenUnshield|shieldedTokenPurchaseFromPool)\s*\("
 )
 REPORTING = re.compile(r"\brunShieldedSpend\b")
+# The adapter that implements `ShieldedSpendSDK` over the SDK: its methods carry the spend methods' names, so every
+# call of them is itself checked here; its body is where the SDK call is made for them.
+ADAPTER = re.compile(r"\bclass\s+\w+\s*:\s*ShieldedSpendSDK\s*\{")
 ALLOWED_FILES: set = set()
+
+
+def adapter_spans(code):
+    """The body of each class that implements `ShieldedSpendSDK`."""
+    for match in ADAPTER.finditer(code):
+        yield match.start(), matching(code, match.end() - 1)
 
 
 def reporting_spans(code):
@@ -60,7 +69,7 @@ def violations(root):
             with open(path, encoding="utf-8") as f:
                 lines = list(code_lines(f.read()))
             code = "\n".join(line for _, line in lines)
-            spans = list(reporting_spans(code))
+            spans = list(reporting_spans(code)) + list(adapter_spans(code))
             for match in SPEND_CALL.finditer(code):
                 if any(start <= match.start() < end for start, end in spans):
                     continue

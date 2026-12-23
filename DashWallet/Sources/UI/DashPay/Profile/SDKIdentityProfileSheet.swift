@@ -24,6 +24,13 @@ struct SDKIdentityProfileSheet: View {
     @State private var identitySeed = Data()
     @State private var dpnsNames: [String] = []
     @State private var hasIdentity: Bool = false
+    /// Whether the wallet has an active identity — registered and main — so the shielded-address section
+    /// is shown (AC-10).
+    @State private var showsShieldedAddress = false
+    /// Whether the scope owner has decided the wallet's active identity yet, and what it decided.
+    @State private var identityShieldedState: IdentityShieldedState = .unresolved
+    /// This opening's shielded-address section; a new opening starts from «Checking» (AC-06).
+    @StateObject private var shieldedAddress = ProfileShieldedAddressSectionViewModel.live()
     @State private var pendingContestedName: String? = nil
     /// Best-known close time of the pending contest. Starts as the
     /// submission-time estimate and is replaced by Platform's
@@ -95,6 +102,13 @@ struct SDKIdentityProfileSheet: View {
                         }
                         namesSection
                     }
+                    // Shown for a known identity whether or not its names have loaded: the section reads and shows
+                    // its own state, «not ready» and «checking» included.
+                    if hasIdentity && showsShieldedAddress {
+                        Divider()
+                        ProfileShieldedAddressSection(state: shieldedAddress.display,
+                                                      onAction: shieldedAddress.handle)
+                    }
                     // Edit Profile gated on hasIdentity: the editor's
                     // Save path resolves the identity via the SDK
                     // helper, so without it the button would lead to
@@ -122,6 +136,21 @@ struct SDKIdentityProfileSheet: View {
                 }
             }
             .onAppear(perform: reloadIdentitySnapshot)
+            // One opening of My Profile is one opening of the shielded-address section, whether or not the
+            // section is shown at the moment: hiding and showing it again restarts nothing.
+            .onAppear { shieldedAddress.onAppear() }
+            .onDisappear {
+                // A cover or a sheet shown over My Profile hides this view without closing My Profile, and SwiftUI
+                // does not run `onAppear` again when a full-screen cover closes: only closing My Profile ends it.
+                guard !Self.coversMyProfile(recovery: showingUsernameRecovery,
+                                            marketplace: showingUsernameMarketplace,
+                                            topUp: showingTopUp) else { return }
+                shieldedAddress.onDisappear()
+            }
+            .onReceive(PlatformAddressSyncCoordinator.shared.identityShielded.$state) { state in
+                identityShieldedState = state
+                updateShieldedAddressVisibility()
+            }
             .task(id: "\(identityIsLoading)-\(identityLoadAttempt)") {
                 // Cold launch may hydrate persistence without a registration event.
                 // Only refresh reads while loading; never resume a spend here.
@@ -141,6 +170,10 @@ struct SDKIdentityProfileSheet: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated)) { _ in
                 reloadIdentitySnapshot()
+            }
+            .onReceive(shieldedAddress.$confirmedChanges.dropFirst()) { _ in
+                // A confirmed profile change was paid from the credits: read them again (AC-02).
+                balanceRefreshAttempt += 1
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 reloadIdentitySnapshot()
@@ -206,9 +239,39 @@ struct SDKIdentityProfileSheet: View {
         dpnsNames = snapshot.usernames
         loadedUsername = snapshot.username
         hasIdentity = snapshot.identityId != nil
+        updateShieldedAddressVisibility()
         pendingContestedName = snapshot.pendingContestedName
         pendingVotingEndTime = snapshot.pendingVotingEndTime
         avatarURL = snapshot.avatarURL
+    }
+
+    /// Whether one of My Profile's own covers or sheets is shown over it (My Profile stays open beneath).
+    static func coversMyProfile(recovery: Bool, marketplace: Bool, topUp: Bool) -> Bool {
+        recovery || marketplace || topUp
+    }
+
+    private func updateShieldedAddressVisibility() {
+        showsShieldedAddress = Self.showsShieldedAddressSection(
+            hasIdentity: hasIdentity,
+            candidates: DWCurrentUserIdentityInfo.shared.hostWalletIdentityShieldedCandidates(),
+            state: identityShieldedState)
+    }
+
+    /// The shielded-address section is shown while the wallet has an active identity — a registered, main one,
+    /// the identity the Identity Shielded scope is resolved from — or may have one that is not known yet (AC-10,
+    /// AC-13): hidden without any identity, when the stored identities have no active one, or once the scope
+    /// owner decided there is none. While the stored identities cannot be read yet (the host is starting) and
+    /// the wallet has an identity, the section is shown and says Identity Shielded is not ready yet.
+    static func showsShieldedAddressSection(hasIdentity: Bool, candidates: [IdentityShieldedIdentityCandidate]?,
+                                            state: IdentityShieldedState) -> Bool {
+        guard hasIdentity else { return false }
+        if let candidates, IdentityShieldedIdentityCandidate.active(in: candidates) == nil { return false }
+        switch state {
+        case .noIdentity:
+            return false
+        case .unresolved, .syncing, .unknown, .available, .held:
+            return true
+        }
     }
 
     // MARK: - Edit button

@@ -482,17 +482,17 @@ final class AppLoggerTests: XCTestCase {
         let withdraw = randomAmount()
         try await assertRedactedInExport(
             ":: withdraw route amount=<private> credits external=false", amounts: [withdraw]) {
-            await coordinator().performWithdraw(amountCredits: withdraw)
+            await coordinator().performWithdraw(amountCredits: withdraw, sourceAccount: 0)
         }
         let unshield = randomAmount()
         try await assertRedactedInExport(
             ":: unshield route amount=<private> credits external=false", amounts: [unshield]) {
-            await coordinator().performUnshield(amountCredits: unshield)
+            await coordinator().performUnshield(amountCredits: unshield, sourceAccount: 0)
         }
         let transfer = randomAmount()
         try await assertRedactedInExport(":: shielded→shielded send amount=<private> credits", amounts: [transfer]) {
             await coordinator().performShieldedTransfer(
-                amountCredits: transfer, recipientRaw43: Data(repeating: 1, count: 43))
+                amountCredits: transfer, sourceAccount: 0, recipientRaw43: Data(repeating: 1, count: 43))
         }
         let recipient = randomAmount()
         let lock = recipient + 1_000_000

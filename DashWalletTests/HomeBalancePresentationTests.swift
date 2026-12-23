@@ -129,4 +129,112 @@ final class HomeBalancePresentationTests: XCTestCase {
         XCTAssertEqual(balance.totalDuffs, 30)
         XCTAssertTrue(balance.isPartial)
     }
+
+    // MARK: - Identity Shielded in the total
+
+    private func withIdentityShielded(
+        _ state: IdentityShieldedState, transparent: UInt64? = 10, showsPlatform: Bool = true
+    ) -> HomeBalancePresentation {
+        HomeBalancePresentation(
+            transparentDuffs: transparent, platformState: .available(20_000), shieldedCredits: 30_000,
+            showsPlatformBalance: showsPlatform, identityShielded: state)
+    }
+
+    func testIdentityShieldedBalanceCountsInTheTotalInBothModes() {
+        XCTAssertEqual(withIdentityShielded(.available(5_000)).totalDuffs, 10 + 20 + 30 + 5)
+        XCTAssertEqual(withIdentityShielded(.available(5_000), showsPlatform: false).totalDuffs, 10 + 30 + 5)
+        XCTAssertFalse(withIdentityShielded(.available(5_000)).isPartial)
+    }
+
+    func testHeldIdentityShieldedCountsItsExpectedBalance() {
+        XCTAssertEqual(withIdentityShielded(.held(expected: 7_000)).totalDuffs, 10 + 20 + 30 + 7)
+        XCTAssertFalse(withIdentityShielded(.held(expected: 7_000)).isPartial)
+    }
+
+    func testWithoutAnIdentityTheTotalIsUnchanged() {
+        XCTAssertEqual(withIdentityShielded(.noIdentity).totalDuffs, 10 + 20 + 30)
+        XCTAssertFalse(withIdentityShielded(.noIdentity).isPartial)
+    }
+
+    func testUnreadIdentityShieldedMakesTheTotalPartial() {
+        for state in [IdentityShieldedState.unresolved, .syncing, .unknown] {
+            XCTAssertEqual(withIdentityShielded(state).totalDuffs, 10 + 20 + 30)
+            XCTAssertTrue(withIdentityShielded(state).isPartial)
+        }
+    }
+
+    func testIdentityShieldedCannotSupplyATotalBeforeTheTransparentRead() {
+        XCTAssertNil(withIdentityShielded(.available(5_000), transparent: nil).totalDuffs)
+    }
+
+    // AC-17 over the total: a total that adds a held balance says Syncing, under its expected amount or with none.
+
+    func testHeldIdentityShieldedMarksTheTotalSyncing() {
+        let balance = withIdentityShielded(.held(expected: 7_000))
+        XCTAssertEqual(balance.totalDuffs, 10 + 20 + 30 + 7)
+        XCTAssertTrue(balance.isTotalSyncing)
+    }
+
+    func testIdentityShieldedHeldWithoutAnExpectedBalanceHasNoTotal() {
+        let balance = withIdentityShielded(.held(expected: nil))
+        XCTAssertNil(balance.totalDuffs)
+        XCTAssertTrue(balance.isTotalSyncing)
+    }
+
+    func testUnheldIdentityShieldedLeavesTheTotalNotSyncing() {
+        for state in [IdentityShieldedState.unresolved, .noIdentity, .syncing, .unknown, .available(5_000)] {
+            XCTAssertFalse(withIdentityShielded(state).isTotalSyncing, "\(state)")
+        }
+    }
+
+    func testUnresolvedIdentityMakesTheTotalPartial() {
+        // The wallet may have an identity whose balance is not known: the total says Known balance.
+        let balance = withIdentityShielded(.unresolved)
+        XCTAssertEqual(balance.totalDuffs, 60)
+        XCTAssertTrue(balance.isPartial)
+        XCTAssertFalse(balance.isTotalSyncing)
+    }
+
+    func testHeldShieldedWithAnExpectedBalanceMarksTheTotalSyncing() {
+        let balance = HomeBalancePresentation(
+            transparentDuffs: 10, platformState: .available(20_000), shieldedCredits: 30_000,
+            showsPlatformBalance: true, isShieldedHeld: true, shieldedExpectedCredits: 40_000)
+        XCTAssertEqual(balance.totalDuffs, 10 + 20 + 40)
+        XCTAssertTrue(balance.isTotalSyncing)
+    }
+
+    func testShieldedHoldReadLeavesIdentityShieldedToItsStore() {
+        let identityAccount = IdentityShieldedAccountStore.accountBase + 2
+        let since = Date(timeIntervalSince1970: 0)
+        for holds in [
+            ShieldedHoldState(held: [0: ShieldedBalanceHold(reason: .pending, since: since)], shieldedReconciling: false),
+            ShieldedHoldState(held: [:], shieldedReconciling: true),
+            ShieldedHoldState(
+                held: [identityAccount: ShieldedBalanceHold(reason: .pending, since: since)], shieldedReconciling: false),
+        ] {
+            let balance = HomeBalancePresentation(
+                transparentDuffs: 10, platformState: .available(20_000), shieldedCredits: 30_000,
+                showsPlatformBalance: true, holds: holds, identityShielded: .available(5_000))
+            XCTAssertEqual(balance.isShieldedHeld, holds.isHeld(0))
+            if !holds.isHeld(0) { XCTAssertEqual(balance.totalDuffs, 65) }
+            XCTAssertEqual(balance.isTotalSyncing, holds.isHeld(0))
+        }
+    }
+
+    func testHeldTotalThatLeavesOutAnUnreadBalanceIsBothSyncingAndPartial() {
+        let balance = HomeBalancePresentation(
+            transparentDuffs: 10, platformState: .unavailable, shieldedCredits: 30_000,
+            showsPlatformBalance: true, isShieldedHeld: true, shieldedExpectedCredits: 40_000,
+            identityShielded: .syncing)
+        XCTAssertEqual(balance.totalDuffs, 50)
+        XCTAssertTrue(balance.isTotalSyncing)
+        XCTAssertTrue(balance.isPartial)
+    }
+
+    func testDefaultIsNoIdentity() {
+        let balance = HomeBalancePresentation(
+            transparentDuffs: 10, platformState: .available(20_000), shieldedCredits: 30_000,
+            showsPlatformBalance: true)
+        XCTAssertEqual(balance.identityShielded, .noIdentity)
+    }
 }

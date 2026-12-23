@@ -56,9 +56,18 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
     // MARK: AC-04
 
     func testNoActiveIdentityShowsNoCards() {
-        XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertEqual(store.state, .unresolved)
         creditsReading = reading(scopeA, credits: 5_000_000)
+        XCTAssertNil(viewModel.cards, "not decided yet")
+        store.setScope(nil)
+        XCTAssertEqual(store.state, .noIdentity)
         XCTAssertNil(viewModel.cards)
+    }
+
+    func testAHoldWithNoFigureShowsSyncingWithNoAmount() async {
+        await makeAvailable(scopeA, credits: 3_000_000)
+        store.setHeld(true)
+        XCTAssertEqual(viewModel.cards?.shielded, .syncing)
     }
 
     func testClearingTheScopeHidesTheCards() async {
@@ -382,11 +391,5 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         await store.syncPassFinished()
         XCTAssertEqual(viewModel.cards,
                        IdentityBalanceCardsState(credits: .amount(credits: 4_000_000), shielded: .amount(credits: 1_000_000)))
-    }
-
-    func testAHoldWithNoFigureShowsSyncingWithNoAmount() async {
-        await makeAvailable(scopeA, credits: 3_000_000)
-        store.setHeld(true)
-        XCTAssertEqual(viewModel.cards?.shielded, .syncing)
     }
 }

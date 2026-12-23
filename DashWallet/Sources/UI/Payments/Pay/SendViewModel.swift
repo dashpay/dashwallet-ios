@@ -801,7 +801,7 @@ final class SendViewModel: ObservableObject {
             shieldedSpendCeilingCredits = nil
             return
         }
-        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind)
+        shieldedSpendCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind, account: 0)
     }
 
     // MARK: - Destination classification
@@ -2131,7 +2131,7 @@ final class SendViewModel: ObservableObject {
             // note set. A flat reserve here would price a full-size bundle and
             // hand the unspent difference back as a change note.
             guard let feeKind = shieldedFeeKind(for: route) else { return }
-            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind) {
+            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind, account: 0) {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice: the slot
                 // under the amount carries errors only. A withdrawal's
