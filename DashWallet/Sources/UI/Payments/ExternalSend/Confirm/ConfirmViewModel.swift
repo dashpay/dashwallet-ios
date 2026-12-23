@@ -19,22 +19,25 @@ import Combine
 import Foundation
 import SwiftDashSDK
 
-/// SCR-06 Confirm and SCR-08 Sending: prepares the exact send (which authenticates), shows From, To, the fee (exact or
-/// an estimate, by route), the total and every warning for the pair, and sends on the Confirm tap. Nothing is broadcast
-/// before it.
+/// SCR-06 Confirm and SCR-08 Sending: prepares the exact send, shows From, To, the fee (exact or an estimate, by
+/// route), the total and every warning for the pair, and on the Send tap asks for the PIN for the whole debit, then
+/// sends (ADR-0093). Nothing is broadcast before it.
 @MainActor
 final class ConfirmViewModel: ObservableObject {
     enum State: Equatable {
         case preparing
         case ready
+        /// Send was tapped and its refusals that need no PIN run (`ExternalSendExecuting.authorize`): Send is busy,
+        /// Cancel is hidden and the sheet cannot be swiped away.
+        case checking
+        /// The PIN / biometric prompt is up: Send is off, Cancel stays.
+        case authorizing
         case sending
     }
 
     /// Why the sheet closes back onto Send, which keeps everything the holder entered.
     enum BackToSend: Equatable {
         case cancelled
-        /// Authentication was cancelled or failed: nothing was prepared.
-        case authenticationNotCompleted
         /// The binding fee no longer fits the balance: Send recomputes Max.
         case balanceNotEnough
         /// The binding fee or the balance could not be read: Send shows that the fee could not be calculated, with
@@ -105,7 +108,7 @@ final class ConfirmViewModel: ObservableObject {
     private var contactAmountDuffs: UInt64?
     /// The amount the sheet shows: a contact payment's plan amount once prepared, otherwise the request's.
     private var shownAmount: UInt64 { contactAmountDuffs ?? request.amount }
-    /// The running preparation: closing the sheet cancels it, so a plan that lands afterwards asks for no PIN.
+    /// The running preparation: closing the sheet cancels it, and a plan that lands afterwards is discarded.
     private var preparation: Task<Void, Never>?
 
     /// Called when the sheet closes onto Send.
@@ -259,12 +262,28 @@ final class ConfirmViewModel: ObservableObject {
     }
 
     var isConfirmEnabled: Bool { state == .ready && (!hasAddressCaution || isCautionAcknowledged) }
-    var isCancelVisible: Bool { state != .sending }
-    var isDismissLocked: Bool { state == .sending }
+    /// Send's checks run: the button shows busy.
+    var isChecking: Bool { state == .checking }
+    /// The send runs: the money may already be moving.
+    var isSendRunning: Bool { state == .sending }
+
+    var isCancelVisible: Bool {
+        switch state {
+        case .preparing, .ready, .authorizing: return true
+        case .checking, .sending: return false
+        }
+    }
+
+    var isDismissLocked: Bool {
+        switch state {
+        case .checking, .sending: return true
+        case .preparing, .ready, .authorizing: return false
+        }
+    }
 
     // MARK: - Actions
 
-    /// Authenticates and prepares the send, before the sheet is shown; runs once. It stays `.preparing` when the
+    /// Prepares the send, before the sheet is shown; runs once. It stays `.preparing` when the
     /// holder was sent back to Send.
     func start() async {
         guard !hasStarted else { return }
@@ -284,8 +303,41 @@ final class ConfirmViewModel: ObservableObject {
         isCautionAcknowledged = true
     }
 
+    /// Runs the refusals that need no PIN (`.checking`), asks for the PIN for the whole debit (`.authorizing`), then
+    /// sends. A refusal before the prompt is the send's outcome; a prompt the holder cancelled or failed sends nothing,
+    /// releases the prepared send and goes back to Send, where Continue prepares it again (ADR-0093). A sheet closed
+    /// meanwhile reports nothing.
     func confirm() async {
         guard isConfirmEnabled, let prepared else { return }
+        state = .checking
+        let authorization = await executor.authorize(prepared, promptOpens: { [weak self] in
+            guard let self, state == .checking, self.prepared === prepared else { return }
+            state = .authorizing
+        })
+        // The sheet was closed while the checks or the prompt ran: Cancel or the flow already discarded the send.
+        guard !isClosed, self.prepared === prepared else { return }
+        switch authorization {
+        case .authorized:
+            break
+        case .refused(let outcome):
+            // The executor discarded the send and wrote its outcome line.
+            self.prepared = nil
+            // A contact payment's plan no longer held, nothing was sent: Send reviews a new plan (AC-14, ADR-0007).
+            if case .notSent(.balanceChanged) = outcome, request.isContactPayment {
+                backToSend(.planChanged)
+                return
+            }
+            isClosed = true
+            onOutcome?(outcome)
+            return
+        case .promptRefused:
+            executor.discard(prepared)
+            self.prepared = nil
+            backToSend(.cancelled)
+            return
+        case .abandoned:
+            return
+        }
         state = .sending
         self.prepared = nil
         prepared.onSlowNetwork = { [weak self] in
@@ -319,15 +371,33 @@ final class ConfirmViewModel: ObservableObject {
         onOutcome?(.inFlight)
     }
 
-    /// Discards the prepared send and returns to Send; does nothing while sending or once the sheet went back.
+    /// The holder's Cancel: discards the prepared send and returns to Send. Does nothing while Send's checks run,
+    /// while sending, or once the sheet went back.
     func cancel() {
-        guard state != .sending, !isClosed else { return }
+        switch state {
+        case .preparing, .ready, .authorizing: break
+        case .checking, .sending: return
+        }
+        guard !isClosed else { return }
         preparation?.cancel()
         if let prepared {
             executor.discard(prepared)
             self.prepared = nil
         }
         backToSend(.cancelled)
+    }
+
+    /// The flow left this sheet (Back, a close, a dismissal of the host): discards the prepared send and reports
+    /// nothing, in every state but a running send. Send's checks that are still running end as abandoned
+    /// (`ConfirmAuthorization.abandoned`), with no prompt.
+    func close() {
+        guard state != .sending, !isClosed else { return }
+        preparation?.cancel()
+        if let prepared {
+            executor.discard(prepared)
+            self.prepared = nil
+        }
+        isClosed = true
     }
 
     /// The one way back to Send: it closes the sheet first, so it hands on one reason, once.
@@ -421,7 +491,8 @@ final class ConfirmViewModel: ObservableObject {
     private func handle(_ error: ExternalSendError) {
         switch error {
         case .authenticationCancelled, .authenticationFailed:
-            backToSend(.authenticationNotCompleted)
+            // Preparing asks for no PIN (Confirm's Send does): a seam that still reports a prompt sent nothing.
+            backToSend(.cancelled)
         case .balanceNotEnough:
             backToSend(.balanceNotEnough)
         case .feeUnavailable, .balanceUnavailable:

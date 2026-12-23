@@ -29,8 +29,18 @@ this section describes the flow as it works once all three are in.
   calls the wallet's existing send, transfer, withdrawal, shield/unshield and identity seams. No
   new way of spending money.
   [ADR-0092](../../adr/0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md).
-- **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue authenticates and
-  prepares the send, Confirm shows the prepared fee and total, and its tap only broadcasts. A fee
+- **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue prepares the send
+  without a prompt, Confirm shows the prepared fee and total, and its Send asks for the PIN (or
+  biometrics) for the amount plus the fee, then broadcasts. Every refusal that needs no PIN comes
+  before the prompt, on every route, and is the send's outcome with its one log line: the wallet,
+  network or Current identity changed, offline, another send running, the amount below the
+  minimum, a Max no longer confirmed, an asset-lock route's own checks (a removal reloading the
+  wallet, too many inputs), Platform to Shielded's shield capacity, a Shielded Max's sweep and the
+  Core to Shielded Max drain's preview. They run in one place (`ExternalSendExecutor.preflight`)
+  within 30 seconds; meanwhile Confirm is in progress (Send busy, no Cancel, no swipe), and a close
+  of the flow ends them without a prompt. The send runs them all again after the prompt. A
+  cancelled or failed prompt sends nothing, releases the prepared send and goes back to Send
+  ([ADR-0093](../../adr/0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md)). A fee
   that no longer fits sends the holder back to Send. The fee is exact where the send is built
   before Confirm (Core → Core and payment requests) and on a Shielded source, whose spend the SDK
   plans at Continue (`shieldedPlanSpend`: the notes and their pool fee) and runs exactly at Confirm.
