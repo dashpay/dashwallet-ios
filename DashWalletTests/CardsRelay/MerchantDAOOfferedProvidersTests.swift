@@ -295,6 +295,45 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(try listed([.ctx], type: .fixed, userPoint: here).map { $0.merchantId }, ["web"])
     }
 
+    /// With one card type checked, the label and the «Discount» sort read only the cards of that type.
+    func testDiscountFollowsTheCheckedCardType() throws {
+        try addMerchant("mixed")
+        try add("mixed", "CTX", savings: 500, denominations: "fixed")
+        try add("mixed", "PiggyCards", savings: 100, denominations: "min-max")
+        try addMerchant("range")
+        try add("range", "CTX", savings: 300, denominations: "min-max-major")
+        let label = MerchantItemCell.listSavingsText(basisPoints:)
+
+        let flexible = try listed(nil, sortBy: .discount, type: .flexible)
+        XCTAssertEqual(flexible.map { $0.merchantId }, ["range", "mixed"])
+        XCTAssertEqual(flexible.map { MerchantItemCell.listSavingsText(for: $0) }, [label(300), label(100)])
+
+        let fixed = try listed(nil, sortBy: .discount, type: .fixed)
+        XCTAssertEqual(fixed.map { MerchantItemCell.listSavingsText(for: $0) }, [label(500)])
+
+        let both = try listed(nil, sortBy: .discount)
+        XCTAssertEqual(both.map { $0.merchantId }, ["mixed", "range"])
+    }
+
+    /// A provider's card is the one its details row shows; its other rows do not speak for it under a card type.
+    func testCheckedCardTypeDoesNotReachAProvidersOtherRows() throws {
+        try addMerchant("two-rows")
+        try add("two-rows", "CTX", savings: 500, denominations: "fixed")
+        try add("two-rows", "CTX", savings: 100, denominations: "min-max")
+        try add("two-rows", "PiggyCards", savings: 200, denominations: "min-max")
+
+        XCTAssertEqual(try listed(nil, type: .flexible).map { MerchantItemCell.listSavingsText(for: $0) },
+                       [MerchantItemCell.listSavingsText(basisPoints: 200)])
+    }
+
+    /// Dash payment needs no provider, so disabled rows do not hide a Dash merchant.
+    func testDashMerchantWithOnlyDisabledRowsStaysListed() throws {
+        try fixture.add(Merchant(merchantId: "dash", name: "dash", paymentMethod: "dash"))
+        try add("dash", "CTX", active: false)
+
+        XCTAssertEqual(try listed(nil).map { $0.merchantId }, ["dash"])
+    }
+
     func testDiscountSortAndListLabelFollowTheProvidersInTheFilter() throws {
         try addMerchant("a")
         try add("a", "CTX", savings: 100)

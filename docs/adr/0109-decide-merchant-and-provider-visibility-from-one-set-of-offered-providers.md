@@ -70,7 +70,8 @@ How it is applied:
   unchecked; an empty list with every visible option unchecked; a filter that looks the same giving another list
   after a flip), so the owner chose to remove it. In a restricted region therefore: «Pay with Dash» on with every
   provider option unchecked lists Dash merchants only; CTX checked alone on mainnet is every option and lists every
-  gift card merchant; no merchant is listed through its PiggyCards row.
+  gift card merchant that has an active offered entry («Revision: MO-1183»); no merchant is listed through its
+  PiggyCards row.
 - **Link-redeemed merchants.** The `redeemType != 'url'` clause (hidden for every provider, MO-1185 AC-01) is kept
   verbatim.
 
@@ -85,7 +86,8 @@ still matches» and change what AC-11 allows for CTX and PiggyCards.
 2. A gift card merchant with no active offered provider is absent from list and search.
 3. A provider subset narrows the list with «Pay with Dash» checked too.
 4. The list's discount label and the «Discount» sort use the shown entries of the providers in the filter (the
-   checked ones, or all offered when none is checked), falling back to the merchant's own value when it has none.
+   checked ones, or all offered when none is checked), falling back to the merchant's own value when it has none. With only «Flexible» or only
+   «Fixed» checked, only the shown entries of that card type count.
 5. «Flexible» / «Fixed» read the card type of those same entries, with the same fallback. `min-max-major` is
    flexible, as the details and pay screens read it.
 
