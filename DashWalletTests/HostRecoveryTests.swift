@@ -49,7 +49,7 @@ final class InMemoryWalletRowStore: SwiftDashSDKWalletRowStore {
 
     func createWallet(
         mnemonic: String, passphrase: String?, network: Network, name: String?, createDefaultAccounts: Bool,
-        birthHeight: UInt32?
+        birthHeight: UInt32?, holdMnemonic: Bool
     ) throws -> TestWalletRow {
         persisted.createAttempts.append(mnemonic)
         if mnemonic == persisted.failingMnemonic { throw NSError(domain: "InjectedWrite", code: 1) }

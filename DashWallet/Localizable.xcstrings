@@ -68404,6 +68404,9 @@
         }
       }
     },
+    "Amount unavailable" : {
+
+    },
     "Amounts and addresses are public on the blockchain" : {
       "comment" : "Balance info sheet",
       "localizations" : {
