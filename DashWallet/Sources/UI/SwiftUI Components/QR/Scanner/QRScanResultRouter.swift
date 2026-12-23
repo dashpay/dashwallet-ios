@@ -80,6 +80,9 @@ enum QRScanResultRouter {
             // Where a tapped DashConnect link goes, but as a scan.
             mainTabbar()?.openDashConnect(uri, scanned: true)
 
+        case .needsNewerApp:
+            presenter?.presentAppUpdateDialog()
+
         case .text:
             break
         }

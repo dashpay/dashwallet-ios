@@ -368,9 +368,7 @@ struct ConnectionsScreen: View {
             case .signRequest(let code):
                 QRScanResultRouter.route(.dashConnect(code), from: vc)
             case .needsNewerApp:
-                // The wallet can lock while the scanner closes.
-                guard !QRScanResultRouter.isWalletLocked() else { return }
-                vc?.presentAppUpdateDialog()
+                QRScanResultRouter.route(.needsNewerApp, from: vc)
             case .other:
                 viewModel.onQRScanned(value)
             }

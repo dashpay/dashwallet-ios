@@ -154,6 +154,9 @@ final class QRScannerViewModel: ObservableObject {
             // for a link.
             if readsDashConnect, let uri = DashConnectDeepLink.uri(from: value) {
                 if !refusesWhileLocked() { finish(.dashConnect(uri)) }
+            } else if readsDashConnect,
+                      DashConnectUri.isUnsupportedDashpayVerb(value.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                if !refusesWhileLocked() { finish(.needsNewerApp) }
             } else {
                 processForPayment(QRPayload.classify(value))
             }

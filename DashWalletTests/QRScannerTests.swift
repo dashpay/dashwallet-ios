@@ -233,6 +233,23 @@ final class QRScannerTests: XCTestCase {
         XCTAssertTrue(isInvalid(scanner.status))
     }
 
+    func testOnlyHomeScannerSaysAnUnknownDashpayCodeNeedsANewerApp() {
+        let code = " dashpay://future?v=3\n"
+        let (home, homeRecorder) = makeScanner(.payment, readsDashConnect: true)
+        home.didDetectCodes([code])
+        guard case .needsNewerApp = homeRecorder.results.first else {
+            return XCTFail("Home's scanner offers the update")
+        }
+
+        for (scanner, recorder) in [
+            makeScanner(.payment, readsDashConnect: true, locked: { true }), makeScanner(.payment),
+        ] {
+            scanner.didDetectCodes([code])
+            XCTAssertTrue(recorder.results.isEmpty)
+            XCTAssertTrue(isInvalid(scanner.status))
+        }
+    }
+
     /// The Connections scanner is a form scanner: it returns the code whole, so
     /// the screen can tell a request to sign from the rest.
     func testFormScannerReturnsADashConnectCodeWhole() {
