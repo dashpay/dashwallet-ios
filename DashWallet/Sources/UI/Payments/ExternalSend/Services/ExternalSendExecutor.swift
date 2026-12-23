@@ -1190,18 +1190,27 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// trusted. nil when the send may go on.
     private func preflight(_ prepared: PreparedExternalSend) async -> SendDecision? {
         if let refusal = syncRefusal(prepared) { return refusal }
-        // A change of wallet, network, identity or contact while the reads ran outranks what they read under it.
-        if let refusal = await readRefusalWithinDeadline(prepared) { return syncRefusal(prepared) ?? refusal }
+        // A change of wallet, network or identity while the reads ran outranks what they read under it.
+        if let refusal = await readRefusalWithinDeadline(prepared) { return scopeRefusal(prepared) ?? refusal }
         return syncRefusal(prepared)
+    }
+
+    /// The send's scope changed since Continue: another wallet or network, or for a contact payment another identity.
+    private func scopeRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
+        guard isStillPreparedFor(prepared) else {
+            return SendDecision(.notSent(Self.contextChangedReason(prepared)), cause: "contextChanged")
+        }
+        if let review = prepared.contactPayment, contactScope() != review.scope {
+            return SendDecision(.notSent(.contactScopeChanged), cause: "scopeChanged")
+        }
+        return nil
     }
 
     /// The refusals that need no await: the wallet, network or Current identity changed; the plan is gone; the plan's
     /// own checks (`checkSendable`); an amount below the minimum; and on the Core asset-lock routes their own refusals
     /// (`assetLockRefusal`).
     private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
-        guard isStillPreparedFor(prepared) else {
-            return SendDecision(.notSent(Self.contextChangedReason(prepared)), cause: "contextChanged")
-        }
+        if let refusal = scopeRefusal(prepared) { return refusal }
         guard prepared.holdsPlan else { return SendDecision(.notSent(.failed), cause: "noPlan") }
         do {
             try prepared.checkSendable()
