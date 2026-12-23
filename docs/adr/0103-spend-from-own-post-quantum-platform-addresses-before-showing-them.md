@@ -48,6 +48,8 @@ app.
   signs, what the balance cannot pay.
 - A move to Shielded, to the wallet's own pool or to someone else's, spends both types through the SDK calls that select
   among them. The largest amount comes from the SDK's preflight, which counts both and says how much one move can take.
+  The confirmation shows the fee reserve of that preflight as a limit. The SDK's calls for this move take no limit, so
+  the app asks the preflight again right before them and refuses when the reserve rose.
 - Which type an own address shown or funded has follows the rule of
   [ADR-0102](0102-judge-a-platform-recipients-address-type-by-the-proved-protocol-version.md): the proved protocol
   version decides, and with the version unknown no own address is funded.

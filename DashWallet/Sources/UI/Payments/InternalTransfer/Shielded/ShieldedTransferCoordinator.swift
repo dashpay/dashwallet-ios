@@ -258,6 +258,21 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return feeCredits
     }
 
+    /// Asks the SDK's preflight again and throws `shieldRefusal`, if any.
+    private static func checkShield(amountCredits: UInt64, maxFeeCredits: UInt64) async throws {
+        let capacity: PlatformShieldCapacity
+        do {
+            capacity = PlatformShieldCapacity(
+                try await PlatformAddressSyncCoordinator.shared.preflightShield())
+        } catch {
+            throw CoordinatorError.transferFailed(error)
+        }
+        if let refusal = shieldRefusal(
+            amountCredits: amountCredits, maxFeeCredits: maxFeeCredits, capacity: capacity) {
+            throw refusal
+        }
+    }
+
     /// Why a confirmed shield must not start against the capacity the SDK
     /// reports now; `nil` when it may.
     static func shieldRefusal(
@@ -1370,10 +1385,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// (`PlatformShieldSpend`). Capacity preflight and fees are identical —
     /// the recipient does not change input selection.
     ///
-    /// `maxFeeCredits` is the fee reserve the confirmation showed; a shield
-    /// the SDK would now reserve more for is refused before the PIN
-    /// (`raisedPlatformFeeCredits`). The SDK's shield calls take no fee limit,
-    /// so this is the app's last check. `nil` fails the shield closed.
+    /// `maxFeeCredits` is the fee reserve the confirmation showed. A shield
+    /// the SDK would now reserve more for is refused before `authorize`, and
+    /// again after it: a Platform sync can change the inputs while the PIN
+    /// prompt is up (`raisedPlatformFeeCredits`). `nil` fails it closed.
+    ///
+    /// TODO(SwiftDashSDK): pass the limit to the shield calls, which select
+    /// their inputs once more and take no limit today.
     func performShield(amountCredits: UInt64, maxFeeCredits: UInt64?, recipientRaw43: Data? = nil) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: shield route amount=\(amountCredits, privacy: .private) credits external=\(recipientRaw43 != nil)")
@@ -1395,21 +1413,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // proof. The form's cached preflight can become stale while Confirm is
         // open, but the confirmed amount must never be reduced silently.
         do {
-            let preflight = try await PlatformAddressSyncCoordinator.shared.preflightShield()
-            if let refusal = Self.shieldRefusal(
-                amountCredits: amountCredits,
-                maxFeeCredits: maxFeeCredits,
-                capacity: PlatformShieldCapacity(preflight)) {
-                handleFailure(refusal)
-                return
-            }
-        } catch {
-            handleFailure(CoordinatorError.transferFailed(error))
-            return
-        }
-
-        do {
+            try await Self.checkShield(amountCredits: amountCredits, maxFeeCredits: maxFeeCredits)
             try await authorize()
+            try await Self.checkShield(amountCredits: amountCredits, maxFeeCredits: maxFeeCredits)
         } catch {
             handleFailure(error)
             return

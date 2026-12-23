@@ -44,7 +44,7 @@ struct InternalTransferRequest: Equatable {
     var coreAssetLockFeeDuffs: UInt64? = nil
     /// `.platformToCore`: the transition fee the user confirmed, passed to
     /// the SDK as the withdrawal's fee limit. `.platformToShielded`: the fee
-    /// reserve the user confirmed, checked again before the PIN. `nil` fails
+    /// reserve the user confirmed, checked again before the spend. `nil` fails
     /// the transfer closed.
     var platformFeeLimitCredits: UInt64? = nil
     /// Shielded reverse routes only: execute the note-aware Max plan.
