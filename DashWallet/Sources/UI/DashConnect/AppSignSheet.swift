@@ -73,7 +73,7 @@ struct AppSignSheet: View {
                     comment: "DashConnect sign: a signed request is on its way"))
         case .approval(let approval):
             AppSignApproval(viewModel: viewModel, approval: approval)
-        case .otherIdentity(let id, let name):
+        case .otherIdentity(let id, let name, _):
             let shown = name ?? DashConnectIdentifierFormatting.truncateMiddle(id.toBase58String())
             AppSignOutcomeView(
                 illustration: .none,

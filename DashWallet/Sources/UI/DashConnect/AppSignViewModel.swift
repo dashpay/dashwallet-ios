@@ -64,8 +64,8 @@ final class AppSignViewModel: ObservableObject {
     enum Phase: Equatable {
         case checking
         case approval(Approval)
-        /// Another identity of this wallet has to sign.
-        case otherIdentity(id: Data, name: String?)
+        /// Another identity of the wallet in the scope has to sign.
+        case otherIdentity(id: Data, name: String?, scope: AppSignScope)
         /// Platform could not be read; the request itself may be good.
         case unreadable
         /// Signed bytes are on their way, or being sent again. The sheet may be
@@ -175,8 +175,8 @@ final class AppSignViewModel: ObservableObject {
                 case .review(let review, let context, let keys):
                     show(review, context: context, keys: keys, of: request)
                     self.note = note
-                case .otherIdentity(let id):
-                    phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id))
+                case .otherIdentity(let id, let scope):
+                    phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id), scope: scope)
                 case .signedBefore(let record, let scope):
                     await resume(record, scope: scope)
                 case .refusedBefore(let outcome):
@@ -304,10 +304,11 @@ final class AppSignViewModel: ObservableObject {
     }
 
     /// Makes the identity the request is for the active one, and reads the
-    /// request again.
+    /// request again. If another wallet or chain is active by now, only the
+    /// request is read again: the choice was not about that one.
     func switchIdentity() {
-        guard case .otherIdentity(let id, _) = phase else { return }
-        platform.activate(identity: id)
+        guard case .otherIdentity(let id, _, let scope) = phase else { return }
+        platform.activate(identity: id, scope: scope)
         check()
     }
 
@@ -331,8 +332,8 @@ final class AppSignViewModel: ObservableObject {
                     phase = .finished(.pending)
                 case .review(let review, let context, let keys):
                     show(review, context: context, keys: keys, of: request)
-                case .otherIdentity(let id):
-                    phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id))
+                case .otherIdentity(let id, let scope):
+                    phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id), scope: scope)
                 }
             } catch {
                 if result == .pending {
@@ -406,7 +407,7 @@ final class AppSignViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             phase = isActive
                 ? .finished(.insufficientCredits)
-                : .otherIdentity(id: identityId, name: platform.name(ofIdentity: identityId))
+                : .otherIdentity(id: identityId, name: platform.name(ofIdentity: identityId), scope: scope)
         } catch {
             guard !Task.isCancelled else { return }
             finish(refusedBy: error)

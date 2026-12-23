@@ -370,7 +370,8 @@ final class AppSignViewModelTests: XCTestCase {
         platform.owner = FakeAppSignPlatform.other
         let viewModel = viewModel()
         viewModel.receive(AppSignVector.uri, carrier: .link)
-        await wait(for: viewModel) { $0.phase == .otherIdentity(id: FakeAppSignPlatform.other, name: "bob") }
+        let scope = platform.scope(on: .testnet)!
+        await wait(for: viewModel) { $0.phase == .otherIdentity(id: FakeAppSignPlatform.other, name: "bob", scope: scope) }
         XCTAssertEqual(platform.identityId, FakeAppSignPlatform.active)
         viewModel.approve()
         XCTAssertFalse(viewModel.isApproving)
@@ -379,6 +380,21 @@ final class AppSignViewModelTests: XCTestCase {
         let approval = await waitForApproval(viewModel)
         XCTAssertEqual(approval?.identityName, "bob")
         XCTAssertEqual(platform.identityId, FakeAppSignPlatform.other)
+    }
+
+    /// The other wallet can hold an identity with the same id.
+    func testASwitchChosenForAnotherWalletChangesNothingInThisOne() async {
+        platform.owner = FakeAppSignPlatform.other
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        let shownFor = platform.scope(on: .testnet)!
+        await wait(for: viewModel) { $0.phase == .otherIdentity(id: FakeAppSignPlatform.other, name: "bob", scope: shownFor) }
+
+        platform.walletIdHex = "another wallet"
+        let current = platform.scope(on: .testnet)!
+        viewModel.switchIdentity()
+        await wait(for: viewModel) { $0.phase == .otherIdentity(id: FakeAppSignPlatform.other, name: "bob", scope: current) }
+        XCTAssertEqual(platform.identityId, FakeAppSignPlatform.active)
     }
 
     // MARK: - Trying again
@@ -503,7 +519,8 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(result, .insufficientCredits)
 
         platform.identityId = FakeAppSignPlatform.other
-        let asked = AppSignViewModel.Phase.otherIdentity(id: FakeAppSignPlatform.active, name: nil)
+        let asked = AppSignViewModel.Phase.otherIdentity(
+            id: FakeAppSignPlatform.active, name: nil, scope: platform.scope(on: .testnet)!)
         // From the sheet that is still open, after trying again.
         first.sendAgain()
         await wait(for: first) { $0.phase == asked }

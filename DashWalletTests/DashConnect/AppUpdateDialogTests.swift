@@ -32,7 +32,7 @@ final class AppUpdateDialogTests: XCTestCase {
         }
     }
 
-    func testTheDialogShowsOnceOverWhatIsOnScreen() throws {
+    func testTheDialogShowsOnceOverWhatIsOnScreen() async throws {
         let (window, root) = try makeWindow()
         defer { window.isHidden = true }
         root.presentAppUpdateDialog(opening: { _ in })
@@ -43,7 +43,12 @@ final class AppUpdateDialogTests: XCTestCase {
         XCTAssertNil(dialog.presentedViewController, "a second link stacked another dialog")
 
         let alert = UIAlertController(title: "Not a Dash URL", message: nil, preferredStyle: .alert)
-        dialog.present(alert, animated: false)
+        let shown = expectation(for: NSPredicate { _, _ in !dialog.isBeingPresented }, evaluatedWith: nil)
+        await fulfillment(of: [shown], timeout: 5)
+        await withCheckedContinuation { up in
+            dialog.present(alert, animated: false) { up.resume() }
+        }
+        XCTAssertTrue(alert.presentingViewController === dialog)
         root.presentAppUpdateDialog(opening: { _ in })
         XCTAssertNil(alert.presentedViewController, "a dialog went over the alert that covers the first one")
     }

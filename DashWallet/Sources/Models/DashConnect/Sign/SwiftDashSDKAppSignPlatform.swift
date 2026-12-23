@@ -132,8 +132,8 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
         }
     }
 
-    func activate(identity identityId: Data) {
-        guard let wallet = SwiftDashSDKHost.shared.wallet else { return }
+    func activate(identity identityId: Data, scope: AppSignScope) {
+        guard self.scope(on: network) == scope, let wallet = wallet(of: scope) else { return }
         DWCurrentUserIdentityInfo.shared.selectMainIdentity(identityId, walletId: wallet.walletId)
     }
 

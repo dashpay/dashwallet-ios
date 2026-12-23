@@ -11,8 +11,8 @@ final class AppSignService {
         /// May be approved, for the context, with the identity's keys that
         /// describe the ones it turns off.
         case review(AppTransitionReview, AppSignContext, [UInt32: AppSignIdentityKey])
-        /// Another identity of this wallet has to sign it.
-        case otherIdentity(Data)
+        /// Another identity of the wallet in the scope has to sign it.
+        case otherIdentity(Data, AppSignScope)
         /// Signed before, in the scope; only its bytes may be sent, never new
         /// ones.
         case signedBefore(AppSignRecord, AppSignScope)
@@ -111,7 +111,7 @@ final class AppSignService {
         if let answered = try answeredBefore(hash, scope: context.scope) { return answered }
         let review = try await reviewed(request)
         guard review.transitionHash == hash else { throw Self.invalid }
-        guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId) }
+        guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId, context.scope) }
         return .review(review, context, try await keysTurnedOff(by: review, scope: context.scope))
     }
 
