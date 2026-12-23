@@ -2470,8 +2470,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
         #endif
     }
 
-    /// Errors that prove a withdrawal never executed: the app's own guards
-    /// in front of the Platform withdrawal, any SDK error Rust classed
+    /// Errors that prove a withdrawal never executed: a Platform-address
+    /// helper's own refusal where its case says it is thrown before the SDK
+    /// call (`isRaisedBeforeItsSDKCall`), any SDK error Rust classed
     /// `.notSent` (such as an account left with only dust when the SDK plans
     /// the inputs), and the shielded failures the SDK documents as not
     /// broadcast (or definitively rejected) with every note released. An
@@ -2481,11 +2482,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if let walletError = error as? PlatformWalletError, walletError.delivery == .notSent {
             return true
         }
+        if let refusal = error as? PlatformAddressSyncCoordinator.SendError {
+            return refusal.isRaisedBeforeItsSDKCall
+        }
         switch error {
-        case PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
-             PlatformAddressSyncCoordinator.SendError.noFundedAddress,
-             PlatformAddressSyncCoordinator.SendError.notSubmitted,
-             PlatformWalletError.withdrawalAmountOutOfRange,
+        case PlatformWalletError.withdrawalAmountOutOfRange,
              PlatformWalletError.shieldedNoRecordedAnchor,
              PlatformWalletError.shieldedBroadcastFailed,
              PlatformWalletError.shieldedInsufficientBalance:

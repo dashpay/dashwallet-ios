@@ -789,6 +789,7 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
         let definite: [Error] = [
             PlatformAddressSyncCoordinator.SendError.coordinatorNotReady,
             PlatformAddressSyncCoordinator.SendError.noFundedAddress,
+            PlatformAddressSyncCoordinator.SendError.addressesUnreadable,
             PlatformAddressSyncCoordinator.SendError.notSubmitted(CocoaError(.fileReadUnknown)),
             PlatformWalletError.withdrawalAmountOutOfRange("above the account's maximum"),
             PlatformWalletError.shieldedNoRecordedAnchor("mid-block"),
@@ -802,6 +803,32 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
         for error in definite {
             XCTAssertTrue(ShieldedTransferCoordinator.provesWithdrawalNotSubmitted(error), "\(error)")
         }
+    }
+
+    /// A Platform-address helper's refusal proves a contact withdrawal never
+    /// left by its own case, so a case added later is classified with it.
+    @MainActor
+    func testAPlatformAddressRefusalProvesNoWithdrawalByItsCase() {
+        typealias SendError = PlatformAddressSyncCoordinator.SendError
+        let all: [SendError] = [.coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
+                                .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount,
+                                .mnemonicUnavailable, .keyDecodeFailed("x"),
+                                .notSubmitted(CocoaError(.fileReadUnknown))]
+        for refusal in all {
+            XCTAssertEqual(ShieldedTransferCoordinator.provesWithdrawalNotSubmitted(refusal),
+                           refusal.isRaisedBeforeItsSDKCall, "\(refusal)")
+        }
+    }
+
+    /// The Platform-address read in front of the withdrawal failing leaves
+    /// the attempt retryable, not unknown.
+    @MainActor
+    func testAnUnreadablePlatformAddressTableIsNotASubmission() throws {
+        let (coordinator, attempt) = try coordinatorAndAttempt()
+        XCTAssertFalse(coordinator.concludeUncertainContactWithdrawal(
+            attempt, error: PlatformAddressSyncCoordinator.SendError.addressesUnreadable))
+        XCTAssertEqual(try store.entries(scope: scope, contactIdentityId: contact).map(\.status), [.unused])
+        XCTAssertFalse(coordinator.contactWithdrawalOutcomeUnknown)
     }
 
     @MainActor
