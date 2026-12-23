@@ -129,6 +129,27 @@ final class ClassicContactRequestGateTests: XCTestCase {
         XCTAssertEqual(gate.availability, .closed)
     }
 
+    func testAReadThatEndsLateDoesNotPutItsOlderAnswerBack() async {
+        var waiting: [CheckedContinuation<Bool, Never>] = []
+        let gate = Gate(source: {
+            ("testnet", { await withCheckedContinuation { waiting.append($0) } })
+        })
+
+        let older = Task { await gate.refresh() }
+        while waiting.count < 1 { await Task.yield() }
+        let newer = Task { await gate.refresh() }
+        while waiting.count < 2 { await Task.yield() }
+
+        waiting[1].resume(returning: false)
+        let newerAnswer = await newer.value
+        waiting[0].resume(returning: true)
+        let olderAnswer = await older.value
+
+        XCTAssertEqual(newerAnswer, .closed)
+        XCTAssertEqual(olderAnswer, .open, "the caller still gets the answer it asked for")
+        XCTAssertEqual(gate.availability, .closed)
+    }
+
     func testAnotherNetworkDoesNotInheritTheAnswer() async {
         networkTakesThem = false
         let gate = makeGate()

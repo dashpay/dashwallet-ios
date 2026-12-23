@@ -81,6 +81,10 @@ final class ClassicContactRequestGate: ObservableObject {
     /// The network `availability` was read on, so a switch never shows
     /// another network's answer.
     private var answeredScope: String?
+    /// Reads are numbered as they start, so a read that ends after a later
+    /// one has published does not put its older answer back.
+    private var readsStarted = 0
+    private var newestPublishedRead = 0
     private let source: @MainActor () -> Source?
 
     init(source: @escaping @MainActor () -> Source? = {
@@ -101,6 +105,8 @@ final class ClassicContactRequestGate: ObservableObject {
             publish(.unknown, scope: nil)
             return .unknown
         }
+        readsStarted += 1
+        let read = readsStarted
         let closedBefore = answeredScope == scope && availability == .closed
         if answeredScope != scope {
             publish(.unknown, scope: scope)
@@ -113,8 +119,10 @@ final class ClassicContactRequestGate: ObservableObject {
             answer = closedBefore ? .closed : .unknown
         }
         // The network may have been switched during the read: its answer
-        // then belongs to no screen, only to the caller that asked.
-        if source()?.scope == scope {
+        // then belongs to no screen, only to the caller that asked. So does
+        // an answer a later read has already overtaken.
+        if source()?.scope == scope, read > newestPublishedRead {
+            newestPublishedRead = read
             publish(answer, scope: scope)
         }
         return answer
