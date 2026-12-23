@@ -15,6 +15,7 @@
 //  limitations under the License.
 //
 
+import SQLite
 import XCTest
 import UserNotifications
 @testable import SwiftDashSDK
@@ -22,8 +23,8 @@ import UserNotifications
 
 /// Drives the producer through its injected row source with synthetic
 /// `ObservedTransaction` rows — no SwiftData involved — against the real
-/// dispatcher over the shared in-memory store and fake center client
-/// doubles, so the store's dedup is exercised for real.
+/// dispatcher and fake notification center. Relaunch coverage reopens a
+/// temporary SQLite file. Other tests use an in-memory store.
 final class TransactionNotificationProducerTests: XCTestCase {
     /// Fixed wall clock handed to the producer; rows are stamped relative
     /// to it.
@@ -1015,15 +1016,25 @@ final class TransactionNotificationProducerTests: XCTestCase {
         XCTAssertTrue(watchBodies[0].contains(UInt64(150_000).formattedDashAmount))
     }
 
-    func testUnsubmittedWatchCopiesRetryAfterRelaunchWithoutRepeatingPhone() async {
+    func testUnsubmittedWatchCopiesRetryAfterRelaunchWithoutRepeatingPhone() async throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("events.sqlite").path
+        try AddNotifiedEventsTable().migrateDatabase(SQLite.Connection(path))
+
         let row = candidate(20, direction: 0)
         let record = PlatformAddressActivityRecord(
             id: 45, walletId: Data(repeating: 1, count: 32), networkRaw: 0,
             address: "tdash1platformtest", amountDuffs: 70_000, balanceAfterDuffs: 70_000,
             observedAt: Self.referenceNow)
         var attempts = 0
-        func relaunched(accept: Bool) -> TransactionNotificationProducer {
-            TransactionNotificationProducer(
+        func scanAfterRelaunch(accept: Bool) async throws {
+            let store = try NotifiedEventStore(connection: SQLite.Connection(path))
+            let permissions = NotificationPermissionCoordinator(client: client, preferences: preferences)
+            let dispatcher = NotificationDispatcher(client: client, store: store, permissions: permissions)
+            let subject = TransactionNotificationProducer(
                 dispatcher: dispatcher, store: store, rowSource: { _, _ in [row] },
                 isCurrentWallet: { _, _ in true },
                 platformActivitySource: { _, _ in [record] }, isCurrentPlatformActivity: { _ in true },
@@ -1031,21 +1042,35 @@ final class TransactionNotificationProducerTests: XCTestCase {
                     attempts += 1
                     return accept
                 }, fiatFormatter: { _ in "" }, now: { Self.referenceNow })
+            let covered = await subject.scanAndNotify()
+            XCTAssertTrue(covered)
         }
 
-        let markers = ["watch.platform-activity.45", "watch." + expectedId(txidByte: 20)]
-        await relaunched(accept: false).scanAndNotify()
-        XCTAssertEqual(store.unmarkedIds, markers)
+        func checkPersistedState(watchSubmitted: Bool) async throws {
+            let reopened = try NotifiedEventStore(connection: SQLite.Connection(path))
+            for id in ["platform-activity.45", expectedId(txidByte: 20)] {
+                let phone = try await reopened.contains(id: id)
+                let watch = try await reopened.contains(id: "watch." + id)
+                XCTAssertTrue(phone, id)
+                XCTAssertEqual(watch, watchSubmitted, id)
+            }
+            let unseen = await reopened.unseenCount()
+            XCTAssertEqual(unseen, 2)
+        }
+
+        try await scanAfterRelaunch(accept: false)
         XCTAssertEqual(attempts, 2)
         XCTAssertEqual(client.addedRequests.count, 2)
-        await relaunched(accept: true).scanAndNotify()
+        try await checkPersistedState(watchSubmitted: false)
+
+        try await scanAfterRelaunch(accept: true)
         XCTAssertEqual(attempts, 4)
-        for marker in markers { XCTAssertEqual(store.events[marker]?.seen, true) }
-        await relaunched(accept: true).scanAndNotify()
+        try await checkPersistedState(watchSubmitted: true)
+
+        try await scanAfterRelaunch(accept: true)
         XCTAssertEqual(attempts, 4)
         XCTAssertEqual(client.addedRequests.count, 2)
-        let unseen = await store.unseenCount()
-        XCTAssertEqual(unseen, 2)
+        try await checkPersistedState(watchSubmitted: true)
     }
 
     func testWatchMirrorsCoreAndPlatformOnceAcrossRelaunchBeforePermissionGrant() async {
