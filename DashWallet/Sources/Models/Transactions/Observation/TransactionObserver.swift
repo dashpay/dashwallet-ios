@@ -274,6 +274,8 @@ public final class TransactionObserver {
         // Paged by a catch-up sweep walking a window wider than one fetch;
         // the sort above is what makes the offset stable across calls.
         descriptor.fetchOffset = fetchOffset
+        // Each row is read through its wallet accounting and TXOs below.
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         do {
             let fetchStart = Date()
             let rows = try context.fetch(descriptor)

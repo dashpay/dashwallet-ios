@@ -1041,10 +1041,16 @@ extension TxDetailModel {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         }
 
+        // No fee from any source on a row this wallet did not simply receive
+        // (it funded only part of the inputs, say): unknown, not zero.
+        guard let feeValue else {
+            return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
+        }
+
         // Always DASH, never duffs: the Dash formatter carries all 8 fraction
         // digits, so a 226-duff fee reads as 0.00000226 rather than rounding
         // to zero — and every amount on this screen is then in one unit.
-        let detail = NSAttributedString.dashAttributedString(for: feeValue ?? 0, tintColor: tintColor, font: font)
+        let detail = NSAttributedString.dashAttributedString(for: feeValue, tintColor: tintColor, font: font)
 
         return DWTitleDetailCellModel(style: .default, title: title, attributedDetail: detail)
     }
