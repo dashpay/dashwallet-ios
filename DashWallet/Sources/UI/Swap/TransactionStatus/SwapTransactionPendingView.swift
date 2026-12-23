@@ -33,7 +33,7 @@ struct SwapTransactionPendingView: View {
 
 
             VStack(spacing: 6) {
-                Text(String(localized: "Conversion in progress", comment: "Dash DEX"))
+                Text(String(localized: "Conversion in progress", comment: "Dash DEX › Swap status screen: title while the swap is running."))
                     .dashFont(.title1)
                     .foregroundColor(Color.dash.primaryText)
                     .multilineTextAlignment(.center)
@@ -51,7 +51,8 @@ struct SwapTransactionPendingView: View {
 
             VStack(spacing: 16) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Close and notify me", comment: "Dash DEX"),
+                    text: String(localized: "Close and notify me",
+                        comment: "Dash DEX › Swap status screen, swap in progress: button that closes the screen; the app sends a notification when the swap ends."),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue
@@ -70,7 +71,7 @@ struct SwapTransactionPendingView: View {
     SwapTransactionPendingView(
         message: String(
             localized: "Your Dash transaction has been sent. Waiting for InstantSend lock — this usually takes a few seconds.",
-            comment: "Dash DEX"
+            comment: "Dash DEX › Swap status screen: message while the Dash transaction waits for network confirmation. InstantSend is a Dash feature name."
         ),
         executionNetwork: "NEAR",
         onGoHome: {}

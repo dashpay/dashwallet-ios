@@ -44,7 +44,7 @@ struct SwapConvertView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.NavigationBar(leading: { DashUIKit.NavigationBarElement.back.button { onBack?() } })
-            TopIntro(title: String(localized: "Enter amount", comment: "Dash DEX"))
+            TopIntro(title: String(localized: "Enter amount", comment: "Dash DEX › Sell Dash: title of the screen where the user enters how much Dash to convert."))
                 .padding(.horizontal, Layout.hPadding)
                 .padding(.bottom, 6)
             amountSection
@@ -137,7 +137,7 @@ struct SwapConvertView: View {
                         .foregroundColor(Color.dash.red)
                         .multilineTextAlignment(.center)
                 } else if let amount = viewModel.receiveAmount {
-                    Text(String(localized: "Receive amount", comment: "Dash DEX"))
+                    Text(String(localized: "Receive amount", comment: "Dash DEX › Enter amount: label above the amount of the other coin the user gets."))
                         .dashFont(.caption1)
                         .foregroundStyle(Color.dash.tertiaryText)
 

@@ -81,7 +81,8 @@ struct NetworkUnavailableStateView: View {
                     .font(.system(size: 17, weight: .medium))
                     .foregroundColor(.dash.primaryText)
 
-                Text(String(localized: "Please check your network connection", comment: "Network Unavailable"))
+                Text(String(localized: "Please check your network connection",
+                    comment: "Subtitle under 'Network Unavailable' when the device is offline (Coinbase, Uphold and other screens)."))
                     .font(.footnote)
                     .foregroundColor(.dash.secondaryText)
             }

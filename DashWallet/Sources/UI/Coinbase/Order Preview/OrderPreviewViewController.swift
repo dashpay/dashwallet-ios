@@ -63,10 +63,12 @@ class OrderPreviewViewController: BaseViewController, NetworkReachabilityHandlin
 
     @objc
     func cancelAction() {
-        let alert = UIAlertController(title: nil, message: String(localized: "Are you sure you want to cancel this order?", comment: "Coinbase/Buy Dash/Cancel Order"), preferredStyle: .alert)
+        let alert = UIAlertController(title: nil, message: String(localized: "Are you sure you want to cancel this order?",
+            comment: "Coinbase › Buy Dash › Order preview: message of the alert that asks to confirm cancelling the purchase (Yes / No)."), preferredStyle: .alert)
         let noAction = UIAlertAction(title: String(localized: "No", comment: ""), style: .cancel)
         alert.addAction(noAction)
-        let yesAction = UIAlertAction(title: String(localized: "Yes", comment: ""), style: .default) { [weak self] _ in
+        let yesAction = UIAlertAction(title: String(localized: "Yes",
+            comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: yes, cancel it."), style: .default) { [weak self] _ in
             self?.cancelTransaction()
         }
         alert.addAction(yesAction)
@@ -78,12 +80,13 @@ class OrderPreviewViewController: BaseViewController, NetworkReachabilityHandlin
         let vc = BasicInfoController()
         vc.mainAction = { UIApplication.shared.open(kCoinbaseFeeInfoURL) }
         vc.icon = "coinbase.fee.info"
-        vc.headerText = String(localized: "Fees in crypto purchases", comment: "Coinbase/Buy Dash/Fee Info")
+        vc.headerText = String(localized: "Fees in crypto purchases",
+            comment: "Title of the sheet that explains the fees of a crypto purchase (Coinbase order preview and Dash DEX order preview).")
         vc.descriptionText = String(localized: """
             In addition to the displayed Coinbase fee, we include a spread in the price. When using Advanced Trade, no spread is included because you are interacting directly with the order book.\n
             Cryptocurrency markets are volatile, and this allows us to temporarily lock in a price for trade execution.
             """, comment: "Coinbase/Buy Dash/Fee Info")
-        vc.actionButtonText = String(localized: "Learn More...", comment: "Coinbase")
+        vc.actionButtonText = String(localized: "Learn More...", comment: "Coinbase › Fee info sheet: button, a verb phrase, that opens Coinbase's page about fees.")
 
         let nvc = BaseNavigationController(rootViewController: vc)
         present(nvc, animated: true)
@@ -156,7 +159,8 @@ extension OrderPreviewViewController {
         retryButton.isHidden = timeRemaining != 0
         actionButton.isHidden = timeRemaining == 0
 
-        let title = String(localized: "Confirm (\(timeRemaining)\(measurementFormatter.string(from: UnitDuration.seconds)))", comment: "Coinbase/Buy Dash/Confirm Order")
+        let title = String(localized: "Confirm (\(timeRemaining)\(measurementFormatter.string(from: UnitDuration.seconds)))",
+            comment: "Coinbase › Buy Dash › Order preview: button that confirms the purchase, with the time left before the price expires. %lld = the number of seconds left; %@ = the short unit for seconds (e.g. s), written right after the number.")
         actionButton.setTitle(title, for: .normal)
     }
 }
@@ -180,13 +184,13 @@ extension OrderPreviewViewController {
         model.failureHandle = { [weak self] _ in
             self?
                 .showFailedTransactionStatus(text: String(localized: "The Dash was successfully deposited to your Coinbase account. But there was a problem transfering it to Dash Wallet on this device.",
-                                                                     comment: "Coinbase/Buy Dash/Confirm Order"))
+                                                                     comment: "Coinbase › Buy Dash: message on the failed transfer screen; the purchase worked but the Dash stayed in the Coinbase account."))
         }
     }
 
     @objc
     internal func configureHierarchy() {
-        title = String(localized: "Order Preview", comment: "Coinbase/Buy Dash/Confirm Order")
+        title = String(localized: "Order Preview", comment: "Coinbase › Buy Dash: title of the screen that shows the purchase before it is confirmed. Order = a purchase.")
         view.backgroundColor = .dw_secondaryBackground()
 
         tableView = UITableView(frame: .zero, style: .insetGrouped)
@@ -312,6 +316,6 @@ extension OrderPreviewViewController: CoinbaseCodeConfirmationPreviewing, Coinba
     func codeConfirmationControllerDidCancel() {
         hideActivityIndicator()
         showFailedTransactionStatus(text: String(localized: "The Dash was successfully deposited to your Coinbase account. But there was a problem transfering it to Dash Wallet on this device.",
-                                                            comment: "Coinbase/Buy Dash/Confirm Order"))
+                                                            comment: "Coinbase › Buy Dash: message on the failed transfer screen; the purchase worked but the Dash stayed in the Coinbase account."))
     }
 }

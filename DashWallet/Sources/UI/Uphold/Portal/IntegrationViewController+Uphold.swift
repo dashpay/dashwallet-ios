@@ -84,7 +84,8 @@ extension IntegrationViewController: UpholdTransferViewControllerDelegate {
                                      handler: nil)
         alert.addAction(okAction)
 
-        let openAction = UIAlertAction(title: String(localized: "See on Uphold", comment: ""),
+        let openAction = UIAlertAction(title: String(localized: "See on Uphold",
+            comment: "Uphold › Transfer: button of the success alert, a verb phrase, that opens the transaction on the Uphold website."),
                                        style: .default) { _ in
             if let url = model.transactionURL(for: transaction) {
                 UIApplication.shared.open(url)

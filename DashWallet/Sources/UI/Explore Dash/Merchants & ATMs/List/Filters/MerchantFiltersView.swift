@@ -179,7 +179,8 @@ struct MerchantFiltersView: View {
                         
                     // Location Section
                     if viewModel.showTerritory {
-                        FilterSection(title: String(localized: "Location", comment: "")) {
+                        FilterSection(title: String(localized: "Location",
+                            comment: "Explore › Merchants filters: section title for choosing the region or state to search in. A noun.")) {
                             FilterDisclosureItem(
                                 title: viewModel.selectedTerritory ?? String(localized: "Current location", comment: "Explore Dash: Filters"),
                                 action: {

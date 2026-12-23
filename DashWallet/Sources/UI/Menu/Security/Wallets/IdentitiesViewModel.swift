@@ -183,7 +183,8 @@ final class IdentitiesViewModel: ObservableObject {
         let context = container.mainContext
         guard let identity = PersistentIdentity.fetch(in: context, identityId: row.identityId) else {
             logger.error("IdentitiesViewModel: main name not set — identity \(row.idBase58.prefix(8), privacy: .public) is not in the store")
-            errorMessage = String(localized: "Something went wrong", comment: "")
+            errorMessage = String(localized: "Something went wrong",
+                comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings).")
             reload()
             return
         }
@@ -193,7 +194,8 @@ final class IdentitiesViewModel: ObservableObject {
             // Core Data errors carry paths and stored values: codes only.
             let codes = WalletPreparationFailure(error: error).codes.joined(separator: ",")
             logger.error("IdentitiesViewModel: main name save failed for identity \(row.idBase58.prefix(8), privacy: .public): \(codes, privacy: .public)")
-            errorMessage = String(localized: "Something went wrong", comment: "")
+            errorMessage = String(localized: "Something went wrong",
+                comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings).")
             reload()
             return
         }

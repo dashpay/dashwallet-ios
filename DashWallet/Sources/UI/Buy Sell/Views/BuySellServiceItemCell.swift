@@ -56,7 +56,8 @@ class BuySellServiceItemCell: UICollectionViewCell {
 
                 balanceLabel.attributedText = balance
 
-                balanceStatusLabel.text = String(localized: "Last known balance", comment: "Buy Sell Portal")
+                balanceStatusLabel.text = String(localized: "Last known balance",
+                    comment: "Label next to a Coinbase or Uphold balance that could not be updated; the amount shown may be out of date.")
                 balanceStatusLabel.textColor = .systemRed
             } else {
                 balanceView.isHidden = true

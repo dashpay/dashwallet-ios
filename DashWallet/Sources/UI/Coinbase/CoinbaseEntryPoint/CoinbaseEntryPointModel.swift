@@ -31,13 +31,14 @@ struct CoinbaseEntryPointItem: IntegrationEntryPointItem {
     var description: String {
         switch type {
         case .buyDash:
-            return String(localized: "Receive directly into Dash Wallet", comment: "Coinbase Entry Point")
+            return String(localized: "Receive directly into Dash Wallet", comment: "Coinbase and Uphold screens: subtitle of Buy Dash; the Dash arrives in this wallet.")
         case .sellDash:
-            return String(localized: "Receive directly into Coinbase", comment: "Coinbase Entry Point")
+            return String(localized: "Receive directly into Coinbase", comment: "Coinbase screen: subtitle of Sell Dash; the money goes into the Coinbase account.")
 //        case .convertCrypto:
 //            return NSLocalizedString("Between Dash Wallet and Coinbase", comment: "Coinbase Entry Point")
         case .transferDash:
-            return String(localized: "Between Dash Wallet and Coinbase", comment: "Coinbase Entry Point")
+            return String(localized: "Between Dash Wallet and Coinbase",
+                comment: "Coinbase screen: subtitle of the Transfer Dash item, Dash moves between this wallet and the Coinbase account.")
         }
     }
 }
@@ -74,15 +75,16 @@ final class CoinbaseEntryPointModel: BaseIntegrationModel {
     }
     
     override var balanceTitle: String {
-        String(localized: "Dash balance on Coinbase", comment: "Coinbase Entry Point")
+        String(localized: "Dash balance on Coinbase", comment: "Coinbase screen: title above the Dash balance of the linked Coinbase account.")
     }
     
     override var signInTitle: String {
-        String(localized: "Link Uphold Account", comment: "Uphold Entry Point")
+        String(localized: "Link Uphold Account",
+            comment: "Button on a service screen, a verb phrase: connect the user's Uphold account to this wallet (the Uphold screen; the Coinbase screen has the same text).")
     }
     
     override var signOutTitle: String {
-        String(localized: "Disconnect Coinbase Account", comment: "Coinbase Entry Point")
+        String(localized: "Disconnect Coinbase Account", comment: "Coinbase screen: button, a verb phrase: unlink the Coinbase account from this wallet.")
     }
     
     override var shouldPopOnLogout: Bool { true }

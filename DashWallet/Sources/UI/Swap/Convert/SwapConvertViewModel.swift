@@ -117,11 +117,11 @@ final class SwapConvertViewModel: ObservableObject {
             return NumberFormatter.fiatDisplayFormatter(currencyCode: currentFiatCurrency)
                 .string(from: amount as NSNumber) ?? "\(amount)"
         } catch CurrencyExchanger.Error.ratesAreFetching {
-            return String(localized: "Fetching rates…", comment: "Balance")
+            return String(localized: "Fetching rates…", comment: "Shown in place of a money amount in the local currency while the exchange rates are still loading.")
         } catch CurrencyExchanger.Error.ratesNotAvailable {
-            return String(localized: "Fetching rates…", comment: "Balance")
+            return String(localized: "Fetching rates…", comment: "Shown in place of a money amount in the local currency while the exchange rates are still loading.")
         } catch {
-            return String(localized: "Invalid amount", comment: "Balance")
+            return String(localized: "Invalid amount", comment: "Shown in place of a money amount in the local currency when it cannot be calculated.")
         }
     }
 
@@ -389,18 +389,19 @@ final class SwapConvertViewModel: ObservableObject {
         if apiError.contains(SwapKitErrorCopy.mayaNotEnoughForFeesPhrase) {
             errorMessage = String(
                 localized: "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount.",
-                comment: "Dash DEX / dex_error_no_route"
+                comment: "Dash DEX: error message when no swap service can swap this amount now. Route = a way to swap one coin into another."
             )
         } else if apiError.localizedCaseInsensitiveContains("noRoutesFound") {
             errorMessage = String(
                 localized: "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount.",
-                comment: "Dash DEX / dex_error_no_route"
+                comment: "Dash DEX: error message when no swap service can swap this amount now. Route = a way to swap one coin into another."
             )
         } else if apiError.localizedCaseInsensitiveContains("invalidDestinationAddress") {
             // Keeps the chain-specific wording this screen already had: the address was entered a
             // step earlier, so the user needs to be told which chain it has to belong to.
             let chainLabel = SwapCryptoCurrency.chainDisplayName(coin.chain)
-            errorMessage = String(localized: "The destination address isn’t valid for \(coin.name) (\(chainLabel)). Go back and enter a \(chainLabel) address.", comment: "Swap")
+            errorMessage = String(localized: "The destination address isn’t valid for \(coin.name) (\(chainLabel)). Go back and enter a \(chainLabel) address.",
+                comment: "Dash DEX › Enter amount: error when the swap service refuses the entered address. First %@ = the coin's name (e.g. Bitcoin), second %@ = its network (e.g. Ethereum), third %@ = the same network.")
         } else {
             errorMessage = SwapKitErrorCopy.message(for: apiError, coin: coin, origin: .refresh)
         }
@@ -573,7 +574,8 @@ final class SwapConvertViewModel: ObservableObject {
             clearQuoteState()
             // Max's reason stays until it is cleared (see `isShowingMaxUnavailable`).
             if !isShowingMaxUnavailable {
-                errorMessage = String(localized: "Exchange rate not available", comment: "Dash DEX")
+                errorMessage = String(localized: "Exchange rate not available",
+                    comment: "Dash DEX › Enter amount: error under the amount when no exchange rate is known for the chosen coin.")
             }
         case .insufficientBalance(let available, let reserve):
             isLoading = false
@@ -625,7 +627,8 @@ final class SwapConvertViewModel: ObservableObject {
                 ? fixedTargetReceiveAmount
                 : nil
             logger.warning("Swap: quote request failed on the amount screen for \(coin.code, privacy: .public): \(error)")
-            errorMessage = String(localized: "Amount too small to cover fees", comment: "Swap")
+            errorMessage = String(localized: "Amount too small to cover fees",
+                comment: "Dash DEX › Enter amount: error message under the amount when no price offer could be got for it, because the swap fees would take more than the amount.")
         }
     }
 

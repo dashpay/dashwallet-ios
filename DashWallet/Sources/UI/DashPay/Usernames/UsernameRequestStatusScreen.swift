@@ -414,7 +414,7 @@ struct UsernameRequestStatusScreen: View {
                     .truncationMode(.middle)
             }
 
-            detailRow(String(localized: "Results", comment: "Usernames")) {
+            detailRow(String(localized: "Results", comment: "Usernames › Request status: row title, a noun: the result of the vote on the requested username.")) {
                 Text(resultsText)
             }
         }

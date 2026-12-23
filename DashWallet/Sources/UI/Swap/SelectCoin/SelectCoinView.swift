@@ -66,7 +66,7 @@ struct SelectCoinView: View {
             VStack(spacing: 0) {
                 DashUIKit.NavigationBar(
                     leading: { DashUIKit.NavigationBarElement.back.button { onBack?() } },
-                    central: { Text(String(localized: "Select coin", comment: "Dash DEX")).dashFont(.subheadMedium) }
+                    central: { Text(String(localized: "Select coin", comment: "Dash DEX › Select coin: screen title; the user picks the coin to swap.")).dashFont(.subheadMedium) }
                 )
                 mainContent
             }
@@ -75,7 +75,8 @@ struct SelectCoinView: View {
             if viewModel.showHaltedToast {
                 Toast(
                     style: .warning,
-                    message: String(localized: "Some coins are not available because of the halted chain", comment: "Dash DEX"),
+                    message: String(localized: "Some coins are not available because of the halted chain",
+                        comment: "Dash DEX › Select coin: warning toast; some coins cannot be swapped because their network is paused."),
                     onDismiss: { viewModel.showHaltedToast = false }
                 )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -167,7 +168,7 @@ struct SelectCoinView: View {
     private var emptyStateView: some View {
         VStack {
             VStack(spacing: Layout.emptyStateSpacing) {
-                Text(String(localized: "No coins found", comment: "Dash DEX"))
+                Text(String(localized: "No coins found", comment: "Dash DEX › Select coin: shown when the search finds no coin."))
                     .dashFont(.footnote)
                     .foregroundColor(Color.dash.gray500)
             }

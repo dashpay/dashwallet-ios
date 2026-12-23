@@ -22,7 +22,7 @@ import UIKit
 final class CustodialSwapsViewController: CoinbaseAmountViewController {
 
     override var actionButtonTitle: String? {
-        String(localized: "Get Quote", comment: "Coinbase/Convert Crypto")
+        String(localized: "Get Quote", comment: "Coinbase › Convert Crypto: button, a verb phrase: ask Coinbase for the price of the conversion. Quote = a price offer.")
     }
 
     override var amountInputStyle: AmountInputControl.Style { .basic }
@@ -51,7 +51,8 @@ final class CustodialSwapsViewController: CoinbaseAmountViewController {
 
         view.backgroundColor = .dw_secondaryBackground()
 
-        navigationItem.title = String(localized: "Convert Crypto", comment: "Coinbase")
+        navigationItem.title = String(localized: "Convert Crypto",
+            comment: "Coinbase › Convert Crypto: screen title, converting another coin held on Coinbase to Dash for this wallet.")
         navigationItem.backButtonDisplayMode = .minimal
         navigationItem.largeTitleDisplayMode = .never
 

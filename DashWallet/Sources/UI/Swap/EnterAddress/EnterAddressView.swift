@@ -40,7 +40,7 @@ struct EnterAddressView: View {
                 DashUIKit.NavigationBar(
                     leading: { DashUIKit.NavigationBarElement.back.button { onBack?() } },
                     central: {
-                        Text(String(localized: "Enter address", comment: "Dash DEX"))
+                        Text(String(localized: "Enter address", comment: "Dash DEX › Enter address: screen title; the user enters the address that receives the swapped coins."))
                             .dashFont(.subheadMedium)
                             .foregroundColor(Color.dash.primaryText)
                     }
@@ -111,7 +111,7 @@ struct EnterAddressView: View {
 
     private var addressSourcesMenu: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(String(localized: "Paste address from", comment: "Dash DEX"))
+            Text(String(localized: "Paste address from", comment: "Dash DEX › Enter address: heading above the sources (Coinbase, Uphold, Clipboard) to paste an address from."))
                 .dashFont(.footnote)
                 .foregroundColor(Color.dash.tertiaryText)
                 .padding(.vertical, 10)
@@ -136,7 +136,7 @@ struct EnterAddressView: View {
             DashUIKit.MenuItem(
                 leadingIcon: .custom("masternode-keys"),
                 title: String(localized: "Clipboard", comment: "Dash DEX"),
-                helpText: String(localized: "Show content in the clipboard", comment: "Dash DEX"),
+                helpText: String(localized: "Show content in the clipboard", comment: "Dash DEX › Enter address › Paste address from: help text under the Clipboard item."),
                 accessory: .none
             )
         }
@@ -187,7 +187,8 @@ struct EnterAddressView: View {
             guard address.count > 20 else { return address }
             return "\(address.prefix(10))…\(address.suffix(8))"
         case .notAvailable: return String(localized: "Not available", comment: "Dash DEX")
-        case .loading:      return String(localized: "Loading...", comment: "Dash DEX")
+        case .loading:      return String(localized: "Loading...",
+            comment: "Dash DEX › Enter address › Paste address from: shown in place of the address of a linked Coinbase or Uphold account while it loads.")
         case .loggedOut:    return nil
         }
     }
@@ -199,7 +200,8 @@ struct EnterAddressView: View {
         switch state {
         case .loggedOut:
             return .button(DashUIKit.DashButton(
-                text: String(localized: "Log In", comment: "Dash DEX"),
+                text: String(localized: "Log In",
+                    comment: "Dash DEX › Enter address › Paste address from: small button, a verb: sign in to Coinbase or Uphold to paste its address. Keep it short."),
                 size: .small,
                 style: .plainBlue,
                 action: onTap

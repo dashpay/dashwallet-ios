@@ -61,7 +61,7 @@ struct AboutDashView: View {
                         action: { viewModel.reviewApp() }
                     )
                     MenuItem(
-                        title: String(localized: "Contact support", comment: "AboutDash"),
+                        title: String(localized: "Contact support", comment: "Settings › About: menu item, a verb phrase: contact the support team of this wallet app."),
                         icon: .custom("support"),
                         action: { onContactSupport?() }
                     )

@@ -42,12 +42,13 @@ struct SwapTransactionFailureView: View {
                 .padding(.bottom, 30)
 
             VStack(spacing: 6) {
-                Text(String(localized: "Conversion failed", comment: "Dash DEX"))
+                Text(String(localized: "Conversion failed", comment: "Dash DEX › Swap status screen: title when the swap failed."))
                     .dashFont(.title1)
                     .foregroundColor(Color.dash.primaryText)
                     .multilineTextAlignment(.center)
 
-                Text(reason ?? String(localized: "Your DASH was not converted and no funds were deducted. Try again, or come back later.", comment: "Dash DEX"))
+                Text(reason ?? String(localized: "Your DASH was not converted and no funds were deducted. Try again, or come back later.",
+                    comment: "Dash DEX › Swap failed screen: message under the title when no other reason is known."))
                     .dashFont(.subhead)
                     .foregroundColor(Color.dash.secondaryText)
                     .multilineTextAlignment(.center)
@@ -93,12 +94,13 @@ struct SwapTransactionFailureView: View {
             if let transactionHash, !transactionHash.isEmpty {
                 return (
                     MayaConstants.mayaScanTransactionURL(txHash: transactionHash),
-                    String(localized: "View transaction on MayaScan", comment: "Dash DEX")
+                    String(localized: "View transaction on MayaScan",
+                        comment: "Dash DEX › Swap failed screen: link that opens the transaction on the MayaScan website. MayaScan is a name.")
                 )
             }
             return (
                 MayaConstants.supportURL,
-                String(localized: "Contact Maya Support", comment: "Dash DEX")
+                String(localized: "Contact Maya Support", comment: "Dash DEX › Swap failed screen: link, a verb phrase, that opens Maya's support page. Maya is a service name.")
             )
         }()
 

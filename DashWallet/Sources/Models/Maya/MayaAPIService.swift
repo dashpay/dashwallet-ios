@@ -82,7 +82,8 @@ final class MayaAPIService: HTTPClient<MayaEndpoint> {
                 return body.error
             }
             logger.error("Maya: Address validation request failed: \(error)")
-            return String(localized: "Address validation unavailable — please check your connection", comment: "Maya")
+            return String(localized: "Address validation unavailable — please check your connection",
+                comment: "Dash DEX › Enter address: error message when the app cannot reach the service that checks the entered address.")
         }
     }
 

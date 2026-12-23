@@ -40,15 +40,17 @@ struct RefundAddressView: View {
 
                 VStack(spacing: 20) {
                     TopIntroView(
-                        title: String(localized: "Enter refund address", comment: "Dash DEX"),
+                        title: String(localized: "Enter refund address",
+                            comment: "Dash DEX › Buy Dash › Refund address: screen title; the address that gets the coins back if the swap fails."),
                         mainDescription: viewModel.subtitle
                     )
 
                     addressContent
 
                     SystemMessageView(
-                        title: String(localized: "The refund address is required", comment: "Dash DEX"),
-                        subtitle: String(localized: "Your swap can NOT be processed without a refund address", comment: "Dash DEX"),
+                        title: String(localized: "The refund address is required", comment: "Dash DEX › Buy Dash › Refund address: title of the info box under the address field."),
+                        subtitle: String(localized: "Your swap can NOT be processed without a refund address",
+                            comment: "Dash DEX › Buy Dash › Refund address: text of the info box under the address field. NOT is stressed."),
                         icon: DashIcon.SystemMessage.infoRectSmall.source,
                         backgroundColor: colorScheme == .dark ? Color.dash.blueAlpha10 : Color.dash.blueAlpha5,
                         onClose: {}

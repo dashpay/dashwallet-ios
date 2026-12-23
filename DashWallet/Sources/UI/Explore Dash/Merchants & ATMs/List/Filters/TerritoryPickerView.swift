@@ -44,7 +44,8 @@ struct TerritoryPickerView: View {
         VStack(spacing: 0) {
                 DashUIKit.NavigationBar(
                     central: {
-                        Text(String(localized: "Location", comment: ""))
+                        Text(String(localized: "Location",
+                            comment: "Explore › Merchants filters: title of the screen where the user picks a region or state to search in. A noun."))
                             .dashFont(.subheadMedium)
                             .foregroundColor(.dash.primaryText)
                     },

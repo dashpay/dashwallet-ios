@@ -67,7 +67,8 @@ extension UpholdConfirmViewController: UpholdConfirmTransferModelStateNotifier {
             }
         case .fail:
             isSendingEnabled = true
-            showError(with: String(localized: "Something went wrong", comment: ""))
+            showError(with: String(localized: "Something went wrong",
+                comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings)."))
         case .otp:
             otpProvider?.requestOTP { [weak self] otpToken in
                 guard let strongSelf = self else { return }

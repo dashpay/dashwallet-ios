@@ -218,7 +218,8 @@ enum GiftCardPaymentGuard {
 
     /// A higher price that was accepted after `priceAnswerLimit`.
     static var quoteExpiredError: DashSpendError {
-        .customError(String(localized: "This quote expired. Please go back and try again.", comment: "DashSpend"))
+        .customError(String(localized: "This quote expired. Please go back and try again.",
+            comment: "Error message when the price offer ran out of time (Dash DEX swap, DashSpend gift card). Quote = a price offer."))
     }
 
     static var rateUnavailableError: DashSpendError {

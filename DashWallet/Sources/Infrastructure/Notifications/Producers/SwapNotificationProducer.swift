@@ -154,7 +154,8 @@ final class SwapNotificationProducer {
         case .refunded:
             return String(localized: "Your \(pair) swap was refunded", comment: "Dash DEX")
         case .failed:
-            return String(localized: "Your \(pair) swap failed", comment: "Dash DEX")
+            return String(localized: "Your \(pair) swap failed",
+                comment: "Dash DEX: title of the notification when a swap failed. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).")
         case .expired:
             // Neutral by design: the 24 h age-out is "we stopped tracking",
             // not a failure — funds may well have arrived.

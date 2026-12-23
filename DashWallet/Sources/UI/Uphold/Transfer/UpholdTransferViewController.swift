@@ -73,11 +73,11 @@ final class UpholdTransferViewController: BaseAmountViewController {
                 self.hideActivityIndicator()
             case .fail:
                 self.view.isUserInteractionEnabled = true
-                self.showAlert(with: String(localized: "Uphold", comment: "Uphold"), message: String(localized: "Something went wrong", comment: "Uphold"))
+                self.showAlert(with: String(localized: "Uphold", comment: "Uphold"), message: String(localized: "Something went wrong", comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings)."))
 
             case .failInsufficientFunds:
                 self.view.isUserInteractionEnabled = true
-                self.showAlert(with: String(localized: "Uphold", comment: "Uphold"), message: String(localized: "Fee is greater than balance", comment: "Uphold"))
+                self.showAlert(with: String(localized: "Uphold", comment: "Uphold"), message: String(localized: "Fee is greater than balance", comment: "Uphold › Transfer: alert message when the Uphold fee is larger than the available balance."))
             case .otp:
                 self.requestOTP { otpToken in
                     if let token = otpToken {
@@ -95,7 +95,7 @@ final class UpholdTransferViewController: BaseAmountViewController {
 
         view.backgroundColor = .dw_secondaryBackground()
 
-        navigationItem.title = String(localized: "Transfer from Uphold", comment: "Coinbase")
+        navigationItem.title = String(localized: "Transfer from Uphold", comment: "Uphold › Transfer: screen title, moving Dash from Uphold to this wallet.")
         navigationItem.backButtonDisplayMode = .minimal
         navigationItem.largeTitleDisplayMode = .never
 

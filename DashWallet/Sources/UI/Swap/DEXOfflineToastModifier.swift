@@ -37,7 +37,7 @@ private struct DEXOfflineToastModifier: ViewModifier {
                 if !isOnline {
                     DashUIKit.Toast(
                         style: .noInternet,
-                        message: String(localized: "No internet connection", comment: "No connection")
+                        message: String(localized: "No internet connection", comment: "Dash DEX: message of the toast at the bottom of a screen when the device is offline.")
                     )
                     .padding(.horizontal, 20)
                     .padding(.bottom, 16)

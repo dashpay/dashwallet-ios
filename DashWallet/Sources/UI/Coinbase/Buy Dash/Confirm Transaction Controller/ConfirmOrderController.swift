@@ -41,15 +41,15 @@ enum ConfirmOrderItem: PreviewOrderItem {
     var localizedTitle: String {
         switch self {
         case .paymentMethod:
-            return String(localized: "Payment method", comment: "Coinbase/Buy Dash")
+            return String(localized: "Payment method", comment: "Coinbase › Buy Dash › Confirm order: row title, the payment method used.")
         case .purchaseAmount:
             return String(localized: "Purchase", comment: "Coinbase/Buy Dash")
         case .feeAmount:
-            return String(localized: "Coinbase Fee", comment: "Coinbase/Buy Dash")
+            return String(localized: "Coinbase Fee", comment: "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.")
         case .totalAmount:
             return String(localized: "Total", comment: "Coinbase/Buy Dash")
         case .amountInDash:
-            return String(localized: "Amount in Dash", comment: "Coinbase/Buy Dash")
+            return String(localized: "Amount in Dash", comment: "Coinbase › Buy Dash › Confirm order: row title, the amount of Dash being bought.")
         }
     }
 
@@ -59,7 +59,7 @@ enum ConfirmOrderItem: PreviewOrderItem {
         }
 
         return String(localized: "You will receive %@ Dash on your Dash Wallet on this device. Please note that it can take up to 2-3 minutes to complete a transfer.",
-                      comment: "Coinbase/Buy Dash/Confirm Order")
+                      comment: "Coinbase › Buy Dash › Confirm order: note under the Dash amount. %@ = the Dash amount, shown with the Dash symbol (e.g. 0.5).")
     }
 
     var cellIdentifier: String {

@@ -72,7 +72,7 @@ NS_ASSUME_NONNULL_END
 
         DWActionButton *okButton = [[DWActionButton alloc] init];
         okButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [okButton setTitle:NSLocalizedString(@"Yes", nil) forState:UIControlStateNormal];
+        [okButton setTitle:NSLocalizedString(@"Yes", @"DashPay › Edit profile: button of the dialog asking whether to save the changes, an answer: yes, save.") forState:UIControlStateNormal];
         [okButton addTarget:self
                       action:@selector(okButtonAction)
             forControlEvents:UIControlEventTouchUpInside];
