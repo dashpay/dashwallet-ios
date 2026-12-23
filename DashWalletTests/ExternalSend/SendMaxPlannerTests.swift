@@ -246,6 +246,15 @@ final class SendMaxPlannerTests: XCTestCase {
         let unknown = await live.maxPlan(route: .shieldedToCore)
         XCTAssertEqual(unknown, .unavailable(reason: nil))
         XCTAssertEqual(shieldedPlans.calls.count, routes.count)
+
+        // The records read Shielded's own account: a spend pending there does not stop an Identity Shielded
+        // contact's Max (its account is held by the holds gate instead); records that cannot be read still do.
+        shieldedWaiting = .waiting(5_000_000)
+        let identity = await live.maxPlan(route: .identityShieldedToContact)
+        guard case .planned = identity else { return XCTFail("\(identity)") }
+        shieldedWaiting = .unknown
+        let unread = await live.maxPlan(route: .identityShieldedToContact)
+        XCTAssertEqual(unread, .unavailable(reason: nil))
     }
 
     /// The sweep answer from the notes: with the fee priced but no note prefix paying more than it, too little for the

@@ -117,6 +117,8 @@ struct SendFailedContent: Equatable {
     let reason: String
     /// "Nothing was sent. Your money is still in your <source> balance."
     let info: String
+    /// Retry only where a repeat can end differently (`NotSentReason.offersRetry`, AC-17).
+    var offersRetry = true
 }
 
 /// Where a send outcome goes after Confirm (SCR-09, SCR-10).
@@ -149,9 +151,12 @@ struct SendOutcomeRouter {
             return .lockHeld(lock)
         case .notSent(let reason):
             return .sendFailed(SendFailedContent(
-                title: String(localized: "Send failed", comment: "External send"),
+                title: reason == .earlierPaymentMayArrive
+                    ? String(localized: "Nothing was sent now", comment: "External send")
+                    : String(localized: "Send failed", comment: "External send"),
                 reason: reason.localizedMessage,
-                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "External send")))
+                info: String(localized: "Nothing was sent. Your money is still in your \(request.route.source.title) balance.", comment: "External send"),
+                offersRetry: reason.offersRetry))
         }
     }
 }

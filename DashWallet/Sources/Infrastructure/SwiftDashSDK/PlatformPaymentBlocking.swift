@@ -53,6 +53,7 @@ extension PlatformWalletError {
              .shieldedPlanChanged, .shieldedSpendTooManyNotes,
              .shieldedWithdrawalAmountOutOfRange, .networkProtocolVersionUnsupported, .identityLookupFailed,
              .balanceHistoryInconsistentHeights, .shieldedOperationInProgress, .shieldedTipRecipientMismatch,
+             .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged,
              .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
              .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
              .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,

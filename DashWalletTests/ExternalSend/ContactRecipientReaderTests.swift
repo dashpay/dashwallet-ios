@@ -1,0 +1,202 @@
+//
+//  Created by Roman Chornyi
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+@testable import dashpay
+import SwiftDashSDK
+import XCTest
+
+@MainActor
+private final class StubReview: ContactTipReviewing {
+    var result: Result<ShieldedTipReview, Error> = .failure(PlatformWalletError.unknown("not set"))
+    var calls: [(username: String, contactIdentityId: Data)] = []
+    var hold = false
+    private var held: CheckedContinuation<Void, Never>?
+
+    var isHeld: Bool { held != nil }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+
+    func reviewShieldedTip(username: String, contactIdentityId: Data) async throws -> ShieldedTipReview {
+        calls.append((username, contactIdentityId))
+        if hold { await withCheckedContinuation { held = $0 } }
+        return try result.get()
+    }
+}
+
+@MainActor
+private final class StubReadiness: ShieldedAccountsReadiness {
+    var isReady = true
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var isWaitedFor: Bool { !waiters.isEmpty }
+
+    func becomeReady() {
+        isReady = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+
+    func waitUntilReady() async {
+        guard !isReady else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+}
+
+/// The deadline: `sleep` waits until the test fires it.
+@MainActor
+private final class ManualDeadline {
+    private var pending: CheckedContinuation<Void, Never>?
+    var isArmed: Bool { pending != nil }
+
+    func sleep(_ seconds: TimeInterval) async {
+        XCTAssertEqual(seconds, 30)
+        await withCheckedContinuation { pending = $0 }
+    }
+
+    func fire() {
+        pending?.resume()
+        pending = nil
+    }
+}
+
+/// ADR-0003 of pay-contact-shielded: the contact's recipient is read through the tip review once per read, within
+/// an app-side deadline of 30 seconds that also covers the wait for the shielded accounts.
+@MainActor
+final class ContactRecipientReaderTests: XCTestCase {
+    private let contactId = Data(repeating: 0xC1, count: 32)
+    private let review = ShieldedTipReview(
+        recipient: ShieldedTipRecipient(identityId: Data(repeating: 0xC1, count: 32),
+                                        address: Data(repeating: 0xD4, count: 43)),
+        change: .new, unresolved: false)
+
+    private struct Fixture {
+        let sdk: StubReview
+        let readiness: StubReadiness
+        let deadline: ManualDeadline
+        let reader: ContactRecipientReader
+    }
+
+    private func makeFixture() -> Fixture {
+        let sdk = StubReview()
+        let readiness = StubReadiness()
+        let deadline = ManualDeadline()
+        let reader = ContactRecipientReader(reviewing: sdk, readiness: readiness, sleep: { await deadline.sleep($0) })
+        return Fixture(sdk: sdk, readiness: readiness, deadline: deadline, reader: reader)
+    }
+
+    private func spin(until condition: () -> Bool) async {
+        for _ in 0 ..< 200 where !condition() { await Task.yield() }
+    }
+
+    private func answer(for error: Error) async -> ContactRecipientAnswer {
+        let f = makeFixture()
+        f.sdk.result = .failure(error)
+        return await f.reader.read(username: "alice", contactIdentityId: contactId)
+    }
+
+    // MARK: - Each answer
+
+    func testAReviewIsPayableAndReadOnce() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        let answer = await f.reader.read(username: "alice", contactIdentityId: contactId)
+        XCTAssertEqual(answer, .payable(review))
+        XCTAssertEqual(f.sdk.calls.count, 1)
+        XCTAssertEqual(f.sdk.calls.first?.username, "alice")
+        XCTAssertEqual(f.sdk.calls.first?.contactIdentityId, contactId)
+    }
+
+    func testTheTypedRefusalsHaveTheirOwnAnswers() async {
+        let usernameMoved = await answer(for: PlatformWalletError.shieldedTipRecipientMismatch("x"))
+        XCTAssertEqual(usernameMoved, .usernameMoved)
+        let notPublished = await answer(for: PlatformWalletError.shieldedTipNoShieldedAddress("x"))
+        XCTAssertEqual(notPublished, .notPublished)
+        let nameGone = await answer(for: PlatformWalletError.shieldedTipNameNotFound("x"))
+        XCTAssertEqual(nameGone, .nameGone)
+    }
+
+    /// A failed read is never shown as «has not published».
+    func testEveryOtherErrorCouldNotBeChecked() async {
+        struct Opaque: Error {}
+        for error: Error in [PlatformWalletError.unknown("x"), PlatformWalletError.walletOperation("x"),
+                             PlatformWalletError.identityLookupFailed("x"), Opaque()] {
+            let result = await answer(for: error)
+            XCTAssertEqual(result, .couldNotBeChecked, "\(error)")
+        }
+    }
+
+    // MARK: - The deadline
+
+    func testAnAnswerAfterTheDeadlineIsDropped() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        f.sdk.hold = true
+        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId) }
+        await spin { f.sdk.isHeld && f.deadline.isArmed }
+        f.deadline.fire()
+        let answer = await read.value
+        XCTAssertEqual(answer, .couldNotBeChecked)
+        f.sdk.release()
+        XCTAssertEqual(f.sdk.calls.count, 1)
+    }
+
+    func testAccountsThatBecomeReadyWithinTheDeadlineAreReadOnce() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        f.readiness.isReady = false
+        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId) }
+        await spin { f.readiness.isWaitedFor }
+        XCTAssertTrue(f.sdk.calls.isEmpty, "no review before the accounts are ready")
+        f.readiness.becomeReady()
+        let answer = await read.value
+        XCTAssertEqual(answer, .payable(review))
+        XCTAssertEqual(f.sdk.calls.count, 1)
+    }
+
+    func testAccountsNotReadyForTheWholeDeadlineCouldNotBeCheckedAndAreNeverReviewed() async {
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        f.readiness.isReady = false
+        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId) }
+        await spin { f.readiness.isWaitedFor && f.deadline.isArmed }
+        f.deadline.fire()
+        let answer = await read.value
+        XCTAssertEqual(answer, .couldNotBeChecked)
+        f.readiness.becomeReady()
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertTrue(f.sdk.calls.isEmpty, "a read ended by its deadline makes no review afterwards")
+    }
+
+    // MARK: - Logs
+
+    func testTheLogLinesNameNoUsernameOrIdentity() async {
+        let capture = CapturingLogger(marker: "Contact recipient read")
+        DDLog.add(capture, with: .all)
+        let f = makeFixture()
+        f.sdk.result = .success(review)
+        _ = await f.reader.read(username: "alice", contactIdentityId: contactId)
+        DDLog.flushLog()
+        DDLog.remove(capture)
+        XCTAssertEqual(capture.texts.count, 2, "\(capture.texts)")
+        XCTAssertTrue(capture.texts.contains { $0.contains("payable") }, "\(capture.texts)")
+        let hex = contactId.map { String(format: "%02x", $0) }.joined()
+        XCTAssertFalse(capture.texts.contains { $0.contains("alice") || $0.contains(hex) }, "\(capture.texts)")
+    }
+}

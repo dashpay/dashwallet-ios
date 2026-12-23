@@ -605,7 +605,8 @@ final class InternalTransferRunner: ObservableObject {
 
     // MARK: - Route phase
 
-    /// An Identity Shielded review is being sent through the coordinator (`sendReviewedPlan`).
+    /// A reviewed send (an Identity Shielded plan or a contact payment) is going through the coordinator
+    /// (`throughReviewDoor`).
     private var isSendingReview = false
 
     private func apply(_ routePhase: ShieldedTransferCoordinator.Phase) {
@@ -664,21 +665,48 @@ final class InternalTransferRunner: ObservableObject {
 
 // MARK: - Identity Shielded review
 
+/// Sends a reviewed contact payment.
+@MainActor
+protocol ContactPaymentSending: AnyObject {
+    func sendContactPayment(_ review: ContactPaymentReview) async -> ContactPaymentSendOutcome
+}
+
+extension InternalTransferRunner: ContactPaymentSending {}
+
 extension InternalTransferRunner: IdentityShieldedPlanSending {
     /// Sends a reviewed Identity Shielded plan through the runner's coordinator, so one transfer at a time
     /// holds across every Internal Transfer route (ADR-0109). Refused while a route transfer runs or waits
     /// for its PIN; holds that same door while the review is checked and sent, so no route starts meanwhile.
     func sendReviewedPlan(_ review: IdentityShieldedReview) async -> IdentityShieldedSendOutcome {
-        guard phase != .inFlight, !isAwaitingAuthorization else {
+        guard let outcome = await throughReviewDoor({ await self.coordinator.sendReviewedPlan(review) }) else {
             DWLogger.log("Identity shielded send \(IdentityShieldedLog.source(review.sourceAccount)): refused, busy")
             return .busy
         }
+        return outcome
+    }
+
+    /// Sends a reviewed contact payment through the same coordinator and door as a reviewed plan, so a contact
+    /// payment and an Internal Transfer spend never run at once (ADR-0006 of identity-shielded, amended by
+    /// pay-contact-shielded).
+    func sendContactPayment(_ review: ContactPaymentReview) async -> ContactPaymentSendOutcome {
+        guard let outcome = await throughReviewDoor({ await self.coordinator.sendContactPayment(review) }) else {
+            DWLogger.log("Contact payment \(ContactPaymentLog.source(review.source)): refused, busy")
+            return .busy
+        }
+        return outcome
+    }
+
+    /// The one door for a reviewed send: nil while a route transfer runs or waits for its PIN. While the send runs
+    /// it holds the door, so no route starts, and the coordinator's phase does not reach the route's state: the
+    /// outcome of the route before it stays on screen.
+    private func throughReviewDoor<Outcome>(_ send: () async -> Outcome) async -> Outcome? {
+        guard phase != .inFlight, !isAwaitingAuthorization else { return nil }
         isAwaitingAuthorization = true
         isSendingReview = true
         defer {
             isAwaitingAuthorization = false
             isSendingReview = false
         }
-        return await coordinator.sendReviewedPlan(review)
+        return await send()
     }
 }

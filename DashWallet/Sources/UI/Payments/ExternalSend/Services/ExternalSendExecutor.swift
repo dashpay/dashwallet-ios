@@ -36,6 +36,9 @@ enum ExternalSendError: Error, Equatable {
     /// network active), found while preparing: nothing was sent. Confirm reports it as the send's outcome, in its own
     /// words. Confirm's Send reports its own refusals as `ConfirmAuthorization.refused`.
     case refused(NotSentReason)
+    /// The Shielded or Identity Shielded source is held after a transfer: nothing was planned, and Send reads the
+    /// source again («source not read» until the hold ends).
+    case sourceHeld
 }
 
 /// The Core standard send: builds and signs without broadcasting and without a PIN prompt (Confirm's Send asks).
@@ -164,6 +167,18 @@ enum ShieldedSpendWaiting: Equatable {
     case clear
     case waiting(UInt64)
     case unknown
+
+    /// The earlier spends `route`'s plan or sweep is read against. The app's records read Shielded's own account
+    /// (account 0); an Identity Shielded source is held by the holds gate instead (`refuseHeldSource`), so a spend
+    /// still pending on Shielded's account does not stop it. Records that cannot be read stay unknown on every route.
+    static func of(_ route: SendRoute, _ read: () async -> ShieldedSpendWaiting) async -> ShieldedSpendWaiting {
+        switch route.source {
+        case .shielded, .core, .platform, .identity:
+            return await read()
+        case .identityShielded:
+            return await read() == .unknown ? .unknown : .clear
+        }
+    }
 }
 
 /// Why the SDK refused a Shielded spend or its plan, as Continue, Send's Max and the Max at spend read it
@@ -214,7 +229,8 @@ enum ShieldedRefusal: Error, Equatable {
              .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
              .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
-             .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .shieldedTipRecipientMismatch, .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress,
+             .shieldedTipRecipientChanged, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
              .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed,
              .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
              .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed,
@@ -262,7 +278,8 @@ enum ShieldedRefusal: Error, Equatable {
              .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
              .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
-             .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .shieldedTipRecipientMismatch, .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress,
+             .shieldedTipRecipientChanged, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
              .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed,
              .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
              .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed,
@@ -332,8 +349,84 @@ protocol ShieldedSpendPlanning {
     func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend
 }
 
-/// The SDK planner over the active wallet's account 0, the account the coordinator spends from. A withdrawal is
-/// planned at `coreFeePerByte(_:)`, the rate the coordinator then withdraws at.
+/// A contact payment refused at Continue, after the PIN, with nothing held or recorded, or,
+/// for `.notActiveOnNetwork`, on Send before any PIN when a Max cannot be planned (AC-17). The payer stays on Send with
+/// the contact and the source kept, and the amount kept at Continue; on Send that Max leaves no amount.
+enum ContactPrepareRefusal: Error, Equatable {
+    /// No longer an established contact of the active identity (AC-10).
+    case notEstablished
+    /// The read showed the contact's profile holds no valid shielded address (AC-20).
+    case notPublished
+    /// The read failed or did not finish within its deadline (AC-20).
+    case couldNotBeChecked
+    /// The contact's username belongs to another identity (AC-13).
+    case usernameMoved
+    /// The contact's username no longer exists.
+    case nameGone
+    /// An earlier payment to the recipient is unresolved (AC-15).
+    case earlierPaymentMayArrive
+    /// A shielded payment to a recipient is not active on the connected network (OD-18).
+    case notActiveOnNetwork
+    /// The amount is not more than the plan's fee (AC-07).
+    case belowPlanFee(feeCredits: UInt64)
+    /// The paying account's notes refused the plan: feature 1's explanation for the amount (AC-08).
+    case balance(String)
+
+    /// Whether Continue can be tapped again with a chance of another answer.
+    var canContinue: Bool {
+        switch self {
+        case .notPublished, .couldNotBeChecked, .belowPlanFee, .balance: return true
+        case .notEstablished, .usernameMoved, .nameGone, .earlierPaymentMayArrive, .notActiveOnNetwork: return false
+        }
+    }
+
+    /// What Send's error line says (SCR-04).
+    var message: String {
+        switch self {
+        case .notPublished:
+            return String(localized: "This contact has not published a shielded address", comment: "Pay contact")
+        case .couldNotBeChecked:
+            return String(localized: "Could not be checked", comment: "Pay contact")
+        case .belowPlanFee(let fee):
+            return ContactPaymentMinimum.refusalAfterPlan(feeCredits: fee)
+        case .balance(let explanation):
+            return explanation
+        case .notEstablished:
+            return String(localized: "This contact can't be paid now. Nothing was sent.", comment: "External send")
+        case .usernameMoved:
+            return String(localized: "This contact's username now belongs to someone else", comment: "Pay contact")
+        case .nameGone:
+            return NotSentReason.contactNameGone.localizedMessage
+        case .earlierPaymentMayArrive:
+            return String(
+                localized: """
+                Nothing was sent now. An earlier payment to this contact may still arrive. \
+                Check History before paying again.
+                """,
+                comment: "External send")
+        case .notActiveOnNetwork:
+            return NotSentReason.notActiveOnNetwork.localizedMessage
+        }
+    }
+
+    var logName: String {
+        switch self {
+        case .notEstablished: return "notEstablished"
+        case .notPublished: return "notPublished"
+        case .couldNotBeChecked: return "couldNotBeChecked"
+        case .usernameMoved: return "usernameMoved"
+        case .nameGone: return "nameGone"
+        case .earlierPaymentMayArrive: return "earlierPaymentMayArrive"
+        case .notActiveOnNetwork: return "notActiveOnNetwork"
+        case .belowPlanFee: return "belowPlanFee"
+        case .balance: return "balance"
+        }
+    }
+}
+
+/// The SDK planner over the active wallet's account 0, the account the coordinator spends from, and for a contact
+/// payment from Identity Shielded over the active identity's account. A withdrawal is planned at `coreFeePerByte(_:)`,
+/// the rate the coordinator then withdraws at.
 struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
     /// No wallet or manager is open, or the route spends no notes: nothing was planned.
     struct PlanUnavailable: Error {}
@@ -354,8 +447,18 @@ struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
               let manager = SwiftDashSDKHost.shared.manager,
               let wallet = SwiftDashSDKHost.shared.wallet
         else { throw PlanUnavailable() }
+        let account: UInt32
+        if route == .identityShieldedToContact {
+            guard let identityAccount = PlatformAddressSyncCoordinator.shared.identityShielded.accountIndex else {
+                throw PlanUnavailable()
+            }
+            account = identityAccount
+        } else {
+            account = 0
+        }
         let plan = try await manager.shieldedPlanSpend(
-            walletId: wallet.walletId, account: 0, kind: kind, amount: amount, coreFeePerByte: Self.coreFeePerByte(kind))
+            walletId: wallet.walletId, account: account, kind: kind, amount: amount,
+            coreFeePerByte: Self.coreFeePerByte(kind))
         return PlannedShieldedSpend(plan)
     }
 
@@ -375,6 +478,8 @@ struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
         case .shieldedToShielded: return .transfer
         case .shieldedToPlatform: return .unshield
         case .shieldedToIdentity: return .identityTopUp
+        // A contact payment is a tip, which spends as a shielded transfer.
+        case .shieldedToContact, .identityShieldedToContact: return .transfer
         case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
              .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
@@ -422,6 +527,30 @@ protocol IdentityCreditsSending {
 /// they cannot be read.
 protocol ExternalSendBalanceReading {
     func spendableBalance(of source: SendSource) async -> UInt64?
+    /// The same read, telling a source held after a transfer from one that could not be read.
+    func sourceBalance(of source: SendSource) async -> SourceBalanceRead
+}
+
+extension ExternalSendBalanceReading {
+    /// A reader that knows no hold: a balance, or unknown.
+    func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
+        await spendableBalance(of: source).map { .known($0) } ?? .unknown
+    }
+}
+
+/// A source's balance as Send reads it: a balance to spend, held after a transfer (not a balance to spend and not a
+/// failure: read again when the hold ends), or not read.
+enum SourceBalanceRead: Equatable {
+    case known(UInt64)
+    case held
+    case unknown
+
+    var known: UInt64? {
+        switch self {
+        case .known(let value): value
+        case .held, .unknown: nil
+        }
+    }
 }
 
 /// The Core wallet drain as it would run now: the coins it sweeps (confirmed or InstantSend-locked, fewer than the
@@ -527,7 +656,7 @@ extension PlatformSendFundingChecking {
         guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .none }
         // The app's records of earlier spends first: one still confirming says so; records it cannot read leave the
         // ceiling unread (Try again), never read as no earlier spend.
-        switch await shieldedSpendWaiting() {
+        switch await ShieldedSpendWaiting.of(route, { await shieldedSpendWaiting() }) {
         case .clear: break
         case .waiting: return .earlierSpendWaiting
         case .unknown: return .unread
@@ -577,7 +706,8 @@ extension PlatformSendFundingChecking {
             var known = limit
             if known == nil { known = await fundingLimit(route: route) }
             return Self.check(amountDuffs: amountDuffs, against: known ?? .none)
-        case .coreToCore, .coreToShielded, .coreToIdentity, .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToShielded, .coreToIdentity, .identityToPlatform, .identityToIdentity,
+             .shieldedToContact, .identityShieldedToContact:
             return .notChecked
         }
     }
@@ -641,6 +771,15 @@ final class PreparedExternalSend {
     fileprivate(set) var sourceIdentityId: Data?
     /// Whose the destination is on Send's read, the one Confirm shows (`SendAmountRequest.destinationOwner`).
     fileprivate(set) var destinationOwner: CreditSendDestinationOwner = .unknownToSite
+    /// A contact payment's reviewed tip: the recipient read at Continue, its plan and scope; nil on every other route.
+    fileprivate(set) var contactPayment: ContactPaymentReview?
+    /// How the recipient read at Continue compares with the one on file for the contact; nil on every other route.
+    var contactRecipientChange: ShieldedTipRecipientChange?
+    /// What a contact payment's Max leaves on the paying account (AC-06): feature 1's judgement when its sweep spent
+    /// the payment plan's input and found something staying; otherwise the spendable credits decide (above the plan's
+    /// input: a plain rest; equal: nothing stays). nil for an amount and on every other route (a Max whose credits
+    /// are unread or below the plan's input is refused at Continue).
+    var contactStays: IdentityShieldedStays?
     private var plan: Plan?
     /// Whether a `send` took the plan, as opposed to `discard`.
     private var planTakenBySend = false
@@ -738,7 +877,8 @@ enum ConfirmAuthorization {
 
 @MainActor
 protocol ExternalSendExecuting: AnyObject {
-    /// `sweepCredits`: the Shielded sweep plan's exact credits on a Shielded Max (`SendAmountRequest.sweepCredits`).
+    /// `sweepCredits`: the Shielded sweep plan's exact credits on a Shielded Max (`SendAmountRequest.sweepCredits`);
+    /// a contact route ignores it and plans its sweep again.
     /// `destinationOwner`: whose the destination is on Send's read, the one Confirm shows
     /// (`SendAmountRequest.destinationOwner`); History's row of a credit send keeps it.
     func prepare(
@@ -792,6 +932,18 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// `AssetLockFeeQuote`, as the old screens confirm it (it carries a fee the SDK refused). nil when the coins cannot
     /// be read or cannot cover the lock.
     private let lockMinerFee: @MainActor (UInt64) -> UInt64?
+    private let contacts: EstablishedContactChecking
+    private let recipients: ContactRecipientReading
+    /// The wallet, network and active identity a contact payment is reviewed in; nil without an active identity.
+    private let contactScope: @MainActor () -> IdentityShieldedScope?
+    /// Sends a reviewed contact payment: `InternalTransferRunner.shared`, whose door holds one shielded transfer at
+    /// a time across Internal Transfer and contact payments.
+    /// Internal for the test that pins the default sender to the runner's one door (ADR-0002).
+    let contactPayments: @MainActor () -> ContactPaymentSending
+    /// Feature 1's planner over a contact payment's paying account: what a Max leaves on it, and why the notes refuse
+    /// an amount.
+    private let contactSourcePlans: ContactSourcePlanChecking
+    private let contactPaymentRecipients: ContactPaymentRecording
     /// The Core asset-lock routes' own refusals that need no PIN and read nothing over the network
     /// (`LiveCoreTwoStepSend.lockRefusal`): route, amount, the Platform fee the lock carries, Max.
     private let assetLockRefusal: @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error?
@@ -827,6 +979,14 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         slowNetworkDelay: Duration = .seconds(20),
         paymentNetwork: @escaping @MainActor () -> PaymentNetwork? = { try? PaymentNetworkResolver.current() },
         lockMinerFee: @escaping @MainActor (UInt64) -> UInt64? = { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) },
+        contacts: EstablishedContactChecking = LiveEstablishedContacts(),
+        recipients: ContactRecipientReading = ContactRecipientReader(),
+        contactScope: @escaping @MainActor () -> IdentityShieldedScope? = {
+            PlatformAddressSyncCoordinator.shared.identityShielded.scope
+        },
+        contactPayments: @escaping @MainActor () -> ContactPaymentSending = { InternalTransferRunner.shared },
+        contactSourcePlans: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
+        contactPaymentRecipients: ContactPaymentRecording = ContactPaymentRecipientStore.shared,
         assetLockRefusal: @escaping @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error? = {
             LiveCoreTwoStepSend.lockRefusal(route: $0, amount: $1, platformFeeDuffs: $2, isMax: $3)
         },
@@ -834,6 +994,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         preflightDeadline: Duration = .seconds(30)
     ) {
         self.lockMinerFee = lockMinerFee
+        self.contactPaymentRecipients = contactPaymentRecipients
         self.assetLockRefusal = assetLockRefusal
         self.preflightDeadline = preflightDeadline
         self.standardSend = standardSend
@@ -857,6 +1018,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         self.logOutcome = logOutcome
         self.slowNetworkDelay = slowNetworkDelay
         self.paymentNetwork = paymentNetwork
+        self.contacts = contacts
+        self.recipients = recipients
+        self.contactScope = contactScope
+        self.contactPayments = contactPayments
+        self.contactSourcePlans = contactSourcePlans
     }
 
     func prepare(
@@ -866,6 +1032,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if route.source == .core, isBlockedByInitialRestoreSync() {
             throw ExternalSendError.initialRestoreSync
         }
+        try await refuseHeldSource(of: route, before: "PIN")
         let context = currentContext()
         let sourceIdentityId = route.source == .identity ? currentIdentityId() : nil
         let prepared = try await prepareRoute(
@@ -886,12 +1053,28 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// (`.notSent(.balanceChanged)`). A typed amount refused at send is a Send failed outcome and never reaches it.
     nonisolated static func preparationChecksAsSendDoes(_ route: SendRoute) -> Bool {
         switch route {
+        // A contact payment is refused by its own checks (`ContactPrepareRefusal`), never as balance not enough.
         case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity:
+             .shieldedToIdentity, .shieldedToContact, .identityShieldedToContact:
             return false
         case .coreToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return true
+        }
+    }
+
+    /// Nothing is planned from a shielded source held after a transfer, whatever Send read before Continue (a hold
+    /// can start while Send is open): refused before the recipient's read and the plan, and read again right before
+    /// each plan, as a hold can also start while the recipient is read. Confirm's Send reads it again
+    /// (`contactHoldRefusal`).
+    private func refuseHeldSource(of route: SendRoute, before step: String) async throws {
+        switch route.source {
+        case .shielded, .identityShielded:
+            guard await balances.sourceBalance(of: route.source) == .held else { return }
+            DWLogger.log("External send: prepare refused before the \(step), source held, route \(route)")
+            throw ExternalSendError.sourceHeld
+        case .core, .platform, .identity:
+            return
         }
     }
 
@@ -910,6 +1093,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return try await prepareRouted(
                 route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+        case .shieldedToContact, .identityShieldedToContact:
+            return try await prepareContact(route: route, destination: destination, amount: amount, isMax: isMax)
         }
     }
 
@@ -1005,15 +1190,27 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// trusted. nil when the send may go on.
     private func preflight(_ prepared: PreparedExternalSend) async -> SendDecision? {
         if let refusal = syncRefusal(prepared) { return refusal }
-        if let refusal = await readRefusalWithinDeadline(prepared) { return refusal }
+        // A change of wallet, network or identity while the reads ran outranks what they read under it.
+        if let refusal = await readRefusalWithinDeadline(prepared) { return scopeRefusal(prepared) ?? refusal }
         return syncRefusal(prepared)
+    }
+
+    /// The send's scope changed since Continue: another wallet or network, or for a contact payment another identity.
+    private func scopeRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
+        guard isStillPreparedFor(prepared) else {
+            return SendDecision(.notSent(Self.contextChangedReason(prepared)), cause: "contextChanged")
+        }
+        if let review = prepared.contactPayment, contactScope() != review.scope {
+            return SendDecision(.notSent(.contactScopeChanged), cause: "scopeChanged")
+        }
+        return nil
     }
 
     /// The refusals that need no await: the wallet, network or Current identity changed; the plan is gone; the plan's
     /// own checks (`checkSendable`); an amount below the minimum; and on the Core asset-lock routes their own refusals
     /// (`assetLockRefusal`).
     private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
-        guard isStillPreparedFor(prepared) else { return SendDecision(.notSent(.failed), cause: "contextChanged") }
+        if let refusal = scopeRefusal(prepared) { return refusal }
         guard prepared.holdsPlan else { return SendDecision(.notSent(.failed), cause: "noPlan") }
         do {
             try prepared.checkSendable()
@@ -1027,6 +1224,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 prepared.route, prepared.amount, Self.twoStepBindingFee(prepared), prepared.isMax) {
                 return Self.refusalBeforeAnythingRan(refusal)
             }
+        case .shieldedToContact, .identityShieldedToContact:
+            if let refusal = contactRefusal(prepared) { return refusal }
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
              .identityToPlatform, .identityToIdentity:
@@ -1053,7 +1252,26 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return SendDecision(outcome, cause: "identityMaxNotConfirmed")
         }
         if let error = await seamRefusal(prepared) { return .decided(by: error) }
+        if let refusal = await contactHoldRefusal(prepared) { return refusal }
         return nil
+    }
+
+    /// A contact payment whose source is held since Continue (a transfer started meanwhile) or cannot be read now: the
+    /// notes its plan spends are not known to be there. Nothing was sent; back to Send, which reads the source again
+    /// (AC-14, AC-15), as the coordinator's own gate answers a held or unread source at the send.
+    private func contactHoldRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
+        switch prepared.route {
+        case .shieldedToContact, .identityShieldedToContact:
+            switch await balances.sourceBalance(of: prepared.route.source) {
+            case .known: return nil
+            case .held: return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld")
+            case .unknown: return SendDecision(.notSent(.balanceChanged), cause: "sourceUnread")
+            }
+        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return nil
+        }
     }
 
     /// `readRefusal`, refused as not sent (`preflightTimedOut`) when it has not answered within `preflightDeadline`.
@@ -1087,7 +1305,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return await creditsSend.refusalBeforeSend(
                 route: prepared.route, destination: destination, amount: prepared.amount,
                 bindingFeeDuffs: prepared.fee, isMax: prepared.isMax, shieldedPlan: prepared.shieldedPlan)
-        case .coreToCore, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
+        // A contact payment's own refusals are `contactRefusal`'s, which `syncRefusal` runs.
+        case .coreToCore, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity,
+             .shieldedToContact, .identityShieldedToContact:
             return nil
         }
     }
@@ -1187,7 +1407,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .notSent(let reason):
             switch reason {
             case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound,
-                 .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged:
+                 .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged,
+                 .contactAddressChanged, .anotherPaymentSending, .contactUsernameMoved, .contactNameGone,
+                 .contactNotEstablished, .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork,
+                 .contactNoAddress, .contactScopeChanged:
                 return .refused(reason)
             case .failed:
                 return .feeUnavailable
@@ -1260,6 +1483,161 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             plan: .routed(destination: destination))
     }
 
+    /// A contact payment at Continue, before any PIN (Confirm's Send asks, AC-04): the identity's scope bound, still established, the recipient read
+    /// fresh, the plan, the minimum against the plan's fee, then for a Max what stays, in that order. Nothing is held
+    /// or recorded; every refusal keeps the contact, the source and the amount (a Max stays Max). The recipient this
+    /// payment pays is the one read here, never the pay choice's.
+    private func prepareContact(
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool
+    ) async throws -> PreparedExternalSend {
+        let sourceKind = route.source == .shielded ? "source=shielded" : "source=identityShielded"
+        let line = "Contact payment prepare \(sourceKind):"
+        guard case .dashPayContact(let target) = destination.type else {
+            DWLogger.log("\(line) refused, not a contact")
+            throw ContactPrepareRefusal.notEstablished
+        }
+        // The identity's accounts are not bound yet (a cold start, a wallet switch): Continue can be tapped again.
+        guard let scope = contactScope() else {
+            DWLogger.log("\(line) refused, no contact scope")
+            throw ContactPrepareRefusal.couldNotBeChecked
+        }
+        guard let source = ContactPaymentReview.tipSource(for: route, scope: scope) else {
+            DWLogger.log("\(line) refused, no tip source for the scope")
+            throw ContactPrepareRefusal.couldNotBeChecked
+        }
+        guard contacts.isEstablished(contactIdentityId: target.identityId) else {
+            DWLogger.log("\(line) established, refused notEstablished")
+            throw ContactPrepareRefusal.notEstablished
+        }
+        let review = try await readRecipient(target, line: line)
+        let plan = try await planContact(route: route, amount: amount, isMax: isMax, line: line)
+        guard ContactPaymentMinimum.passes(amountCredits: plan.recipientCredits, feeCredits: plan.feeCredits) else {
+            DWLogger.log("\(line) minimum, refused belowPlanFee")
+            throw ContactPrepareRefusal.belowPlanFee(feeCredits: plan.feeCredits)
+        }
+        DWLogger.log("\(line) prepared")
+        // Confirm's figures are the plan's: the total its debit rounded up, the amount what arrives rounded down, the
+        // fee their difference (SCR-07); a Max sweep need not be whole duffs.
+        let shown = IdentityShieldedPlanDuffs(
+            amountCredits: plan.recipientCredits, totalDebitedCredits: plan.totalDebitedCredits)
+        let prepared = PreparedExternalSend(
+            route: route, amount: isMax ? shown.amount : amount, recipientAmount: shown.amount, fee: shown.fee,
+            isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
+        let contactPlan = IdentityShieldedSpendPlan(plannedContactSpend: plan)
+        prepared.contactPayment = ContactPaymentReview(
+            id: UUID(), scope: scope, source: source, username: target.username,
+            contactIdentityId: target.identityId, expectedRecipient: review.recipient,
+            amount: plan.recipientCredits, plan: contactPlan)
+        prepared.contactRecipientChange = review.change
+        if isMax {
+            // Confirm names what a Max leaves before the payer confirms; a rest that cannot be read, or credits below
+            // what the plan spends, is not offered. A hold that started meanwhile is not planned from.
+            try await refuseHeldSource(of: route, before: "stays read")
+            guard let stays = await contactSourcePlans.stays(route: route, sentInput: contactPlan.totalInput) else {
+                try await refuseHeldSource(of: route, before: "stays refusal")
+                DWLogger.log("\(line) stays, refused couldNotBeChecked")
+                throw ContactPrepareRefusal.couldNotBeChecked
+            }
+            prepared.contactStays = stays
+        }
+        return prepared
+    }
+
+    private func readRecipient(_ target: ContactTarget, line: String) async throws -> ShieldedTipReview {
+        let refusal: ContactPrepareRefusal
+        switch await recipients.read(username: target.username, contactIdentityId: target.identityId) {
+        case .payable(let review) where review.unresolved: refusal = .earlierPaymentMayArrive
+        case .payable(let review):
+            DWLogger.log("\(line) read, payable")
+            return review
+        case .usernameMoved: refusal = .usernameMoved
+        case .notPublished: refusal = .notPublished
+        case .nameGone: refusal = .nameGone
+        case .couldNotBeChecked: refusal = .couldNotBeChecked
+        }
+        DWLogger.log("\(line) read, refused \(refusal.logName)")
+        throw refusal
+    }
+
+    /// The SDK's plan of the tip: a Max sweeps the source, an amount is planned exactly, in credits. Every refusal is
+    /// a `ContactPrepareRefusal`, apart from `ExternalSendError.sourceHeld` (a source held after a transfer), which
+    /// returns to Send to be read again: #1358's other `ExternalSendError`s («Balance not enough», which locks the
+    /// amount, or the fee dialog) are not a contact route's answers (ADR-0007).
+    private func planContact(
+        route: SendRoute, amount: UInt64, isMax: Bool, line: String
+    ) async throws -> PlannedShieldedSpend {
+        let (credits, overflow) = amount.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard !overflow else {
+            DWLogger.log("\(line) plan, refused couldNotBeChecked amount overflow")
+            throw ContactPrepareRefusal.couldNotBeChecked
+        }
+        try await refuseHeldSource(of: route, before: "plan")
+        do {
+            return try await shieldedPlans.plan(route: route, amount: isMax ? .sweepAll : .exact(credits))
+        } catch {
+            if let error = error as? PlatformWalletError,
+               case .notSent(.notActiveOnNetwork) = ContactPaymentOutcome.map(error) {
+                DWLogger.log("\(line) plan, refused notActiveOnNetwork")
+                throw ContactPrepareRefusal.notActiveOnNetwork
+            }
+            DWLogger.log("\(line) plan, refused \(AppLogMessage.errorSummary(error))")
+            // Apart from the network's not-active answer above, a plan that failed while a hold started is the hold;
+            // and feature 1's explanation is a plan of its own, not from a source a hold took meanwhile.
+            try await refuseHeldSource(of: route, before: "plan refusal")
+            if Self.isBalanceRefusal(error) {
+                if let explanation = await contactSourcePlans.refusal(
+                    route: route, amount: isMax ? .sweepAll : .exact(credits)) {
+                    try await refuseHeldSource(of: route, before: "explanation answer")
+                    // Feature 1's explanation for the same amount and account (AC-08); Continue can be tapped again.
+                    DWLogger.log("\(line) plan, refused balance (feature 1's explanation)")
+                    throw ContactPrepareRefusal.balance(explanation)
+                }
+                // An explanation that found nothing may be a hold that started while feature 1 planned.
+                try await refuseHeldSource(of: route, before: "explanation refusal")
+            }
+            // No explanation, or not a balance refusal: a new Continue reads and plans again.
+            DWLogger.log("\(line) plan, refused couldNotBeChecked "
+                + (Self.isBalanceRefusal(error) ? "(no feature 1 explanation)" : "(not a balance refusal)"))
+            throw ContactPrepareRefusal.couldNotBeChecked
+        }
+    }
+
+    /// The notes cannot pay the amount and its fee, need more than one transition carries, or hold too little.
+    /// Every case is named, so a case the SDK adds does not compile until someone decides it.
+    private static func isBalanceRefusal(_ error: Error) -> Bool {
+        guard let error = error as? PlatformWalletError else { return false }
+        switch error {
+        case .walletOperation, .shieldedSpendTooManyNotes, .shieldedInsufficientBalance:
+            return true
+        case .shieldedTipRecipientChanged, .shieldedTipRecipientMismatch, .shieldedTipNameNotFound,
+             .shieldedTipNoShieldedAddress, .shieldedTipPending, .shieldedPlanChanged, .invalidParameter,
+             .networkProtocolVersionUnsupported, .protocolVersionNotActive, .sdkPinnedBelowProtocolVersion,
+             .identityNotFound, .signingKeyUnavailable, .shieldedBroadcastFailed, .transactionBroadcastRejected,
+             .consensusRejection, .shieldedSpendUnconfirmed, .shieldedBroadcastUnconfirmed,
+             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .publicContactRequestUnconfirmed,
+             .shieldedIdentityDebitPending, .unknown, .addressNonceMismatch, .notForSale, .priceChanged,
+             .insufficientIdentityCredits, .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork,
+             .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
+             .memoryAllocation, .arithmeticOverflow, .noSelectableInputs, .coreInsufficientFunds,
+             .assetLockNotTracked, .assetLockAlreadyConsumed, .assetLockFundingMismatch, .assetLockInsufficientFunds,
+             .assetLockTooManyInputs, .assetLockRecipientMismatch, .assetLockNotChainLocked, .assetLockInputConflict,
+             .assetLockInputContested, .invitationKeysAlreadyRegistered, .invitationClaimedByThisWallet,
+             .invitationNotReady, .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired,
+             .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
+             .privateContactStoreNotRead, .shieldedWithdrawalAmountOutOfRange, .identityLookupFailed,
+             .balanceHistoryInconsistentHeights, .shieldedOperationInProgress, .shieldedBalanceBusy,
+             .walletAlreadyExists, .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable,
+             .withdrawalAmountOutOfRange, .masternodeListUnavailable, .shutdownIncomplete,
+             .spvProcessRestartRequired, .staleReservationToken, .reservationTokenConsumed,
+             .reservationWalletMismatch, .contestedNameNotTradable, .persisterLoadTransient, .persisterLoadFatal,
+             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
+             .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
+             .shieldedIdentityCreateInputsConsumed, .assetLockFeeAboveCeiling:
+            return false
+        }
+    }
+
     /// The SDK plans the Shielded spend; its fee for the notes it selects is the one the spend pays, and its note
     /// check replaces the balance check. A typed amount is planned for its exact credits. A Max goes only while it is
     /// still the whole sweep: no earlier spend still confirming (or not known), and a fresh sweep plan of exactly the
@@ -1273,7 +1651,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         guard !overflow else { throw ExternalSendError.balanceNotEnough }
         if isMax {
-            switch shieldedSpendWaiting() {
+            switch await ShieldedSpendWaiting.of(route, { shieldedSpendWaiting() }) {
             case .clear:
                 break
             case .waiting:
@@ -1308,13 +1686,17 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
     }
 
-    /// The SDK's plan of `amount`, or the refusal Continue reports (`ShieldedRefusal.read`, `continueError`).
+    /// The SDK's plan of `amount`, or the refusal Continue reports (`ShieldedRefusal.read`, `continueError`); a source
+    /// held meanwhile is `ExternalSendError.sourceHeld`.
     private func plannedOrRefused(route: SendRoute, amount: ShieldedSpendAmount, isMax: Bool) async throws
         -> PlannedShieldedSpend {
         do {
             return try await shieldedPlans.plan(route: route, amount: amount)
         } catch {
-            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting())
+            // A plan that failed while a hold started is the hold: not a refusal of the amount, nor the fee failure.
+            try await refuseHeldSource(of: route, before: "plan refusal")
+            let refusal = ShieldedRefusal.read(
+                error, earlierSpendWaiting: await ShieldedSpendWaiting.of(route, { shieldedSpendWaiting() }))
             DWLogger.log("External send: Shielded plan refused route=\(route) max=\(isMax) refusal=\(refusal)")
             throw Self.continueError(refusal, isMax: isMax)
         }
@@ -1344,7 +1726,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         do {
             grossed = try await shieldedPlans.plan(route: route, amount: .exact(grossCredits))
         } catch {
-            let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting())
+            let refusal = ShieldedRefusal.read(
+                error, earlierSpendWaiting: await ShieldedSpendWaiting.of(route, { shieldedSpendWaiting() }))
             DWLogger.log("External send: Shielded link gross-up refused route=\(route) refusal=\(refusal)")
             // The link amount itself planned, so a grossed reserve outside the range is the maximum's end of the gap.
             if refusal == .outsideWithdrawalRange { throw ExternalSendError.amountRefused(.recipientShortOfLink) }
@@ -1402,6 +1785,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return false
         }
         return true
+    }
+
+    /// A wallet or network changed since Continue: a contact payment starts again from the contact (AC-19), any other
+    /// send fails with Retry.
+    private static func contextChangedReason(_ prepared: PreparedExternalSend) -> NotSentReason {
+        prepared.contactPayment == nil ? .failed : .contactScopeChanged
     }
 
     /// A Platform to Core Max withdraws the SDK's maximum: it goes only while the SDK confirms that is still the amount
@@ -1467,6 +1856,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                     amountCredits: prepared.amount, bindingFeeCredits: prepared.fee, isMax: prepared.isMax,
                     destinationOwner: prepared.destinationOwner)
             }
+        case .shieldedToContact, .identityShieldedToContact:
+            return await runContactPayment(prepared, to: destination)
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform:
             return await runCredits {
@@ -1532,6 +1923,99 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Shared
 
+    // MARK: - Contact payment
+
+    /// A contact payment's refusals that need no PIN: another identity, wallet or network is a changed scope before it
+    /// is a contact that is no longer established. Confirm's Send runs them before its prompt (`syncRefusal`), and the
+    /// send in the turn it hands the payment over.
+    private func contactRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
+        guard let review = prepared.contactPayment else {
+            return SendDecision(.notSent(.failed), cause: "noContactPayment")
+        }
+        guard contactScope() == review.scope else {
+            return SendDecision(.notSent(.contactScopeChanged), cause: "scopeChanged")
+        }
+        guard contacts.isEstablished(contactIdentityId: review.contactIdentityId) else {
+            return SendDecision(.notSent(.contactNotEstablished), cause: "contactNotEstablished")
+        }
+        return nil
+    }
+
+    /// Sends a prepared contact payment once, as the coordinator's plan-bound tip, under the PIN of Confirm's Send
+    /// (`authorize`). The scope is checked to be unchanged first, then the contact to be still established. A pending
+    /// tip is split by a second read made now, not by the read of Continue: an earlier payment may have become
+    /// unresolved since (OD-37). Whom it pays is written before it is handed over (AC-18).
+    private func runContactPayment(
+        _ prepared: PreparedExternalSend, to destination: Destination
+    ) async -> SendDecision {
+        guard let review = prepared.contactPayment else {
+            return SendDecision(.notSent(.failed), cause: "noContactPayment")
+        }
+        if let refusal = contactRefusal(prepared) { return refusal }
+        recordContactPayment(review, to: destination)
+        let sender = contactPayments()
+        let result = await DWIdentityAuthorizer.preauthorized { await sender.sendContactPayment(review) }
+        switch result {
+        case .sent:
+            return SendDecision(.sent)
+        case .busy:
+            return SendDecision(.notSent(.anotherPaymentSending), cause: "busy")
+        case .staleScope:
+            return SendDecision(.notSent(.contactScopeChanged), cause: "staleScope")
+        // The same review was submitted before: its first send decides, so this one is never reported not sent.
+        case .alreadySubmitted:
+            return SendDecision(.inFlight, cause: "alreadySubmitted")
+        case .authCancelled:
+            return SendDecision(.notSent(.failed), cause: "authCancelled")
+        // The sync owner's gate refused a held or unread source before the SDK call: nothing was sent. The notes the
+        // review planned are not there to spend, as at Continue (`ExternalSendError.sourceHeld`): back to Send, where
+        // the source is read again (AC-14, AC-15: another shielded send of the wallet gives no answer of its own).
+        case .refused(let refusal):
+            return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld \(refusal)")
+        case .failed(let error):
+            return await contactPaymentDecision(error, review: review)
+        }
+    }
+
+    /// Writes whom a contact payment pays at the address it pays, before it is handed to the SDK, which saves its
+    /// History row while it sends: so the row is named in every state it has, pending, sent or failed (AC-18). A
+    /// record for a payment the SDK refused after the hand-over names only rows paid to the same address, which are
+    /// that contact's too.
+    private func recordContactPayment(_ review: ContactPaymentReview, to destination: Destination) {
+        guard case .dashPayContact(let target) = destination.type else {
+            DWLogger.log("CONTACT-PAYMENT record skipped reason=notAContact")
+            return
+        }
+        contactPaymentRecipients.record(
+            address: review.expectedRecipient.address,
+            recipient: ContactPaymentRecipient(contactIdentityId: review.contactIdentityId, name: target.name),
+            scope: review.scope)
+        DWLogger.log("CONTACT-PAYMENT record written")
+    }
+
+    private func contactPaymentDecision(
+        _ error: PlatformWalletError, review: ContactPaymentReview
+    ) async -> SendDecision {
+        let cause = AppLogMessage.errorSummary(error)
+        switch ContactPaymentOutcome.outcome(ofTipError: error) {
+        case .sent: return SendDecision(.sent)
+        case .inFlight: return SendDecision(.inFlight, cause: cause)
+        // Nothing was reserved or sent: the payer reviews a new plan on Send.
+        case .backToSend: return SendDecision(.notSent(.balanceChanged), cause: cause)
+        case .notSent(let reason): return SendDecision(.notSent(reason), cause: cause)
+        case .needsSecondReview:
+            let answer = await recipients.read(username: review.username, contactIdentityId: review.contactIdentityId)
+            let reason: NotSentReason
+            switch answer {
+            case .payable(let second) where !second.unresolved: reason = .anotherPaymentSending
+            case .payable, .usernameMoved, .notPublished, .nameGone, .couldNotBeChecked:
+                reason = .earlierPaymentMayArrive
+            }
+            DWLogger.log("Contact payment second review after a pending tip: \(reason.category)")
+            return SendDecision(.notSent(reason), cause: cause)
+        }
+    }
+
     /// A Shielded withdrawal to Core below Platform's minimum withdrawal (`min_withdrawal_amount` plus the asset
     /// unlock's Core fee, `minimumWithdrawalCredits`) is rejected, so nothing is built; an Identity withdrawal is
     /// checked against the same minimum where its credits are spent (`LiveIdentityCreditsSend`). A Core top-up of an identity
@@ -1565,7 +2049,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return IdentityWithdrawViewModel.withdrawalCreditsRange
         case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToPlatform, .identityToIdentity:
+             .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             return nil
         }
     }
@@ -1597,6 +2081,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .shieldedToPlatform: return .unshield
         case .shieldedToShielded: return .transfer
         case .shieldedToIdentity: return .identityTopUpFromPool
+        // A contact payment is a tip, which spends as a shielded transfer.
+        case .shieldedToContact, .identityShieldedToContact: return .transfer
         case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
              .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
@@ -1608,7 +2094,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// The Core wallet drain is handled in `prepareRouted`, which also sets the fee it takes.
     nonisolated static func seamSpendsWholeBalance(_ route: SendRoute) -> Bool {
         switch route {
-        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity, .shieldedToContact,
+             .identityShieldedToContact:
             return true
         // Platform to Core withdraws exactly the amount, its Max included: the Max is the SDK's maximum.
         case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
@@ -1779,10 +2266,9 @@ struct LiveExternalSendBalances: ExternalSendBalanceReading {
                 let state = SwiftDashSDKWalletState.shared
                 return state.balance == nil ? nil : state.sendableDuffs
             }
-        case .shielded:
-            return await MainActor.run {
-                PlatformAddressSyncCoordinator.shared.shieldedBalanceState.credits.map { $0 / 1000 }
-            }
+        // Held after a transfer is not a balance to spend (`sourceBalance`).
+        case .shielded, .identityShielded:
+            return await sourceBalance(of: source).known
         case .platform:
             return await MainActor.run {
                 PlatformAddressSyncCoordinator.shared.platformBalanceState.credits.map { $0 / 1000 }
@@ -1792,6 +2278,46 @@ struct LiveExternalSendBalances: ExternalSendBalanceReading {
             if let credits = snapshot.credits { return credits }
             guard let id = snapshot.id else { return nil }
             return await identityNetworkBalance.networkBalanceCredits(identityId: id)
+        }
+    }
+
+    func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
+        switch source {
+        case .shielded:
+            return await MainActor.run {
+                let coordinator = PlatformAddressSyncCoordinator.shared
+                return Self.shieldedRead(
+                    holds: coordinator.shieldedHolds, credits: coordinator.shieldedBalanceState.credits)
+            }
+        case .identityShielded:
+            return await MainActor.run {
+                let coordinator = PlatformAddressSyncCoordinator.shared
+                return Self.identityShieldedRead(
+                    coordinator.identityShielded.state, holds: coordinator.shieldedHolds,
+                    account: coordinator.identityShielded.accountIndex)
+            }
+        case .core, .platform, .identity:
+            return await spendableBalance(of: source).map { .known($0) } ?? .unknown
+        }
+    }
+
+    /// Shielded in duffs: held after a transfer is not a balance to spend, as for Identity Shielded.
+    static func shieldedRead(holds: ShieldedHoldState, credits: UInt64?) -> SourceBalanceRead {
+        if holds.isHeld(0) { return .held }
+        return credits.map { .known($0 / 1000) } ?? .unknown
+    }
+
+    /// Identity Shielded in duffs: held whenever the published hold holds the identity's account, whatever the store
+    /// shows (Syncing while the hold has no figure yet); otherwise the store's balance once read, and syncing or
+    /// unknown is not a balance to spend.
+    static func identityShieldedRead(
+        _ state: IdentityShieldedState, holds: ShieldedHoldState, account: UInt32?
+    ) -> SourceBalanceRead {
+        if let account, holds.isHeld(account) { return .held }
+        return switch state {
+        case .available(let credits): .known(credits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        case .held: .held
+        case .unresolved, .noIdentity, .syncing, .unknown: .unknown
         }
     }
 }
@@ -1950,7 +2476,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return await toIdentity(destination: destination, amount: amount, platformFeeDuffs: bindingFeeDuffs)
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity:
+             .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             preconditionFailure("\(route) is not a Core asset-lock route")
         }
     }
@@ -1975,7 +2501,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return nil
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity:
+             .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             return nil
         }
     }
@@ -2038,7 +2564,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                 .map(ShieldedTransferCoordinator.shieldInputCheck(lockValueDuffs:))
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity:
+             .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             return nil
         }
     }
@@ -2346,7 +2872,7 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
             guard shieldedRaw43(request.destination) != nil else { return CoordinatorError.noShieldedAddress }
             found = await shieldCapacityRefusal(request.credits)
         case .platformToCore, .platformToPlatform, .coreToCore, .coreToShielded, .coreToIdentity, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+             .identityToCore, .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             found = nil
         }
         guard let found else { return nil }
@@ -2382,6 +2908,9 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         switch request.route {
         case .shieldedToShielded, .shieldedToCore, .shieldedToPlatform, .shieldedToIdentity:
             refusal = await performShielded(coordinator, request)
+        // A contact payment never comes here: `runRoute` sends it through `runContactPayment`.
+        case .shieldedToContact, .identityShieldedToContact:
+            preconditionFailure("\(request.route) is sent by runContactPayment")
         default:
             refusal = await performPlatform(coordinator, request)
         }
@@ -2472,6 +3001,9 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
             }
             guard let plan else { return .refused(.notStarted) }
             return .call(.identityTopUp(credits: credits, sweepAll: isMax, identityId: identityId, plan: plan))
+        // A contact payment never comes here: `runRouted` sends it through `runContactPayment`.
+        case .shieldedToContact, .identityShieldedToContact:
+            preconditionFailure("\(route) is sent by runContactPayment")
         case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
              .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             preconditionFailure("\(route) is not a Shielded-source coordinator route")
