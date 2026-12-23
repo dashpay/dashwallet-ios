@@ -42,6 +42,9 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
         "    enum TopUpError: LocalizedError {",
         "    private func topUpFromShielded(",
         "    private func requireActiveWallet(",
+        "    private func noteFailure(",
+        "    private func logFailure(",
+        "    var mayHaveSent: Bool",
     ))
     scaffold = (repository / "scripts/fixtures/IdentityTopUpCompatibilityHarness.swift").read_text()
     scaffold = scaffold.replace("    // PRODUCTION_FUNDING_SOURCE", declaration("    enum FundingSource:"))

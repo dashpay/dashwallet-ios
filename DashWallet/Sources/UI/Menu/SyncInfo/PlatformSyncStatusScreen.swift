@@ -281,55 +281,29 @@ struct PlatformSyncStatusScreen: View {
         .cornerRadius(12)
     }
 
+    /// The three buttons share one row while each title fits whole; a longer
+    /// translation moves Sync Now onto its own row, then all three into a
+    /// column, so no title breaks inside a word.
     private var controlsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Button(action: {
-                    Task { await coordinator.syncNow() }
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                        Text(String(localized: "Sync Now", comment: "Sync diagnostics"))
+            ViewThatFits(in: .horizontal) {
+                EvenOptionRow(spacing: 12) {
+                    syncNowButton
+                    clearButton
+                    stopButton
+                }
+                VStack(spacing: 12) {
+                    syncNowButton
+                    EvenOptionRow(spacing: 12) {
+                        clearButton
+                        stopButton
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(coordinator.isSyncing || coordinator.isClearing ? Color.dash.gray300.opacity(0.3) : Color.dash.blue.opacity(0.15))
-                    .foregroundColor(coordinator.isSyncing || coordinator.isClearing ? .secondary : .blue)
-                    .cornerRadius(8)
                 }
-                .disabled(coordinator.isSyncing || coordinator.isClearing)
-
-                Button(action: {
-                    // Full local wipe (Rust watermark + persisted balances +
-                    // display), so the next Sync Now does the complete
-                    // trunk/branch rescan — not just a display reset.
-                    Task { await coordinator.clearLocalState() }
-                }) {
-                    Text(String(
-                        localized: "Clear",
-                        comment: "Sync diagnostics - button that wipes the local Platform sync state"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.dash.gray300.opacity(0.3))
-                        .foregroundColor(coordinator.canClearLocalState ? .dash.primaryText : .secondary)
-                        .cornerRadius(8)
+                VStack(spacing: 12) {
+                    syncNowButton
+                    clearButton
+                    stopButton
                 }
-                .disabled(!coordinator.canClearLocalState)
-
-                Button(action: {
-                    PlatformAddressSyncCoordinator.stop()
-                }) {
-                    Text(String(localized: "Stop", comment: "Sync diagnostics"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(coordinator.isRunning ? Color.red.opacity(0.15) : Color.dash.gray300.opacity(0.3))
-                        .foregroundColor(coordinator.isRunning ? .red : .secondary)
-                        .cornerRadius(8)
-                }
-                .disabled(!coordinator.isRunning)
             }
             if !coordinator.canClearLocalState && !coordinator.isSyncing && !coordinator.isClearing {
                 Text(String(
@@ -339,6 +313,62 @@ struct PlatformSyncStatusScreen: View {
                     .foregroundColor(.secondary)
             }
         }
+    }
+
+    private var syncNowButton: some View {
+        Button(action: {
+            Task { await coordinator.syncNow() }
+        }) {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.clockwise")
+                Text(String(localized: "Sync Now", comment: "Sync diagnostics"))
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(coordinator.isSyncing || coordinator.isClearing ? Color.dash.gray300.opacity(0.3) : Color.dash.blue.opacity(0.15))
+            .foregroundColor(coordinator.isSyncing || coordinator.isClearing ? .secondary : .blue)
+            .cornerRadius(8)
+        }
+        .disabled(coordinator.isSyncing || coordinator.isClearing)
+    }
+
+    private var clearButton: some View {
+        Button(action: {
+            // Full local wipe (Rust watermark + persisted balances +
+            // display), so the next Sync Now does the complete
+            // trunk/branch rescan — not just a display reset.
+            Task { await coordinator.clearLocalState() }
+        }) {
+            Text(String(
+                localized: "Clear",
+                comment: "Sync diagnostics - button that wipes the local Platform sync state"))
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color.dash.gray300.opacity(0.3))
+                .foregroundColor(coordinator.canClearLocalState ? .dash.primaryText : .secondary)
+                .cornerRadius(8)
+        }
+        .disabled(!coordinator.canClearLocalState)
+    }
+
+    private var stopButton: some View {
+        Button(action: {
+            PlatformAddressSyncCoordinator.stop()
+        }) {
+            Text(String(localized: "Stop", comment: "Sync diagnostics"))
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(coordinator.isRunning ? Color.red.opacity(0.15) : Color.dash.gray300.opacity(0.3))
+                .foregroundColor(coordinator.isRunning ? .red : .secondary)
+                .cornerRadius(8)
+        }
+        .disabled(!coordinator.isRunning)
     }
 
     // MARK: - Row builders

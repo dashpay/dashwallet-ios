@@ -31,7 +31,12 @@ protocol PaymentControllerDelegate: AnyObject {
     /// (`Transaction.txHashData` convention) — resolve via `TxDetailModel(txidWire:)`.
     func paymentControllerDidFinishTransaction(_ controller: PaymentController, txidWire: Data)
     func paymentControllerDidCancelTransaction(_ controller: PaymentController)
+    /// The payment failed and nothing went out. A failure whose broadcast
+    /// outcome is unknown is not reported here: the payment may have been sent.
     func paymentControllerDidFailTransaction(_ controller: PaymentController)
+    /// The user confirmed the payment: it is being signed and broadcast.
+    @objc
+    optional func paymentControllerWillSendTransaction(_ controller: PaymentController)
 }
 
 // MARK: - PaymentControllerPresentationContextProviding
@@ -126,8 +131,11 @@ extension PaymentController {
 
 extension PaymentController: ConfirmPaymentViewControllerDelegate {
     func confirmPaymentViewControllerDidConfirm(_ controller: ConfirmPaymentViewController) {
+        // The output on screen at the tap, not whatever arrives during the dismissal.
+        let output = controller.model.dataSource as? DWPaymentOutput
+        delegate?.paymentControllerWillSendTransaction?(self)
         controller.dismiss(animated: true) { [weak self] in
-            if let output = self?.paymentOutput {
+            if let output {
                 self?.paymentProcessor.confirmPaymentOutput(output)
             }
         }
@@ -181,7 +189,13 @@ extension PaymentController: DWPaymentProcessorDelegate {
         // stay silent here. The DashSync DSErrorDomain special-case is gone — live
         // errors carry WalletSendService / SDK / BIP70 domains.
         guard let error else {
+            delegate?.paymentControllerDidFailTransaction(self)
             return
+        }
+
+        // A broadcast whose outcome is unknown may have sent the payment.
+        if Self.shouldReenableSending(after: error as NSError) {
+            delegate?.paymentControllerDidFailTransaction(self)
         }
 
         presentationAnchor?.topController().view.dw_hideProgressHUD()

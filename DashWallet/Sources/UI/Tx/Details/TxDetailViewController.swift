@@ -193,11 +193,22 @@ class SuccessTxDetailViewController: TXDetailViewController {
     override var chrome: TxDetailScreen.Chrome { .bottomCloseButton }
 
     override func closeAction() {
+        // Close and VoiceOver's escape both land here: the send flow finishes once.
+        guard !isBeingDismissed else { return }
         dismiss(animated: true) { [weak self] in
             if let self {
                 self.delegate?.txDetailViewControllerDidFinish(controller: self)
             }
         }
+    }
+
+    /// Presented with only Close as the way out (`modalInPresentation`):
+    /// VoiceOver's escape closes it the same way, so the send flow finishes
+    /// and the sent payment leaves the form.
+    override func accessibilityPerformEscape() -> Bool {
+        guard presentedViewController == nil else { return super.accessibilityPerformEscape() }
+        closeAction()
+        return true
     }
 }
 

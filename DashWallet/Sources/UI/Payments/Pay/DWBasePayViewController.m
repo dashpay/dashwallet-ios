@@ -20,8 +20,6 @@
 #import "DWPayModelProtocol.h"
 #import "DWPaymentInputBuilder.h"
 #import "DWPaymentProcessor.h"
-#import "DWQRScanModel.h"
-#import "DWQRScanViewController.h"
 #import "DWUIKit.h"
 #import "UIView+DWHUD.h"
 #import "UIViewController+DWEmbedding.h"
@@ -29,8 +27,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface DWBasePayViewController () <DWQRScanModelDelegate,
-                                       SuccessTxDetailViewControllerDelegate,
+@interface DWBasePayViewController () <SuccessTxDetailViewControllerDelegate,
                                        PaymentControllerDelegate,
                                        PaymentControllerPresentationContextProviding>
 
@@ -67,19 +64,38 @@ NS_ASSUME_NONNULL_BEGIN
 
 
 - (void)performScanQRCodeAction {
-    if ([self.presentedViewController isKindOfClass:DWQRScanViewController.class]) {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
+    if ([self.presentedViewController isKindOfClass:DWQRScannerController.class]) {
         return;
     }
 
     NSAssert(self.presentedViewController == nil, @"Attempt to present on VC which is already presenting %@",
              self.presentedViewController);
 
-    DWQRScanViewController *controller = [[DWQRScanViewController alloc] init];
-    controller.model.delegate = self;
+    DWQRScannerController *controller = [DWQRScannerController paymentScanner];
+    controller.readsDashConnectCodes = self.readsDashConnectCodes;
+    __weak typeof(self) weakSelf = self;
+    controller.onPaymentInput = ^(DWPaymentInput *paymentInput) {
+        [weakSelf didScanPaymentInput:paymentInput];
+    };
+    controller.onCancel = ^{
+        [weakSelf dismissViewControllerAnimated:YES completion:nil];
+    };
     [self presentViewController:controller animated:YES completion:nil];
 }
 
+- (BOOL)readsDashConnectCodes {
+    return NO;
+}
+
 - (void)performPayToPasteboardAction {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
     DWPaymentInput *paymentInput = self.payModel.pasteboardPaymentInput;
     NSParameterAssert(paymentInput);
     if (!paymentInput) {
@@ -90,6 +106,10 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)performNFCReadingAction {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
     __weak typeof(self) weakSelf = self;
     [self.payModel performNFCReadingWithCompletion:^(DWPaymentInput *_Nonnull paymentInput) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -102,6 +122,10 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)performPayToURL:(NSURL *)url {
+    // Not the Send form's payment (`performPayToAddress:amount:`): its link
+    // must not mark or end the form's hand-off.
+    self.paymentSendingDidChange = nil;
+
     DWPaymentInput *paymentInput = [self.payModel paymentInputWithURL:url];
 
     [self processPaymentInput:paymentInput];
@@ -183,9 +207,9 @@ NS_ASSUME_NONNULL_BEGIN
     }
 }
 
-#pragma mark -  DWQRScanModelDelegate
+#pragma mark - Scanner completion
 
-- (void)qrScanModel:(DWQRScanModel *)viewModel didScanPaymentInput:(DWPaymentInput *)paymentInput {
+- (void)didScanPaymentInput:(DWPaymentInput *)paymentInput {
     self.view.userInteractionEnabled = NO;
     [self dismissViewControllerAnimated:YES
                              completion:^{
@@ -224,7 +248,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// address step, which is the screen that says so.
 - (void)routeScannedBech32Address:(DWParsedPaymentURI *)parsed {
     DWSendScreenViewController *controller = [[DWSendScreenViewController alloc] init];
-    [controller prefillWithAddress:parsed.address amountDuffs:parsed.amount];
+    [controller prefillWithAddress:parsed.address amountDuffs:parsed.amount requiresAmount:parsed.requiresAmount];
     DWNavigationController *navigationController =
         [[DWNavigationController alloc] initWithRootViewController:controller];
     if (controller.hasResolvedDestination) {
@@ -247,19 +271,29 @@ NS_ASSUME_NONNULL_BEGIN
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)qrScanModelDidCancel:(DWQRScanModel *)viewModel {
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-
 #pragma mark - PaymentControllerDelegate
 
+- (void)paymentControllerWillSendTransaction:(PaymentController *_Nonnull)controller {
+    if (self.paymentSendingDidChange) {
+        self.paymentSendingDidChange(YES);
+    }
+}
+
 - (void)paymentControllerDidCancelTransaction:(PaymentController *_Nonnull)controller {
+    if (self.paymentSendingDidChange) {
+        self.paymentSendingDidChange(NO);
+    }
+    self.paymentSendingDidChange = nil;
 }
 
 - (void)paymentControllerDidFailTransaction:(PaymentController *)controller {
+    if (self.paymentSendingDidChange) {
+        self.paymentSendingDidChange(NO);
+    }
 }
 
 - (void)paymentControllerDidFinishTransaction:(PaymentController *_Nonnull)controller txidWire:(NSData *_Nonnull)txidWire {
+    self.paymentSendingDidChange = nil;
     [self presentSendSuccessWithTxidWire:txidWire];
 }
 
@@ -270,6 +304,10 @@ NS_ASSUME_NONNULL_BEGIN
         DWTxDetailModel *model = [[DWTxDetailModel alloc] initWithTxidWire:txidWire];
         SuccessTxDetailViewController *vc = [[SuccessTxDetailViewController alloc] initWithModel:model];
         vc.delegate = self;
+        // Only Close leaves: it runs `finishSendFlow`, which takes the sent
+        // payment off the form. A swipe would leave it there, ready to send
+        // again.
+        vc.modalInPresentation = YES;
         [self presentViewController:vc
                            animated:YES
                          completion:nil];

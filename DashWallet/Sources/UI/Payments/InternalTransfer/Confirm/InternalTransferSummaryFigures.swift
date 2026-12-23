@@ -119,7 +119,7 @@ enum InternalTransferSummaryFigures {
     static func balanceName(_ network: ChainNetwork) -> String {
         switch network {
         case .core:
-            return String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+            return String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         case .platform:
             return String(localized: "Platform balance", comment: "The Dash Platform credits balance")
         case .shielded:

@@ -151,7 +151,9 @@ final class ExploreListNavigationTests: XCTestCase {
     /// The tab must still end on its root, and the card is shown only after that.
     func testPurchaseDuringTheDismissalWaitsForItThenTakesTheTabBackToItsRoot() throws {
         let root = UIViewController()
-        let navigationController = UINavigationController(rootViewController: root)
+        let navigationController = AppearanceReportingNavigationController(rootViewController: root)
+        let appeared = expectation(description: "navigation controller appeared")
+        navigationController.onDidAppear = { appeared.fulfill() }
         // A window outside the app's scene never finishes its animations, so the dismissal would
         // never end (see ReceiveAmountRequestTests).
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -166,7 +168,8 @@ final class ExploreListNavigationTests: XCTestCase {
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
         navigationController.pushViewController(UIViewController(), animated: false)
-        waitForMainQueue()
+        // Before the navigation controller has appeared, UIKit may run an animated pop without a transition.
+        wait(for: [appeared], timeout: 5)
 
         navigationController.popViewController(animated: true)
         let shown = expectation(description: "card shown")
@@ -203,7 +206,9 @@ final class ExploreListNavigationTests: XCTestCase {
     func testDuringATransitionTheNextStepWaitsForItsEnd() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.keyWindow
-        let navigationController = UINavigationController(rootViewController: UIViewController())
+        let navigationController = AppearanceReportingNavigationController(rootViewController: UIViewController())
+        let appeared = expectation(description: "navigation controller appeared")
+        navigationController.onDidAppear = { appeared.fulfill() }
         let window = UIWindow(windowScene: scene)
         window.rootViewController = navigationController
         window.makeKeyAndVisible()
@@ -212,9 +217,12 @@ final class ExploreListNavigationTests: XCTestCase {
             previousKeyWindow?.makeKey()
         }
         navigationController.pushViewController(UIViewController(), animated: false)
-        waitForMainQueue()
+        // Before the navigation controller has appeared, UIKit may run an animated pop without a transition.
+        wait(for: [appeared], timeout: 5)
 
         navigationController.popViewController(animated: true)
+        let transition = try XCTUnwrap(navigationController.transitionCoordinator, "the pop runs in a transition")
+        XCTAssertTrue(transition.isAnimated)
         let ran = expectation(description: "ran")
         var hasRun = false
         var transitionRunningWhenRun = true
@@ -251,6 +259,17 @@ private final class PresentedNavigationController: UINavigationController {
     var presenter: UIViewController?
 
     override var presentingViewController: UIViewController? { presenter }
+}
+
+/// Reports when it has appeared. From then on an animated pop runs in a transition.
+private final class AppearanceReportingNavigationController: UINavigationController {
+    var onDidAppear: (() -> Void)?
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        onDidAppear?()
+        onDidAppear = nil
+    }
 }
 
 private final class SpyNavigationController: UINavigationController {

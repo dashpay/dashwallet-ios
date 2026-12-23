@@ -79,7 +79,7 @@ struct TransferSummaryCard: View {
 #if DEBUG
 
 private func summaryCardSample(
-    from: String = "Transparent balance",
+    from: String = "Core balance",
     to: String = "Shielded balance",
     networkFee: String = "~ $0.08",
     total: String = "0.5 DASH"
@@ -106,7 +106,7 @@ private func summaryCardSample(
 #Preview("From Identity") {
     summaryCardSample(
         from: "Identity",
-        to: "Transparent balance",
+        to: "Core balance",
         networkFee: TransferConfirmSummary.unavailable)
 }
 

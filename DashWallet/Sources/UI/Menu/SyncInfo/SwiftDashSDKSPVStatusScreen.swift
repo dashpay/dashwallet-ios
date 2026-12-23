@@ -622,41 +622,60 @@ struct SwiftDashSDKSPVStatusScreen: View {
         .cornerRadius(12)
     }
 
+    /// The two buttons share one row while each title fits whole; a longer
+    /// translation or a larger text size stacks them, so no title breaks
+    /// inside a word.
     private var controlsCard: some View {
-        HStack(spacing: 12) {
-            Button(action: {
-                SwiftDashSDKWalletRuntime.stopCoreSPV()
-            }) {
-                Text(String(localized: "Stop", comment: "SPV diagnostics"))
-                    .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Color.dash.gray300.opacity(0.3))
-                    .foregroundColor(.dash.primaryText)
-                    .cornerRadius(8)
+        ViewThatFits(in: .horizontal) {
+            EvenOptionRow(spacing: 12) {
+                stopButton
+                restartButton
             }
-            .disabled(coreLifecycleBusy)
-            Button(action: {
-                SwiftDashSDKWalletRuntime.restartCoreSPV()
-            }) {
-                HStack(spacing: 8) {
-                    if coordinator.isRestarting {
-                        SwiftUI.ProgressView()
-                            .controlSize(.small)
-                    }
-                    Text(coordinator.isRestarting
-                        ? String(localized: "Restarting…", comment: "SPV diagnostics: the Restart button while Core sync restarts")
-                        : String(localized: "Restart", comment: "SPV diagnostics: button that restarts Core sync"))
-                        .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
-                }
+            VStack(spacing: 12) {
+                stopButton
+                restartButton
+            }
+        }
+    }
+
+    private var stopButton: some View {
+        Button(action: {
+            SwiftDashSDKWalletRuntime.stopCoreSPV()
+        }) {
+            Text(String(localized: "Stop", comment: "SPV diagnostics"))
+                .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
+                .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(Color.dash.gray300.opacity(0.3))
                 .foregroundColor(.dash.primaryText)
                 .cornerRadius(8)
-            }
-            .disabled(coreLifecycleBusy)
         }
+        .disabled(coreLifecycleBusy)
+    }
+
+    private var restartButton: some View {
+        Button(action: {
+            SwiftDashSDKWalletRuntime.restartCoreSPV()
+        }) {
+            HStack(spacing: 8) {
+                if coordinator.isRestarting {
+                    SwiftUI.ProgressView()
+                        .controlSize(.small)
+                }
+                Text(coordinator.isRestarting
+                    ? String(localized: "Restarting…", comment: "SPV diagnostics: the Restart button while Core sync restarts")
+                    : String(localized: "Restart", comment: "SPV diagnostics: button that restarts Core sync"))
+                    .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(Color.dash.gray300.opacity(0.3))
+            .foregroundColor(.dash.primaryText)
+            .cornerRadius(8)
+        }
+        .disabled(coreLifecycleBusy)
     }
 
     private var coreLifecycleBusy: Bool {

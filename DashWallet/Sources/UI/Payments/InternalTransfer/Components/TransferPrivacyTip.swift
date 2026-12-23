@@ -75,13 +75,13 @@ struct TransferPrivacyTip: View {
     private var title: String {
         switch context {
         case .identityWithdrawal(.transparent):
-            return String(localized: "Processing time", comment: "Platform → Transparent withdrawal")
+            return String(localized: "Processing time", comment: "Platform → Core withdrawal")
         case .identityWithdrawal(.platform):
             return String(localized: "Ready right away", comment: "Identity → Platform credit transfer")
         case .route(.shieldedToCore):
             return String(localized: "Up to 10 minutes to spend", comment: "")
         case .route(.platformToCore):
-            return String(localized: "Processing time", comment: "Platform → Transparent withdrawal")
+            return String(localized: "Processing time", comment: "Platform → Core withdrawal")
         case .route(.shieldedToPlatform), .route(.coreToPlatform):
             // Both messages say the funds are spendable immediately — the same
             // statement the identity → Platform transfer already titles this
@@ -103,7 +103,7 @@ struct TransferPrivacyTip: View {
                 // Same asynchronous asset-unlock payout the Platform → Core
                 // withdrawal describes, so it borrows that route's wording.
                 return String(
-                    localized: "The Dash arrives in your Transparent balance once the network processes the withdrawal.",
+                    localized: "The Dash arrives in your Core balance once the network processes the withdrawal.",
                     comment: "")
             case .platform:
                 return String(
@@ -147,7 +147,7 @@ struct TransferPrivacyTip: View {
                 comment: "")
         case .platformToCore:
             return String(
-                localized: "The Dash arrives in your Transparent balance once the network processes the withdrawal.",
+                localized: "The Dash arrives in your Core balance once the network processes the withdrawal.",
                 comment: "")
         }
     }

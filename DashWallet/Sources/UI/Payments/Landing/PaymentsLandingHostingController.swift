@@ -20,7 +20,7 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// The Send tab's form. Pinned to the tapped balance as source for the
     /// balance-row send sheet (`transferSendFrom` then also pins the
     /// Internal tab's From card); un-pinned on the full landing.
-    private let embeddedSendViewModel: SendViewModel
+    let embeddedSendViewModel: SendViewModel
     private let transferSendFrom: ChainNetwork?
     private lazy var hostingController: UIHostingController<PaymentsLandingScreen> = {
         let screen = PaymentsLandingScreen(
@@ -33,7 +33,16 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
             onViewTransaction: { [weak self] txid in self?.showTransaction(txid: txid) },
             onScanQR: { [weak self] in self?.performScanQRCodeAction() },
             embeddedTransferViewModel: embeddedTransferViewModel,
-            onTransferCompleted: { [weak self] in self?.dismiss(animated: true) },
+            onTransferCompleted: { [weak self] in
+                guard let self else { return }
+                // In the Payments tab the landing is a child, not presented:
+                // nothing leaves, and the form follows the transfer's outcome.
+                if self.isPresentedModally {
+                    self.dismiss(animated: true)
+                } else {
+                    self.embeddedTransferViewModel.keepFormAfterHandOff()
+                }
+            },
             transferSendFrom: transferSendFrom,
             transferReceivePinned: transferReceivePinned,
             embeddedSendViewModel: embeddedSendViewModel,
@@ -411,11 +420,9 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     }
 
     /// The base class routes a scanned payment straight into the payment
-    /// processor (its `DWQRScanModelDelegate` conformance is a private
-    /// class extension, so this can't be `override` — the matching selector
-    /// shadows it through ObjC dispatch). A scan on the landing fills the send
-    /// FORM instead, so destination-type detection and the From picker apply to
-    /// scanned addresses exactly like typed/pasted ones.
+    /// processor. A scan on the landing fills the send FORM instead, so
+    /// destination-type detection and the From picker apply to scanned
+    /// addresses exactly like typed/pasted ones.
     ///
     /// Where that form is depends on the mode. The balance-row send sheet
     /// embeds it as its Send tab, and the scan goes straight in. On the picker
@@ -424,8 +431,7 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
     /// filling it left the user on the same three rows with no sign the scan
     /// had been read. There the scan pushes the send form carrying it, which is
     /// where the sibling row goes.
-    @objc(qrScanModel:didScanPaymentInput:)
-    func qrScanModel(_ viewModel: DWQRScanModel, didScanPaymentInput paymentInput: DWPaymentInput) {
+    override func didScanPaymentInput(_ paymentInput: DWPaymentInput) {
         dismiss(animated: true) { [weak self] in
             guard let self else { return }
 
@@ -513,6 +519,17 @@ final class PaymentsLandingHostingController: DWBasePayViewController {
         // the presenter is whichever screen happened to call `present`, and
         // the window root is a container rather than the tab bar itself.
         return view.window?.rootViewController?.dw_firstTabBarController() as? MainTabbarController
+    }
+
+    /// Every route's send ends here once it left as sent (it went out, or
+    /// may have). This landing keeps its Send form, so the form must not
+    /// stay ready to submit the same payment again.
+    /// A payment the form did not hand off (one the payment processor took
+    /// straight from a scan, NFC, the pasteboard or a link) leaves its draft
+    /// alone.
+    override func finishSendFlow() {
+        if embeddedSendViewModel.isSendHandedOff { embeddedSendViewModel.clearAfterSend() }
+        super.finishSendFlow()
     }
 
     /// The X above the Internal form. Dismisses where something presented this

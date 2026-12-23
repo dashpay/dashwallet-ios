@@ -210,24 +210,38 @@ final class ShieldedResumeRecipientTests: XCTestCase {
         let expected = ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch.localizedDescription
         let sdkError = PlatformWalletError.assetLockRecipientMismatch(sdkMismatchDetail)
         for error in [sdkError, ShieldedTransferCoordinator.CoordinatorError.transferFailed(sdkError)] as [Error] {
-            let message = ShieldedTransferCoordinator.failureMessage(for: error)
+            let message = ShieldedTransferCoordinator.failureMessage(for: error, sentNothing: true)
             XCTAssertEqual(message, expected)
             XCTAssertFalse(message.contains(hex(recorded)))
             XCTAssertFalse(message.contains(hex(other)))
         }
     }
 
+    /// A resumed lock over the cap may have paid (Rust: `resumed: true` is
+    /// MaybeSent): no screen may advise combining coins and trying again.
+    func testTheInputLimitAdvisesTryingAgainOnlyAfterAProvenNoSend() {
+        let refusal = ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+            PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)"))
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.failureMessage(for: refusal, sentNothing: true),
+            AssetLockInputLimit.message)
+        XCTAssertEqual(
+            ShieldedTransferCoordinator.failureMessage(for: refusal, sentNothing: false),
+            PossibleSendText.message)
+    }
+
     func testOtherFailuresKeepTheirMessages() {
         XCTAssertEqual(
             ShieldedTransferCoordinator.failureMessage(
                 for: ShieldedTransferCoordinator.CoordinatorError.transferFailed(
-                    PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)"))),
+                    PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)")),
+                sentNothing: true),
             AssetLockInputLimit.message)
         let unknown = ShieldedTransferCoordinator.CoordinatorError.drainRecipientUnknown
-        XCTAssertEqual(ShieldedTransferCoordinator.failureMessage(for: unknown), unknown.localizedDescription)
+        XCTAssertEqual(ShieldedTransferCoordinator.failureMessage(for: unknown, sentNothing: true), unknown.localizedDescription)
         let wrapped = ShieldedTransferCoordinator.CoordinatorError.transferFailed(
             PlatformWalletError.walletOperation("operation failed"))
-        XCTAssertEqual(ShieldedTransferCoordinator.failureMessage(for: wrapped), wrapped.localizedDescription)
+        XCTAssertEqual(ShieldedTransferCoordinator.failureMessage(for: wrapped, sentNothing: true), wrapped.localizedDescription)
     }
 
     func testRecipientRefusalsAreRecognisedBareAndWrapped() {

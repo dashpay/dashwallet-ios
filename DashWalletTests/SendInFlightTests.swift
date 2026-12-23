@@ -13,6 +13,17 @@ import XCTest
 /// and at the broadcast, and the slot is free again as soon as the first send ends, however it
 /// ends.
 final class SendInFlightTests: XCTestCase {
+    /// The host app shares the slot: a runtime stop it runs (a launch-time reset on a simulator
+    /// that holds a wallet) keeps the slot closed for a while. Wait for it, with a bound.
+    override func setUp() async throws {
+        try await super.setUp()
+        let deadline = Date().addingTimeInterval(60)
+        while SendInFlight.currentRefusal != nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertNil(SendInFlight.currentRefusal, "the host app kept the send slot closed")
+    }
+
     override func tearDown() {
         // A failed test must not leave the slot held for the next one.
         if SendInFlight.isActive { SendInFlight.end() }
@@ -102,6 +113,28 @@ final class SendInFlightTests: XCTestCase {
         wait(for: [firstDone], timeout: 5)
         XCTAssertFalse(SendInFlight.isActive)
         XCTAssertNoThrow(try second.checkSendable())
+    }
+
+    /// The Send screen shows the wait on its button exactly while a send waits for the network,
+    /// and holds the step for that time.
+    @MainActor
+    func testTheSendScreenShowsTheWaitWhileASendWaits() throws {
+        // Notifications an earlier test queued on the main queue are delivered first.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let viewModel = SendViewModel()
+        var busy: [Bool] = []
+        let watching = viewModel.isSendBusyPublisher.sink { busy.append($0) }
+        defer { watching.cancel() }
+        XCTAssertFalse(viewModel.isSendWaitingForNetwork)
+
+        try SendInFlight.begin()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(viewModel.isSendWaitingForNetwork)
+
+        SendInFlight.end()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertFalse(viewModel.isSendWaitingForNetwork)
+        XCTAssertEqual(busy, [false, true, false])
     }
 
     func testAFailedBroadcastReleasesTheSlot() {

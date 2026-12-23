@@ -234,37 +234,55 @@ struct ShieldedSyncInfoScreen: View {
         .cornerRadius(12)
     }
 
+    /// The two buttons share one row while each title fits whole; a longer
+    /// translation or a larger text size stacks them, so no title breaks
+    /// inside a word.
     private var controlsCard: some View {
-        HStack(spacing: 12) {
-            Button(action: {
-                syncRequestError = monitor.syncNow()
-            }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.clockwise")
-                    Text(String(localized: "Sync Now", comment: "Sync diagnostics"))
-                }
+        ViewThatFits(in: .horizontal) {
+            EvenOptionRow(spacing: 12) {
+                syncNowButton
+                clearButton
+            }
+            VStack(spacing: 12) {
+                syncNowButton
+                clearButton
+            }
+        }
+    }
+
+    private var syncNowButton: some View {
+        Button(action: {
+            syncRequestError = monitor.syncNow()
+        }) {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.clockwise")
+                Text(String(localized: "Sync Now", comment: "Sync diagnostics"))
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(syncNowDisabled ? Color.dash.gray300.opacity(0.3) : Color.purple.opacity(0.15))
+            .foregroundColor(syncNowDisabled ? .secondary : .purple)
+            .cornerRadius(8)
+        }
+        .disabled(syncNowDisabled)
+    }
+
+    private var clearButton: some View {
+        Button(action: {
+            monitor.clearDisplayCounters()
+        }) {
+            Text(String(
+                localized: "Clear",
+                comment: "Sync diagnostics - button that resets the displayed counters only"))
                 .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(syncNowDisabled ? Color.dash.gray300.opacity(0.3) : Color.purple.opacity(0.15))
-                .foregroundColor(syncNowDisabled ? .secondary : .purple)
+                .background(Color.dash.gray300.opacity(0.3))
+                .foregroundColor(.dash.primaryText)
                 .cornerRadius(8)
-            }
-            .disabled(syncNowDisabled)
-
-            Button(action: {
-                monitor.clearDisplayCounters()
-            }) {
-                Text(String(
-                    localized: "Clear",
-                    comment: "Sync diagnostics - button that resets the displayed counters only"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Color.dash.gray300.opacity(0.3))
-                    .foregroundColor(.dash.primaryText)
-                    .cornerRadius(8)
-            }
         }
     }
 

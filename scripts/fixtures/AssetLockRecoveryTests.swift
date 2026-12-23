@@ -717,4 +717,179 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertEqual(coordinator.newAssetLockCalls, 0)
     }
 
+    func testAResumeFailureNeverProvesNothingWasSent() async {
+        let manager = TestManager()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data(repeating: 0x53, count: 32), shieldedRecipient: Data(repeating: 1, count: 43)))
+        ShieldedTransferCoordinator.recordedRecipient = Data(repeating: 7, count: 43)
+        await coordinator.resumeAssetLock(
+            outPointTxidWire: Data(repeating: 0x83, count: 32), outPointVout: 0,
+            recipientRaw43: Data(repeating: 8, count: 43))
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
+        XCTAssertFalse(coordinator.lastFailureSentNothing, "the lock it resumes already spent the coins")
+    }
+
+    func testTheRunnerSettlesARouteFailureWithTheCoordinatorsProof() {
+        let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+        runner.isCoreDrainRecovery = true
+        runner.coordinator.handleFailure(NotSentRefusal())
+        runner.coordinator.spendCalled = true
+        runner.coordinator.handleFailure(NSError(domain: "test", code: 1))
+        runner.coordinator.lockHeld = true
+        runner.coordinator.handleFailure(NotSentRefusal())
+        XCTAssertEqual(runner.settlements, [true, false, false])
+    }
+
+    /// Combining coins leads to another payment: the runner offers it only
+    /// after a failure that proved nothing was sent.
+    func testTheRunnerOffersCombiningCoinsOnlyAfterAProvenNoSend() {
+        let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+        runner.request = InternalTransferRequest(kind: .route(0))
+        runner.coordinator.spendCalled = true
+        runner.coordinator.handleFailure(NotSentRefusal(inputLimit: true))
+        XCTAssertEqual(runner.notice, .needsCoinConsolidation(AssetLockInputLimit.Check()))
+        runner.coordinator.handleFailure(UnclassifiedInputLimit())
+        XCTAssertEqual(runner.notice, .failed(PossibleSendText.message), "may have sent: no Combine, and it says so")
+        runner.coordinator.handleFailure(NotSentRefusal())
+        XCTAssertEqual(runner.notice, .failed("test failure"), "a proven no-send keeps its own text")
+    }
+
+    /// A fresh build that reported its lock holds the payment's coins: a
+    /// later failure Rust classed `.notSent` still may have sent, unless the
+    /// broadcast was definitely rejected.
+    func testAFreshLockThatWasBuiltHoldsThePayment() {
+        let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: Data(repeating: 7, count: 32), vout: 0)
+        let cases: [(Error?, Bool)] = [
+            (nil, true),
+            (NotSentRefusal(), true),
+            (PlatformWalletError.transactionBroadcastRejected("rejected"), false),
+        ]
+        for (failure, held) in cases {
+            let coordinator = ShieldedTransferCoordinator(environment: .init(
+                manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+            coordinator.spendCalled = true
+            coordinator.finishNewAssetLock(NewAssetLockCapture(initialState: outPoint), armingRetryAfter: failure)
+            XCTAssertEqual(coordinator.lockHeld, held, "\(String(describing: failure))")
+            coordinator.handleFailure(NotSentRefusal())
+            XCTAssertEqual(coordinator.lastFailureSentNothing, !held, "\(String(describing: failure))")
+            ShieldedAssetLocksInFlight.shared.release(outPoint)
+        }
+    }
+
+    /// A drain recovery resumes a lock that already exists: its own text
+    /// says why it stopped.
+    func testADrainRecoveryKeepsItsOwnFailureText() {
+        let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+        runner.isCoreDrainRecovery = true
+        runner.coordinator.lockHeld = true
+        runner.coordinator.handleFailure(NSError(domain: "test", code: 1))
+        XCTAssertEqual(runner.notice, .failed("test failure"))
+    }
+
+    /// A new shield capacity leads to another payment: reported only after a
+    /// failure that proved nothing was sent.
+    func testTheRunnerReportsAShieldCapacityChangeOnlyAfterAProvenNoSend() {
+        for (spendCalled, reported) in [(false, true), (true, false)] {
+            let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
+                manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))
+            runner.request = InternalTransferRequest(kind: .route(0))
+            runner.coordinator.spendCalled = spendCalled
+            runner.coordinator.handleFailure(ShieldedTransferCoordinator.CoordinatorError.platformShieldCapacityChanged(
+                maxShieldableCredits: 5))
+            XCTAssertEqual(runner.platformShieldCapacityChange != nil, reported, "spend called: \(spendCalled)")
+        }
+    }
+
+    /// `handleFailure` builds the text from the failure's own proof: an
+    /// input-limit refusal on a held lock may have paid.
+    func testTheFailureTextReadsTheFailuresProof() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.handleFailure(NotSentRefusal(inputLimit: true))
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
+        coordinator.lockHeld = true
+        coordinator.handleFailure(NotSentRefusal(inputLimit: true))
+        XCTAssertEqual(coordinator.phase, .failed(PossibleSendText.message))
+    }
+
+    func testAResumeRefusalRustClassedNotSentStillMayHaveSent() async {
+        let manager = TestManager()
+        manager.error = NotSentRefusal()
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: manager, walletId: Data([9]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        await coordinator.resumeAssetLock(outPointTxidWire: Data(repeating: 6, count: 32), outPointVout: 0)
+        XCTAssertEqual(manager.calls, 1, "the resume reached the SDK")
+        XCTAssertEqual(coordinator.phase, .failed("test failure"))
+        XCTAssertFalse(coordinator.lastFailureSentNothing, "Rust's .notSent is about the call; the lock holds the coins")
+    }
+
+    func testAFailureThatMayHaveSentOffersNoFreshSend() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastFailure = NSError(domain: "test", code: 1)
+        let caller = SendRetryHarness(coordinator)
+        caller.route = .coreToShielded
+        caller.destinationRaw43 = Data(repeating: 2, count: 43)
+        XCTAssertFalse(caller.canTryAgain, "no recorded lock to resume, and the send may have gone out")
+        coordinator.lastFailureSentNothing = true
+        XCTAssertFalse(caller.canTryAgain, "sent nothing, but the SDK does not allow running it again")
+        coordinator.lastFailureMaySendAgain = true
+        XCTAssertTrue(caller.canTryAgain, "a refusal the SDK allows to run again may be sent afresh")
+    }
+
+    func testARecordedLockIsResumedEvenWhenTheFailureMayHaveSent() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        coordinator.phase = .failed("test failure")
+        coordinator.lastAssetLockOutPoint = .init(txidWire: Data(repeating: 3, count: 32), vout: 0)
+        let caller = SendRetryHarness(coordinator)
+        caller.route = .coreToShielded
+        caller.destinationRaw43 = Data(repeating: 2, count: 43)
+        XCTAssertTrue(caller.canTryAgain)
+        XCTAssertTrue(caller.retriesRecordedLock)
+        caller.isCoreDrain = true
+        XCTAssertFalse(caller.canTryAgain, "a drain resumes from its marker, not from this sheet")
+    }
+
+    func testAFeeRefusalAfterTheSpendCallSettlesAsSentNothingOnlyWithRustsProof() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        let runner = InternalTransferRunner(coordinator)
+        runner.isCoreDrainRecovery = true
+        coordinator.spendCalled = true
+
+        XCTAssertTrue(coordinator.handleFeeAboveCeiling(NotSentRefusal(feeDuffs: 30_000), lockDuffs: 100_000))
+        XCTAssertTrue(coordinator.lastFailureSentNothing)
+        XCTAssertTrue(coordinator.lastFailureMaySendAgain, "a new confirmation at the raised fee")
+        XCTAssertEqual(coordinator.raisedAssetLockFeeDuffs, 30_000)
+
+        XCTAssertTrue(coordinator.handleFeeAboveCeiling(UnclassifiedFeeRefusal(feeDuffs: 30_000), lockDuffs: 100_000))
+        XCTAssertFalse(coordinator.lastFailureSentNothing, "no class, no proof")
+        XCTAssertEqual(runner.settlements, [true, false])
+    }
+
+    func testTheSendSheetLeavesAsASendAfterAFailureThatMayHaveSent() {
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        let caller = SendRetryHarness(coordinator)
+        coordinator.phase = .failed("test failure")
+
+        coordinator.lastFailureSentNothing = false
+        caller.closeAction()
+        XCTAssertEqual(caller.completions, 1)
+        XCTAssertFalse(caller.isSwipeDismissible)
+
+        coordinator.lastFailureSentNothing = true
+        caller.closeAction()
+        XCTAssertEqual(caller.cancellations, 1)
+        XCTAssertTrue(caller.isSwipeDismissible)
+
+        coordinator.phase = .proving
+        XCTAssertFalse(caller.isSwipeDismissible, "never while sending")
+    }
+
 }
