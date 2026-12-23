@@ -70,6 +70,24 @@ enum PlatformBalanceReader {
             credits: credits, postQuantumCredits: postQuantumCredits)
     }
 
+    /// The wallet's credits on both address types, by the balances saved.
+    /// `networkRaw` nil counts the post-quantum rows of every network the
+    /// container holds. An overflowing sum saturates; a failed fetch throws.
+    nonisolated static func totalCredits(
+        context: ModelContext, walletId: Data, networkRaw: UInt32?
+    ) throws -> UInt64 {
+        let classical = try context.fetch(FetchDescriptor<PersistentPlatformAddress>(
+            predicate: PersistentPlatformAddress.predicate(walletId: walletId))).map(\.balance)
+        let postQuantum = try context.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+            predicate: #Predicate { $0.walletId == walletId }))
+            .filter { networkRaw == nil || $0.networkRaw == networkRaw }
+            .map { $0.balance ?? 0 }
+        return (classical + postQuantum).reduce(UInt64(0)) { total, balance in
+            let sum = total.addingReportingOverflow(balance)
+            return sum.overflow ? .max : sum.partialValue
+        }
+    }
+
     /// The proven credits on the post-quantum addresses of one Platform
     /// payment account. `networkRaw` is the wallet row's; `nil` (metadata
     /// not filled in yet) matches every network the container holds. An

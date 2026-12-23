@@ -669,14 +669,17 @@ final class IdentityTopUpViewModel: ObservableObject {
     }
 
     /// Whether the top-up that failed with `error` may have been submitted, so
-    /// that another one could pay twice.
+    /// that another one could pay twice. Of the wallet's own errors only one
+    /// the SDK classed as not sent rules that out; one it gave no class does
+    /// not.
     nonisolated static func isOutcomeUnknown(_ error: Error) -> Bool {
         switch error {
         case SDKError.stateTransitionResultUnconfirmed, PlatformWalletError.transactionBroadcastUnconfirmed,
              PlatformWalletError.shieldedSpendUnconfirmed, is CancellationError:
             return true
         default:
-            return (error as? PlatformWalletError)?.payment?.delivery == .maybeSent
+            guard let error = error as? PlatformWalletError else { return false }
+            return error.payment?.delivery != .notSent
         }
     }
 
@@ -722,7 +725,9 @@ final class IdentityTopUpViewModel: ObservableObject {
             throw SwiftDashSDKContactsService.ServiceError.noWallet
         }
         let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        let balanceBefore = try wallet.managedIdentity(identityId: identityId).getBalance()
+        guard let balanceBefore = try? wallet.managedIdentity(identityId: identityId).getBalance() else {
+            throw TopUpError.walletChanged
+        }
         // A failure can have spent or reserved notes too.
         defer { PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager) }
         try await manager.shieldedIdentityTopUpFromPool(
@@ -732,12 +737,17 @@ final class IdentityTopUpViewModel: ObservableObject {
             identityId: identityId,
             amount: credits)
         // The call returns no balance: the SDK writes the proven one to the
-        // identity. It leaves it alone when the proof did not name it; the
-        // top-up still landed, so the amount is added here until the next
-        // refresh reads the exact figure.
-        let balanceAfter = try? wallet.managedIdentity(identityId: identityId).getBalance()
-        guard let balanceAfter, balanceAfter > balanceBefore else { return balanceBefore + credits }
-        return balanceAfter
+        // identity, and leaves it alone when the proof did not name it. The
+        // balance is then read from Platform.
+        if let proven = try? wallet.managedIdentity(identityId: identityId).getBalance(), proven != balanceBefore {
+            return proven
+        }
+        if let read = try? await wallet.refreshIdentityBalance(identityId: identityId), read != balanceBefore {
+            return read
+        }
+        // Neither showed it yet, but the top-up did land: the expected
+        // balance stands until the next refresh.
+        return balanceBefore + credits
     }
 
     /// Refuses a top-up whose wallet is no longer the active one or does not

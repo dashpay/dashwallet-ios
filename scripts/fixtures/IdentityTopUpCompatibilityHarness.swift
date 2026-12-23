@@ -42,7 +42,8 @@ enum PlatformPaymentIdentityFundingPolicy {
     /// The production mapping is tested in the app; here a refusal before
     /// sending stands for a shortfall.
     static func shortfall(behind error: Error, candidates: [UInt64], targetCredits: UInt64) -> Error {
-        guard case PlatformWalletError.walletOperation = error else { return error }
+        guard case PlatformWalletError.unknown(_, let payment) = error, payment?.delivery == .notSent
+        else { return error }
         return PlanningError.insufficient(required: targetCredits, available: candidates.reduce(0, +))
     }
 }
@@ -67,6 +68,12 @@ enum PlatformPaymentIdentityFundingPolicy {
     func managedIdentity(identityId: Data) throws -> ManagedIdentity {
         guard managedIdentityIds.contains(identityId) else { throw TestBoundaryError.unusedRoute }
         return ManagedIdentity(balance: identityBalance)
+    }
+    /// What Platform answers for the balance; `nil` fails the read.
+    var networkBalance: UInt64?
+    func refreshIdentityBalance(identityId: Data) async throws -> UInt64 {
+        guard let networkBalance else { throw TestBoundaryError.unusedRoute }
+        return networkBalance
     }
     func topUpIdentityWithFunding(identityId: Data, amountDuffs: UInt64, accountIndex: Int) async throws -> UInt64 {
         throw TestBoundaryError.unusedRoute

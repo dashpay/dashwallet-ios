@@ -88,6 +88,45 @@ final class IdentityFundingFromOwnAddressesTests: XCTestCase {
         XCTAssertEqual(Policy.maxFundableDuffs(candidates: candidates), 800_000)
     }
 
+    func testShouldCountOnlyTheAccountThePaymentSpendsFrom() {
+        let candidates = [
+            Policy.Candidate(addressType: 0, hash: classicalHash, balance: 1_000_000_000, accountIndex: 0),
+            Policy.Candidate(addressType: 2, hash: postQuantumHash, balance: 1_500_000_000, accountIndex: 1)
+        ]
+        XCTAssertEqual(Policy.fundingAccountCredits(candidates: candidates), 1_500_000_000)
+        XCTAssertEqual(Policy.maxFundableDuffs(candidates: candidates), 1_300_000)
+        XCTAssertFalse(Policy.canFund(candidates: candidates, fundingDuffs: 2_000_000))
+        XCTAssertEqual(
+            Policy.amountToAddDuffs(
+                candidates: candidates, nextReceive: candidates[1], fundingDuffs: 2_000_000),
+            700_000)
+    }
+
+    func testShouldCountBothAddressTypesInTheWalletsPlatformCredits() throws {
+        let container = try container(classical: 5, postQuantum: 7)
+        func total(_ network: Network?) throws -> UInt64 {
+            try PlatformBalanceReader.totalCredits(
+                context: ModelContext(container), walletId: walletId, networkRaw: network?.rawValue)
+        }
+        XCTAssertEqual(try total(.testnet), 12)
+        XCTAssertEqual(try total(nil), 12)
+        XCTAssertEqual(try total(.mainnet), 5)
+    }
+
+    // MARK: - A top-up from Shielded in the history
+
+    func testShouldNameATopUpFromShieldedAndItsIdentity() {
+        let identityId = Data(repeating: 0xAB, count: 32)
+        let row = PersistentShieldedActivity(
+            walletId: walletId, accountIndex: 0, entryId: Data([1]), kindTag: 9, direction: 1, status: 1,
+            amount: 1_000_000_000, fee: 0, hasFee: false, blockHeight: 0, hasBlockHeight: false, createdAtMs: 0,
+            identityId: identityId, counterparty: Data(), memo: Data(), noteCmxs: Data(), spentNullifiers: Data())
+        let item = ShieldedActivityItem(row: row)
+        XCTAssertEqual(item.kind, .identityTopUp)
+        XCTAssertNotEqual(item.title, String(localized: "Shielded Spend"))
+        XCTAssertEqual(item.identityIdHex, String(repeating: "ab", count: 32))
+    }
+
     // MARK: - A top-up the SDK refused
 
     private func topUpFailure(_ error: Error, balance: UInt64) -> Error {
@@ -119,6 +158,7 @@ final class IdentityFundingFromOwnAddressesTests: XCTestCase {
 
     func testShouldTreatATopUpThatMayHaveBeenSentAsAnUnknownOutcome() {
         XCTAssertTrue(IdentityTopUpViewModel.isOutcomeUnknown(PlatformWalletError.unknown("lost", payment: .maybeSent)))
+        XCTAssertTrue(IdentityTopUpViewModel.isOutcomeUnknown(PlatformWalletError.unknown("not classified")))
         XCTAssertTrue(IdentityTopUpViewModel.isOutcomeUnknown(CancellationError()))
         XCTAssertFalse(IdentityTopUpViewModel.isOutcomeUnknown(PlatformWalletError.unknown("refused", payment: notSent)))
         XCTAssertFalse(IdentityTopUpViewModel.isOutcomeUnknown(IdentityTopUpViewModel.TopUpError.walletChanged))

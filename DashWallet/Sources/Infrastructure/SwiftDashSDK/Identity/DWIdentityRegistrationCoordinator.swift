@@ -99,6 +99,8 @@ enum PlatformPaymentIdentityFundingPolicy {
         let addressType: UInt8
         let hash: Data
         let balance: UInt64
+        /// The Platform payment account the address belongs to.
+        var accountIndex: UInt32 = 0
 
         /// `PlatformAddress` storage bytes: the type byte and the hash.
         var storageBytes: Data { Data([addressType]) + hash }
@@ -174,7 +176,8 @@ enum PlatformPaymentIdentityFundingPolicy {
                 Candidate(
                     addressType: $0.addressType,
                     hash: $0.addressHash,
-                    balance: $0.balance)
+                    balance: $0.balance,
+                    accountIndex: $0.accountIndex)
             }
         // A balance here is one Platform proved, and only a network that has
         // the address type can prove one: no version check is needed.
@@ -185,7 +188,8 @@ enum PlatformPaymentIdentityFundingPolicy {
                 Candidate(
                     addressType: Candidate.postQuantumAddressType,
                     hash: $0.addressHash,
-                    balance: $0.balance ?? 0)
+                    balance: $0.balance ?? 0,
+                    accountIndex: $0.accountIndex)
             }
         return (classical + postQuantum).filter { $0.balance > 0 }
     }
@@ -196,6 +200,20 @@ enum PlatformPaymentIdentityFundingPolicy {
         return canFund(
             candidates: candidates,
             fundingDuffs: fundingDuffs)
+    }
+
+    /// The addresses one payment can spend: the SDK selects within a single
+    /// account, the one `PlatformAddressSyncCoordinator.fundingAccountIndex`
+    /// names by the same rule, so credits of other accounts do not count.
+    private static func ofFundingAccount(_ candidates: [Candidate]) -> [Candidate] {
+        let rows = candidates.map { OwnPlatformFunds.Row(accountIndex: $0.accountIndex, balance: $0.balance) }
+        guard let account = OwnPlatformFunds.transferAccount(classical: rows, postQuantum: []) else { return [] }
+        return candidates.filter { $0.accountIndex == account }
+    }
+
+    /// The credits on the account a payment would spend from.
+    static func fundingAccountCredits(candidates: [Candidate]) -> UInt64 {
+        totalCredits(of: ofFundingAccount(candidates))
     }
 
     /// Saturating credit total of `candidates`.
@@ -218,7 +236,7 @@ enum PlatformPaymentIdentityFundingPolicy {
         candidates: [Candidate],
         feeReserveCredits: UInt64 = feeHeadroomCredits
     ) -> (usable: [Candidate], availableCredits: UInt64)? {
-        let sorted = candidates
+        let sorted = ofFundingAccount(candidates)
             .filter { $0.balance > 0 }
             .sorted { lhs, rhs in
                 if lhs.addressType != rhs.addressType {
@@ -307,7 +325,8 @@ enum PlatformPaymentIdentityFundingPolicy {
             let toppedUp = Candidate(
                 addressType: nextReceive.addressType,
                 hash: nextReceive.hash,
-                balance: sumOverflow ? .max : sum)
+                balance: sumOverflow ? .max : sum,
+                accountIndex: nextReceive.accountIndex)
             if let index { plan[index] = toppedUp } else { plan.append(toppedUp) }
             return canFund(candidates: plan, fundingDuffs: fundingDuffs, feeReserveCredits: feeReserveCredits)
         }
@@ -335,7 +354,7 @@ enum PlatformPaymentIdentityFundingPolicy {
         guard let (_, available) = usableSelection(
             candidates: candidates, feeReserveCredits: feeReserveCredits) else {
             throw PlanningError.insufficient(
-                required: required, available: totalCredits(of: candidates))
+                required: required, available: fundingAccountCredits(candidates: candidates))
         }
         guard available >= required else {
             throw PlanningError.insufficient(required: required, available: available)
@@ -1464,11 +1483,13 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 PlatformAddressSyncCoordinator.shared.syncAfterIdentityFunding()
             } catch {
                 restoreShieldedChargedFailureRecord(clearedRecord, after: error)
+                let candidates = try? PlatformPaymentIdentityFundingPolicy.candidates(
+                    walletId: wallet.walletId, modelContainer: modelContainer)
                 throw Self.addressFundedCreateFailure(
                     error,
-                    candidates: (try? PlatformPaymentIdentityFundingPolicy.candidates(
-                        walletId: wallet.walletId, modelContainer: modelContainer)) ?? [],
-                    totalCredits: SwiftDashSDKWalletState.shared.platformPaymentCredits,
+                    candidates: candidates ?? [],
+                    totalCredits: candidates.map(PlatformPaymentIdentityFundingPolicy.fundingAccountCredits)
+                        ?? SwiftDashSDKWalletState.shared.platformPaymentCredits,
                     fundingDuffs: requiredIdentityFundingDuffs,
                     feeReserveCredits: NewIdentityFeeReserve.shared.credits)
             }

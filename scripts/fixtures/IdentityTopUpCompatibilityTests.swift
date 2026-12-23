@@ -22,6 +22,7 @@ import XCTest
         PlatformWalletError.transactionBroadcastUnconfirmed("may be sent"),
         PlatformWalletError.shieldedSpendUnconfirmed("may be spent"),
         PlatformWalletError.unknown("lost", payment: PlatformPaymentClass(delivery: .maybeSent)),
+        PlatformWalletError.walletOperation("not classified"),
         CancellationError(),
     ]
 
@@ -36,7 +37,14 @@ import XCTest
         XCTAssertEqual(coordinator.shieldedRefreshes, 1)
     }
 
-    func testShouldAddTheAmountWhenTheSDKLeftTheIdentityBalanceAlone() async {
+    func testShouldReadTheBalanceFromPlatformWhenTheSDKLeftTheIdentityBalanceAlone() async {
+        host.wallet!.networkBalance = 70
+        let balance = await IdentityTopUpViewModel().topUp(
+            identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertEqual(balance, 70)
+    }
+
+    func testShouldExpectTheAmountWhenNoReadShowsTheTopUpYet() async {
         let balance = await IdentityTopUpViewModel().topUp(
             identityId: Data([2]), amountDuffs: 100, source: .shielded)
         XCTAssertEqual(balance, 40 + 100_000)
@@ -76,7 +84,8 @@ import XCTest
     }
 
     func testShouldAllowAnotherTryAfterARefusal() async {
-        host.manager!.failure = PlatformWalletError.walletOperation("rejected")
+        host.manager!.failure = PlatformWalletError.unknown(
+            "rejected", payment: PlatformPaymentClass(delivery: .notSent))
         let model = IdentityTopUpViewModel()
         let refused = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
         XCTAssertNil(refused)
@@ -91,7 +100,8 @@ import XCTest
     }
 
     func testShouldNameTheShortfallWhenThePlatformBalanceCannotPay() async {
-        host.wallet!.failure = PlatformWalletError.walletOperation("Insufficient balance")
+        host.wallet!.failure = PlatformWalletError.unknown(
+            "Insufficient balance", payment: PlatformPaymentClass(delivery: .notSent))
         let model = IdentityTopUpViewModel()
         let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .platform)
         XCTAssertNil(result)
