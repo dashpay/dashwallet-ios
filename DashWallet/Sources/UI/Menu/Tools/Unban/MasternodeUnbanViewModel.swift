@@ -99,6 +99,10 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// note set cannot be planned (mid-reconcile or unconfirmed notes).
     @Published private(set) var shieldedTopUpCeilingCredits: UInt64?
     @Published private(set) var isShieldedBalanceAvailable = false
+    /// A transfer holds the Shielded balance (the sync owner's published hold): no top-up from it.
+    @Published private(set) var isShieldedHeld = false
+    /// Why the Shielded balance is held, for the sheet's note; nil when it is not.
+    @Published private(set) var shieldedHoldReason: ShieldedHoldReason?
 
     /// Drives the shielded→L1 top-up; same coordinator the transfer screens
     /// use, constructed per flow.
@@ -118,6 +122,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
 
     private var balancePollTask: Task<Void, Never>?
     private var shieldedBalanceObserver: AnyCancellable?
+    private var shieldedHoldObserver: AnyCancellable?
 
     init(record: PlatformMasternode, keySource: UnbanOperatorKeySource) {
         self.record = record
@@ -128,8 +133,19 @@ final class MasternodeUnbanViewModel: ObservableObject {
         shieldedBalanceObserver = PlatformAddressSyncCoordinator.shared.$shieldedBalanceState
             .receive(on: RunLoop.main)
             .sink { [weak self] state in
-                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
+                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal, account: 0)
                 self?.isShieldedBalanceAvailable = state.isAvailable
+            }
+        // The hold as it stands now, so the sheet never offers a held top-up for a turn.
+        isShieldedHeld = PlatformAddressSyncCoordinator.shared.shieldedHolds.isHeld(0)
+        shieldedHoldReason = PlatformAddressSyncCoordinator.shared.shieldedHolds.reason(of: 0)
+        // On the next turn, once the sync owner stores the hold read the ceiling checks: a hold's end reads it again.
+        shieldedHoldObserver = PlatformAddressSyncCoordinator.shared.$shieldedHolds
+            .receive(on: RunLoop.main)
+            .sink { [weak self] holds in
+                self?.isShieldedHeld = holds.isHeld(0)
+                self?.shieldedHoldReason = holds.reason(of: 0)
+                self?.shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal, account: 0)
             }
         if let pending = PendingMasternodeUnbanStore.shared.pending(forProTxHash: record.proTxHash) {
             if let port = pending.platformP2PPort {
@@ -170,8 +186,14 @@ final class MasternodeUnbanViewModel: ObservableObject {
     /// fee on top (`ShieldedTransferCoordinator.performWithdraw`), so the
     /// offer needs a note-aware ceiling that covers the top-up.
     var canTopUp: Bool {
-        guard isShieldedBalanceAvailable, let ceiling = shieldedTopUpCeilingCredits else { return false }
-        return ceiling >= Self.topUpCredits
+        Self.canTopUp(available: isShieldedBalanceAvailable, ceilingCredits: shieldedTopUpCeilingCredits, held: isShieldedHeld)
+    }
+
+    /// Whether the top-up from Shielded can be offered: a read balance whose note-aware ceiling covers it, and no
+    /// transfer holding it.
+    static func canTopUp(available: Bool, ceilingCredits: UInt64?, held: Bool) -> Bool {
+        guard available, !held, let ceilingCredits else { return false }
+        return ceilingCredits >= topUpCredits
     }
 
     /// Refresh the funding preflight: spendable L1 balance vs the fee floor,
@@ -181,7 +203,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let balance = (try? SwiftDashSDKHost.shared.wallet?.balance()) ?? nil
         spendableDuffs = balance?.spendable ?? 0
         let shieldedState = PlatformAddressSyncCoordinator.shared.shieldedBalanceState
-        shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal)
+        shieldedTopUpCeilingCredits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .withdrawal, account: 0)
         isShieldedBalanceAvailable = shieldedState.isAvailable
         switch phase {
         case .ready, .needsFunds:
@@ -222,7 +244,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
         errorText = nil
         phase = .toppingUp
 
-        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits)
+        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits, sourceAccount: 0)
 
         switch topUpCoordinator.phase {
         case .success, .submittedUnconfirmed:

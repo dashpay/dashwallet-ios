@@ -140,21 +140,39 @@ struct TransferEndpointCards: View {
     /// which is which, so a picker would only ever offer the row the user is
     /// already looking at or the one directly opposite. The chevron promised a
     /// choice that did not exist.
-    private var rowsArePickers: Bool {
+    ///
+    /// Identity Shielded is the exception: offered on a side, it makes that
+    /// side's row a picker in Simple mode too, and while it is selected on
+    /// either side both rows stay pickers, so it can be released.
+    private func rowIsPicker(_ side: TransferEndpointSide) -> Bool {
         viewModel.isAdvancedMode
+            || viewModel.offersIdentityShielded(on: side.offeringSide)
+            || viewModel.identityShieldedSide != nil
     }
 
     private func pickerTap(_ target: TransferEndpointSide) -> (() -> Void)? {
-        rowsArePickers ? { picker = target } : nil
+        rowIsPicker(target) ? { picker = target } : nil
     }
 
     private var fromItem: DashUIKit.ConverterCardItem {
-        viewModel.isIdentitySource
+        if let side = viewModel.identityShieldedSide {
+            switch side {
+            case .source: return identityShieldedConverterItem(onTap: pickerTap(.source))
+            case .destination: return converterItem(.shielded, onTap: pickerTap(.source))
+            }
+        }
+        return viewModel.isIdentitySource
             ? identityConverterItem(onTap: pickerTap(.source))
             : converterItem(viewModel.source, onTap: pickerTap(.source))
     }
 
     private var toItem: DashUIKit.ConverterCardItem {
+        if let side = viewModel.identityShieldedSide {
+            switch side {
+            case .destination: return identityShieldedConverterItem(onTap: pickerTap(.destination))
+            case .source: return converterItem(.shielded, onTap: pickerTap(.destination))
+            }
+        }
         if viewModel.isIdentityDestination {
             return identityConverterItem(onTap: pickerTap(.destination))
         }
@@ -164,6 +182,25 @@ struct TransferEndpointCards: View {
             ? viewModel.resolvedWithdrawalTarget.network
             : viewModel.resolvedSendTarget
         return converterItem(network, onTap: pickerTap(.destination))
+    }
+
+    private func identityShieldedConverterItem(onTap: (() -> Void)?) -> DashUIKit.ConverterCardItem {
+        Self.identityShieldedCardItem(in: viewModel, onTap: onTap)
+    }
+
+    /// Identity Shielded with its read balance, or the subtitle «Syncing» / «Unknown» and no balance (SCR-04).
+    static func identityShieldedCardItem(
+        in viewModel: InternalTransferViewModel, onTap: (() -> Void)?
+    ) -> DashUIKit.ConverterCardItem {
+        let display = TransferEndpointDisplay.identityShielded(in: viewModel)
+        return DashUIKit.ConverterCardItem(
+            id: "identityShielded",
+            icon: display.icon,
+            title: display.title,
+            subtitle: display.dashBalance == nil ? viewModel.identityShieldedHelpText : nil,
+            dashBalance: display.dashBalance ?? 0,
+            showsBalance: display.dashBalance != nil,
+            onTap: onTap)
     }
 
     /// The identity's own credit balance, rendered in DASH like the balance
@@ -190,12 +227,16 @@ struct TransferEndpointCards: View {
         onTap: (() -> Void)? = nil
     ) -> DashUIKit.ConverterCardItem {
         let display = TransferEndpointDisplay.network(network, in: viewModel)
+        // A held Shielded balance reads «Syncing» with no amount (SCR-04 balance held).
+        let held = network == .shielded && viewModel.isShieldedHeld
         return DashUIKit.ConverterCardItem(
             id: network,
             icon: display.icon,
             title: display.title,
+            subtitle: held ? String(localized: "Syncing", comment: "A shielded balance held after a transfer") : nil,
             dashBalance: display.dashBalance ?? 0,
-            trailingView: display.dashBalance == nil ? AnyView(Text(verbatim: "—")) : nil,
+            trailingView: display.dashBalance == nil && !held ? AnyView(Text(verbatim: "—")) : nil,
+            showsBalance: !held,
             onTap: onTap)
     }
 
@@ -276,6 +317,66 @@ private func endpointCardsSample(
 #Preview("Standalone · Shielded → Identity") {
     TransferEndpointCards(
         viewModel: .makeForPreview(source: .shielded, identityDestination: true),
+        sendFrom: nil,
+        receiveInto: nil)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.dash.primaryBackground)
+}
+
+/// Identity Shielded as the destination, Shielded forced as the source.
+@available(iOS 17, *)
+#Preview("Standalone · Shielded → Identity Shielded") {
+    TransferEndpointCards(
+        viewModel: identityShieldedPreviewModel(.syncing, selected: .destination),
+        sendFrom: nil,
+        receiveInto: nil)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.dash.primaryBackground)
+}
+
+/// Identity Shielded with its read balance.
+@available(iOS 17, *)
+#Preview("Standalone · Shielded → Identity Shielded · read balance") {
+    TransferEndpointCards(
+        viewModel: identityShieldedPreviewModel(.available(1_234_560_000), selected: .destination),
+        sendFrom: nil,
+        receiveInto: nil)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.dash.primaryBackground)
+}
+
+/// Identity Shielded read as zero: 0 DASH, not a status.
+@available(iOS 17, *)
+#Preview("Standalone · Shielded → Identity Shielded · zero") {
+    TransferEndpointCards(
+        viewModel: identityShieldedPreviewModel(.available(0), selected: .destination),
+        sendFrom: nil,
+        receiveInto: nil)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.dash.primaryBackground)
+}
+
+/// Identity Shielded whose balance could not be read: the subtitle «Unknown», no balance.
+@available(iOS 17, *)
+#Preview("Standalone · Shielded → Identity Shielded · unknown") {
+    TransferEndpointCards(
+        viewModel: identityShieldedPreviewModel(.unknown, selected: .destination),
+        sendFrom: nil,
+        receiveInto: nil)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.dash.primaryBackground)
+}
+
+/// Identity Shielded as the source, Shielded forced as the destination.
+@available(iOS 17, *)
+#Preview("Standalone · Identity Shielded → Shielded") {
+    TransferEndpointCards(
+        viewModel: identityShieldedPreviewModel(.syncing, advanced: true, selected: .source),
         sendFrom: nil,
         receiveInto: nil)
         .padding(20)

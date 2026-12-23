@@ -109,11 +109,33 @@ enum Network: Hashable { case testnet, mainnet }
     struct Addresses { var nextReceiveAddress: Address? = .init(address: "destination") }
     static let shared = PlatformAddressSyncCoordinator()
     var derivedAddresses = Addresses()
-    func refreshShieldedBalanceAfterSpend(using manager: NativeManager) {}
     func syncNow() async {}
 }
 
+enum ShieldedHoldReason: Equatable {
+    case pending
+    case awaitingScan
+    var heldBannerText: String { "held" }
+}
+
+enum ShieldedSpendRefusal: Error, Equatable {
+    case held(ShieldedHoldReason)
+    case balanceNotRead
+}
+
+/// The sync owner's spend gate as the top-up sees it: a refusal set by a test is thrown before the spend.
+@MainActor var harnessShieldedSpendRefusal: ShieldedSpendRefusal?
+
+@MainActor
+func runShieldedSpend<T>(
+    account: UInt32 = 0, walletId: Data, _ spend: () async throws -> T
+) async throws -> T {
+    if let harnessShieldedSpendRefusal { throw harnessShieldedSpendRefusal }
+    return try await spend()
+}
+
 @MainActor final class IdentityTopUpViewModel {
+    var shieldedHoldReason: @MainActor () -> ShieldedHoldReason? = { nil }
     // PRODUCTION_FUNDING_SOURCE
     var stepLabel: String?
     var isProcessing = false
@@ -164,4 +186,15 @@ struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
     var settlements: [Bool] = []
     func settle(sentNothing: Bool) { settlements.append(sentNothing) }
     // PRODUCTION_RUNNER
+}
+
+/// The review's notice as the runner carries it; its texts are not under test here.
+enum IdentityShieldedReviewViewModel {
+    enum Notice: Equatable {
+        case done
+        case failed
+        case stillConfirming
+        case busy
+        var message: String { "notice" }
+    }
 }

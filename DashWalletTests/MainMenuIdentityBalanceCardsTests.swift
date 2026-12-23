@@ -56,9 +56,18 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
     // MARK: AC-04
 
     func testNoActiveIdentityShowsNoCards() {
-        XCTAssertEqual(store.state, .noIdentity)
+        XCTAssertEqual(store.state, .unresolved)
         creditsReading = reading(scopeA, credits: 5_000_000)
+        XCTAssertNil(viewModel.cards, "not decided yet")
+        store.setScope(nil)
+        XCTAssertEqual(store.state, .noIdentity)
         XCTAssertNil(viewModel.cards)
+    }
+
+    func testAHoldWithNoFigureShowsSyncingWithNoAmount() async {
+        await makeAvailable(scopeA, credits: 3_000_000)
+        store.setHeld(true)
+        XCTAssertEqual(viewModel.cards?.shielded, .syncing)
     }
 
     func testClearingTheScopeHidesTheCards() async {
@@ -83,6 +92,25 @@ final class MainMenuIdentityBalanceCardsTests: XCTestCase {
         await makeAvailable(scopeA, credits: 0)
         creditsReading = reading(scopeA, credits: 2_000)
         XCTAssertEqual(viewModel.cards?.shielded, .amount(credits: 0))
+    }
+
+    /// Held after a transfer, with a read made while held: the expected amount, marked Syncing.
+    func testAHeldBalanceShowsTheExpectedAmountWithSyncing() async {
+        await makeAvailable(scopeA, credits: 635_860_000)
+        sdk.readResults = [.success(.scannedThisSession(600_000_000))]
+        store.setHeld(true, missingCredits: 30_000_000)
+        await store.syncPassFinished()
+        XCTAssertEqual(viewModel.cards?.shielded, .syncingAmount(credits: 630_000_000))
+        XCTAssertEqual(IdentityBalanceCardValue.syncingAmount(credits: 630_000_000).statusText, "Syncing")
+    }
+
+    func testAutohideHidesAHeldBalancesExpectedAmountAndKeepsSyncing() async {
+        await makeAvailable(scopeA, credits: 635_860_000)
+        sdk.readResults = [.success(.scannedThisSession(600_000_000))]
+        store.setHeld(true, missingCredits: 30_000_000)
+        await store.syncPassFinished()
+        balanceHidden = true
+        XCTAssertEqual(viewModel.cards?.shielded, .syncing, "the held state stays, its amount is hidden")
     }
 
     // MARK: AC-02
