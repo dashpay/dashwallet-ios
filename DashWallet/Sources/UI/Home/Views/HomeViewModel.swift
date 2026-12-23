@@ -2727,9 +2727,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // by the restore scan). Surface it so an external recipient's
                 // short address shows on the row and its details carry the full
                 // address (an own address shows only in the details, as «To»
-                // and «Address»); a row named for a contact drops it and shows
-                // the contact's name instead (ShieldedActivityItem.init); an
-                // own transfer's row holds it but shows it nowhere. External
+                // and «Address»); a row named for a contact shows the contact's
+                // name instead and its details keep the address as «To»
+                // (ShieldedActivityItem.init); an own transfer's row holds it
+                // but shows it nowhere. External
                 // only when it decoded and is provably not the wallet's own:
                 // a Received row under the same entry id (an intra-wallet
                 // transfer's two rows may share one), a send to the wallet's
