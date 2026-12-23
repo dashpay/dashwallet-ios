@@ -290,7 +290,7 @@ struct InternalTransferScreen: View {
                 totalDuffs: viewModel.confirmTotalDuffs,
                 coreToPlatformLockDuffs: viewModel.coreToPlatformLockValueDuffs,
                 coreAssetLockFeeDuffs: viewModel.coreAssetLockFeeDuffs,
-                platformFeeLimitCredits: viewModel.platformWithdrawalFeeLimitCredits,
+                platformFeeLimitCredits: viewModel.platformFeeLimitCredits,
                 isFullShieldedSweep: viewModel.isFullShieldedSweep,
                 platformShieldAmountWasMax: viewModel.platformShieldAmountWasMax,
                 coreShieldedDrain: viewModel.coreShieldedDrainConfirmation,

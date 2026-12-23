@@ -29,9 +29,22 @@ enum InternalTransferSummaryFigures {
     private static let creditsPerDash: Decimal = 100_000_000_000
 
     /// A frozen fee (credits) as fiat (e.g. "~ $0.08"), or `nil` when the
-    /// ViewModel could not price the route.
-    static func networkFeeFiat(credits: UInt64?) -> String? {
-        credits.map(feeFiatString(credits:))
+    /// ViewModel could not price the route. `isLimit`: the fee is the most the
+    /// transfer is budgeted for, shown as "Up to $0.08".
+    static func networkFeeFiat(credits: UInt64?, isLimit: Bool = false) -> String? {
+        credits.map { isLimit ? upTo(fiatString(credits: $0)) : feeFiatString(credits: $0) }
+    }
+
+    /// Whether the fee and the total of `route` are limits. A shield's are:
+    /// the SDK reports the reserve it budgets, not a fee for the amount.
+    static func feeIsLimit(route: InternalTransferRoute) -> Bool {
+        route == .platformToShielded
+    }
+
+    static func upTo(_ amount: String) -> String {
+        String(
+            localized: "Up to \(amount)",
+            comment: "Send from Platform confirmation: the fee or the total is a limit; the placeholder is an amount with its currency")
     }
 
     /// The fee row's label. Core → Platform pays a Platform-side funding fee
@@ -43,8 +56,11 @@ enum InternalTransferSummaryFigures {
     }
 
     private static func feeFiatString(credits: UInt64) -> String {
-        let dash = Decimal(credits) / creditsPerDash
-        return "~ " + CurrencyExchanger.shared.fiatAmountString(for: dash)
+        "~ " + fiatString(credits: credits)
+    }
+
+    private static func fiatString(credits: UInt64) -> String {
+        CurrencyExchanger.shared.fiatAmountString(for: Decimal(credits) / creditsPerDash)
     }
 
     // MARK: - Identity destination
@@ -94,8 +110,8 @@ enum InternalTransferSummaryFigures {
     /// the amount, so their total is the executed lock value rather than the
     /// amount. `nil` when the ViewModel could not resolve it — the row must
     /// never show the un-inflated number.
-    static func totalLeavingSource(totalDuffs: Int64?) -> String? {
-        totalDuffs?.formattedDashAmount
+    static func totalLeavingSource(totalDuffs: Int64?, isLimit: Bool = false) -> String? {
+        totalDuffs.map { isLimit ? upTo($0.formattedDashAmount) : $0.formattedDashAmount }
     }
 
     // MARK: - Endpoints

@@ -411,6 +411,18 @@ enum PlatformShieldAmountPolicy {
         return requestedCredits <= capacity.maxShieldableCredits
     }
 
+    /// The fee a confirmation of `requestedCredits` shows and is held to: the
+    /// reserve the SDK keeps on the paying address for the largest shield of
+    /// the account, so the most it budgets for a smaller one. The SDK has no
+    /// quote for a single amount. `nil` when the amount cannot be shielded.
+    static func feeLimitCredits(
+        requestedCredits: UInt64,
+        capacity: PlatformShieldCapacity?
+    ) -> UInt64? {
+        guard canSubmit(requestedCredits: requestedCredits, capacity: capacity) else { return nil }
+        return capacity?.feeReserveCredits
+    }
+
     /// A refreshed capacity may rewrite only an amount explicitly derived from
     /// Max. Manually entered text must remain untouched for the user to review.
     static func amountAfterCapacityChange(
@@ -1152,6 +1164,20 @@ final class InternalTransferViewModel: ObservableObject {
     var platformWithdrawalFeeLimitCredits: UInt64? {
         PlatformWithdrawalAmountPolicy.feeLimitCredits(
             requestedCredits: creditsPreview, state: withdrawalAmountState)
+    }
+
+    /// The Platform fee the confirmation is held to on the routes that spend
+    /// Platform addresses; `nil` on the others.
+    var platformFeeLimitCredits: UInt64? {
+        switch route {
+        case .platformToCore:
+            return platformWithdrawalFeeLimitCredits
+        case .platformToShielded:
+            return PlatformShieldAmountPolicy.feeLimitCredits(
+                requestedCredits: creditsPreview, capacity: platformShieldCapacity)
+        case .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToPlatform:
+            return nil
+        }
     }
 
     /// Asks the SDK again about the amount on screen. After a confirmation
@@ -2113,9 +2139,10 @@ final class InternalTransferViewModel: ObservableObject {
             let feeCredits = feeDuffs.partialValue.multipliedReportingOverflow(by: 1000)
             return feeDuffs.overflow || feeCredits.overflow ? nil : feeCredits.partialValue
         case .platformToShielded:
-            // Shield (Type 15): base shielded fee. Real metered storage is
-            // extra and only knowable on-chain, so this is a lower bound.
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .transfer, numActions: 2)
+            // Shield (Type 15): the most the SDK budgets for it. The base
+            // shielded fee alone leaves out storage and the archive fee,
+            // which grows with every post-quantum input.
+            return platformFeeLimitCredits
         case .shieldedToCore:
             return Self.shieldedWithdrawalFeeCredits(numActions: 2)
         case .shieldedToPlatform:
@@ -2212,7 +2239,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Resolved "Total" row (duffs) for the confirm sheet — what actually
     /// leaves the source balance. Both Core-funded asset-lock routes charge
     /// their fee/headroom on top of the amount (the executed lock value), and
-    /// Platform → Core pays the transition fee the SDK reported on top;
+    /// Platform → Core pays the transition fee the SDK reported on top, and
+    /// Platform → Shielded at most the reserve the SDK budgets on top;
     /// every other route's total is the amount itself. `nil` (rendered "—")
     /// when the fee estimate is unavailable or the sum overflows —
     /// `canContinue` fails closed before that can be confirmed, but the row
@@ -2225,8 +2253,8 @@ final class InternalTransferViewModel: ObservableObject {
             guard let lockDuffs = coreRouteLockDuffs, let minerFeeDuffs = coreAssetLockFeeDuffs else { return nil }
             let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
             return total.overflow ? nil : Int64(exactly: total.partialValue)
-        case .platformToCore:
-            guard let feeCredits = platformWithdrawalFeeCredits,
+        case .platformToCore, .platformToShielded:
+            guard let feeCredits = confirmNetworkFeeCredits,
                   let total = PlatformWithdrawalAmountPolicy.totalDuffs(
                       amountDuffs: dashDuffsUnsigned, feeCredits: feeCredits)
             else { return nil }

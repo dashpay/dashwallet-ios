@@ -42,9 +42,13 @@ enum PlatformShieldSpend {
     /// Shields exactly `amountCredits`. `recipientRaw43` nil = the wallet's
     /// own pool; otherwise the raw 43-byte Orchard address the note goes to.
     ///
-    /// The mnemonic is read from the keychain only when a post-quantum
-    /// address of the account holds proven credits. Balances of the spent
-    /// addresses are not written back: sync the Platform addresses after it.
+    /// Pays from account 0, the only Platform payment account a wallet is
+    /// created with (`createDefaultAccounts`).
+    ///
+    /// The SDK reads the mnemonic for post-quantum inputs only when an address
+    /// of that type holds proven credits; `signer` may read it for classical
+    /// ones on its own. Balances of the spent addresses are not written back:
+    /// sync the Platform addresses after it.
     static func run(
         on sdk: PlatformShielding,
         walletId: Data,

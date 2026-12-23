@@ -251,11 +251,25 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// The Platform fee the SDK reported when the current failure refused a
-    /// transfer or a withdrawal from Platform addresses over its confirmed
+    /// transfer, a withdrawal or a shield from Platform addresses over its confirmed
     /// fee limit; nil otherwise.
     var raisedPlatformFeeCredits: UInt64? {
         guard case CoordinatorError.platformFeeRose(let feeCredits)? = lastFailure else { return nil }
         return feeCredits
+    }
+
+    /// Why a confirmed shield must not start against the capacity the SDK
+    /// reports now; `nil` when it may.
+    static func shieldRefusal(
+        amountCredits: UInt64, maxFeeCredits: UInt64, capacity: PlatformShieldCapacity
+    ) -> CoordinatorError? {
+        guard PlatformShieldAmountPolicy.canSubmit(requestedCredits: amountCredits, capacity: capacity) else {
+            return .platformShieldCapacityChanged(maxShieldableCredits: capacity.maxShieldableCredits)
+        }
+        guard capacity.feeReserveCredits <= maxFeeCredits else {
+            return .platformFeeRose(feeCredits: capacity.feeReserveCredits)
+        }
+        return nil
     }
 
     /// The input check for a Core → Shielded lock of `lockValueDuffs`.
@@ -401,7 +415,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// A spend from Platform addresses reached the coordinator without
         /// the fee its confirmation showed.
         case platformFeeUnavailable
-        /// A transfer or a withdrawal from Platform addresses would keep more
+        /// A transfer, a withdrawal or a shield from Platform addresses would keep more
         /// for its Platform fee than the one confirmed. Nothing was signed.
         case platformFeeRose(feeCredits: UInt64)
         case transferFailed(Error)
@@ -1355,9 +1369,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Orchard address and the note funds THAT wallet's pool instead
     /// (`PlatformShieldSpend`). Capacity preflight and fees are identical —
     /// the recipient does not change input selection.
-    func performShield(amountCredits: UInt64, recipientRaw43: Data? = nil) async {
+    ///
+    /// `maxFeeCredits` is the fee reserve the confirmation showed; a shield
+    /// the SDK would now reserve more for is refused before the PIN
+    /// (`raisedPlatformFeeCredits`). The SDK's shield calls take no fee limit,
+    /// so this is the app's last check. `nil` fails the shield closed.
+    func performShield(amountCredits: UInt64, maxFeeCredits: UInt64?, recipientRaw43: Data? = nil) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: shield route amount=\(amountCredits, privacy: .private) credits external=\(recipientRaw43 != nil)")
+        guard let maxFeeCredits else {
+            handleFailure(CoordinatorError.platformFeeUnavailable)
+            return
+        }
 
         let env: Environment
         do {
@@ -1373,13 +1396,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // open, but the confirmed amount must never be reduced silently.
         do {
             let preflight = try await PlatformAddressSyncCoordinator.shared.preflightShield()
-            let capacity = PlatformShieldCapacity(preflight)
-            guard PlatformShieldAmountPolicy.canSubmit(
-                requestedCredits: amountCredits,
-                capacity: capacity)
-            else {
-                handleFailure(CoordinatorError.platformShieldCapacityChanged(
-                    maxShieldableCredits: capacity.maxShieldableCredits))
+            if let refusal = Self.shieldRefusal(
+                amountCredits: amountCredits,
+                maxFeeCredits: maxFeeCredits,
+                capacity: PlatformShieldCapacity(preflight)) {
+                handleFailure(refusal)
                 return
             }
         } catch {

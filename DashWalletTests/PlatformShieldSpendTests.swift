@@ -113,4 +113,79 @@ final class PlatformShieldSpendTests: XCTestCase {
     func testShouldCallTheBalanceEmptyOnlyWhenTheAccountHoldsNothing() {
         XCTAssertEqual(maxMessage(accountBalanceCredits: 0), "empty")
     }
+
+    // MARK: - Fee limit
+
+    /// What the SDK reports for an account holding one `dash1q` address.
+    private let postQuantumCapacity = PlatformShieldCapacity(
+        canShield: true, accountBalanceCredits: 5_337_231_750, usableBalanceCredits: 5_337_231_750,
+        feeReserveCredits: 337_231_750, maxShieldableCredits: 5_000_000_000)
+
+    func testShouldHoldAShieldToTheReserveTheSDKReports() {
+        XCTAssertEqual(
+            PlatformShieldAmountPolicy.feeLimitCredits(
+                requestedCredits: 5_000_000_000, capacity: postQuantumCapacity),
+            337_231_750)
+    }
+
+    func testShouldHaveNoFeeLimitForAnAmountTheSDKCannotShield() {
+        XCTAssertNil(PlatformShieldAmountPolicy.feeLimitCredits(
+            requestedCredits: 5_000_000_001, capacity: postQuantumCapacity))
+        XCTAssertNil(PlatformShieldAmountPolicy.feeLimitCredits(requestedCredits: 1, capacity: nil))
+    }
+
+    func testShouldStartAShieldWhoseFeeReserveIsTheConfirmedOne() {
+        XCTAssertNil(ShieldedTransferCoordinator.shieldRefusal(
+            amountCredits: 5_000_000_000, maxFeeCredits: 337_231_750, capacity: postQuantumCapacity))
+    }
+
+    func testShouldRefuseAShieldWhoseFeeReserveRoseAfterTheConfirmation() {
+        let refusal = ShieldedTransferCoordinator.shieldRefusal(
+            amountCredits: 1_000, maxFeeCredits: 284_311_750, capacity: postQuantumCapacity)
+        guard case .platformFeeRose(let feeCredits)? = refusal else {
+            return XCTFail("not refused over its fee: \(String(describing: refusal))")
+        }
+        XCTAssertEqual(feeCredits, 337_231_750)
+    }
+
+    func testShouldRefuseAShieldTheAccountNoLongerCovers() {
+        let refusal = ShieldedTransferCoordinator.shieldRefusal(
+            amountCredits: 5_000_000_001, maxFeeCredits: 337_231_750, capacity: postQuantumCapacity)
+        guard case .platformShieldCapacityChanged(let maxShieldableCredits)? = refusal else {
+            return XCTFail("not refused over its amount: \(String(describing: refusal))")
+        }
+        XCTAssertEqual(maxShieldableCredits, 5_000_000_000)
+    }
+
+    func testShouldRefuseAShieldWithoutAConfirmedFee() async throws {
+        let suiteName = "PlatformShieldSpendTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let coordinator = ShieldedTransferCoordinator(
+            failureStore: AssetLockFailureStore(defaults: defaults),
+            authorize: { XCTFail("asked for the PIN") })
+        await coordinator.performShield(amountCredits: 1_000, maxFeeCredits: nil)
+        guard case ShieldedTransferCoordinator.CoordinatorError.platformFeeUnavailable? = coordinator.lastFailure
+        else { return XCTFail("not refused: \(String(describing: coordinator.lastFailure))") }
+    }
+
+    private func summary(route: InternalTransferRoute) -> TransferConfirmSummary {
+        TransferConfirmSummary(
+            route: route, identityTopUp: nil, identityWithdrawal: nil, dashDuffs: 5_000_000,
+            networkFeeCredits: 337_231_750, totalDuffs: 5_337_232)
+    }
+
+    func testShouldShowTheFeeAndTheTotalOfAShieldAsLimits() {
+        let shield = summary(route: .platformToShielded)
+        XCTAssertEqual(
+            shield.total, InternalTransferSummaryFigures.upTo(Int64(5_337_232).formattedDashAmount))
+        XCTAssertFalse(shield.networkFee.hasPrefix("~"), shield.networkFee)
+        XCTAssertNotEqual(shield.networkFee, TransferConfirmSummary.unavailable)
+    }
+
+    func testShouldKeepAnEstimateOnTheOtherRoutes() {
+        let unshield = summary(route: .shieldedToPlatform)
+        XCTAssertEqual(unshield.total, Int64(5_337_232).formattedDashAmount)
+        XCTAssertTrue(unshield.networkFee.hasPrefix("~"), unshield.networkFee)
+    }
 }

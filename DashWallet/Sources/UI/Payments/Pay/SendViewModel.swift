@@ -310,8 +310,8 @@ final class SendViewModel: ObservableObject {
         frozenCoreDrainSubmission = CoreDrainSubmission(
             confirmation: confirmation, dashDuffs: dashDuffs, fiatText: fiatAmountString)
     }
-    /// What the Platform → Core and Platform → Platform confirm sheets show
-    /// and submit: the amount the SDK accepted and the fee it reported for
+    /// What the confirm sheets of the routes that spend Platform addresses
+    /// (to Core, to Platform and to Shielded) show and submit: the amount the SDK accepted and the fee it reported for
     /// it, taken together at Continue. The sheet must not read them live — a
     /// rate change under a typed fiat amount would put an unchecked amount
     /// on it.
@@ -325,18 +325,22 @@ final class SendViewModel: ObservableObject {
 
     private(set) var frozenPlatformWithdrawal: PlatformWithdrawalSubmission?
 
-    /// Freezes the Platform → Core or Platform → Platform submission.
+    /// Freezes the submission of a route that spends Platform addresses.
     /// `false` when such a route is active and the SDK has not accepted
     /// exactly the amount on screen now; the sheet must not open then.
     func freezePlatformWithdrawal() -> Bool {
-        guard checkedPlatformSpend != nil else {
+        let isShield = route == .platformToShielded
+        guard isShield || checkedPlatformSpend != nil else {
             frozenPlatformWithdrawal = nil
             return true
         }
         let credits = creditsPreview
-        guard let fee = PlatformWithdrawalAmountPolicy.feeLimitCredits(
-            requestedCredits: credits, state: withdrawalAmountState)
-        else {
+        let feeLimit = isShield
+            ? PlatformShieldAmountPolicy.feeLimitCredits(
+                requestedCredits: credits, capacity: platformShieldCapacity)
+            : PlatformWithdrawalAmountPolicy.feeLimitCredits(
+                requestedCredits: credits, state: withdrawalAmountState)
+        guard let fee = feeLimit else {
             frozenPlatformWithdrawal = nil
             // The screen showed an open Continue for an earlier amount:
             // redraw it, which also sends the current amount to the checker.
@@ -353,6 +357,8 @@ final class SendViewModel: ObservableObject {
     /// closes: a spend it refused over its fee limit leaves an answer that
     /// no longer holds.
     func recheckPlatformSpendAmount() {
+        // Asks only on Platform → Shielded.
+        refreshShieldPreflight()
         guard checkedPlatformSpend != nil else { return }
         withdrawalAmountChecker.retry()
     }
