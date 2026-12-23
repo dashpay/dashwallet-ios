@@ -257,10 +257,24 @@ enum UsernameRegistrationRecoveryFlow {
 enum UsernameRegistrationFailureWording {
     /// The words for a failed registration's `error`. A coordinator error with a text of its own
     /// keeps it after a Shielded payment too; only raw platform or technical text reads plain.
+    /// A refusal the SDK types keeps its sentence whatever paid for the registration.
     static func message(for error: Error, username: String, paidFromShielded: Bool) -> String {
-        message(
+        if let refusal = PlatformRefusal.userMessage(for: platformError(in: error)) { return refusal }
+        return message(
             forRaw: error.localizedDescription, username: username,
             paidFromShielded: paidFromShielded && !hasOwnText(error))
+    }
+
+    /// The error a coordinator failure wraps, or `error` itself.
+    private static func platformError(in error: Error) -> Error {
+        switch error as? DWIdentityRegistrationCoordinator.CoordinatorError {
+        case let .identityRegistration(underlying)?, let .dpnsRegistration(underlying)?,
+             let .keyDerivation(underlying)?, let .identityTopUp(underlying)?,
+             let .availabilityCheck(underlying)?, let .purchase(underlying)?:
+            return platformError(in: underlying)
+        default:
+            return error
+        }
     }
 
     /// A wrapper whose description is the wrapped error's text is judged by that error.

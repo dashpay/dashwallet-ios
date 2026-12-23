@@ -68933,6 +68933,12 @@
         }
       }
     },
+    "An earlier withdrawal from your Identity is still being confirmed. Nothing was sent now. Wait for it to finish, then try again." : {
+      "comment" : "Identity withdrawal — refused while the outcome of an earlier one is unknown"
+    },
+    "An earlier withdrawal from your Identity went through, so nothing was sent now. Check your balance before you withdraw again." : {
+      "comment" : "Identity withdrawal — an earlier one turned out to have executed"
+    },
     "An error occurred" : {
       "localizations" : {
         "ar" : {
@@ -358826,6 +358832,9 @@
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
     },
+    "Nothing was sent." : {
+      "comment" : "Platform refusal: added when the wallet refused before sending"
+    },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
       "localizations" : {
@@ -542276,6 +542285,18 @@
         }
       }
     },
+    "The network could not verify the wallet's signature. Please try again." : {
+      "comment" : "Platform refusal: invalid signature"
+    },
+    "The network does not accept the keys this version of the wallet gives a new identity. Update the wallet, then try again." : {
+      "comment" : "New identity: the network refuses its keys"
+    },
+    "The network does not accept this connection's expiry or spending limit. Ask the app for a new code." : {
+      "comment" : "DashConnect App Connect v2: the network refused the key's limits"
+    },
+    "The network does not accept this expiry or spending limit for a temporary key." : {
+      "comment" : "Platform refusal: a temporary key's limits are outside what the network allows"
+    },
     "The network doesn't support this type of address yet. Ask the recipient for an address that starts with %@." : {
       "comment" : "Send: post-quantum Platform address before the network accepts it; the placeholder is an address prefix such as dash1k"
     },
@@ -542648,8 +542669,23 @@
         }
       }
     },
+    "The network has paused this operation for now. Please try again later." : {
+      "comment" : "Platform refusal: an emergency switch is on"
+    },
     "The network no longer accepts payments to this type of address. Ask the recipient for an address that starts with %@." : {
       "comment" : "Send: old Platform address the network stopped accepting; the placeholder is an address prefix such as dash1q"
+    },
+    "The network no longer accepts payments to this type of Platform address." : {
+      "comment" : "Platform refusal: the receiving address is of the old type"
+    },
+    "The network no longer accepts this kind of request." : {
+      "comment" : "Platform refusal: the contract takes no new documents of this type"
+    },
+    "The network no longer accepts this type of key. Update the wallet, then try again." : {
+      "comment" : "Platform refusal: a key type the network stopped taking"
+    },
+    "The network refused the withdrawal and charged its fee. The amount is still in your Identity." : {
+      "comment" : "Identity withdrawal — failed in a block that charged for it"
     },
     "The network refused this sign-in for good. Ask the app for a new code." : {
       "comment" : "DashConnect App Connect v2",
@@ -564118,6 +564154,9 @@
           }
         }
       }
+    },
+    "The withdrawal did not go through. The amount is still in your Identity. Please try again." : {
+      "comment" : "Identity withdrawal — proved never to execute"
     },
     "The withdrawal settles through the network's withdrawal queue — usually a few minutes. You can close this sheet; \"Complete unban\" appears on the masternode until it's done." : {
       "comment" : "Masternode unban",
@@ -708839,6 +708878,9 @@
           }
         }
       }
+    },
+    "Your earlier payment is kept. Do not pay again." : {
+      "comment" : "New identity: its keys were refused after it was paid for"
     },
     "Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded." : {
       "localizations" : {

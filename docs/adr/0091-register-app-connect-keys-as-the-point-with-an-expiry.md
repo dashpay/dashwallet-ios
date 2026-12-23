@@ -51,19 +51,22 @@ private keys only, with no key type or id.
 - **Session keys.** A new session key is ECDSA_SECP256K1 holding the 33-byte compressed point,
   with the bound, budget and expiry of its grant (`AppConnect.authIntendedKey`). Every grant
   already has an expiry (ADR-0009).
-- **Lifetime and budget.** A session key lives at most 14 days (`AppConnect.v2LifetimeCap`), and
-  gets 14 days when the app asks for no expiry. An app's longer ask is cut to 14 days, and the
-  approval sheet offers 3, 7 and 14 days or a date within 14 days. The expiry is counted from a
-  proved block time, which the block that adds the key is never earlier than, so an expiry at the
-  cap is within Platform's bound. Every session key has a budget, out of a connection limit of at
-  most 5 Dash (ADR-0009, unchanged), which is within the 10 Dash bound. The same lifetime holds on
-  protocol versions 14 and 15, so nothing is chosen by network version here either.
+- **Lifetime and budget.** (Since the SDK reports the two bounds, the wallet reads them when it
+  checks a request, `AppConnect.TemporaryKeyBounds`: the numbers here are what protocol version 16
+  answers today, and the 14 days are the wallet's own cap where the network has no bound.) A
+  session key lives at most 14 days, and gets 14 days when the app asks for no expiry. An app's
+  longer ask is cut to 14 days, and the approval sheet offers 3, 7 and 14 days or a date within 14
+  days. The expiry is counted from a proved block time, which the block that adds the key is never
+  earlier than, so an expiry at the cap is within Platform's bound. Every session key has a
+  budget, out of a connection limit of at most 5 Dash (ADR-0009, unchanged), which is within the
+  10 Dash bound. The same lifetime holds on protocol versions 14 and 15, so nothing is chosen by
+  network version here either.
 - **Fences.** A new fence is ECDSA_SECP256K1 holding the point, HIGH, budget 1, with an expiry
   7 days after the block time proved with the identity read it is planned from
   (`AppConnect.fenceKey`, `fenceExpiry`). A key holds its id after it expires, so the fence still
   closes the window for good. When the read carries no block time the device's clock stands in, so
-  the pending sign-in can still be fenced; 7 days is half of Platform's bound, which leaves a clock
-  that is off the same room either way.
+  the pending sign-in can still be fenced. The 7 days are the wallet's own fixed choice, half of
+  Platform's bound today, which leaves a clock that is off the same room either way.
 - **Keys from before.** Intents keep the type and data they recorded, so earlier keys stay
   ECDSA_HASH160. Wherever the wallet asks "is this key this derived key" it accepts either form
   (`AppConnect.DerivedPublicKey.isKey`): the answered-before check, the check before signing, and
@@ -84,9 +87,8 @@ types yet.
 - A connection lasts at most 14 days. After that its keys no longer sign, the wallet lists it as
   Expired, and the app has to ask for a new sign-in. This also holds before protocol version 16
   activates, when Platform would still take a longer expiry.
-- The two bounds are constants in the wallet (`AppConnect.temporaryClassicalKeyLifetimeBound`,
-  `temporaryClassicalKeyBudgetBoundCredits`): SwiftDashSDK does not expose them. If Platform
-  lowers them, the wallet has to follow.
+- A request is not checked, and can be tried again, when the bounds cannot be read. A fence keeps a
+  fixed 7 days, so a disconnect does not wait on that read.
 - ECDSA_SECP256K1 keys are unique across Platform and never free their hash. ECDSA_HASH160 keys
   could be shared across identities, though one identity could not register the same hash twice,
   even under different key ids.
@@ -103,6 +105,5 @@ types yet.
 - Renew a connection by moving the expiry of its keys later with a key limits update, 14 days at
   a time, in place of a new set of keys for each sign-in. Platform allows it for a temporary
   classical key within the same bounds. Not decided here.
-- Read the two bounds from SwiftDashSDK once it exposes them (`TODO(sdk-temporary-key-bounds)`).
 - The Android wallet registers ECDSA_HASH160 too and needs the same change before protocol
   version 16 activates. Apps work with either wallet meanwhile.
