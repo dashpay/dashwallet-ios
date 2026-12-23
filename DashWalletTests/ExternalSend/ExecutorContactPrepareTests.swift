@@ -53,11 +53,31 @@ final class ExecutorContactPrepareTests: XCTestCase {
     private final class Reader: ContactRecipientReading {
         var answer: ContactRecipientAnswer = .couldNotBeChecked
         private(set) var calls: [String] = []
+        private(set) var sources: [ShieldedTipSource] = []
 
-        func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
+        func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
             calls.append(username)
+            sources.append(source)
             return answer
         }
+    }
+
+    /// The SDK's tip review behind the real reader: it throws `error`.
+    @MainActor
+    private final class ThrowingReview: ContactTipReviewing {
+        var error: Error = PlatformWalletError.unknown("not set")
+
+        func reviewShieldedTip(
+            source: ShieldedTipSource, username: String, contactIdentityId: Data
+        ) async throws -> ShieldedTipReview {
+            throw error
+        }
+    }
+
+    @MainActor
+    private final class Ready: ShieldedAccountsReadiness {
+        var isReady: Bool { true }
+        func waitUntilReady() async {}
     }
 
     @MainActor
@@ -174,13 +194,15 @@ final class ExecutorContactPrepareTests: XCTestCase {
         liveScope = scope
     }
 
-    private func makeExecutor(recipients: Recipients? = nil) -> ExternalSendExecutor {
+    private func makeExecutor(
+        recipients: Recipients? = nil, reading: ContactRecipientReading? = nil
+    ) -> ExternalSendExecutor {
         ExternalSendExecutor(
             balances: balances, shieldedPlans: planner, prompt: prompt,
             currentContext: { [unowned self] in context },
             currentIdentityId: { [scope] in scope.identityId },
             logOutcome: { _, _ in },
-            contacts: contacts, recipients: reader, contactScope: { [unowned self] in liveScope },
+            contacts: contacts, recipients: reading ?? reader, contactScope: { [unowned self] in liveScope },
             contactPayments: { [payments] in payments }, contactSourcePlans: sourcePlans,
             contactPaymentRecipients: recipients ?? paidRecipients)
     }
@@ -371,6 +393,49 @@ final class ExecutorContactPrepareTests: XCTestCase {
         }
         XCTAssertTrue(planner.calls.isEmpty, "no plan after a refused read")
         XCTAssertEqual(reader.calls, Array(repeating: "alice", count: rows.count))
+    }
+
+    /// AC-15 with the SDK's `maybePaid` (owner, 2026-12-22): an earlier tip from this source may have been paid, so
+    /// Continue refuses it as an earlier payment that may still arrive, plans nothing, and offers no way on.
+    func testAMaybePaidReviewRefusesAsAnEarlierPaymentThatMayArrive() async throws {
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            reader.answer = .payable(ShieldedTipReview(
+                recipient: review.recipient, change: .maybePaid(recipient: review.recipient), unresolved: false))
+            let result = try await refusal(route: route)
+            XCTAssertEqual(result, .earlierPaymentMayArrive, "\(route)")
+            XCTAssertEqual(result?.canContinue, false, "\(route)")
+        }
+        XCTAssertTrue(planner.calls.isEmpty, "no plan after a maybePaid review")
+        XCTAssertTrue(payments.reviews.isEmpty, "nothing sent")
+    }
+
+    /// The review's typed refusals reach Continue through the reader as the spec names them: a name that no longer
+    /// exists has no way on (AC-17), a profile with no shielded address can be checked again (AC-20), and a changed
+    /// recipient, which the review does not answer, is a read that could not be checked.
+    func testTheReviewsTypedRefusalsReachContinueAsTheSpecNamesThem() async throws {
+        let sdk = ThrowingReview()
+        let reading = ContactRecipientReader(reviewing: sdk, readiness: Ready(), sleep: { _ in
+            try? await Task.sleep(for: .seconds(3600))
+        })
+        let rows: [(PlatformWalletError, ContactPrepareRefusal, Bool)] = [
+            (.shieldedTipNameNotFound("x"), .nameGone, false),
+            (.shieldedTipNoShieldedAddress("x"), .notPublished, true),
+            (.shieldedTipRecipientChanged("x"), .couldNotBeChecked, true),
+            (.shieldedTipRecipientMismatch("x"), .usernameMoved, false)
+        ]
+        for (error, expected, continuable) in rows {
+            sdk.error = error
+            do {
+                _ = try await makeExecutor(reading: reading).prepare(
+                    route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
+                    sweepCredits: nil, destinationOwner: .unknownToSite)
+                XCTFail("\(error) prepared")
+            } catch let refusal as ContactPrepareRefusal {
+                XCTAssertEqual(refusal, expected, "\(error)")
+                XCTAssertEqual(refusal.canContinue, continuable, "\(error)")
+            }
+        }
+        XCTAssertTrue(planner.calls.isEmpty, "no plan after a refused review")
     }
 
     // MARK: - The plan
@@ -569,6 +634,17 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(prepared.contactRecipientChange, .unchanged)
         XCTAssertEqual(prepared.shieldedPlan?.feeCredits, planner.feeCredits)
         XCTAssertEqual(prepared.route, .identityShieldedToContact)
+    }
+
+    /// The review reads what is on file for the account the send pays from: Continue's read is given the very source
+    /// the prepared payment sends from, for both sources.
+    func testTheReviewIsGivenTheSendsSource() async throws {
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            let prepared = try await prepare(route: route)
+            let payment = try XCTUnwrap(prepared.contactPayment)
+            XCTAssertEqual(reader.sources.last, payment.source, "\(route)")
+        }
+        XCTAssertEqual(reader.sources, [.account(0), .identity(scope.identityId)])
     }
     // MARK: - The send
 
@@ -782,6 +858,9 @@ final class ExecutorContactPrepareTests: XCTestCase {
             (.payable(review), .anotherPaymentSending),
             (.payable(ShieldedTipReview(recipient: review.recipient, change: .unchanged, unresolved: true)),
              .earlierPaymentMayArrive),
+            (.payable(ShieldedTipReview(
+                recipient: review.recipient, change: .maybePaid(recipient: review.recipient), unresolved: false)),
+             .earlierPaymentMayArrive),
             (.couldNotBeChecked, .earlierPaymentMayArrive)
         ]
         _ = prepared
@@ -795,6 +874,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             XCTAssertEqual(reason(outcome), expected, "\(answer)")
         }
         XCTAssertEqual(reader.calls.count, 1 + rows.count * 2, "one read at Continue, one after each refusal")
+        XCTAssertTrue(reader.sources.allSatisfy { $0 == .account(0) }, "the second review reads the send's source too")
     }
 }
 #endif

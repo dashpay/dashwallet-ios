@@ -107,7 +107,7 @@ private final class PreviewReader: ContactRecipientReading {
         self.answer = answer
     }
 
-    func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
+    func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
         guard let answer else {
             // Stays «Checking…».
             try? await Task.sleep(for: .seconds(3600))
