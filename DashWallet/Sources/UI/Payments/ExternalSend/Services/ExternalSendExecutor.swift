@@ -1064,8 +1064,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// Nothing is planned from a shielded source held after a transfer, whatever Send read before Continue (a hold
-    /// can start while Send is open): refused before the PIN, the recipient's read and the plan, and read again right
-    /// before each plan, as a hold can also start while the PIN is asked or the recipient is read.
+    /// can start while Send is open): refused before the recipient's read and the plan, and read again right before
+    /// each plan, as a hold can also start while the recipient is read. Confirm's Send reads it again
+    /// (`contactHoldRefusal`).
     private func refuseHeldSource(of route: SendRoute, before step: String) async throws {
         switch route.source {
         case .shielded, .identityShielded:
@@ -1241,7 +1242,23 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return SendDecision(outcome, cause: "identityMaxNotConfirmed")
         }
         if let error = await seamRefusal(prepared) { return .decided(by: error) }
+        if let refusal = await contactHoldRefusal(prepared) { return refusal }
         return nil
+    }
+
+    /// A contact payment whose source was held since Continue (a transfer started meanwhile): the notes its plan spends
+    /// are not there to spend. Nothing was sent; back to Send, which reads the source again (AC-14, AC-15), as the
+    /// coordinator's own gate answers at the send.
+    private func contactHoldRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
+        switch prepared.route {
+        case .shieldedToContact, .identityShieldedToContact:
+            guard await balances.sourceBalance(of: prepared.route.source) == .held else { return nil }
+            return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld")
+        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return nil
+        }
     }
 
     /// `readRefusal`, refused as not sent (`preflightTimedOut`) when it has not answered within `preflightDeadline`.

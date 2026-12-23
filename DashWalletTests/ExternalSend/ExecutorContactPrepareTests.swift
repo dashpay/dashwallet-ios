@@ -210,17 +210,24 @@ final class ExecutorContactPrepareTests: XCTestCase {
 
     // MARK: - The order
 
-    func testACancelledPINReadsAndPlansNothing() async throws {
-        prompt.result = .cancelled
-        do {
-            _ = try await prepare()
-            XCTFail("prepared")
-        } catch let error as ExternalSendError {
-            XCTAssertEqual(error, .authenticationCancelled)
+    /// Continue reads the recipient and plans with no PIN; Confirm's Send asks (AC-04, ADR-0093).
+    func testContinuePreparesWithNoPIN() async throws {
+        _ = try await prepare()
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertEqual(planner.calls.count, 1)
+    }
+
+    /// A PIN cancelled or failed on Confirm's Send sends nothing and hands nothing to the SDK (AC-11).
+    func testACancelledPINOnConfirmsSendSendsNothing() async throws {
+        for result in [AuthenticationService.AuthOutcome.cancelled, .failed] {
+            prompt.result = result
+            let executor = makeExecutor()
+            let prepared = try await executor.prepare(
+                route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            guard case .promptRefused = await executor.authorize(prepared) else { return XCTFail("\(result)") }
         }
-        XCTAssertEqual(contacts.calls, 0)
-        XCTAssertTrue(reader.calls.isEmpty)
-        XCTAssertTrue(planner.calls.isEmpty)
+        XCTAssertTrue(payments.reviews.isEmpty)
     }
 
     /// A source held after a transfer is refused first, before the PIN, the read and the plan, on both contact routes.
@@ -244,22 +251,33 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(planner.calls.count, 1, "another source's hold refuses nothing")
     }
 
-    /// A hold that starts after the check before the PIN, while the PIN is asked or the recipient is read, still
-    /// refuses the plan, on both contact routes.
-    func testAHoldThatStartsDuringThePINRefusesThePlan() async throws {
+    /// A hold that starts while Confirm is open is refused by Confirm's Send before its PIN, and one that starts
+    /// while the PIN is asked by the send after it, on both contact routes: nothing is handed to the SDK, and Send
+    /// reads the source again (`balanceChanged`).
+    func testAHoldThatStartsWhileConfirmIsOpenIsRefusedBeforeTheSend() async throws {
         for (route, source) in [(SendRoute.shieldedToContact, SendSource.shielded),
                                 (.identityShieldedToContact, .identityShielded)] {
             balances.heldSources = []
-            prompt.whileAsked = { [balances] in balances.heldSources = [source] }
-            do {
-                _ = try await prepare(route: route)
-                XCTFail("prepared \(route)")
-            } catch let error as ExternalSendError {
-                XCTAssertEqual(error, .sourceHeld, "\(route)")
+            let executor = makeExecutor()
+            let prepared = try await executor.prepare(
+                route: route, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            balances.heldSources = [source]
+            guard case .refused(.notSent(.balanceChanged)) = await executor.authorize(prepared) else {
+                return XCTFail("\(route): refused before the PIN")
             }
+
+            balances.heldSources = []
+            let during = try await executor.prepare(
+                route: route, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            prompt.whileAsked = { [balances] in balances.heldSources = [source] }
+            guard case .authorized = await executor.authorize(during) else { return XCTFail("\(route)") }
+            let outcome = await executor.send(during)
+            XCTAssertEqual(reason(outcome), .balanceChanged, "\(route)")
+            prompt.whileAsked = nil
         }
-        XCTAssertEqual(prompt.calls, 2, "the check before the PIN passed both times")
-        XCTAssertTrue(planner.calls.isEmpty, "nothing planned from a source held during the PIN")
+        XCTAssertTrue(payments.reviews.isEmpty)
     }
 
     /// A hold that starts while the plan is made: neither a Max's «what stays» nor feature 1's explanation of a
@@ -578,7 +596,16 @@ final class ExecutorContactPrepareTests: XCTestCase {
         let prepared = try await executor.prepare(
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
-        return await executor.send(prepared)
+        return await confirmSend(executor, prepared)
+    }
+
+    /// Confirm's Send: the checks and the PIN (`authorize`), then the send.
+    private func confirmSend(_ executor: ExternalSendExecutor, _ prepared: PreparedExternalSend) async -> SendOutcome {
+        switch await executor.authorize(prepared) {
+        case .authorized: return await executor.send(prepared)
+        case .refused(let outcome): return outcome
+        case .promptRefused, .abandoned: return .notSent(.failed)
+        }
     }
 
     private func reason(_ outcome: SendOutcome) -> NotSentReason? {
@@ -591,7 +618,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         let prepared = try await executor.prepare(
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
-        let first = await executor.send(prepared)
+        let first = await confirmSend(executor, prepared)
         let second = await executor.send(prepared)
         guard case .sent = first else { return XCTFail("\(first)") }
         guard case .inFlight = second else { return XCTFail("\(second)") }
@@ -618,7 +645,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         payments.outcome = .alreadySubmitted
-        let outcome = await executor.send(prepared)
+        let outcome = await confirmSend(executor, prepared)
         guard case .inFlight = outcome else { return XCTFail("\(outcome)") }
         XCTAssertEqual(paidRecipients.records.map(\.address), [review.recipient.address])
     }
@@ -632,7 +659,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             sweepCredits: nil, destinationOwner: .unknownToSite)
         var recordsAtSend: [Data] = []
         payments.onSend = { recordsAtSend = self.paidRecipients.records.map(\.address) }
-        _ = await executor.send(prepared)
+        _ = await confirmSend(executor, prepared)
         XCTAssertEqual(recordsAtSend, [review.recipient.address])
     }
 
@@ -650,7 +677,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
                 route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
                 sweepCredits: nil, destinationOwner: .unknownToSite)
             payments.outcome = outcome
-            _ = await executor.send(prepared)
+            _ = await confirmSend(executor, prepared)
             XCTAssertEqual(recipients.records.map(\.address), [review.recipient.address], "\(outcome)")
         }
     }
@@ -662,7 +689,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         contacts.established = nil
-        _ = await executor.send(prepared)
+        _ = await confirmSend(executor, prepared)
         XCTAssertTrue(payments.reviews.isEmpty)
         XCTAssertTrue(paidRecipients.records.isEmpty)
     }
@@ -673,7 +700,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         contacts.established = nil
-        let outcome = await executor.send(prepared)
+        let outcome = await confirmSend(executor, prepared)
         XCTAssertEqual(reason(outcome), .contactNotEstablished)
         XCTAssertTrue(payments.reviews.isEmpty)
     }
@@ -691,7 +718,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
                 let prepared = try await executor.prepare(
                     route: route, destination: try destination(), amount: amount, isMax: false, sweepCredits: nil, destinationOwner: .unknownToSite)
                 context = other
-                let outcome = await executor.send(prepared)
+                let outcome = await confirmSend(executor, prepared)
                 XCTAssertEqual(reason(outcome), .contactScopeChanged, "\(route) \(other)")
                 XCTAssertFalse(NotSentReason.contactScopeChanged.offersRetry)
             }
@@ -709,7 +736,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             walletId: scope.walletId, network: scope.network, identityId: Data(repeating: 0xB2, count: 32),
             identityIndex: 2, managerInstance: scope.managerInstance)
         contacts.established = nil
-        let outcome = await executor.send(prepared)
+        let outcome = await confirmSend(executor, prepared)
         XCTAssertEqual(reason(outcome), .contactScopeChanged)
         XCTAssertTrue(payments.reviews.isEmpty)
     }
@@ -791,7 +818,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
                 route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
                 sweepCredits: nil, destinationOwner: .unknownToSite)
             reader.answer = answer
-            let outcome = await executor.send(next)
+            let outcome = await confirmSend(executor, next)
             XCTAssertEqual(reason(outcome), expected, "\(answer)")
         }
         XCTAssertEqual(reader.calls.count, 1 + rows.count * 2, "one read at Continue, one after each refusal")
