@@ -622,7 +622,7 @@ final class WalletSendService: NSObject {
         guard nsError.domain == errorDomain, let code = ErrorCode(rawValue: nsError.code) else { return false }
         switch code {
         case .authenticationCancelled, .authenticationFailed, .coinJoinSweepUnavailable, .dashPayPaymentUnavailable,
-             .initialRestoreSync, .offline, .broadcastRejected, .invalidSwapMemo:
+             .initialRestoreSync, .offline, .broadcastRejected, .invalidSwapMemo, .sendInFlight, .walletStopping:
             return true
         case .alreadyBroadcast, .broadcastUnknown, .coinJoinSweepPartial:
             return false
