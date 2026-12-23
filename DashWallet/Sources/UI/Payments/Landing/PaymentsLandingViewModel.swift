@@ -578,12 +578,13 @@ final class PaymentsLandingViewModel: ObservableObject {
     private func reloadPlatformAddress() {
         let own = PlatformAddressSyncCoordinator.shared.ownReceiveAddresses(
             verifiedVersion: SwiftDashSDKHost.shared.protocolCompatibility.snapshot?.verifiedVersion)
-        // The network began refusing the classical address while a session
-        // holds it: the session's address must no longer be the one to share.
-        let classicalJustRetired = retiredPlatformAddress == nil && own.retired != nil
+        // The address type to share changed while a session holds the other
+        // one (the network proved protocol 16, or its version became unknown
+        // again): the session's address must no longer be the one to share.
+        let typeChanged = (retiredPlatformAddress == nil) != (own.retired == nil)
         platformAddress = own.current
         retiredPlatformAddress = own.retired
-        if classicalJustRetired, session?.rail == .platform {
+        if typeChanged, session?.rail == .platform {
             invalidateReceiptSession()
         }
     }
