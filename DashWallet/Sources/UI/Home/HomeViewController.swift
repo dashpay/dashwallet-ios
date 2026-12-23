@@ -589,8 +589,8 @@ extension HomeViewController: ShortcutsActionDelegate {
 
 extension HomeViewController {
     /// The Home scanner (the Scan shortcut, `dashwallet://scanqr`) also reads
-    /// DashConnect codes, and opens the Connections screen with them: the
-    /// same place a tapped DashConnect link goes, but as a scan.
+    /// DashConnect codes, and opens the Connections screen or the signing
+    /// sheet with them: where a tapped link goes, but as a scan.
     override var readsDashConnectCodes: Bool { true }
 }
 
