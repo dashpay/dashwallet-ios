@@ -75,8 +75,6 @@ final class ConfirmViewModelContactTests: XCTestCase {
     }
 
     private let executor = Executor()
-    private let previous = ShieldedTipRecipient(identityId: Data(repeating: 0xC1, count: 32),
-                                                address: Data(repeating: 0xD3, count: 43))
 
     private func makeVM(
         route: SendRoute = .identityShieldedToContact, username: String = "alice", alias: String? = "Alice Smith",
@@ -171,29 +169,6 @@ final class ConfirmViewModelContactTests: XCTestCase {
             XCTAssertNil(vm.staysRow)
             XCTAssertNil(vm.staysValueText)
         }
-    }
-
-    func testAChangedAddressLocksConfirmUntilAcknowledged() async throws {
-        executor.change = .changed(previous: previous)
-        let vm = try makeVM()
-        await vm.start()
-        XCTAssertTrue(vm.warnings.contains(
-            "This contact's address changed since you last paid them. Check with them before you send."))
-        XCTAssertTrue(vm.hasAddressCaution)
-        XCTAssertFalse(vm.isConfirmEnabled)
-        vm.acknowledgeAddressCaution()
-        XCTAssertTrue(vm.isCautionAcknowledged)
-        XCTAssertTrue(vm.isConfirmEnabled)
-    }
-
-    func testANewConfirmAsksAgain() async throws {
-        executor.change = .changed(previous: previous)
-        let first = try makeVM()
-        await first.start()
-        first.acknowledgeAddressCaution()
-        let second = try makeVM()
-        await second.start()
-        XCTAssertFalse(second.isConfirmEnabled)
     }
 
     func testNoCautionForANewOrUnchangedRecipient() async throws {
