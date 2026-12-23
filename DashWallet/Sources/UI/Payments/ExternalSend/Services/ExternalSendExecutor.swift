@@ -33,8 +33,8 @@ enum ExternalSendError: Error, Equatable {
     /// under the amount (`typedReason`) and keeps Continue off only where the refusal says so (`blocksContinue`).
     case amountRefused(ShieldedRefusal)
     /// A refusal that needs no PIN (offline, another send in the one send slot, a stopping wallet, another wallet or
-    /// network active), found while preparing or by Confirm's Send before its prompt (`authorize`): nothing was sent.
-    /// Confirm reports it as the send's outcome, in its own words.
+    /// network active), found while preparing: nothing was sent. Confirm reports it as the send's outcome, in its own
+    /// words. Confirm's Send reports its own refusals as `ConfirmAuthorization.refused`.
     case refused(NotSentReason)
 }
 
@@ -54,7 +54,7 @@ final class PreparedPaymentRequestSend {
     private var sendAction: (() async throws -> SendResult)?
     private var release: (() -> Void)?
     /// The send's own refusals that need no PIN (another send in the one send slot, a stopping wallet, offline):
-    /// Confirm's Send runs them before its prompt (`ExternalSendExecutor.authorize`).
+    /// Confirm's Send runs them before its prompt and again after it (`ExternalSendExecutor.preflight`).
     let checkSendable: () throws -> Void
 
     init(txidWire: Data, fee: UInt64, sendAction: @escaping () async throws -> SendResult,
@@ -109,6 +109,13 @@ protocol CoreTwoStepSending {
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
         isMax: Bool
     ) async -> CoreTwoStepResult
+    /// The refusal `run` would meet with the same arguments that needs no PIN and builds nothing, read by the reader
+    /// `run` uses, as the error `run` would fail with; nil when there is none. Confirm's Send asks it before its
+    /// prompt and again after it (`ExternalSendExecutor.preflight`).
+    func refusalBeforeSend(
+        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
+        isMax: Bool
+    ) async -> Error?
 }
 
 enum CreditsSendResult {
@@ -383,6 +390,13 @@ protocol ShieldedPlatformSending {
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, isMax: Bool,
         shieldedPlan: PlannedShieldedSpend?
     ) async -> CreditsSendResult
+    /// The refusal `run` would meet with the same arguments that needs no PIN and spends nothing, read by the reader
+    /// `run` uses, as the error `run` would fail with; nil when there is none. Confirm's Send asks it before its
+    /// prompt and again after it (`ExternalSendExecutor.preflight`).
+    func refusalBeforeSend(
+        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, isMax: Bool,
+        shieldedPlan: PlannedShieldedSpend?
+    ) async -> Error?
 }
 
 /// The Platform-source route to an Identity ID (a top-up from the Platform addresses' credits). `destinationOwner` is
@@ -633,6 +647,9 @@ final class PreparedExternalSend {
     /// Whether the holder passed the PIN / biometric prompt of Confirm's Send (`ExternalSendExecutor.authorize`);
     /// `send` refuses a send without it.
     fileprivate(set) var isAuthorized = false
+    /// Whether the send's one outcome line was written (`ExternalSendExecutor.report`): by a refusal before Confirm's
+    /// prompt or by `send`. No second line is written for it.
+    fileprivate(set) var reported = false
 
     init(route: SendRoute, amount: UInt64, recipientAmount: UInt64? = nil, recipientIsQuote: Bool = false,
          fee: UInt64, isRounded: Bool = false, isAmountRounded: Bool = false, assetLockMinerFee: UInt64 = 0,
@@ -671,6 +688,15 @@ final class PreparedExternalSend {
     /// Whether a send took the plan, so its result is not known here.
     fileprivate var sendTookPlan: Bool { planTakenBySend }
 
+    /// Whether the plan is still here: neither a send took it nor `discard` dropped it.
+    fileprivate var holdsPlan: Bool { plan != nil }
+
+    /// The destination of a routed plan still held; nil for the other plans and once the plan is gone.
+    fileprivate var routedDestination: Destination? {
+        guard case .routed(let destination)? = plan else { return nil }
+        return destination
+    }
+
     /// The plan's own refusals that need no PIN (a Core transaction's or a payment request's `checkSendable`); a routed
     /// send has none of its own. A plan already taken or discarded is refused.
     fileprivate func checkSendable() throws {
@@ -696,6 +722,20 @@ final class PreparedExternalSend {
     }
 }
 
+/// How Confirm's Send ended before anything was sent (`ExternalSendExecuting.authorize`).
+enum ConfirmAuthorization {
+    /// The checks that need no PIN passed and the holder passed the prompt: `send` may run.
+    case authorized
+    /// A check that needs no PIN refused the send before the prompt: nothing was sent, the prepared send is
+    /// discarded and its one outcome line is written. The outcome keeps the class its error reads as.
+    case refused(SendOutcome)
+    /// The prompt was cancelled, failed or timed out: nothing was sent and no outcome line is written.
+    case promptRefused
+    /// The prepared send was discarded (Cancel, a close of the flow) while the checks or the prompt ran: nothing was
+    /// sent, nobody waits for an outcome, and no outcome line is written.
+    case abandoned
+}
+
 @MainActor
 protocol ExternalSendExecuting: AnyObject {
     /// `sweepCredits`: the Shielded sweep plan's exact credits on a Shielded Max (`SendAmountRequest.sweepCredits`).
@@ -705,12 +745,19 @@ protocol ExternalSendExecuting: AnyObject {
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?,
         destinationOwner: CreditSendDestinationOwner
     ) async throws -> PreparedExternalSend
-    /// The PIN / biometric prompt of Confirm's Send, for the whole debit. The refusals that need no PIN come first and
-    /// throw `refused`; a prompt the holder did not pass throws `authenticationCancelled` or `authenticationFailed`,
-    /// and the prepared send is kept for another Send.
-    func authorize(_ prepared: PreparedExternalSend) async throws
+    /// Confirm's Send up to its prompt: the refusals that need no PIN first (`.refused`), then the PIN / biometric
+    /// prompt for the whole debit. `promptOpens` is called right before the prompt is asked for, after every check
+    /// passed. A prompt the holder did not pass keeps the prepared send (`.promptRefused`).
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome
     func discard(_ prepared: PreparedExternalSend)
+}
+
+extension ExternalSendExecuting {
+    func authorize(_ prepared: PreparedExternalSend) async -> ConfirmAuthorization {
+        await authorize(prepared, promptOpens: {})
+    }
 }
 
 /// Prepares the exact send with its binding fee on Continue, without a prompt; Confirm's Send authenticates for the
@@ -745,6 +792,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// `AssetLockFeeQuote`, as the old screens confirm it (it carries a fee the SDK refused). nil when the coins cannot
     /// be read or cannot cover the lock.
     private let lockMinerFee: @MainActor (UInt64) -> UInt64?
+    /// The Core asset-lock routes' own refusals that need no PIN and read nothing over the network
+    /// (`LiveCoreTwoStepSend.lockRefusal`): route, amount, the Platform fee the lock carries, Max.
+    private let assetLockRefusal: @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error?
+    /// How long the reads of `preflight` may take before the send is refused (`preflightTimedOut`).
+    private let preflightDeadline: Duration
 
     init(
         standardSend: CoreStandardSending = LiveCoreStandardSend(),
@@ -774,9 +826,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         logOutcome: @escaping (SendOutcome, String) -> Void = { DWLogger.log($1) },
         slowNetworkDelay: Duration = .seconds(20),
         paymentNetwork: @escaping @MainActor () -> PaymentNetwork? = { try? PaymentNetworkResolver.current() },
-        lockMinerFee: @escaping @MainActor (UInt64) -> UInt64? = { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) }
+        lockMinerFee: @escaping @MainActor (UInt64) -> UInt64? = { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) },
+        assetLockRefusal: @escaping @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error? = {
+            LiveCoreTwoStepSend.lockRefusal(route: $0, amount: $1, platformFeeDuffs: $2, isMax: $3)
+        },
+        // As long as the app's other network reads wait (`PaymentProtocolTransport.timeout`).
+        preflightDeadline: Duration = .seconds(30)
     ) {
         self.lockMinerFee = lockMinerFee
+        self.assetLockRefusal = assetLockRefusal
+        self.preflightDeadline = preflightDeadline
         self.standardSend = standardSend
         self.paymentRequestSend = paymentRequestSend
         self.twoStep = twoStep
@@ -865,9 +924,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             discard(prepared)
             return report(SendDecision(.notSent(.failed), cause: "notAuthorized"), of: prepared)
         }
-        guard isStillPreparedFor(prepared) else {
+        // The checks of Confirm's Send again: each can change while the prompt is up. The last of them runs in this
+        // main-actor turn, with no await before the plan is taken and its seam called.
+        if let refusal = await preflight(prepared) {
             discard(prepared)
-            return report(SendDecision(.notSent(.failed), cause: "contextChanged"), of: prepared)
+            return report(refusal, of: prepared)
         }
         switch prepared.takePlanForSend() {
         case nil:
@@ -887,9 +948,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return report(decision, of: prepared)
     }
 
-    /// Logs the send's one outcome line, with its route and what decided it.
+    /// Logs the send's one outcome line, with its route and what decided it; the one writer of that line. A send
+    /// whose line was written already (`PreparedExternalSend.reported`) gets no second one.
     private func report(_ decision: SendDecision, of prepared: PreparedExternalSend) -> SendOutcome {
-        logOutcome(decision.outcome, decision.logLine(route: prepared.route, isMax: prepared.isMax))
+        if !prepared.reported {
+            prepared.reported = true
+            logOutcome(decision.outcome, decision.logLine(route: prepared.route, isMax: prepared.isMax))
+        }
         return decision.outcome
     }
 
@@ -897,38 +962,132 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if case .paymentRequest(let request)? = prepared.takePlan() { request.discard() }
     }
 
-    /// Confirm's Send: the refusals that need no PIN first (the wallet, network or Current identity changed; for a
-    /// Core to Core send or a payment request, another send in the one send slot, a stopping wallet, offline; for a
-    /// routed send, an amount below the minimum or a Max no longer confirmed), then
-    /// the PIN (or biometrics) for what the send takes from the source: the amount plus the fee, an identity's credits
-    /// counted in DASH, so the biometric spending limit counts the fee too (ADR-0093).
-    func authorize(_ prepared: PreparedExternalSend) async throws {
-        guard isStillPreparedFor(prepared) else { throw ExternalSendError.refused(.failed) }
-        do {
-            try prepared.checkSendable()
-        } catch {
-            let refusal = Self.preparationError(error)
-            DWLogger.log("External send: refused before Confirm's prompt for \(prepared.route): \(refusal)")
-            if case .refused = refusal { throw refusal }
-            throw ExternalSendError.refused(.failed)
-        }
-        // A routed send's own refusals that need no PIN (below the minimum, a Max no longer confirmed) come before the
-        // prompt too; `runRouted` runs them again after it, as they can change meanwhile.
-        if let refusal = await routedRefusal(prepared) {
-            DWLogger.log("External send: refused before Confirm's prompt for \(prepared.route): \(refusal)")
-            throw refusal
-        }
+    /// Confirm's Send: the refusals that need no PIN first (`preflight`), then the PIN (or biometrics) for what the
+    /// send takes from the source: the amount plus the fee, an identity's credits counted in DASH, so the biometric
+    /// spending limit counts the fee too (ADR-0093). A refusal discards the prepared send and writes its outcome line.
+    /// The last check and the prompt's start share one main-actor turn.
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
         let (debit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
-        guard !overflow else { throw ExternalSendError.refused(.failed) }
+        if overflow, prepared.holdsPlan {
+            discard(prepared)
+            return .refused(report(SendDecision(.notSent(.failed), cause: "debitOverflow"), of: prepared))
+        }
+        if let refusal = await preflight(prepared) {
+            // Cancel or a close of the flow discarded the send while the checks ran: nobody waits for an outcome.
+            guard prepared.holdsPlan else {
+                DWLogger.log("External send: Confirm's Send for \(prepared.route) abandoned before its prompt")
+                return .abandoned
+            }
+            discard(prepared)
+            return .refused(report(refusal, of: prepared))
+        }
+        promptOpens()
         let authentication = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
             spendAmount: prepared.route.source == .identity ? AmountRules.dashValue(of: debit) : debit,
             prompt: prompt)
         DWLogger.log("External send: Confirm's prompt for \(prepared.route) ended \(authentication)")
         switch authentication {
-        case .ok: prepared.isAuthorized = true
-        case .cancelled: throw ExternalSendError.authenticationCancelled
-        case .failed, .timedOut: throw ExternalSendError.authenticationFailed
+        case .ok:
+            guard prepared.holdsPlan else { return .abandoned }
+            prepared.isAuthorized = true
+            return .authorized
+        case .cancelled, .failed, .timedOut:
+            return .promptRefused
+        }
+    }
+
+    /// The one choke point of the refusals that need no PIN, run by Confirm's Send before its prompt (`authorize`)
+    /// and again by `send` after it: the synchronous gate (`syncRefusal`), the reads over the network within
+    /// `preflightDeadline` (`readRefusal`), then the synchronous gate again, so nothing those reads awaited is
+    /// trusted. nil when the send may go on.
+    private func preflight(_ prepared: PreparedExternalSend) async -> SendDecision? {
+        if let refusal = syncRefusal(prepared) { return refusal }
+        if let refusal = await readRefusalWithinDeadline(prepared) { return refusal }
+        return syncRefusal(prepared)
+    }
+
+    /// The refusals that need no await: the wallet, network or Current identity changed; the plan is gone; the plan's
+    /// own checks (`checkSendable`); an amount below the minimum; and on the Core asset-lock routes their own refusals
+    /// (`assetLockRefusal`).
+    private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
+        guard isStillPreparedFor(prepared) else { return SendDecision(.notSent(.failed), cause: "contextChanged") }
+        guard prepared.holdsPlan else { return SendDecision(.notSent(.failed), cause: "noPlan") }
+        do {
+            try prepared.checkSendable()
+        } catch {
+            return Self.refusalBeforeAnythingRan(error)
+        }
+        if let refusal = Self.minimumAmountRefusal(prepared) { return .decided(by: refusal) }
+        switch prepared.route {
+        case .coreToShielded, .coreToIdentity:
+            if let refusal = assetLockRefusal(
+                prepared.route, prepared.amount, Self.twoStepBindingFee(prepared), prepared.isMax) {
+                return Self.refusalBeforeAnythingRan(refusal)
+            }
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
+             .identityToPlatform, .identityToIdentity:
+            break
+        }
+        return nil
+    }
+
+    /// An app check that ran before anything was built or sent refused the send: not sent, in the words of its reason
+    /// where it has one (`preparationError`), otherwise a plain failure.
+    private static func refusalBeforeAnythingRan(_ error: Error) -> SendDecision {
+        let reason: NotSentReason
+        if case .refused(let refused) = preparationError(error) { reason = refused } else { reason = .failed }
+        return SendDecision(.notSent(reason), cause: SendDecision.errorName(error))
+    }
+
+    /// The refusals read over the network: a Max no longer confirmed (Platform to Core, an Identity source), then the
+    /// seam's own (`refusalBeforeSend`), whose error keeps the class it reads as.
+    private func readRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
+        if let outcome = await platformMaxRefusal(prepared) {
+            return SendDecision(outcome, cause: "platformMaxNotConfirmed")
+        }
+        if let outcome = await identityMaxRefusal(prepared) {
+            return SendDecision(outcome, cause: "identityMaxNotConfirmed")
+        }
+        if let error = await seamRefusal(prepared) { return .decided(by: error) }
+        return nil
+    }
+
+    /// `readRefusal`, refused as not sent (`preflightTimedOut`) when it has not answered within `preflightDeadline`.
+    /// A read still running then is cancelled, and its late answer is dropped.
+    private func readRefusalWithinDeadline(_ prepared: PreparedExternalSend) async -> SendDecision? {
+        let race = PreflightRace()
+        let deadline = preflightDeadline
+        return await withCheckedContinuation { continuation in
+            race.continuation = continuation
+            race.reads = Task { race.finish(await self.readRefusal(prepared)) }
+            race.timer = Task {
+                try? await Task.sleep(for: deadline)
+                guard !Task.isCancelled else { return }
+                DWLogger.log("External send: the checks of Confirm's Send for \(prepared.route) did not answer in time")
+                race.finish(SendDecision(.notSent(.failed), cause: "preflightTimedOut"))
+            }
+        }
+    }
+
+    /// The seam's own refusal of a routed send (`refusalBeforeSend`), asked with the arguments its `run` gets.
+    private func seamRefusal(_ prepared: PreparedExternalSend) async -> Error? {
+        guard let destination = prepared.routedDestination else { return nil }
+        switch prepared.route {
+        case .coreToShielded, .coreToIdentity:
+            return await twoStep.refusalBeforeSend(
+                route: prepared.route, destination: destination, amount: prepared.amount,
+                bindingFeeDuffs: Self.twoStepBindingFee(prepared), lockMinerFeeDuffs: prepared.assetLockMinerFee,
+                isMax: prepared.isMax)
+        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity, .platformToCore,
+             .platformToShielded, .platformToPlatform:
+            return await creditsSend.refusalBeforeSend(
+                route: prepared.route, destination: destination, amount: prepared.amount,
+                bindingFeeDuffs: prepared.fee, isMax: prepared.isMax, shieldedPlan: prepared.shieldedPlan)
+        case .coreToCore, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
+            return nil
         }
     }
 
@@ -1229,8 +1388,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// The wallet, network and (for an Identity source) Current identity are still the ones the send was prepared for.
-    /// `send` checks it first, and `runRouted` again after its last await, right before the seam: a seam spends from
-    /// whatever is active when it runs.
+    /// `syncRefusal` checks it, so before Confirm's prompt and in `send` as the last check before the seam: a seam
+    /// spends from whatever is active when it runs.
     private func isStillPreparedFor(_ prepared: PreparedExternalSend) -> Bool {
         if let preparedContext = prepared.context, preparedContext != currentContext() {
             DWLogger.log("External send refused: the wallet or network changed since it was prepared")
@@ -1284,38 +1443,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return nil
     }
 
-    /// A routed send's refusals that need no PIN, as `runRouted` checks them, read as a refusal of Confirm's Send.
-    private func routedRefusal(_ prepared: PreparedExternalSend) async -> ExternalSendError? {
-        if let refusal = Self.minimumAmountRefusal(prepared) { return Self.refusal(of: refusal) }
-        if let outcome = await platformMaxRefusal(prepared) { return Self.refusal(of: outcome) }
-        if let outcome = await identityMaxRefusal(prepared) { return Self.refusal(of: outcome) }
-        return nil
-    }
-
-    private static func refusal(of error: Error) -> ExternalSendError {
-        if case .refused = preparationError(error) { return preparationError(error) }
-        return .refused(.failed)
-    }
-
-    private static func refusal(of outcome: SendOutcome) -> ExternalSendError {
-        switch outcome {
-        case .notSent(let reason): return .refused(reason)
-        case .sent, .inFlight, .lockHeld: return .refused(.failed)
-        }
-    }
-
     /// The user authenticated on Confirm's Send (`authorize`), so the seam's own prompt is suppressed for the run.
+    /// `send` ran `preflight` right before, with no await since.
     private func runRouted(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {
-        if let refusal = Self.minimumAmountRefusal(prepared) {
-            return .decided(by: refusal)
-        }
-        if let refusal = await platformMaxRefusal(prepared) {
-            return SendDecision(refusal)
-        }
-        if let refusal = await identityMaxRefusal(prepared) {
-            return SendDecision(refusal)
-        }
-        guard isStillPreparedFor(prepared) else { return SendDecision(.notSent(.failed), cause: "contextChanged") }
         switch prepared.route {
         case .coreToShielded, .coreToIdentity:
             return await runTwoStep(prepared, destination: destination)
@@ -1514,6 +1644,23 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .okWithReserveWarning where isMax: throw ExternalSendError.balanceNotEnough
         case .ok, .okWithReserveWarning: return
         }
+    }
+}
+
+/// The reads of `ExternalSendExecutor.preflight` against their deadline: whichever finishes first resumes the waiting
+/// check, once, and cancels the other.
+@MainActor
+private final class PreflightRace {
+    var continuation: CheckedContinuation<SendDecision?, Never>?
+    var reads: Task<Void, Never>?
+    var timer: Task<Void, Never>?
+
+    func finish(_ decision: SendDecision?) {
+        guard let continuation else { return }
+        self.continuation = nil
+        reads?.cancel()
+        timer?.cancel()
+        continuation.resume(returning: decision)
     }
 }
 
@@ -1784,6 +1931,10 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
 
     /// Builds the coordinator the Shielded route runs on.
     var makeCoordinator: @MainActor () -> ShieldedTransferCoordinator = { ShieldedTransferCoordinator() }
+    /// The Max drain's confirmation from a fresh preview (`drainConfirmation`): the one reader the drain runs at send
+    /// and Confirm's Send runs before its prompt (`drainRefusal`).
+    var confirmDrain: @MainActor (_ confirmedDuffs: UInt64, _ confirmedFeeDuffs: UInt64) async throws
+        -> CoreShieldedDrainConfirmation = { try await Self.drainConfirmation(confirmedDuffs: $0, confirmedFeeDuffs: $1) }
 
     func run(
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
@@ -1803,6 +1954,107 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         }
     }
 
+    /// The refusals `run` meets before any lock that read no state of their own: a destination it cannot read, and on
+    /// a Max to Shielded the drain no longer confirmed (`drainRefusal`). The send slot, offline, a removal reloading
+    /// the wallet and the input limit are `lockRefusal`'s, which the executor runs on its own.
+    @MainActor
+    func refusalBeforeSend(
+        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
+        isMax: Bool
+    ) async -> Error? {
+        switch route {
+        case .coreToShielded:
+            guard ShieldedDestination.raw43(destination.text) != nil else { return CoordinatorError.noShieldedAddress }
+            guard isMax else { return nil }
+            return await drainRefusal(amount: amount, fee: bindingFeeDuffs)
+        case .coreToIdentity:
+            guard Self.identityId(of: destination) != nil else {
+                return PlatformAddressSyncCoordinator.SendError.invalidDestination
+            }
+            return nil
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
+             .identityToPlatform, .identityToIdentity:
+            return nil
+        }
+    }
+
+    /// Why the Max drain of `amount` with `fee` on top would not start now, read as `run` reads it
+    /// (`drainFailure`); nil when the drain still pays exactly that. The confirmation read is dropped: the drain reads
+    /// its own when it runs.
+    @MainActor
+    func drainRefusal(amount: UInt64, fee: UInt64) async -> Error? {
+        do {
+            _ = try await confirmDrain(amount, fee)
+            return nil
+        } catch {
+            return Self.drainFailure(error)
+        }
+    }
+
+    /// The drain's confirmation failed before the drain began: read by the one proof as every failure is, so nothing
+    /// was built or sent unless Rust classes the preview's failure otherwise.
+    static func drainFailure(_ error: Error) -> Error {
+        verdictRead(error, sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: false))
+    }
+
+    /// The Core asset-lock routes' own refusals that need no PIN and read nothing over the network, as the send meets
+    /// them: another send in the one send slot or a stopping wallet, offline, a removal reloading the wallet
+    /// (`walletReloading`), and a lock over the input limit where the send checks it (`lockInputCheck`).
+    @MainActor
+    static func lockRefusal(route: SendRoute, amount: UInt64, platformFeeDuffs: UInt64, isMax: Bool) -> Error? {
+        do {
+            try SendInFlight.refuseIfActive()
+            try WalletSendService.ensureOnline()
+        } catch {
+            return error
+        }
+        if ShieldedAssetLocksInFlight.shared.isRemovalInProgress { return CoordinatorError.walletReloading }
+        guard let check = lockInputCheck(route: route, amount: amount, platformFeeDuffs: platformFeeDuffs, isMax: isMax)
+        else { return nil }
+        do {
+            try AssetLockInputLimit.requireFits(check)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// The input check of the lock a route builds: a Core top-up's lock (`toIdentity`), a typed Core to Shielded
+    /// amount's BIP44 lock (`performAssetLock`). nil for the Max drain, whose lock the SDK builds, and when the lock
+    /// cannot be worked out (the send refuses it itself).
+    @MainActor
+    static func lockInputCheck(
+        route: SendRoute, amount: UInt64, platformFeeDuffs: UInt64, isMax: Bool
+    ) -> AssetLockInputLimit.Check? {
+        switch route {
+        case .coreToIdentity:
+            return identityTopUpLockDuffs(amountDuffs: amount, platformFeeDuffs: platformFeeDuffs)
+                .map(identityTopUpInputCheck(lockDuffs:))
+        case .coreToShielded:
+            guard !isMax else { return nil }
+            return ShieldedTransferCoordinator.bip44LockValueDuffs(recipientAmountDuffs: amount)
+                .map(ShieldedTransferCoordinator.shieldInputCheck(lockValueDuffs:))
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
+             .identityToPlatform, .identityToIdentity:
+            return nil
+        }
+    }
+
+    /// The input check of a Core top-up's lock of `lockDuffs`.
+    static func identityTopUpInputCheck(lockDuffs: UInt64) -> AssetLockInputLimit.Check {
+        AssetLockInputLimit.Check(amountDuffs: lockDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
+    }
+
+    /// The 32-byte identity ID a Core top-up pays; nil when the destination is not one.
+    static func identityId(of destination: Destination) -> Data? {
+        guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else {
+            return nil
+        }
+        return identityId
+    }
+
     /// The coordinator adds the Type-18 pool fee on top of `amount`. Max drains the whole wallet to the recipient;
     /// `feeDuffs` is what Confirm showed it takes beyond the Max.
     @MainActor
@@ -1815,13 +2067,10 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         let coordinator = makeCoordinator()
         if isMax {
             do {
-                let confirmation = try await Self.drainConfirmation(confirmedDuffs: amount, confirmedFeeDuffs: feeDuffs)
+                let confirmation = try await confirmDrain(amount, feeDuffs)
                 await coordinator.performWalletDrain(confirmation, recipient: .external(raw43: raw43))
             } catch {
-                // The confirmation runs before the drain begins, read by the one proof as every failure is: nothing was
-                // built or sent, unless Rust classes the preview's failure otherwise.
-                let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: false)
-                return .failed(Self.verdictRead(error, sentNothing: sentNothing), assetLockRecorded: false)
+                return .failed(Self.drainFailure(error), assetLockRecorded: false)
             }
         } else {
             await coordinator.performAssetLock(
@@ -1976,15 +2225,14 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         guard let wallet = SwiftDashSDKHost.shared.wallet, let network = SwiftDashSDKHost.shared.runningNetwork else {
             return .failed(CoordinatorError.noWallet, assetLockRecorded: false)
         }
-        guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else {
+        guard let identityId = Self.identityId(of: destination) else {
             return .failed(PlatformAddressSyncCoordinator.SendError.invalidDestination, assetLockRecorded: false)
         }
         guard let lockDuffs = Self.identityTopUpLockDuffs(amountDuffs: amount, platformFeeDuffs: platformFeeDuffs)
         else {
             return .failed(PlatformAddressSyncCoordinator.SendError.invalidAmount, assetLockRecorded: false)
         }
-        let check = AssetLockInputLimit.Check(
-            amountDuffs: lockDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
+        let check = Self.identityTopUpInputCheck(lockDuffs: lockDuffs)
         do {
             try AssetLockInputLimit.requireFits(check)
             // Announced as the wallet's own top-up, so Receive does not show the rise as received (ADR-0034).
@@ -2030,18 +2278,100 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         let shieldedPlan: PlannedShieldedSpend?
     }
 
+    /// The reader of a Shielded Max's sweep before its spend; the coordinator's spend runs the same one
+    /// (`ShieldedTransferCoordinator.sweepRefusal`).
+    var sweepRefusal: @MainActor (ShieldedSpendPlan) async -> Error? = { await Self.liveSweepRefusal($0) }
+    /// The reader of Platform to Shielded's shield capacity for the credits; `performShield` runs the same one
+    /// (`ShieldedTransferCoordinator.shieldCapacityRefusal`).
+    var shieldCapacityRefusal: @MainActor (UInt64) async -> Error? = {
+        await ShieldedTransferCoordinator.shieldCapacityRefusal(amountCredits: $0)
+    }
+
     func run(
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, isMax: Bool,
         shieldedPlan: PlannedShieldedSpend?
     ) async -> CreditsSendResult {
-        let perDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        let (amountCredits, amountOverflow) = amount.multipliedReportingOverflow(by: perDuff)
-        guard !amountOverflow else {
-            return .failed(PlatformAddressSyncCoordinator.SendError.invalidAmount, handedOver: false)
+        switch Self.request(
+            route: route, destination: destination, amount: amount, isMax: isMax, shieldedPlan: shieldedPlan) {
+        case .success(let request): return await perform(request)
+        case .failure(let error): return .failed(error, handedOver: false)
         }
-        return await perform(Request(
+    }
+
+    /// The refusals `run` meets before its spend call: an amount it cannot count, a recipient it cannot read, and the
+    /// readers its coordinator call runs before authorizing: a Shielded Max's sweep (`sweepRefusal`) and Platform to
+    /// Shielded's capacity (`shieldCapacityRefusal`), read as `perform` reads the coordinator's failure.
+    func refusalBeforeSend(
+        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, isMax: Bool,
+        shieldedPlan: PlannedShieldedSpend?
+    ) async -> Error? {
+        switch Self.request(
+            route: route, destination: destination, amount: amount, isMax: isMax, shieldedPlan: shieldedPlan) {
+        case .success(let request): return await refusal(before: request)
+        case .failure(let error): return error
+        }
+    }
+
+    /// The send in the credits the coordinator counts: the SDK plan's on a Shielded source.
+    private static func request(
+        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, shieldedPlan: PlannedShieldedSpend?
+    ) -> Result<Request, PlatformAddressSyncCoordinator.SendError> {
+        let (amountCredits, amountOverflow) = amount.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard !amountOverflow else { return .failure(.invalidAmount) }
+        return .success(Request(
             route: route, destination: destination, credits: shieldedPlan?.amountCredits ?? amountCredits,
             isMax: isMax, shieldedPlan: shieldedPlan))
+    }
+
+    @MainActor
+    private func refusal(before request: Request) async -> Error? {
+        let found: Error?
+        switch request.route {
+        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+            let step = Self.shieldedSpendStep(
+                route: request.route, destination: request.destination, credits: request.credits,
+                isMax: request.isMax, plan: request.shieldedPlan)
+            switch step {
+            case .refused(.failed(let error, _)): return error
+            // No plan to spend: the send itself reports it (`notStarted`).
+            case .refused(.completed), .refused(.unconfirmed), .refused(.notStarted): return nil
+            case .call: break
+            }
+            // Only a Max re-plans its sweep before the spend; a typed amount runs its plan as it is.
+            guard request.isMax, let sdkPlan = request.shieldedPlan?.sdkPlan else { return nil }
+            found = await sweepRefusal(sdkPlan)
+        case .platformToShielded:
+            guard shieldedRaw43(request.destination) != nil else { return CoordinatorError.noShieldedAddress }
+            found = await shieldCapacityRefusal(request.credits)
+        case .platformToCore, .platformToPlatform, .coreToCore, .coreToShielded, .coreToIdentity, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            found = nil
+        }
+        guard let found else { return nil }
+        return Self.readBeforeSpend(found, route: request.route, isMax: request.isMax)
+    }
+
+    /// A failure a coordinator call meets before its spend call, read as `perform` reads the coordinator's: the
+    /// coordinator's reading of a failure before the spend (`blockedBeforeSpend`, `failureProvesNothingSent`), then
+    /// `maxRead` and `verdictRead`.
+    @MainActor
+    static func readBeforeSpend(_ failure: Error, route: SendRoute, isMax: Bool) -> Error {
+        let blocked = ShieldedTransferCoordinator.blockedBeforeSpend(failure, spendCalled: false, lockHeld: false)
+        let sentNothing = blocked != nil || ShieldedTransferCoordinator.failureProvesNothingSent(
+            failure, spendCalled: false, lockHeld: false, proven: nil)
+        return LiveCoreTwoStepSend.verdictRead(
+            maxRead(blocked ?? failure, route: route, isMax: isMax), sentNothing: sentNothing)
+    }
+
+    /// The active wallet's re-plan of `plan`'s sweep. Without an open wallet there is nothing to re-plan here; the
+    /// spend then refuses before it starts (`notStarted` or the coordinator's own environment check).
+    @MainActor
+    private static func liveSweepRefusal(_ plan: ShieldedSpendPlan) async -> Error? {
+        guard let manager = SwiftDashSDKHost.shared.manager, let wallet = SwiftDashSDKHost.shared.wallet else {
+            return nil
+        }
+        return await ShieldedTransferCoordinator.sweepRefusal(plan: plan, manager: manager, walletId: wallet.walletId)
     }
 
     @MainActor

@@ -1012,7 +1012,7 @@ final class ExternalSendFlowTests: XCTestCase {
 
     /// ADR-0093: a cancelled or failed prompt sends nothing and goes back to Send, where Continue prepares again.
     func testARefusedPromptOnConfirmsSendGoesBackToSend() async throws {
-        for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
+        for refusal in [ConfirmAuthorization.promptRefused] {
             let harness = makeHarness()
             harness.executor.authorizeResults = [refusal]
             let send = try await openSend(harness)
@@ -1038,6 +1038,22 @@ final class ExternalSendFlowTests: XCTestCase {
             XCTAssertEqual(harness.executor.authorizations, 2, "\(refusal): the next Send asks again, once")
             XCTAssertEqual(harness.executor.sends, 1, "\(refusal)")
         }
+    }
+
+    /// A refusal Confirm's Send found before its prompt ends the send on Send failed, in its own words; nothing is
+    /// sent and no prompt was asked.
+    func testARefusalBeforeThePromptEndsOnSendFailed() async throws {
+        let harness = makeHarness()
+        harness.executor.authorizeResults = [.refused(.notSent(.offline))]
+        let confirm = try await openConfirm(harness)
+
+        await confirm.confirm()
+
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+        XCTAssertEqual(harness.executor.authorizations, 1)
+        XCTAssertEqual(harness.executor.sends, 0)
     }
 
     func testCancellingConfirmReturnsToSendKeepingTheAmount() async throws {
@@ -3162,14 +3178,17 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// When set, a send reports that it waits on the network before it answers.
     var reportsSlowNetwork = false
 
-    /// What `authorize` throws, one per call; none left authorizes.
-    var authorizeResults: [ExternalSendError] = []
+    /// What `authorize` answers, one per call; none left authorizes.
+    var authorizeResults: [ConfirmAuthorization] = []
     private(set) var authorizations = 0
     private(set) var sends = 0
 
-    func authorize(_ prepared: PreparedExternalSend) async throws {
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
         authorizations += 1
-        if !authorizeResults.isEmpty { throw authorizeResults.removeFirst() }
+        let result = authorizeResults.isEmpty ? .authorized : authorizeResults.removeFirst()
+        if case .authorized = result { promptOpens() }
+        return result
     }
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {

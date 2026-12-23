@@ -339,7 +339,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// Confirm's send is running: the money may already be moving, so the flow must not end before its outcome.
-    var isSending: Bool { !isEnded && confirmViewModel?.isDismissLocked == true }
+    var isSending: Bool { !isEnded && confirmViewModel?.isSendRunning == true }
 
     /// A send is running in some flow, until its executor returned, also after Close on a slow network: paying the
     /// same request again before its outcome is known is refused, at a new scan or link and at every Continue.
@@ -540,7 +540,7 @@ final class ExternalSendFlow: ObservableObject {
     private func abandon(_ confirm: ConfirmViewModel) {
         confirm.onBackToSend = nil
         confirm.onOutcome = nil
-        confirm.cancel()
+        confirm.close()
     }
 
     /// An outcome that arrives after the flow ended (the host was dismissed while the send ran) moves no step.
@@ -652,9 +652,9 @@ final class ExternalSendFlow: ObservableObject {
         openTask?.cancel()
         cancelRefetch()
         abandonPreparation()
-        // A ready Confirm left by a dismissal discards its send; a running send is never discarded (the host
-        // detaches the flow first, so its outcome is still reported).
-        if let confirm = confirmViewModel, !confirm.isDismissLocked { abandon(confirm) }
+        // A Confirm left by a dismissal discards its send, also while Send's checks run (they end abandoned); a running
+        // send is never discarded (the host detaches the flow first, so its outcome is still reported).
+        if let confirm = confirmViewModel, !confirm.isSendRunning { abandon(confirm) }
         // Its reads and plans (the Max planned again behind Send failed, a source pick) end with it.
         sendViewModel?.close()
         addressViewModel?.close()
@@ -683,8 +683,9 @@ private final class PreparedSendRecorder: ExternalSendExecuting {
             destinationOwner: destinationOwner)
     }
 
-    func authorize(_ prepared: PreparedExternalSend) async throws {
-        try await base.authorize(prepared)
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
+        await base.authorize(prepared, promptOpens: promptOpens)
     }
 
     /// Sends running now in any flow, counted until the executor returns.

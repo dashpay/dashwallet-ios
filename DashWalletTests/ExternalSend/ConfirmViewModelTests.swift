@@ -272,21 +272,18 @@ final class ConfirmViewModelTests: XCTestCase {
 
     /// ADR-0093: a cancelled or failed prompt sends nothing, releases the prepared send and goes back to Send.
     func testARefusedPromptReleasesThePreparedSendAndGoesBackToSend() async {
-        for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
-            resetFakes()
-            let vm = await readyVM(route: .platformToCore)
-            executor.authorizeResults = [refusal]
+        let vm = await readyVM(route: .platformToCore)
+        executor.authorizeResults = [.promptRefused]
 
-            await vm.confirm()
+        await vm.confirm()
 
-            XCTAssertEqual(executor.events, [.authorize], "\(refusal)")
-            XCTAssertEqual(executor.discarded, 1, "\(refusal): the prepared send is released")
-            XCTAssertEqual(backToSend, [.cancelled], "\(refusal)")
-            XCTAssertTrue(outcomes.isEmpty, "\(refusal): a refused prompt is not an outcome")
+        XCTAssertEqual(executor.events, [.authorize])
+        XCTAssertEqual(executor.discarded, 1, "the prepared send is released")
+        XCTAssertEqual(backToSend, [.cancelled])
+        XCTAssertTrue(outcomes.isEmpty, "a refused prompt is not an outcome")
 
-            await vm.confirm()
-            XCTAssertEqual(executor.events, [.authorize], "\(refusal): nothing is sent from the closed sheet")
-        }
+        await vm.confirm()
+        XCTAssertEqual(executor.events, [.authorize], "nothing is sent from the closed sheet")
     }
 
     func testSendIsOffWhileThePromptIsUp() async {
@@ -294,14 +291,80 @@ final class ConfirmViewModelTests: XCTestCase {
         executor.holdAuthorize = true
 
         let first = Task { await vm.confirm() }
-        while executor.events.isEmpty { await Task.yield() }
+        while vm.state != .authorizing { await Task.yield() }
         XCTAssertFalse(vm.isConfirmEnabled)
+        XCTAssertTrue(vm.isCancelVisible, "Cancel stays while the prompt is up")
+        XCTAssertFalse(vm.isDismissLocked)
         await vm.confirm()
         XCTAssertEqual(executor.events, [.authorize], "a second tap while the prompt is up asks nothing")
 
         executor.releaseAuthorize()
         await first.value
         XCTAssertEqual(executor.events, [.authorize, .send])
+    }
+
+    /// While Send's checks run (before the prompt): Send busy and off, no Cancel, no swipe, Cancel and a second tap do
+    /// nothing; then the prompt opens and the send goes on.
+    func testWhileSendsChecksRunConfirmIsInProgress() async {
+        let vm = await readyVM(route: .platformToCore)
+        executor.holdChecks = true
+
+        let first = Task { await vm.confirm() }
+        while !executor.isHoldingChecks { await Task.yield() }
+        XCTAssertEqual(vm.state, .checking)
+        XCTAssertTrue(vm.isChecking)
+        XCTAssertFalse(vm.isConfirmEnabled)
+        XCTAssertFalse(vm.isCancelVisible)
+        XCTAssertTrue(vm.isDismissLocked)
+        vm.cancel()
+        await vm.confirm()
+        XCTAssertEqual(executor.events, [.authorize], "a second tap while the checks run asks nothing")
+        XCTAssertEqual(executor.discarded, 0, "Cancel does nothing while the checks run")
+        XCTAssertEqual(backToSend, [])
+
+        executor.releaseChecks()
+        await first.value
+        XCTAssertEqual(executor.events, [.authorize, .send])
+        XCTAssertEqual(outcomes.count, 1)
+    }
+
+    /// A refusal the checks found before the prompt is the send's outcome, once; the executor already discarded the
+    /// send and wrote its line.
+    func testARefusalFoundByTheChecksIsTheOutcomeOnce() async {
+        let vm = await readyVM(route: .platformToCore)
+        executor.authorizeResults = [.refused(.notSent(.balanceChanged))]
+
+        await vm.confirm()
+        await vm.confirm()
+
+        XCTAssertEqual(executor.events, [.authorize])
+        guard outcomes.count == 1, case .notSent(.balanceChanged) = outcomes[0] else {
+            return XCTFail("expected one balanceChanged outcome, got \(outcomes)")
+        }
+        XCTAssertEqual(backToSend, [])
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// The flow closes Confirm while its checks run: the send is discarded, nothing is reported, and an answer that
+    /// comes afterwards (abandoned, or a refusal) reports nothing either.
+    func testAConfirmClosedWhileItsChecksRunReportsNothing() async {
+        for answer in [ConfirmAuthorization.abandoned, .refused(.notSent(.offline)), .authorized] {
+            resetFakes()
+            let vm = await readyVM(route: .platformToCore)
+            executor.holdChecks = true
+            executor.authorizeResults = [answer]
+            let first = Task { await vm.confirm() }
+            while !executor.isHoldingChecks { await Task.yield() }
+
+            vm.close()
+            executor.releaseChecks()
+            await first.value
+
+            XCTAssertEqual(executor.discarded, 1, "\(answer)")
+            XCTAssertTrue(outcomes.isEmpty, "\(answer)")
+            XCTAssertEqual(backToSend, [], "\(answer)")
+            XCTAssertEqual(executor.sentCalls, 0, "\(answer)")
+        }
     }
 
     func testAPreparationThatReportsAPromptGoesBackToSendAsCancelled() async {
@@ -543,12 +606,12 @@ final class ConfirmViewModelTests: XCTestCase {
     /// dropped and nothing is sent.
     func testARefusalAtSendBeforeThePromptIsReportedAsNotSent() async {
         let vm = await readyVM(route: .coreToCore)
-        executor.authorizeResults = [.refused(.offline)]
+        executor.authorizeResults = [.refused(.notSent(.offline))]
 
         await vm.confirm()
 
         XCTAssertEqual(executor.events, [.authorize])
-        XCTAssertEqual(executor.discarded, 1, "the prepared send is dropped")
+        XCTAssertEqual(executor.discarded, 0, "the executor dropped the prepared send itself")
         XCTAssertEqual(backToSend, [])
         guard outcomes.count == 1, case .notSent(.offline) = outcomes[0] else {
             return XCTFail("expected one not-sent offline outcome, got \(outcomes)")
@@ -562,7 +625,7 @@ final class ConfirmViewModelTests: XCTestCase {
         let vm = await readyVM(route: .coreToCore)
         executor.holdAuthorize = true
         let first = Task { await vm.confirm() }
-        while executor.events.isEmpty { await Task.yield() }
+        while vm.state != .authorizing { await Task.yield() }
 
         vm.cancel()
         executor.releaseAuthorize()
@@ -1121,9 +1184,14 @@ private final class FakeExecutor: ExternalSendExecuting {
     private(set) var prepareCalls: [PrepareCall] = []
     enum Event: Equatable { case authorize, send }
 
-    /// What `authorize` throws, one per call; none left authorizes.
-    var authorizeResults: [ExternalSendError] = []
+    /// What `authorize` answers, one per call; none left authorizes.
+    var authorizeResults: [ConfirmAuthorization] = []
+    /// Holds `authorize` in its checks, before the prompt opens, until `releaseChecks`.
+    var holdChecks = false
+    /// Holds `authorize` with the prompt up, until `releaseAuthorize`.
     var holdAuthorize = false
+    private var checksGate: CheckedContinuation<Void, Never>?
+    var isHoldingChecks: Bool { checksGate != nil }
     private(set) var events: [Event] = []
     private(set) var sentCalls = 0
     /// The last send handed to `send`, so a test can fire its callbacks after it returned.
@@ -1158,10 +1226,20 @@ private final class FakeExecutor: ExternalSendExecuting {
         }
     }
 
-    func authorize(_ prepared: PreparedExternalSend) async throws {
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
         events.append(.authorize)
+        if holdChecks { await withCheckedContinuation { checksGate = $0 } }
+        let result = authorizeResults.isEmpty ? .authorized : authorizeResults.removeFirst()
+        guard case .authorized = result else { return result }
+        promptOpens()
         if holdAuthorize { await withCheckedContinuation { authorizeGate = $0 } }
-        if !authorizeResults.isEmpty { throw authorizeResults.removeFirst() }
+        return result
+    }
+
+    func releaseChecks() {
+        checksGate?.resume()
+        checksGate = nil
     }
 
     func releaseAuthorize() {
