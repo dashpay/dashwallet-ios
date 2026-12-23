@@ -201,7 +201,7 @@ final class QRScannerTests: XCTestCase {
 
     // MARK: DashConnect codes
 
-    private static let dashConnectCodes = ["dash-key:example", "dash-st:example", "dashpay://connect?example"]
+    private static let dashConnectCodes = ["dash-key:example", "dash-st:example", "dashpay://connect?example", AppSignVector.uri]
 
     func testHomeScannerHandsOverADashConnectCode() {
         for code in Self.dashConnectCodes {
@@ -231,6 +231,19 @@ final class QRScannerTests: XCTestCase {
         scanner.didDetectCodes([Self.dashConnectCodes[0]])
         XCTAssertTrue(recorder.results.isEmpty)
         XCTAssertTrue(isInvalid(scanner.status))
+    }
+
+    /// The Connections scanner is a form scanner: it returns the code whole, so
+    /// the screen can tell a request to sign from the rest.
+    func testFormScannerReturnsADashConnectCodeWhole() {
+        for code in Self.dashConnectCodes {
+            let (scanner, recorder) = makeScanner(.addressInput(expectsDashAddress: false))
+            scanner.didDetectCodes([code])
+            guard case .text(let value) = recorder.results.first else {
+                return XCTFail("the Connections scanner returns \(code)")
+            }
+            XCTAssertEqual(value, code)
+        }
     }
 
     /// The lock screen's own purpose — Scan to Pay — keeps working.
