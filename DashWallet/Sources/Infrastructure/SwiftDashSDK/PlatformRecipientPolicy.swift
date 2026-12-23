@@ -80,4 +80,67 @@ enum PlatformRecipientPolicy {
         case (.classical, let version?): return version < postQuantumProtocolVersion ? nil : .retired
         }
     }
+
+    // MARK: - The wallet's own addresses (docs/adr/0103)
+
+    /// The two types of Platform address the wallet has of its own.
+    enum OwnAddressType: Equatable {
+        /// P2PKH, `dash1k…`.
+        case classical
+        /// P2PQKH, `dash1q…`.
+        case postQuantum
+    }
+
+    /// Why the wallet does not move funds to its own Platform address.
+    enum OwnFundingRefusal: LocalizedError, Equatable {
+        /// The network's version is not known, so neither is the type of
+        /// address it credits.
+        case versionUnknown
+
+        var errorDescription: String? {
+            String(
+                localized: "We can't check yet which type of Platform address the network accepts. Check your connection and try again.",
+                comment: "Moving funds to the wallet's own Platform balance while the network's protocol version is unknown")
+        }
+    }
+
+    /// The type of own address a payment into the Platform balance credits.
+    ///
+    /// With the version unknown there is none: a network past protocol 16
+    /// refuses a classical address and one before it a post-quantum address,
+    /// and such a payment may already have locked or spent its source by the
+    /// time the network answers.
+    static func ownFundingType(verifiedVersion: UInt32?) -> Result<OwnAddressType, OwnFundingRefusal> {
+        guard let verifiedVersion else { return .failure(.versionUnknown) }
+        return .success(verifiedVersion < postQuantumProtocolVersion ? .classical : .postQuantum)
+    }
+
+    /// Whether the network is shown to have stopped crediting the wallet's
+    /// classical addresses. False while the version is unknown.
+    static func classicalOwnAddressRetired(verifiedVersion: UInt32?) -> Bool {
+        ownFundingType(verifiedVersion: verifiedVersion) == .success(.postQuantum)
+    }
+
+    /// The addresses the Receive screen shows for the Platform balance.
+    struct OwnReceiveAddresses: Equatable {
+        /// The address to give to a payer; `nil` when there is none to give.
+        let current: String?
+        /// The classical address a network from protocol 16 no longer
+        /// credits, shown below `current`; `nil` before that.
+        let retired: String?
+    }
+
+    /// Below protocol 16, and while the version is unknown, the classical
+    /// address: every network before 16 credits it, and one past it refuses
+    /// the payment, so no credits move. From 16 the post-quantum address,
+    /// with the classical one below it. A post-quantum address the wallet
+    /// does not have yet leaves `current` empty: the classical one would not
+    /// be credited.
+    static func ownReceiveAddresses(
+        verifiedVersion: UInt32?, classical: String?, postQuantum: String?
+    ) -> OwnReceiveAddresses {
+        classicalOwnAddressRetired(verifiedVersion: verifiedVersion)
+            ? OwnReceiveAddresses(current: postQuantum, retired: classical)
+            : OwnReceiveAddresses(current: classical, retired: nil)
+    }
 }

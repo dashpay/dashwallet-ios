@@ -17,14 +17,18 @@ import SwiftData
 enum PlatformBalanceReader {
     struct Snapshot {
         let addresses: [PersistentPlatformAddress]
-        /// The proven balances of the wallet's own post-quantum addresses.
-        let postQuantum: [OwnPlatformFunds.Row]
+        /// The wallet's own post-quantum addresses, with their proven
+        /// balances.
+        let postQuantumSlots: [OwnPlatformFunds.Slot]
         /// Both address types together.
         let credits: UInt64
         /// The part of `credits` on post-quantum addresses.
         let postQuantumCredits: UInt64
         var activeAddressCount: Int {
             addresses.filter { $0.balance > 0 }.count + postQuantum.filter { $0.balance > 0 }.count
+        }
+        var postQuantum: [OwnPlatformFunds.Row] {
+            postQuantumSlots.map { OwnPlatformFunds.Row(accountIndex: $0.accountIndex, balance: $0.balance) }
         }
         var classical: [OwnPlatformFunds.Row] {
             addresses.map { OwnPlatformFunds.Row(accountIndex: $0.accountIndex, balance: $0.balance) }
@@ -54,11 +58,15 @@ enum PlatformBalanceReader {
             sortBy: [SortDescriptor(\.accountIndex), SortDescriptor(\.addressIndex)]))
         let postQuantum = try container.mainContext.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
             predicate: #Predicate { $0.walletId == walletId && $0.networkRaw == networkRaw }))
-            .map { OwnPlatformFunds.Row(accountIndex: $0.accountIndex, balance: $0.balance ?? 0) }
+            .map {
+                OwnPlatformFunds.Slot(
+                    hash: $0.addressHash, accountIndex: $0.accountIndex, addressIndex: $0.addressIndex,
+                    isUsed: $0.isUsed, balance: $0.balance ?? 0)
+            }
         let postQuantumCredits = try sum(postQuantum.map(\.balance))
         let credits = try sum(addresses.map(\.balance) + [postQuantumCredits])
         return Snapshot(
-            addresses: addresses, postQuantum: postQuantum,
+            addresses: addresses, postQuantumSlots: postQuantum,
             credits: credits, postQuantumCredits: postQuantumCredits)
     }
 

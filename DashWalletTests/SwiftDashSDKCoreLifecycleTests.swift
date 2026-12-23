@@ -1327,6 +1327,9 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
         XCTAssertTrue(PlatformAddressActivityUnitPolicy.isOwnUnshieldCandidate(
             kindTag: ShieldedActivityItem.Kind.unshield.rawValue,
             counterpartyLength: 21))
+        XCTAssertTrue(PlatformAddressActivityUnitPolicy.isOwnUnshieldCandidate(
+            kindTag: ShieldedActivityItem.Kind.unshield.rawValue,
+            counterpartyLength: 33))
         XCTAssertFalse(PlatformAddressActivityUnitPolicy.isOwnUnshieldCandidate(
             kindTag: ShieldedActivityItem.Kind.shieldedSpend.rawValue,
             counterpartyLength: 21))

@@ -94,7 +94,8 @@ struct PlatformAddressActivityUnitPolicy {
         kindTag: Int,
         counterpartyLength: Int
     ) -> Bool {
-        counterpartyLength == 21
+        // A serialized Platform address: 21 bytes, 33 for a post-quantum one.
+        (counterpartyLength == 21 || counterpartyLength == 33)
             && kindTag == ShieldedActivityItem.Kind.unshield.rawValue
     }
 
@@ -452,10 +453,9 @@ enum PlatformAddressActivityRecorder {
                 kindTag: row.kindTag,
                 counterpartyLength: row.counterparty.count)
             else { continue }
-            let destination = AddressTransformer.formatAddress(
-                row.counterparty,
-                asBech32m: true,
-                isTestnet: network != .mainnet)
+            guard let destination = DashAddressClassifier.platformAddressText(
+                storageBytes: row.counterparty, isMainnet: network == .mainnet)
+            else { continue }
             if PlatformAddressActivityUnitPolicy.unshieldResidueMatches(
                 destinationAddress: destination,
                 observedAddress: address,

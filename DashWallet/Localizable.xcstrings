@@ -360404,6 +360404,9 @@
         }
       }
     },
+    "Old address — the network no longer accepts payments to it" : {
+      "comment" : "Receive, Platform option: the wallet's classical address from protocol 16"
+    },
     "On Bitcoin there is no name layer, so people share and reuse addresses out in the open — once an address is known, everything it ever received is linkable to its owner. With DashPay your username is public, but it never points at a payment address: addresses are exchanged privately per contact and rotate, so paying by name doesn't publish where your money goes. Both are transparent chains, so chain analysis still applies to the coins themselves." : {
       "comment" : "DashPay FAQ",
       "localizations" : {
@@ -606455,6 +606458,9 @@
         }
       }
     },
+    "Topping up from your Shielded balance isn't available on this network yet. Choose another balance to top up from." : {
+      "comment" : "Identity top-up refused: from protocol 16 the Shielded route cannot be completed yet"
+    },
     "Total" : {
       "comment" : "Coinbase/Buy Dash\nDash DEX\nWallet accounts",
       "localizations" : {
@@ -670207,6 +670213,9 @@
     },
     "We can't check yet whether the network supports this address. Check your connection and try again." : {
       "comment" : "Send: post-quantum Platform address while the network's protocol version is unknown"
+    },
+    "We can't check yet which type of Platform address the network accepts. Check your connection and try again." : {
+      "comment" : "Moving funds to the wallet's own Platform balance while the network's protocol version is unknown"
     },
     "We could not confirm this purchase with CTX. If the payment went through, the gift card will appear in your transaction list shortly — please check there before buying again." : {
       "comment" : "DashSpend",

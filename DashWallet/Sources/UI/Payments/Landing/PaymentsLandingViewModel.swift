@@ -201,6 +201,9 @@ final class PaymentsLandingViewModel: ObservableObject {
 
     @Published private(set) var coreAddress: String? = nil
     @Published private(set) var platformAddress: String? = nil
+    /// The wallet's classical Platform address once the network stopped
+    /// crediting it (protocol 16), shown below `platformAddress`.
+    @Published private(set) var retiredPlatformAddress: String? = nil
     @Published private(set) var shieldedAddress: String? = nil
     @Published private(set) var displayedAddress: String? = nil
     @Published private(set) var receipt: ReceiveReceipt? = nil
@@ -331,11 +334,17 @@ final class PaymentsLandingViewModel: ObservableObject {
             .store(in: &cancellables)
         #endif
 
-        PlatformAddressSyncCoordinator.shared.$derivedAddresses
+        // Either list of own addresses, or the network's proved version,
+        // can change which address the Platform option shows.
+        Publishers.Merge3(
+            PlatformAddressSyncCoordinator.shared.$derivedAddresses.map { _ in () },
+            PlatformAddressSyncCoordinator.shared.$derivedPostQuantumAddresses.map { _ in () },
+            SwiftDashSDKHost.shared.protocolCompatibility.$snapshot
+                .map { $0?.verifiedVersion }.removeDuplicates().map { _ in () })
             .receive(on: RunLoop.main)
-            .sink { [weak self] addresses in
+            .sink { [weak self] in
                 guard let self else { return }
-                self.platformAddress = addresses.nextReceiveAddress?.address
+                self.reloadPlatformAddress()
                 // The shielded sub-wallet is bound by the same coordinator's
                 // startup, so a derived-addresses tick is also the retry
                 // signal for a shielded address that wasn't ready at init.
@@ -365,8 +374,7 @@ final class PaymentsLandingViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        platformAddress = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address
+        reloadPlatformAddress()
 
         NotificationCenter.default.publisher(for: NSNotification.Name.DWCurrentNetworkDidChange)
             .receive(on: RunLoop.main)
@@ -559,11 +567,26 @@ final class PaymentsLandingViewModel: ObservableObject {
         receipt = nil
         invalidateReceiptSession()
         reloadCoreAddress()
-        platformAddress = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address
+        reloadPlatformAddress()
         shieldedAddress = nil
         reloadShieldedAddress()
         reconcileReceiptWatching()
+    }
+
+    /// The Platform option's address by the network's proved protocol
+    /// version (`PlatformRecipientPolicy`).
+    private func reloadPlatformAddress() {
+        let own = PlatformAddressSyncCoordinator.shared.ownReceiveAddresses(
+            verifiedVersion: SwiftDashSDKHost.shared.protocolCompatibility.snapshot?.verifiedVersion)
+        // The address type to share changed while a session holds the other
+        // one (the network proved protocol 16, or its version became unknown
+        // again): the session's address must no longer be the one to share.
+        let typeChanged = (retiredPlatformAddress == nil) != (own.retired == nil)
+        platformAddress = own.current
+        retiredPlatformAddress = own.retired
+        if typeChanged, session?.rail == .platform {
+            invalidateReceiptSession()
+        }
     }
 
     private func reloadCoreAddress() {
@@ -1141,10 +1164,10 @@ final class PaymentsLandingViewModel: ObservableObject {
         invalidateReceiptSession()
         coreAddress = nil
         platformAddress = nil
+        retiredPlatformAddress = nil
         shieldedAddress = nil
         reloadCoreAddress()
-        platformAddress = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address
+        reloadPlatformAddress()
         reloadShieldedAddress()
         #if DASHPAY
         // The identity is network-scoped, so a network switch can invalidate

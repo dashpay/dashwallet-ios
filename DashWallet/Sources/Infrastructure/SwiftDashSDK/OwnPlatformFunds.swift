@@ -60,6 +60,39 @@ enum OwnPlatformFunds {
         return best.key
     }
 
+    /// One of the wallet's own post-quantum addresses, as far as choosing
+    /// among them needs it.
+    struct Slot: Equatable {
+        let hash: Data
+        let accountIndex: UInt32
+        let addressIndex: UInt32
+        let isUsed: Bool
+        /// The balance last proven; zero while no proof has spoken for it.
+        var balance: UInt64 = 0
+    }
+
+    /// The own post-quantum address that takes what is left of a Core →
+    /// Platform funding after `recipient` got its amount: another address of
+    /// the recipient's account, an unused one before a used one, the lowest
+    /// index first. `nil` when the account has no other address.
+    static func remainderSlot(among slots: [Slot], recipient: Data) -> Slot? {
+        guard let account = slots.first(where: { $0.hash == recipient })?.accountIndex else { return nil }
+        return slots
+            .filter { $0.accountIndex == account && $0.hash != recipient }
+            .min { ($0.isUsed ? 1 : 0, $0.addressIndex) < ($1.isUsed ? 1 : 0, $1.addressIndex) }
+    }
+
+    /// Whether a pass over the own addresses may be compared with the last
+    /// one for received payments. Every post-quantum address has its text
+    /// form, or the read of the forms finished and the ones still without a
+    /// form hold nothing.
+    static func activityCanBeObserved(
+        slots: [Slot], hasForm: (Data) -> Bool, formsReadFinished: Bool
+    ) -> Bool {
+        let formless = slots.filter { !hasForm($0.hash) }
+        return formless.isEmpty || (formsReadFinished && formless.allSatisfy { $0.balance == 0 })
+    }
+
     /// Says that `credits` of the Platform balance cannot be moved to
     /// Shielded yet; `nil` when there are none.
     static func notShieldableNote(postQuantumCredits credits: UInt64) -> String? {

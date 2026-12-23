@@ -210,32 +210,45 @@ final class IdentityWithdrawViewModel: ObservableObject {
         return error.localizedDescription
     }
 
-    /// Credits → the wallet's own next Platform receive address. The address
-    /// is parsed the same way the shielded top-up parses its unshield
-    /// destination: 21 storage bytes, the first being the address type.
+    /// Credits → the wallet's own Platform address of the type the network
+    /// credits at its proved protocol version; nothing is sent while that
+    /// version is unknown.
     private func transferToOwnPlatformAddress(
         identityId: Data,
         amountCredits: UInt64,
         wallet: ManagedPlatformWallet,
         signer: KeychainSigner
     ) async throws {
-        guard let destination = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address,
-            !destination.isEmpty,
-            let storageBytes = AddressTransformer.parseBech32mAddress(destination),
-            storageBytes.count == 21 else {
+        let coordinator = PlatformAddressSyncCoordinator.shared
+        let destination: PlatformAddressSyncCoordinator.OwnFundingAddress
+        do {
+            destination = try coordinator.ownFundingAddress(verifiedVersion: coordinator.verifiedProtocolVersion)
+        } catch let refusal as PlatformRecipientPolicy.OwnFundingRefusal {
+            throw refusal
+        } catch {
             // Typed so the generic catch surfaces THIS message instead of
             // overwriting it with an unrelated one.
             throw WithdrawError.noPlatformReceiveAddress
         }
-        let recipient = PlatformAddressCreditOutput(
-            addressType: storageBytes[storageBytes.startIndex],
-            hash: Data(storageBytes.dropFirst()),
-            credits: amountCredits)
-        try await wallet.transferCreditsToAddresses(
-            fromIdentityId: identityId,
-            recipients: [recipient],
-            signer: signer)
+        switch destination.type {
+        case .classical:
+            let storageBytes = destination.storageBytes
+            let recipient = PlatformAddressCreditOutput(
+                addressType: storageBytes[storageBytes.startIndex],
+                hash: Data(storageBytes.dropFirst()),
+                credits: amountCredits)
+            try await wallet.transferCreditsToAddresses(
+                fromIdentityId: identityId,
+                recipients: [recipient],
+                signer: signer)
+        case .postQuantum:
+            try await wallet.transferCreditsToAddresses(
+                fromIdentityId: identityId,
+                destinations: [PlatformAddressDestinationCredit(
+                    destination: PlatformAddressDestination(storageBytes: destination.storageBytes),
+                    credits: amountCredits)],
+                signer: signer)
+        }
         Task { await PlatformAddressSyncCoordinator.shared.syncNow() }
     }
 }

@@ -276,4 +276,26 @@ import XCTest
         XCTAssertEqual(host.manager!.unshieldCalls, 1)
         XCTAssertEqual(host.wallet!.topUpCalls, 0)
     }
+
+    func testFromProtocol16TheShieldedRouteSendsNothing() async {
+        PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = 16
+        defer { PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = 15 }
+        let model = IdentityTopUpViewModel()
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNil(result)
+        XCTAssertFalse(model.movedToPlatform)
+        XCTAssertEqual(host.manager!.unshieldCalls, 0)
+        XCTAssertEqual(host.wallet!.topUpCalls, 0)
+    }
+
+    func testWithTheProtocolVersionUnknownTheShieldedRouteSendsNothing() async {
+        PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = nil
+        defer { PlatformAddressSyncCoordinator.shared.verifiedProtocolVersion = 15 }
+        let model = IdentityTopUpViewModel()
+        let result = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNil(result)
+        XCTAssertFalse(model.movedToPlatform)
+        XCTAssertEqual(host.manager!.unshieldCalls, 0)
+        XCTAssertEqual(host.wallet!.topUpCalls, 0)
+    }
 }
