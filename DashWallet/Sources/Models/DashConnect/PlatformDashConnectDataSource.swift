@@ -173,6 +173,10 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
             return String(
                 localized: "The wallet could not check whether this sign-in was already answered. Try again.",
                 comment: "DashConnect App Connect v2")
+        case .networkRefused(let code) where PlatformRefusal(code: code) == .temporaryKeyLimitOutOfBounds:
+            return String(
+                localized: "The network does not accept this connection's expiry or spending limit. Ask the app for a new code.",
+                comment: "DashConnect App Connect v2: the network refused the key's limits")
         case .networkRefused:
             return String(
                 localized: "The network refused this sign-in for good. Ask the app for a new code.",
@@ -547,6 +551,16 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                     }
                 }()
 
+                async let fetchedKeyBounds: Result<AppConnect.TemporaryKeyBounds, Error> = {
+                    guard !pinnedUnavailable else { return .success(.none) }
+                    do {
+                        return .success(AppConnect.TemporaryKeyBounds(
+                            try await context.wallet.temporaryClassicalKeyBounds()))
+                    } catch {
+                        return .failure(error)
+                    }
+                }()
+
                 async let derivedAuthKeys: Result<[AppConnect.DerivedPublicKey], Error>? = {
                     guard shouldDeriveAuthKeys else { return nil }
                     do {
@@ -568,6 +582,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                         protocolVersion: protocolVersion,
                         context: context,
                         snapshotResult: await fetchedSnapshot,
+                        keyBoundsResult: await fetchedKeyBounds,
                         authKeysResult: await derivedAuthKeys,
                         appContract: { await appContractTask.value }
                     )
@@ -731,6 +746,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         protocolVersion: UInt32,
         context: Context,
         snapshotResult: Result<AppConnect.IdentitySnapshot, Error>?,
+        keyBoundsResult: Result<AppConnect.TemporaryKeyBounds, Error>,
         authKeysResult: Result<[AppConnect.DerivedPublicKey], Error>?,
         appContract: () async -> Result<[String: Any], Error>
     ) async -> (AppConnect.Login, String?) {
@@ -748,7 +764,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
                 snapshot = try await identityKeysSnapshotForIntake(context: context)
             }
             var plan = try AppConnect.grantPlan(
-                for: uri, blockTimeMs: snapshot.platformTime, deviceNowMs: AppConnect.milliseconds(now()))
+                for: uri, blockTimeMs: snapshot.platformTime, deviceNowMs: AppConnect.milliseconds(now()),
+                keyBounds: try keyBoundsResult.get())
             if let hint = plan.identityHint, hint != context.identityId {
                 return (.refused(AppConnect.Refusal(.invalid, String(
                     localized: "This sign-in is for another identity. Switch to it in this wallet and ask the app again.",

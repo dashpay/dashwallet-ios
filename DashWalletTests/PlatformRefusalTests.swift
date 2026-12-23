@@ -15,10 +15,15 @@ final class PlatformRefusalTests: XCTestCase {
     func testEveryCodeInTheTableMapsToItsCase() {
         let table: [(UInt32, PlatformRefusal)] = [
             (10_504, .assetLockOutPointConsumed),
+            (10_416, .documentTypeClosed),
+            (10_541, .classicalKeyNotAllowed),
+            (10_542, .temporaryKeyLimitOutOfBounds),
             (10_830, .platformAddressTypeRetired),
+            (20_002, .signatureInvalid),
             (40_101, .documentNotFound),
             (40_105, .duplicateUniqueIndex),
             (40_210, .identityBalanceTooLow),
+            (40_223, .temporaryKeyLimitOutOfBounds),
             (40_300, .voterNotFound),
             (40_301, .votePollNotFound),
             (40_302, .votePollNotAvailable),
@@ -27,7 +32,8 @@ final class PlatformRefusalTests: XCTestCase {
             (40_305, .incorrectVotingAddress),
             (40_306, .incorrectVoterIdentityId),
             (40_601, .addressBalanceTooLow),
-            (40_602, .combinedAddressBalanceTooLow)
+            (40_602, .combinedAddressBalanceTooLow),
+            (41_400, .switchedOff)
         ]
         for (code, expected) in table {
             XCTAssertEqual(PlatformRefusal(code: code), expected, "\(code)")
@@ -92,5 +98,76 @@ final class PlatformRefusalTests: XCTestCase {
 
         XCTAssertFalse(PlatformRefusal.isUnconfirmedOutcome(PlatformWalletError.unknown("x")))
         XCTAssertTrue(PlatformRefusal.textMayNameRefusal(PlatformWalletError.unknown("x")))
+    }
+
+    // MARK: Wording
+
+    private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+
+    func testShouldSayNothingWasSentOnlyWhereTheSDKClassesTheErrorSo() throws {
+        let refused = try XCTUnwrap(PlatformRefusal.userMessage(
+            for: PlatformWalletError.consensusRejection(consensus(10_830, .basic), "raw", payment: notSent)))
+        let maybe = try XCTUnwrap(PlatformRefusal.userMessage(
+            for: PlatformWalletError.consensusRejection(consensus(10_830, .basic), "raw", payment: .maybeSent)))
+
+        XCTAssertTrue(refused.hasSuffix("Nothing was sent."), refused)
+        XCTAssertEqual(refused, maybe + " Nothing was sent.")
+    }
+
+    func testShouldWordAClosedDocumentTypeTheSameFromTheWalletAndFromANode() {
+        XCTAssertEqual(
+            PlatformRefusal.userMessage(for: PlatformWalletError.documentTypeClosedToNewDocuments("raw")),
+            PlatformRefusal.userMessage(for: SDKError.consensusRejection(consensus(10_416, .basic), "raw")))
+    }
+
+    func testShouldNameTheNewFeeWhenItRoseAboveTheConfirmedOne() throws {
+        let message = try XCTUnwrap(PlatformRefusal.userMessage(
+            for: PlatformWalletError.addressFeeAboveLimit(feeCredits: 200_000_000, maxFeeCredits: 100_000_000)))
+
+        XCTAssertTrue(message.contains(UInt64(200_000).formattedDashAmountWithoutCurrencySymbol), message)
+    }
+
+    func testShouldNotInviteASecondPaymentWhenKeysAreRefusedUnderAFundedLock() throws {
+        let fresh = try XCTUnwrap(PlatformRefusal.userMessage(
+            for: PlatformWalletError.newIdentityKeysRefused("raw", payment: notSent)))
+        let funded = try XCTUnwrap(PlatformRefusal.userMessage(
+            for: PlatformWalletError.newIdentityKeysRefused("raw", payment: .maybeSent)))
+
+        XCTAssertTrue(fresh.hasSuffix("Nothing was sent."), fresh)
+        XCTAssertTrue(funded.hasSuffix("Do not pay again."), funded)
+    }
+
+    func testShouldNeverShowTheSDKsRawTextForARefusalItWords() {
+        for code: UInt32 in [10_416, 10_541, 10_542, 10_830, 20_002, 40_223, 41_400] {
+            let message = PlatformRefusal.userMessage(for: SDKError.consensusRejection(consensus(code), "raw text"))
+            XCTAssertNotNil(message, "\(code)")
+            XCTAssertFalse(message?.contains("raw text") ?? true, "\(code)")
+        }
+    }
+
+    func testShouldLeaveTheCallersWordingForAnErrorItDoesNotWord() {
+        XCTAssertNil(PlatformRefusal.userMessage(for: SDKError.consensusRejection(consensus(40_105), "raw")))
+        XCTAssertNil(PlatformRefusal.userMessage(for: PlatformWalletError.unknown("raw")))
+    }
+
+    func testShouldSayContactRequestsAreUnavailableWhenTheSendMeetsAClosedType() {
+        typealias ServiceError = SwiftDashSDKContactsService.ServiceError
+        XCTAssertEqual(
+            ServiceError.sdk(PlatformWalletError.documentTypeClosedToNewDocuments("raw")).errorDescription,
+            ClassicContactRequestGate.closedNotice)
+        XCTAssertEqual(
+            ServiceError.sdk(PlatformWalletError.consensusRejection(consensus(10_416, .basic), "raw")).errorDescription,
+            ClassicContactRequestGate.closedNotice)
+    }
+
+    func testShouldUnwrapARegistrationFailureToTheRefusalInside() {
+        let keys = PlatformWalletError.newIdentityKeysRefused("raw", payment: notSent)
+        let failure = DWIdentityRegistrationCoordinator.CoordinatorError.identityRegistration(keys)
+
+        for shielded in [true, false] {
+            XCTAssertEqual(
+                UsernameRegistrationFailureWording.message(for: failure, username: "alice", paidFromShielded: shielded),
+                PlatformRefusal.userMessage(for: keys))
+        }
     }
 }

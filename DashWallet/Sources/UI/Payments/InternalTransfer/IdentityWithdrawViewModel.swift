@@ -40,6 +40,9 @@ final class IdentityWithdrawViewModel: ObservableObject {
 
     @Published var isProcessing = false
     @Published var errorMessage: String?
+    /// The last withdrawal may have been sent and its outcome is not known.
+    /// It must not be offered again; `errorMessage` stays `nil`.
+    @Published private(set) var submittedUnconfirmed = false
 
     private let authorizer = DWIdentityAuthorizer()
 
@@ -137,8 +140,9 @@ final class IdentityWithdrawViewModel: ObservableObject {
     }
 
     /// True on success. False = cancelled at the PIN prompt (no
-    /// `errorMessage`) or failed (`errorMessage` carries the reason) — the
-    /// same contract as `IdentityTopUpViewModel.topUp`'s nil.
+    /// `errorMessage`), failed (`errorMessage` carries the reason) or sent
+    /// with an unknown outcome (`submittedUnconfirmed`) — the same contract as
+    /// `IdentityTopUpViewModel.topUp`'s nil.
     func withdraw(
         identityId: Data,
         amountCredits: UInt64,
@@ -151,6 +155,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
             return false
         }
         isProcessing = true
+        submittedUnconfirmed = false
         defer { isProcessing = false }
 
         do {
@@ -160,6 +165,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
             return false
         }
 
+        let startedAt = Date()
         do {
             guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
                 errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
@@ -186,28 +192,104 @@ final class IdentityWithdrawViewModel: ObservableObject {
             }
             return true
         } catch {
-            errorMessage = Self.userFacingMessage(for: error)
+            let record = target == .transparent
+                ? Self.recordedWithdrawal(of: identityId, walletId: wallet.walletId, since: startedAt) : nil
+            switch Self.failure(for: error, record: record?.status) {
+            case .unconfirmed: submittedUnconfirmed = true
+            case .failed(let message): errorMessage = message
+            }
             return false
+        }
+    }
+
+    /// How a withdrawal that threw ended.
+    enum Failure: Equatable {
+        /// It may have been sent, and nothing settled what became of it.
+        case unconfirmed
+        case failed(message: String)
+    }
+
+    /// Reads the SDK's own answer on whether the withdrawal may still
+    /// execute: the error's payment class and, because a withdrawal proved to
+    /// have failed carries the same class as one still open, `record`, where
+    /// the wallet's pending operation of this withdrawal stands. A credit
+    /// transfer has no such record, and one not found or not read leaves the
+    /// outcome unknown unless the error itself carries the network's verdict.
+    static func failure(for error: Error, record: PendingOperationStatus?) -> Failure {
+        let maybeSent = (error as? PlatformWalletError)?.payment?.delivery == .maybeSent
+        guard maybeSent || PlatformRefusal.isUnconfirmedOutcome(error) else {
+            return .failed(message: userFacingMessage(for: error))
+        }
+        switch record {
+        case .failedPaid(_, let code)?:
+            return .failed(message: refusedMessage(code: code))
+        case .cannotLand?:
+            return .failed(message: String(
+                localized: "The withdrawal did not go through. The amount is still in your Identity. Please try again.",
+                comment: "Identity withdrawal — proved never to execute"))
+        case nil where PlatformRefusal.consensusError(in: error) != nil:
+            return .failed(message: userFacingMessage(for: error))
+        default:
+            return .unconfirmed
+        }
+    }
+
+    private static func refusedMessage(code: UInt32) -> String {
+        if PlatformRefusal(code: code) == .identityBalanceTooLow { return balanceTooLowMessage }
+        return String(
+            localized: "The network refused the withdrawal and charged its fee. The amount is still in your Identity.",
+            comment: "Identity withdrawal — failed in a block that charged for it")
+    }
+
+    /// The wallet's record of the withdrawal started at `since`; `nil` when
+    /// there is none or the records could not be read. The records are oldest
+    /// first and carry whole seconds.
+    private static func recordedWithdrawal(of identityId: Data, walletId: Data, since: Date) -> PendingOperation? {
+        guard let operations = try? SwiftDashSDKHost.shared.manager?.pendingOperations(walletId: walletId) else {
+            return nil
+        }
+        let earliest = Date(timeIntervalSince1970: since.timeIntervalSince1970.rounded(.down))
+        return operations.last {
+            $0.kind == .identityCreditWithdrawal(identityId: identityId) && $0.createdAt >= earliest
         }
     }
 
     /// Wording for a failed withdrawal: Platform's balance refusal
     /// (`IdentityInsufficientBalanceError`, possible when the balance moved
     /// between Continue and Confirm — the reserve above keeps Max itself clear
-    /// of it) as a sentence; everything else keeps the SDK's own description.
+    /// of it), an earlier withdrawal the SDK holds this one for, and the
+    /// refusals `PlatformRefusal` words; everything else keeps the SDK's own
+    /// description.
     ///
-    /// TODO(SwiftDashSDK): the SDK this builds against still reports that
-    /// refusal from `withdrawCredits` / `transferCreditsToAddresses` as an
-    /// untyped `InvalidIdentityData` carrying the protocol text, so the
-    /// `.insufficientIdentityCredits` branch below is not reached yet. It
-    /// takes effect once the SDK ships dashpay/platform#5206, which types it.
+    /// TODO(SwiftDashSDK): a node's refusal of either transition still
+    /// arrives as untyped text, classed as possibly sent. For `.platform`
+    /// dashpay/platform#7448 types it; until then such a refusal reads as an
+    /// unknown outcome.
     static func userFacingMessage(for error: Error) -> String {
-        if case .insufficientIdentityCredits? = error as? PlatformWalletError {
+        if isBalanceTooLow(error) { return balanceTooLowMessage }
+        switch error {
+        case PlatformWalletError.pendingOperationInProgress:
             return String(
-                localized: "Your Identity balance can't cover this amount plus the network fee. Enter a smaller amount and try again.",
-                comment: "Identity withdrawal — Platform refused the amount as more than the balance can cover")
+                localized: "An earlier withdrawal from your Identity is still being confirmed. Nothing was sent now. Wait for it to finish, then try again.",
+                comment: "Identity withdrawal — refused while the outcome of an earlier one is unknown")
+        case PlatformWalletError.earlierOperationExecuted:
+            return String(
+                localized: "An earlier withdrawal from your Identity went through, so nothing was sent now. Check your balance before you withdraw again.",
+                comment: "Identity withdrawal — an earlier one turned out to have executed")
+        default:
+            return PlatformRefusal.userMessage(for: error) ?? error.localizedDescription
         }
-        return error.localizedDescription
+    }
+
+    private static var balanceTooLowMessage: String {
+        String(
+            localized: "Your Identity balance can't cover this amount plus the network fee. Enter a smaller amount and try again.",
+            comment: "Identity withdrawal — Platform refused the amount as more than the balance can cover")
+    }
+
+    private static func isBalanceTooLow(_ error: Error) -> Bool {
+        if case .insufficientIdentityCredits? = error as? PlatformWalletError { return true }
+        return PlatformRefusal.of(error) == .identityBalanceTooLow
     }
 
     /// Credits → the wallet's own next Platform receive address. The address

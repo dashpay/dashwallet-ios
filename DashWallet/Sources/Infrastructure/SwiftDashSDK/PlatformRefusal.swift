@@ -26,14 +26,24 @@ import SwiftDashSDK
 enum PlatformConsensusCode {
     /// `IdentityAssetLockTransactionOutPointAlreadyConsumedError`
     static let assetLockOutPointAlreadyConsumed: UInt32 = 10504
+    /// `DocumentCreationNotAllowedError`
+    static let documentCreationNotAllowed: UInt32 = 10416
+    /// `ClassicalIdentityPublicKeyNotAllowedError`
+    static let classicalIdentityPublicKeyNotAllowed: UInt32 = 10541
+    /// `TemporaryIdentityPublicKeyBudgetError`
+    static let temporaryIdentityPublicKeyBudget: UInt32 = 10542
     /// `DeprecatedPlatformAddressTypeError`
     static let deprecatedPlatformAddressType: UInt32 = 10830
+    /// `InvalidStateTransitionSignatureError`
+    static let invalidStateTransitionSignature: UInt32 = 20002
     /// `DocumentNotFoundError`
     static let documentNotFound: UInt32 = 40101
     /// `DuplicateUniqueIndexError`
     static let duplicateUniqueIndex: UInt32 = 40105
     /// `IdentityInsufficientBalanceError`
     static let identityInsufficientBalance: UInt32 = 40210
+    /// `TemporaryIdentityPublicKeyLimitExceededError`
+    static let temporaryIdentityPublicKeyLimitExceeded: UInt32 = 40223
     /// `MasternodeNotFoundError`
     static let masternodeNotFound: UInt32 = 40300
     /// `VotePollNotFoundError`
@@ -52,6 +62,8 @@ enum PlatformConsensusCode {
     static let addressNotEnoughFunds: UInt32 = 40601
     /// `AddressesNotEnoughFundsError`
     static let addressesNotEnoughFunds: UInt32 = 40602
+    /// `StateTransitionRefusedByEmergencySwitchError`
+    static let refusedByEmergencySwitch: UInt32 = 41400
 }
 
 /// What Platform refused a state transition for, read from the consensus code
@@ -63,6 +75,17 @@ enum PlatformConsensusCode {
 enum PlatformRefusal: Equatable {
     /// The asset lock's output was already spent on Platform.
     case assetLockOutPointConsumed
+    /// The contract takes no new documents of this type.
+    case documentTypeClosed
+    /// The network takes no new classical key of this kind.
+    case classicalKeyNotAllowed
+    /// A temporary classical key with a budget or an expiry outside what the
+    /// network allows such a key.
+    case temporaryKeyLimitOutOfBounds
+    /// The signature on the transition does not verify.
+    case signatureInvalid
+    /// The network has this kind of transition switched off for now.
+    case switchedOff
     /// The transition credits a P2PKH or P2SH Platform address, which the
     /// network stopped crediting at protocol 16.
     case platformAddressTypeRetired
@@ -98,6 +121,12 @@ enum PlatformRefusal: Equatable {
     init(code: UInt32) {
         switch code {
         case PlatformConsensusCode.assetLockOutPointAlreadyConsumed: self = .assetLockOutPointConsumed
+        case PlatformConsensusCode.documentCreationNotAllowed: self = .documentTypeClosed
+        case PlatformConsensusCode.classicalIdentityPublicKeyNotAllowed: self = .classicalKeyNotAllowed
+        case PlatformConsensusCode.temporaryIdentityPublicKeyBudget,
+             PlatformConsensusCode.temporaryIdentityPublicKeyLimitExceeded: self = .temporaryKeyLimitOutOfBounds
+        case PlatformConsensusCode.invalidStateTransitionSignature: self = .signatureInvalid
+        case PlatformConsensusCode.refusedByEmergencySwitch: self = .switchedOff
         case PlatformConsensusCode.deprecatedPlatformAddressType: self = .platformAddressTypeRetired
         case PlatformConsensusCode.documentNotFound: self = .documentNotFound
         case PlatformConsensusCode.duplicateUniqueIndex: self = .duplicateUniqueIndex
@@ -157,5 +186,85 @@ enum PlatformRefusal: Equatable {
     /// a verdict, so it names no refusal.
     static func textMayNameRefusal(_ error: Error) -> Bool {
         consensusError(in: error) == nil && !isUnconfirmedOutcome(error)
+    }
+}
+
+// MARK: - Wording
+
+extension PlatformRefusal {
+    /// The sentence a screen shows for a refusal the SDK types, whether the
+    /// wallet refused before it signed or a node did; `nil` for an error that
+    /// has no sentence of its own here, which keeps the caller's wording.
+    ///
+    /// The sentence says "Nothing was sent" only when the SDK classed the
+    /// error so. Only the error itself is examined, as in `consensusError(in:)`.
+    static func userMessage(for error: Error) -> String? {
+        let payment = (error as? PlatformWalletError)?.payment
+        switch error {
+        case PlatformWalletError.newIdentityKeysRefused:
+            return newIdentityKeysMessage(delivery: payment?.delivery)
+        case PlatformWalletError.addressFeeAboveLimit(let feeCredits, _, _):
+            let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(feeCredits).formattedDashAmountWithoutCurrencySymbol
+            return String(
+                localized: "The Platform fee for this transfer is now up to \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
+                comment: "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount")
+        case PlatformWalletError.documentTypeClosedToNewDocuments:
+            return sentence(for: .documentTypeClosed).map { withDelivery($0, payment?.delivery) }
+        default:
+            return of(error).flatMap(sentence(for:)).map { withDelivery($0, payment?.delivery) }
+        }
+    }
+
+    private static func sentence(for refusal: PlatformRefusal) -> String? {
+        switch refusal {
+        case .documentTypeClosed:
+            return String(
+                localized: "The network no longer accepts this kind of request.",
+                comment: "Platform refusal: the contract takes no new documents of this type")
+        case .platformAddressTypeRetired:
+            return String(
+                localized: "The network no longer accepts payments to this type of Platform address.",
+                comment: "Platform refusal: the receiving address is of the old type")
+        case .classicalKeyNotAllowed:
+            return String(
+                localized: "The network no longer accepts this type of key. Update the wallet, then try again.",
+                comment: "Platform refusal: a key type the network stopped taking")
+        case .temporaryKeyLimitOutOfBounds:
+            return String(
+                localized: "The network does not accept this expiry or spending limit for a temporary key.",
+                comment: "Platform refusal: a temporary key's limits are outside what the network allows")
+        case .signatureInvalid:
+            return String(
+                localized: "The network could not verify the wallet's signature. Please try again.",
+                comment: "Platform refusal: invalid signature")
+        case .switchedOff:
+            return String(
+                localized: "The network has paused this operation for now. Please try again later.",
+                comment: "Platform refusal: an emergency switch is on")
+        default:
+            return nil
+        }
+    }
+
+    private static func withDelivery(_ sentence: String, _ delivery: PlatformPaymentDelivery?) -> String {
+        guard case .notSent? = delivery else { return sentence }
+        return [sentence, String(localized: "Nothing was sent.", comment: "Platform refusal: added when the wallet refused before sending")]
+            .joined(separator: " ")
+    }
+
+    /// A refusal under a lock already funded says so: another payment must
+    /// not follow it.
+    private static func newIdentityKeysMessage(delivery: PlatformPaymentDelivery?) -> String {
+        let refused = String(
+            localized: "The network does not accept the keys this version of the wallet gives a new identity. Update the wallet, then try again.",
+            comment: "New identity: the network refuses its keys")
+        switch delivery {
+        case .notSent?, nil:
+            return withDelivery(refused, delivery)
+        case .maybeSent?, .lockHeld?:
+            return [refused, String(
+                localized: "Your earlier payment is kept. Do not pay again.",
+                comment: "New identity: its keys were refused after it was paid for")].joined(separator: " ")
+        }
     }
 }

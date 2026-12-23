@@ -1931,6 +1931,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		BABA10000000000000000F12 /* PlatformWithdrawalAmountCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F10 /* PlatformWithdrawalAmountCheck.swift */; };
 		BABA10000000000000000F14 /* PlatformWithdrawalAmountPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F13 /* PlatformWithdrawalAmountPolicyTests.swift */; };
 		BABA10000000000000000F24 /* WithdrawalCoreFeeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F23 /* WithdrawalCoreFeeTests.swift */; };
+		BABA10000000000000000FA4 /* IdentityWithdrawFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000FA3 /* IdentityWithdrawFailureTests.swift */; };
 		EF8FE439EB96236940DFBDE7 /* SwiftDashSDKTransactionSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31271807D89A63FB9413C936 /* SwiftDashSDKTransactionSender.swift */; };
 		EFCF9D5D6630AD9BD0A62E29 /* InternalTransferScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62C70E4EBB7458C362B7669 /* InternalTransferScreen.swift */; };
 		F1D71BA44ACE918F25F613E5 /* PaymentNetworkResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 067B8024942F1481CD9B9CC1 /* PaymentNetworkResolver.swift */; };
@@ -2943,6 +2944,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		BABA10000000000000000F10 /* PlatformWithdrawalAmountCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformWithdrawalAmountCheck.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F13 /* PlatformWithdrawalAmountPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformWithdrawalAmountPolicyTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F23 /* WithdrawalCoreFeeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WithdrawalCoreFeeTests.swift; sourceTree = "<group>"; };
+		BABA10000000000000000FA3 /* IdentityWithdrawFailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityWithdrawFailureTests.swift; sourceTree = "<group>"; };
 		726054552E79221F6B9D97AE /* Pods-dashwallet.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-dashwallet.debug.xcconfig"; path = "Target Support Files/Pods-dashwallet/Pods-dashwallet.debug.xcconfig"; sourceTree = "<group>"; };
 		74AAC8F08DF00D0070EE71C3 /* DWIdentityKeyUpgrader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DWIdentityKeyUpgrader.swift; sourceTree = "<group>"; };
 		750364392C89CFB70029EC0D /* CoinJoinProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoinJoinProgressView.swift; sourceTree = "<group>"; };
@@ -7256,6 +7258,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				D71029F5975636F1DCFFFF85 /* PlatformBalanceControllerTests.swift */,
 				BABA10000000000000000F13 /* PlatformWithdrawalAmountPolicyTests.swift */,
 				BABA10000000000000000F23 /* WithdrawalCoreFeeTests.swift */,
+				BABA10000000000000000FA3 /* IdentityWithdrawFailureTests.swift */,
 				5798C63088F44013AEC5D85B /* ShieldedRecoveryControllerTests.swift */,
 				C0DE5A0126C7000000000002 /* SwiftDashSDKCoreLifecycleTests.swift */,
 				F1C04D04FBAFFE0998528F13 /* InvitationValidationPolicyTests.swift */,
@@ -10436,6 +10439,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				BCC98012E278206FC08FA8E3 /* PlatformBalanceControllerTests.swift in Sources */,
 				BABA10000000000000000F14 /* PlatformWithdrawalAmountPolicyTests.swift in Sources */,
 				BABA10000000000000000F24 /* WithdrawalCoreFeeTests.swift in Sources */,
+				BABA10000000000000000FA4 /* IdentityWithdrawFailureTests.swift in Sources */,
 				F0CAB696BC154E7EB3EC221D /* ShieldedRecoveryControllerTests.swift in Sources */,
 				C0DE5A0126C7000000000001 /* SwiftDashSDKCoreLifecycleTests.swift in Sources */,
 				2523A5799AB8F025BBFA7BEF /* InvitationValidationPolicyTests.swift in Sources */,

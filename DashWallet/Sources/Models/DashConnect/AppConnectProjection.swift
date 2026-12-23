@@ -1103,12 +1103,13 @@ extension AppConnect {
             expiresAt: expiresAt)
     }
 
-    /// How long after it is added a fence expires: half of what Platform
-    /// allows (`temporaryClassicalKeyLifetimeBound`). Platform refuses, and
+    /// How long after it is added a fence expires. The network refuses, and
     /// charges for, a key whose expiry is not ahead of the block that adds it
-    /// or is further ahead than that bound, so half leaves the same room on
-    /// both sides when the device's clock stands in (`fenceExpiry`).
-    static let fenceLifetime: TimeInterval = temporaryClassicalKeyLifetimeBound / 2
+    /// or is further ahead than its bound for a temporary key, so a week
+    /// leaves room on both sides when the device's clock stands in
+    /// (`fenceExpiry`). The wallet's own choice: a disconnect does not wait
+    /// on a read of the bound.
+    static let fenceLifetime: TimeInterval = 7 * 24 * 60 * 60
 
     /// The expiry of a fence, in milliseconds: `fenceLifetime` after
     /// `platformTime`, the block time proved with the identity read the fence

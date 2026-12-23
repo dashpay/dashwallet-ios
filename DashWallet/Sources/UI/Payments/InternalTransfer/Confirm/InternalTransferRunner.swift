@@ -72,7 +72,8 @@ final class InternalTransferRunner: ObservableObject {
     static let shared = InternalTransferRunner()
 
     /// The one lifecycle callers render from, whichever executor is running.
-    /// `submittedUnconfirmed` also covers an identity top-up with an unknown result.
+    /// `submittedUnconfirmed` also covers an identity top-up and an identity withdrawal with an
+    /// unknown result.
     enum Phase: Equatable {
         case idle
         case inFlight
@@ -497,7 +498,9 @@ final class InternalTransferRunner: ObservableObject {
             identityId: withdrawal.identityId,
             amountCredits: request.creditsAmount,
             target: withdrawal.target)
-        phase = outcome(succeeded: succeeded, message: consume(&withdrawExecutor.errorMessage))
+        let message = consume(&withdrawExecutor.errorMessage)
+        phase = withdrawExecutor.submittedUnconfirmed ? .submittedUnconfirmed
+            : outcome(succeeded: succeeded, message: message)
         announce(phase)
     }
 

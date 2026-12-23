@@ -118,7 +118,7 @@ final class DWProfileUpdateCoordinator {
             case .authFailed:
                 return String(localized: "Authentication failed", comment: "DashPay")
             case .profileWrite(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.userMessage(for: underlying) ?? underlying.localizedDescription
             }
         }
     }

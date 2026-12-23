@@ -5143,7 +5143,7 @@ final class DashConnectDisconnectThroughSeamsTests: XCTestCase {
             XCTAssertGreaterThan(try XCTUnwrap(key.expiresAt), blockTime)
             // Within what Platform allows a temporary key from the block that adds it.
             XCTAssertLessThanOrEqual(
-                try XCTUnwrap(key.expiresAt), blockTime + UInt64(AppConnect.temporaryClassicalKeyLifetimeBound * 1000))
+                try XCTUnwrap(key.expiresAt), blockTime + UInt64(AppConnect.fenceLifetime * 1000))
         }
     }
 
@@ -6698,7 +6698,7 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
             now: { Self.phone })
         viewModel.pendingRequest = Self.request(platformTimeMs: platform, expiresAt: platform + 3_600_000)
 
-        XCTAssertEqual(AppConnect.expiryPresetDays.max(), 14)
+        XCTAssertEqual(AppConnect.expiryPresetDays(within: .none).max(), 14)
         XCTAssertTrue(viewModel.setExpiry(days: 14))
 
         let applied = viewModel.termsAppliedPlan
@@ -7540,7 +7540,7 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         viewModel.pendingRequest = Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)
         let before = viewModel.approvalTerms?.expiresAt
 
-        phone = phone.addingTimeInterval(AppConnect.v2LifetimeCap + 24 * 3600)
+        phone = phone.addingTimeInterval(AppConnect.lifetimeWithoutNetworkBound + 24 * 3600)
 
         let range = viewModel.expiryDateRange
         XCTAssertEqual(range.lowerBound, range.upperBound)

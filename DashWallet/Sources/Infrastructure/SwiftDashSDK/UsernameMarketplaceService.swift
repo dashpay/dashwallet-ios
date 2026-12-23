@@ -599,7 +599,7 @@ struct UsernameMarketplaceService {
                 break
             }
         }
-        return error.localizedDescription
+        return PlatformRefusal.userMessage(for: error) ?? error.localizedDescription
     }
 
     private func requireOwnContext() throws -> (ManagedPlatformWallet, ModelContainer, Data) {

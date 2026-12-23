@@ -94,8 +94,18 @@ final class SwiftDashSDKContactsService: ObservableObject {
             case .requestNotFound:
                 return String(localized: "Contact request not found", comment: "DashPay")
             case .sdk(let underlying):
-                return underlying.localizedDescription
+                return Self.message(for: underlying)
             }
+        }
+
+        /// The contract closing the request's document type is the state the
+        /// gate names, found only at the send: it reads the same.
+        private static func message(for error: Error) -> String {
+            if case PlatformWalletError.documentTypeClosedToNewDocuments = error {
+                return ClassicContactRequestGate.closedNotice
+            }
+            if PlatformRefusal.of(error) == .documentTypeClosed { return ClassicContactRequestGate.closedNotice }
+            return PlatformRefusal.userMessage(for: error) ?? error.localizedDescription
         }
     }
 
