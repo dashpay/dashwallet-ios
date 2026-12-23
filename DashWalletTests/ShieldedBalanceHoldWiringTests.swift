@@ -664,6 +664,33 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
     }
 
     // A pass ends holds only beside its own balance: one whose read of the store fails leaves the hold to a later pass.
+    // A hold that starts while a pass reads its balance (a transfer's outcome) is not in the evidence the pass read
+    // before: that pass ends no hold. The next pass, which reads after it, ends it once the notes are found.
+    func testAPassWhoseEvidenceIsOlderThanAHoldThatStartedDuringItsReadEndsNoHold() async throws {
+        let coordinator = await readCoordinator()
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        holdReads = true
+        let reads = localReads
+        coordinator.handleShieldedSyncEvent(
+            .init(isCurrent: true, result: .init(success: true, skipped: false, cooldownSkip: false),
+                  completedSecond: nil),
+            applyBalance: {})
+        await waitUntil { self.localReads > reads }
+        try insertHeldPayment(status: 0)
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        releaseRead(heldReads.count - 1, with: 4_000)
+        for _ in 0 ..< 20 { await Task.yield() }
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the pass read its evidence before the hold started")
+
+        holdReads = false
+        try context.delete(model: PersistentShieldedActivity.self)
+        try context.save()
+        await completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "a pass that read after the hold started ends it")
+    }
+
     func testAPassWhoseBalanceReadFailsEndsNoHold() async throws {
         let coordinator = await readCoordinator()
         try insertHeldPayment()

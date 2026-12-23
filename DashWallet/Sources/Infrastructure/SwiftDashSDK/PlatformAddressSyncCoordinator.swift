@@ -94,6 +94,14 @@ struct PlatformSyncRearmPolicy {
     }
 }
 
+#if DASHPAY
+/// The coordinator's profile shielded-address store argument: a test passes its own; nil builds the live one.
+typealias ProfileShieldedAddressStoreArgument = ProfileShieldedAddressStore?
+#else
+/// Profiles are a DashPay feature: without it the coordinator holds no profile store.
+typealias ProfileShieldedAddressStoreArgument = Void?
+#endif
+
 @MainActor
 @objc(DWPlatformAddressSyncCoordinator)
 public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
@@ -221,9 +229,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `updateIdentityShieldedScope`, `markIdentityShieldedUnresolved` (missing inputs and
     /// `resetIdentityShieldedScopeForWipe`) and `identityShieldedSyncPassFinished`.
     let identityShielded: IdentityShieldedAccountStore
+    #if DASHPAY
     /// The shielded-address change of the active identity's profile and its «sent, not confirmed» mark, for this
-    /// session. Its scope is set on the line that sets `identityShielded`'s.
+    /// session. Its scope is set on the line that sets `identityShielded`'s. Profiles are a DashPay feature.
     let profileShieldedAddress: ProfileShieldedAddressStore
+    #endif
     private(set) var identityShieldedPassesSinceKnown = 0
     /// Whether a pass was running when the identity became known: its end is not counted.
     private var identityShieldedSkipsRunningPass = false
@@ -319,7 +329,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         },
         localIdentityCandidates: @escaping @MainActor (PlatformAddressSyncCoordinator)
             -> [IdentityShieldedIdentityCandidate]? = { $0.selectedHostWalletIdentityCandidates() },
-        profileShieldedAddressStore: ProfileShieldedAddressStore? = nil,
+        profileShieldedAddressStore: ProfileShieldedAddressStoreArgument = nil,
         shieldedHoldReading: ShieldedHoldReading? = nil,
         holdClock: @escaping () -> Date = Date.init,
         holdLog: @escaping (String) -> Void = { DWLogger.log($0) },
@@ -333,7 +343,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         shieldedLocalCredits: ShieldedLocalCreditsRead? = nil
     ) {
         self.identityShielded = identityShieldedStore
+        #if DASHPAY
         self.profileShieldedAddress = profileShieldedAddressStore ?? Self.liveProfileShieldedAddressStore()
+        #endif
         self.shieldedResolver = shieldedResolver
         self.identityShieldedScopeInputs = identityShieldedScopeInputs
         self.localIdentityCandidates = localIdentityCandidates
@@ -395,6 +407,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .store(in: &balanceObservers)
     }
 
+    #if DASHPAY
     /// A reader of the active identity's profile over the host's SDK; the section reads through one of its own.
     static func liveProfileShieldedAddressReader() -> ProfileShieldedAddressReader {
         let host = SwiftDashSDKHost.shared
@@ -407,6 +420,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         ProfileShieldedAddressStore(reader: liveProfileShieldedAddressReader(), authorizer: DWIdentityAuthorizer(),
                                     writer: DWProfileUpdateCoordinator.shared)
     }
+    #endif
 
     /// Asks the running manager for a shielded sync pass now; the identity's store asks once its account is prepared.
     private func requestShieldedPass() {
@@ -648,6 +662,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedHoldScope: ShieldedBalanceController.Scope?
     /// Which held figures have a balance read beside them; reset with the holds' wallet.
     private var shieldedHoldFigures = ShieldedHoldFigureBaseline()
+    /// Counts the holds evaluations started (an account held that the previous publication did not hold). A pass
+    /// ends holds only from evidence read after the last start: evidence it read before one cannot know that hold.
+    private var shieldedHoldStarts: UInt64 = 0
 
     /// Evaluates the hold predicate for the bound wallet and publishes it: at launch and sync start, at each
     /// completed shielded sync pass, and when a transfer's outcome asks. Logs a hold's start, its end with its age
@@ -680,6 +697,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 readFailed: read.readFailed)
         }
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
+            shieldedHoldStarts &+= 1
             let source = IdentityShieldedLog.source(account)
             if previous == nil {
                 holdLog("SHIELDED-HOLD present \(source) reason=\(hold.reason.logName) "
@@ -900,7 +918,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard scope != identityShielded.scope || !identityShielded.isResolved else { return }
         identityShielded.setScope(scope)
         applyIdentityShieldedHold(shieldedHolds)
+        #if DASHPAY
         profileShieldedAddress.setScope(scope)
+        #endif
         identityShieldedPassesSinceKnown = 0
         identityShieldedSkipsRunningPass = scope != nil && isShieldedPassRunning(self)
         identityShieldedFirstReadLogged = false
@@ -964,8 +984,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// partial) rather than claiming there is no identity.
     private func markIdentityShieldedUnresolved(trigger: String) {
         identityShieldedWalletAccounts = nil
+        #if DASHPAY
         // Not known for a while: the profile's shielded-address change keeps its session (AC-12, OD-23).
         profileShieldedAddress.scopeUnresolved()
+        #endif
         guard identityShielded.isResolved else { return }
         identityShielded.markUnresolved()
         identityShieldedPassesSinceKnown = 0
@@ -1013,7 +1035,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
     /// The stored identities of the host's wallet, only while it is the selected wallet on the host's network.
     private func selectedHostWalletIdentityCandidates() -> [IdentityShieldedIdentityCandidate]? {
+        #if DASHPAY
         DWCurrentUserIdentityInfo.shared.hostWalletIdentityShieldedCandidates()
+        #else
+        // Identities are a DashPay feature: without it the wallet has no identity scope.
+        nil
+        #endif
     }
 
     private func beginPlatformBalanceSession(
@@ -1979,8 +2006,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         detachSyncSubscriptions()
         clearDisplay()
         resetIdentityShieldedScopeForWipe()
+        #if DASHPAY
         // A network switch ends the profile's shielded-address session (AC-12, OD-23).
         profileShieldedAddress.endSession(reason: "networkSwitch")
+        #endif
     }
 
     /// Clear the UI counters/display without tearing down the sync loop.
@@ -2287,10 +2316,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         await cancelAndAwaitIdentityRecovery()
         isShieldedRunning = false
         resetIdentityShieldedScopeForWipe()
+        #if DASHPAY
         if deletingPersistedWallet {
             // A wipe ends the profile's shielded-address session, even if the same wallet comes back (AC-12).
             profileShieldedAddress.endSession(reason: "wipe")
         }
+        #endif
         if preservingRecovery {
             shieldedRecovery.suspendForRuntimeRestart()
         } else {
@@ -2631,7 +2662,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // The pass's own balance is read from the store first: it ends holds and counts marks only beside it. A read
         // that fails leaves both to a later pass, and the balance on screen stays held. The rows and notes that may
         // end a hold are read before the balance, so the evidence is never newer than the balance beside it.
+        // A hold that starts while the balance is read (a transfer's outcome) is not in that evidence: such a pass
+        // ends no hold, and the passes the outcome asks for end it once they read after it.
         let holdReading = shieldedHoldReading(self)
+        let holdStartsAtRead = shieldedHoldStarts
         readShieldedBalanceLocally { [weak self] fresh in
             guard let self else { return }
             guard fresh else {
@@ -2640,6 +2674,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
             self.shieldedReadPassCount += 1
             self.releaseShieldedSpendMarks(completedSecond: completedSecond)
+            guard self.shieldedHoldStarts == holdStartsAtRead else {
+                self.evaluateShieldedHolds(trigger: "sync-pass-overtaken")
+                return
+            }
             self.evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true, reading: .some(holdReading))
         }
         Task { @MainActor in
