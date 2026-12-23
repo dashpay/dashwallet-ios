@@ -870,6 +870,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertNil(ceiling(read, .unavailable), "balance not available")
         XCTAssertNil(ceiling(unread, .refreshed(1_000_000_000)), "holds not read")
         XCTAssertNil(ceiling(spending, .refreshed(1_000_000_000)), "a spend running from Shielded")
+
+        // A fee the notes' ceiling could not read: the sweep's figure is only a lower bound, so none.
+        let ready = C.sweepAvailability(holds: read, balance: .refreshed(1_000_000_000), noteValues: { notes },
+                                        feeForActions: { _ in 1_000 })
+        XCTAssertNotNil(C.sendCeilingCredits(availability: ready, notesCeiling: .known(1), feeKind: .transfer))
+        XCTAssertNil(C.sendCeilingCredits(availability: ready, notesCeiling: .atLeast(1), feeKind: .transfer))
+        XCTAssertNil(C.sendCeilingCredits(availability: ready, notesCeiling: .unreadable, feeKind: .transfer))
     }
 
 

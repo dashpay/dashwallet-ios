@@ -846,7 +846,22 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// held, or the stored notes do not add up to the published balance. The older screens keep
     /// `spendCeilingCredits`, which reads the notes whatever holds Shielded.
     static func sendSpendCeilingCredits(feeKind: PlatformWalletManager.ShieldedFeeKind) -> UInt64? {
-        ceilingCredits(of: sweepAvailability(feeKind: feeKind, account: 0), feeKind: feeKind)
+        sendCeilingCredits(
+            availability: sweepAvailability(feeKind: feeKind, account: 0),
+            notesCeiling: oneTransactionCeiling(feeKind: feeKind, account: 0), feeKind: feeKind)
+    }
+
+    /// `sendSpendCeilingCredits` over what it read: the sweep's ceiling, but none while a fee estimate the notes'
+    /// ceiling asked for could not be read (the sweep then skips the prefix that fee was for, and its figure is only
+    /// a lower bound).
+    nonisolated static func sendCeilingCredits(
+        availability: ShieldedSweepAvailability, notesCeiling: ShieldedSpendCeiling,
+        feeKind: PlatformWalletManager.ShieldedFeeKind
+    ) -> UInt64? {
+        switch notesCeiling {
+        case .atLeast, .unreadable: return nil
+        case .known, .noNotes: return ceilingCredits(of: availability, feeKind: feeKind)
+        }
     }
 
     /// The one-transition ceiling a sweep answer gives, in what the recipient
