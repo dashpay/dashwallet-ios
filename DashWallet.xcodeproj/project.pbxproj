@@ -103,6 +103,7 @@
 		9E51F3B86C207A15D2B84E60 /* DashPayUserLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0A7C21B5E39F04A11C2D57 /* DashPayUserLink.swift */; };
 		1F3FF21B0295D5A326F08B74 /* OrderPreviewFeeRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D1A08496F925D17031493E /* OrderPreviewFeeRow.swift */; };
 		1FAFEA3F516E6CBDD2B49010 /* SwiftDashSDKContactsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02357928871603392E797C9A /* SwiftDashSDKContactsService.swift */; };
+		C1A55C0A7AC7E0A7E0000002 /* ClassicContactRequestGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A55C0A7AC7E0A7E0000001 /* ClassicContactRequestGate.swift */; };
 		5ADPR0012E4A0000000000B1 /* DashPayContactAddressReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ADPR0012E4A0000000000F1 /* DashPayContactAddressReadiness.swift */; };
 		215F9BB0CAADF4D47D95C444 /* DWAvatarUploadClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5E2D975669CB53883D56803 /* DWAvatarUploadClientTests.swift */; };
 		D896E070D7E03D03C7F9265D /* ExploreQueryFailureLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C93B6251F7249EC7C152D70 /* ExploreQueryFailureLogTests.swift */; };
@@ -2054,6 +2055,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		1B3E5A7C9D2F4A6B8C0D2E03 /* VoteHistoryDAOTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3E5A7C9D2F4A6B8C0D2E04 /* VoteHistoryDAOTests.swift */; };
 		1B3E5A7C9D2F4A6B8C0D2E01 /* MasternodeVoteCasterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3E5A7C9D2F4A6B8C0D2E02 /* MasternodeVoteCasterTests.swift */; };
 		BABA10000000000000000004 /* IdentityBalanceRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000003 /* IdentityBalanceRefreshTests.swift */; };
+		C1A55C0A7AC7E0A7E0000004 /* ClassicContactRequestGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A55C0A7AC7E0A7E0000003 /* ClassicContactRequestGateTests.swift */; };
 		BABA10000000000000000006 /* DashPayUserLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000005 /* DashPayUserLinkTests.swift */; };
 		BABA10000000000000000008 /* DiagnosticLogExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000007 /* DiagnosticLogExporterTests.swift */; };
 		BABA1000000000000000000A /* PaymentProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000009 /* PaymentProtocolTests.swift */; };
@@ -2192,6 +2194,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		D43E7D434DF71B73F2B47A5E /* PlatformBalanceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformBalanceController.swift; sourceTree = "<group>"; };
 		01D55D0FA9AE953CD23DE6B6 /* DWIdentityRegistrationController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DWIdentityRegistrationController.swift; sourceTree = "<group>"; };
 		02357928871603392E797C9A /* SwiftDashSDKContactsService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwiftDashSDKContactsService.swift; sourceTree = "<group>"; };
+		C1A55C0A7AC7E0A7E0000001 /* ClassicContactRequestGate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClassicContactRequestGate.swift; sourceTree = "<group>"; };
 		5ADPR0012E4A0000000000F1 /* DashPayContactAddressReadiness.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DashPayContactAddressReadiness.swift; sourceTree = "<group>"; };
 		0286D4D1CADBBD51F09BE8E8 /* SwapMenuStyles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwapMenuStyles.swift; sourceTree = "<group>"; };
 		51E2693039F322E5326196F0 /* AppLogger.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppLogger.swift; sourceTree = "<group>"; };
@@ -3854,6 +3857,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		1B3E5A7C9D2F4A6B8C0D2E04 /* VoteHistoryDAOTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoteHistoryDAOTests.swift; sourceTree = "<group>"; };
 		1B3E5A7C9D2F4A6B8C0D2E02 /* MasternodeVoteCasterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasternodeVoteCasterTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000003 /* IdentityBalanceRefreshTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityBalanceRefreshTests.swift; sourceTree = "<group>"; };
+		C1A55C0A7AC7E0A7E0000003 /* ClassicContactRequestGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicContactRequestGateTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000005 /* DashPayUserLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashPayUserLinkTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000007 /* DiagnosticLogExporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLogExporterTests.swift; sourceTree = "<group>"; };
 		BABA10000000000000000009 /* PaymentProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentProtocolTests.swift; sourceTree = "<group>"; };
@@ -6776,6 +6780,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				2CE7E8766B8C1601A85AAB4F /* ContactItem.swift */,
 				4D0A7C21B5E39F04A11C2D57 /* DashPayUserLink.swift */,
 				02357928871603392E797C9A /* SwiftDashSDKContactsService.swift */,
+				C1A55C0A7AC7E0A7E0000001 /* ClassicContactRequestGate.swift */,
 				5ADPR0012E4A0000000000F1 /* DashPayContactAddressReadiness.swift */,
 			);
 			path = Contacts;
@@ -7211,6 +7216,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				1B3E5A7C9D2F4A6B8C0D2E04 /* VoteHistoryDAOTests.swift */,
 				1B3E5A7C9D2F4A6B8C0D2E02 /* MasternodeVoteCasterTests.swift */,
 				BABA10000000000000000003 /* IdentityBalanceRefreshTests.swift */,
+				C1A55C0A7AC7E0A7E0000003 /* ClassicContactRequestGateTests.swift */,
 				BABA10000000000000000005 /* DashPayUserLinkTests.swift */,
 				BABA10000000000000000007 /* DiagnosticLogExporterTests.swift */,
 				BABA10000000000000000009 /* PaymentProtocolTests.swift */,
@@ -10390,6 +10396,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				1B3E5A7C9D2F4A6B8C0D2E03 /* VoteHistoryDAOTests.swift in Sources */,
 				1B3E5A7C9D2F4A6B8C0D2E01 /* MasternodeVoteCasterTests.swift in Sources */,
 				BABA10000000000000000004 /* IdentityBalanceRefreshTests.swift in Sources */,
+				C1A55C0A7AC7E0A7E0000004 /* ClassicContactRequestGateTests.swift in Sources */,
 				BABA10000000000000000006 /* DashPayUserLinkTests.swift in Sources */,
 				BABA10000000000000000008 /* DiagnosticLogExporterTests.swift in Sources */,
 				BABA1000000000000000000A /* PaymentProtocolTests.swift in Sources */,
@@ -11323,6 +11330,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				1CDA90D00719D6249F2761AC /* ContactItem.swift in Sources */,
 				9E51F3B86C207A15D2B84E60 /* DashPayUserLink.swift in Sources */,
 				1FAFEA3F516E6CBDD2B49010 /* SwiftDashSDKContactsService.swift in Sources */,
+				C1A55C0A7AC7E0A7E0000002 /* ClassicContactRequestGate.swift in Sources */,
 				5ADPR0012E4A0000000000B1 /* DashPayContactAddressReadiness.swift in Sources */,
 				1C887F21B0826303D34B8D90 /* ContactsScreen.swift in Sources */,
 				07B6BD15F525AAF000B53162 /* AddContactScreen.swift in Sources */,

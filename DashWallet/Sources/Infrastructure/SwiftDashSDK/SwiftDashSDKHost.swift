@@ -184,7 +184,8 @@ protocol SwiftDashSDKWalletRowStore: AnyObject {
         network: Network,
         name: String?,
         createDefaultAccounts: Bool,
-        birthHeight: UInt32?
+        birthHeight: UInt32?,
+        holdMnemonic: Bool
     ) throws -> Wallet
     func deleteWallet(walletId: Data) throws
     @discardableResult
@@ -1750,7 +1751,9 @@ final class SwiftDashSDKHost {
                     // conservative-correct choice; a needless full
                     // scan is recoverable, a tip-anchored miss of old
                     // funds is not.
-                    birthHeight: Self.importedWalletBirthHeight(for: network))
+                    birthHeight: Self.importedWalletBirthHeight(for: network),
+                    // The mnemonic stays in the keychain (`WalletStorage`).
+                    holdMnemonic: false)
                 if created.walletId != entry.walletId {
                     try? rows.deleteWallet(walletId: created.walletId)
                     DWLogger.log("HOST keychain recovery: created wallet id did not match its keychain id; discarded")

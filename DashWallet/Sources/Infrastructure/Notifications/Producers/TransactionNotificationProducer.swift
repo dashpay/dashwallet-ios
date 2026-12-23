@@ -510,14 +510,16 @@ final class TransactionNotificationProducer {
         DWGlobalOptions.sharedInstance().notificationCatchUpDate
     }
 
-    /// Whether a SwiftData save inserted `PersistentTransaction` rows — only
+    /// Whether a SwiftData save inserted transaction or accounting rows — only
     /// inserts can carry a not-yet-notified transaction. Fails open on a
     /// save whose payload cannot be inspected (a redundant bounded scan is
     /// cheap and the store dedups), mirroring `HomeViewModel`'s save filter.
     static func saveInsertsTransactionRows(_ notification: Notification) -> Bool {
         guard let userInfo = notification.userInfo else { return true }
         guard let inserted = userInfo[NSInsertedObjectsKey] as? Set<NSManagedObject> else { return false }
-        return inserted.contains { $0.entity.name == "PersistentTransaction" }
+        return inserted.contains {
+            $0.entity.name == "PersistentTransaction" || $0.entity.name == "PersistentTransactionAccounting"
+        }
     }
 
     /// Production rows: `TransactionObserver`'s bounded SwiftData scan,

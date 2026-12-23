@@ -191,7 +191,7 @@ enum RawTransactionInspector {
             extraPayload: parsed.extraPayload,
             payloadFields: Self.parsePayloadFields(type: parsed.type, payload: parsed.extraPayload, network: network),
             rawHex: data.map { String(format: "%02x", $0) }.joined(),
-            feeDuffs: row.fee,
+            feeDuffs: SwiftDashSDKHost.shared.wallet.flatMap { WalletTransaction(record: row, walletId: $0.walletId)?.fee },
             blockHeight: row.blockHeight > 0 ? row.blockHeight : nil)
     }
 
