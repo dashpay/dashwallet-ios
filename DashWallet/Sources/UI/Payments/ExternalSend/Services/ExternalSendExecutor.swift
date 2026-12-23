@@ -349,7 +349,7 @@ protocol ShieldedSpendPlanning {
     func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend
 }
 
-/// A contact payment refused at Continue, after the PIN, with nothing held or recorded, or,
+/// A contact payment refused at Continue, which asks for no PIN, with nothing held or recorded, or,
 /// for `.notActiveOnNetwork`, on Send before any PIN when a Max cannot be planned (AC-17). The payer stays on Send with
 /// the contact and the source kept, and the amount kept at Continue; on Send that Max leaves no amount.
 enum ContactPrepareRefusal: Error, Equatable {
@@ -1093,6 +1093,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return try await prepareRouted(
                 route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
+        // A contact payment asks for no PIN at Continue: Confirm's Send asks for the plan's whole debit
+        // (`authorize`, ADR-0093), Confirm's total.
         case .shieldedToContact, .identityShieldedToContact:
             return try await prepareContact(route: route, destination: destination, amount: amount, isMax: isMax)
         }
@@ -1517,11 +1519,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         DWLogger.log("\(line) prepared")
         // Confirm's figures are the plan's: the total its debit rounded up, the amount what arrives rounded down, the
-        // fee their difference (SCR-07); a Max sweep need not be whole duffs.
+        // fee their difference (SCR-07); a Max sweep need not be whole duffs. A figure rounded from the plan's credits
+        // is marked an estimate, by the same rule as `prepareShielded`'s.
         let shown = IdentityShieldedPlanDuffs(
             amountCredits: plan.recipientCredits, totalDebitedCredits: plan.totalDebitedCredits)
+        let perDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        let isAmountRounded = plan.recipientCredits % perDuff != 0
+        let feeCredits = plan.totalDebitedCredits - min(plan.recipientCredits, plan.totalDebitedCredits)
         let prepared = PreparedExternalSend(
             route: route, amount: isMax ? shown.amount : amount, recipientAmount: shown.amount, fee: shown.fee,
+            isRounded: feeCredits % perDuff != 0 || isAmountRounded, isAmountRounded: isAmountRounded,
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
         let contactPlan = IdentityShieldedSpendPlan(plannedContactSpend: plan)
         prepared.contactPayment = ContactPaymentReview(
@@ -1973,7 +1980,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .refused(let refusal):
             return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld \(refusal)")
         case .failed(let error):
-            return await contactPaymentDecision(error, review: review)
+            return contactPaymentDecision(error)
         }
     }
 
@@ -1993,9 +2000,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         DWLogger.log("CONTACT-PAYMENT record written")
     }
 
-    private func contactPaymentDecision(
-        _ error: PlatformWalletError, review: ContactPaymentReview
-    ) async -> SendDecision {
+    private func contactPaymentDecision(_ error: PlatformWalletError) -> SendDecision {
         let cause = AppLogMessage.errorSummary(error)
         switch ContactPaymentOutcome.outcome(ofTipError: error) {
         case .sent: return SendDecision(.sent)
@@ -2003,16 +2008,6 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         // Nothing was reserved or sent: the payer reviews a new plan on Send.
         case .backToSend: return SendDecision(.notSent(.balanceChanged), cause: cause)
         case .notSent(let reason): return SendDecision(.notSent(reason), cause: cause)
-        case .needsSecondReview:
-            let answer = await recipients.read(username: review.username, contactIdentityId: review.contactIdentityId)
-            let reason: NotSentReason
-            switch answer {
-            case .payable(let second) where !second.unresolved: reason = .anotherPaymentSending
-            case .payable, .usernameMoved, .notPublished, .nameGone, .couldNotBeChecked:
-                reason = .earlierPaymentMayArrive
-            }
-            DWLogger.log("Contact payment second review after a pending tip: \(reason.category)")
-            return SendDecision(.notSent(reason), cause: cause)
         }
     }
 

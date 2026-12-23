@@ -20,19 +20,23 @@ import SwiftDashSDK
 import XCTest
 
 #if DASHPAY
-/// Continue for a contact payment: the PIN first, then «established», then a fresh read of
-/// the recipient, then the plan, then the minimum against the plan's fee. Nothing is held or recorded by any step.
+/// Continue for a contact payment, with no PIN: «established», then a fresh read of the recipient, then the plan, then
+/// the minimum against the plan's fee. Nothing is held or recorded by any step. Confirm's Send asks for the PIN, for
+/// the plan's whole debit (ADR-0093).
 @MainActor
 final class ExecutorContactPrepareTests: XCTestCase {
     private final class Prompt: SendAuthenticationPrompting {
         var didAuthenticate = false
         var result: AuthenticationService.AuthOutcome = .authenticated(usedBiometrics: false)
         private(set) var calls = 0
+        /// The amount each check was asked for.
+        private(set) var spendAmounts: [UInt64?] = []
         /// Runs while the PIN is asked, as anything that happens while the payer types it.
         var whileAsked: (() -> Void)?
 
         func authenticate(usingBiometrics: Bool, spendAmount: UInt64?) async -> AuthenticationService.AuthOutcome {
             calls += 1
+            spendAmounts.append(spendAmount)
             whileAsked?()
             return result
         }
@@ -218,28 +222,22 @@ final class ExecutorContactPrepareTests: XCTestCase {
 
     // MARK: - The order
 
-    /// Continue reads the recipient and plans with no PIN; Confirm's Send asks (AC-04, ADR-0093).
-    func testContinuePreparesWithNoPIN() async throws {
-        _ = try await prepare()
-        XCTAssertEqual(prompt.calls, 0)
-        XCTAssertEqual(planner.calls.count, 1)
-    }
-
-    /// A PIN cancelled or failed on Confirm's Send sends nothing and hands nothing to the SDK (AC-11).
-    func testACancelledPINOnConfirmsSendSendsNothing() async throws {
-        for result in [AuthenticationService.AuthOutcome.cancelled, .failed] {
-            prompt.result = result
-            let executor = makeExecutor()
-            let prepared = try await executor.prepare(
-                route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
-                sweepCredits: nil, destinationOwner: .unknownToSite)
-            guard case .promptRefused = await executor.authorize(prepared) else { return XCTFail("\(result)") }
+    /// AC-04, ADR-0093: Continue reads the recipient and makes the plan with no PIN, typed or Max, on both routes.
+    func testContinueAsksForNoPIN() async throws {
+        prompt.result = .cancelled
+        sourcePlans.outcome = .failed
+        sourcePlans.spendable = 1_014_140_000
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            _ = try await prepare(route: route)
+            _ = try await prepare(route: route, isMax: true)
         }
-        XCTAssertTrue(payments.reviews.isEmpty)
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertEqual(reader.calls.count, 4)
+        XCTAssertEqual(planner.calls.count, 4)
     }
 
-    /// A source held after a transfer is refused first, before the PIN, the read and the plan, on both contact routes.
-    func testAHeldSourceIsRefusedBeforeThePINTheReadAndThePlan() async throws {
+    /// A source held after a transfer is refused first, before the read and the plan, on both contact routes.
+    func testAHeldSourceIsRefusedBeforeTheReadAndThePlan() async throws {
         for (route, source) in [(SendRoute.shieldedToContact, SendSource.shielded),
                                 (.identityShieldedToContact, .identityShielded)] {
             balances.heldSources = [source]
@@ -291,23 +289,30 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertTrue(payments.reviews.isEmpty)
     }
 
-    /// A hold that starts while Confirm is open is refused by Confirm's Send before its PIN, and one that starts
-    /// while the PIN is asked by the send after it, on both contact routes: nothing is handed to the SDK, and Send
-    /// reads the source again (`balanceChanged`).
-    func testAHoldThatStartsWhileConfirmIsOpenIsRefusedBeforeTheSend() async throws {
+    /// A hold that starts while Confirm is open, or a source that cannot be read then, is refused by Confirm's Send
+    /// before its PIN; a hold that starts while the PIN is asked is refused by the send after it. On both contact
+    /// routes nothing is handed to the SDK, and Send reads the source again (`balanceChanged`).
+    func testAHoldOrUnreadSourceOnConfirmsSendIsRefusedBeforeTheSend() async throws {
         for (route, source) in [(SendRoute.shieldedToContact, SendSource.shielded),
                                 (.identityShieldedToContact, .identityShielded)] {
-            balances.heldSources = []
-            let executor = makeExecutor()
-            let prepared = try await executor.prepare(
-                route: route, destination: try destination(), amount: amount, isMax: false,
-                sweepCredits: nil, destinationOwner: .unknownToSite)
-            balances.heldSources = [source]
-            guard case .refused(.notSent(.balanceChanged)) = await executor.authorize(prepared) else {
-                return XCTFail("\(route): refused before the PIN")
+            for unread in [false, true] {
+                balances.heldSources = []
+                balances.unreadSources = []
+                let executor = makeExecutor()
+                let prepared = try await executor.prepare(
+                    route: route, destination: try destination(), amount: amount, isMax: false,
+                    sweepCredits: nil, destinationOwner: .unknownToSite)
+                if unread { balances.unreadSources = [source] } else { balances.heldSources = [source] }
+                let calls = prompt.calls
+                guard case .refused(.notSent(.balanceChanged)) = await executor.authorize(prepared) else {
+                    return XCTFail("\(route) unread=\(unread): refused before the PIN")
+                }
+                XCTAssertEqual(prompt.calls, calls, "\(route) unread=\(unread): no PIN asked")
             }
 
             balances.heldSources = []
+            balances.unreadSources = []
+            let executor = makeExecutor()
             let during = try await executor.prepare(
                 route: route, destination: try destination(), amount: amount, isMax: false,
                 sweepCredits: nil, destinationOwner: .unknownToSite)
@@ -316,19 +321,6 @@ final class ExecutorContactPrepareTests: XCTestCase {
             let outcome = await executor.send(during)
             XCTAssertEqual(reason(outcome), .balanceChanged, "\(route)")
             prompt.whileAsked = nil
-
-            // A source that cannot be read on Confirm's Send is refused before the PIN too.
-            balances.heldSources = []
-            let unread = try await executor.prepare(
-                route: route, destination: try destination(), amount: amount, isMax: false,
-                sweepCredits: nil, destinationOwner: .unknownToSite)
-            balances.unreadSources = [source]
-            let calls = prompt.calls
-            guard case .refused(.notSent(.balanceChanged)) = await executor.authorize(unread) else {
-                return XCTFail("\(route): an unread source refused before the PIN")
-            }
-            XCTAssertEqual(prompt.calls, calls, "\(route)")
-            balances.unreadSources = []
         }
         XCTAssertTrue(payments.reviews.isEmpty)
     }
@@ -524,6 +516,28 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(exact.fee, 114_141)
     }
 
+    /// A figure rounded from the plan's credits is an estimate on Confirm, as on #1358's Shielded routes
+    /// (`prepareShielded`): the amount when what arrives is not whole duffs, the fee and total when either is not.
+    func testAPlanWithCreditRemaindersIsMarkedAnEstimateAndWholeDuffsAreExact() async throws {
+        let typed = try await prepare()
+        XCTAssertFalse(typed.isRounded)
+        XCTAssertFalse(typed.isAmountRounded)
+
+        sourcePlans.outcome = .failed
+        sourcePlans.spendable = 2_114_141_300
+        planner.sweepCredits = 2_000_000_600
+        planner.feeCredits = 114_140_700
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            let max = try await prepare(route: route, isMax: true)
+            XCTAssertTrue(max.isRounded, "\(route)")
+            XCTAssertTrue(max.isAmountRounded, "\(route)")
+        }
+        // Only the fee has a remainder: the amount is exact, fee and total are not.
+        let feeOnly = try await prepare()
+        XCTAssertTrue(feeOnly.isRounded)
+        XCTAssertFalse(feeOnly.isAmountRounded)
+    }
+
     /// A Max carries what feature 1 says stays on the paying account when its sweep spent the payment plan's input
     /// and found something staying, otherwise the rest read against that plan; an amount asks nothing (AC-06, SCR-07).
     func testAMaxCarriesWhatStaysOnThePayingAccount() async throws {
@@ -643,22 +657,23 @@ final class ExecutorContactPrepareTests: XCTestCase {
     }
     // MARK: - The send
 
+    /// Confirm's Send: its checks and its PIN (`authorize`), given unless the test says otherwise, then the send. A
+    /// refusal before the PIN is the send's outcome.
+    private func confirmed(_ prepared: PreparedExternalSend, on executor: ExternalSendExecutor) async -> SendOutcome {
+        switch await executor.authorize(prepared) {
+        case .authorized: return await executor.send(prepared)
+        case .refused(let outcome): return outcome
+        case .promptRefused, .abandoned: return await executor.send(prepared)
+        }
+    }
+
     private func sendPrepared(_ outcome: ContactPaymentSendOutcome) async throws -> SendOutcome {
         payments.outcome = outcome
         let executor = makeExecutor()
         let prepared = try await executor.prepare(
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
-        return await confirmSend(executor, prepared)
-    }
-
-    /// Confirm's Send: the checks and the PIN (`authorize`), then the send.
-    private func confirmSend(_ executor: ExternalSendExecutor, _ prepared: PreparedExternalSend) async -> SendOutcome {
-        switch await executor.authorize(prepared) {
-        case .authorized: return await executor.send(prepared)
-        case .refused(let outcome): return outcome
-        case .promptRefused, .abandoned: return .notSent(.failed)
-        }
+        return await confirmed(prepared, on: executor)
     }
 
     private func reason(_ outcome: SendOutcome) -> NotSentReason? {
@@ -671,12 +686,252 @@ final class ExecutorContactPrepareTests: XCTestCase {
         let prepared = try await executor.prepare(
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
-        let first = await confirmSend(executor, prepared)
-        let second = await executor.send(prepared)
+        let first = await confirmed(prepared, on: executor)
+        let second = await confirmed(prepared, on: executor)
         guard case .sent = first else { return XCTFail("\(first)") }
         guard case .inFlight = second else { return XCTFail("\(second)") }
         XCTAssertEqual(payments.reviews.count, 1)
         XCTAssertEqual(payments.reviews.first?.expectedRecipient, review.recipient)
+    }
+
+    // MARK: - The PIN on Confirm's Send (ADR-0093, AC-11)
+
+    /// Confirm's Send asks once, for the plan's whole debit (what arrives and its fee, rounded up to duffs as Confirm's
+    /// total), typed and Max, on both routes; then the payment is handed over.
+    func testConfirmsSendAsksForThePlansWholeDebit() async throws {
+        sourcePlans.outcome = .failed
+        sourcePlans.spendable = 2_114_141_300
+        planner.sweepCredits = 2_000_000_600
+        planner.feeCredits = 114_140_700
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            for isMax in [false, true] {
+                let executor = makeExecutor()
+                let prepared = try await prepare(route: route, isMax: isMax)
+                let calls = prompt.calls
+                let reviews = payments.reviews.count
+                guard case .authorized = await executor.authorize(prepared) else {
+                    return XCTFail("\(route) max=\(isMax)")
+                }
+                XCTAssertEqual(prompt.calls, calls + 1, "\(route) max=\(isMax)")
+                let debit = try XCTUnwrap(prepared.contactPayment?.plan.totalDebited)
+                XCTAssertEqual(prompt.spendAmounts.last, (debit + 999) / 1000, "\(route) max=\(isMax)")
+                XCTAssertEqual(prompt.spendAmounts.last, prepared.recipientAmount + prepared.fee, "Confirm's total")
+                let outcome = await executor.send(prepared)
+                guard case .sent = outcome else { return XCTFail("\(route) max=\(isMax): \(outcome)") }
+                XCTAssertEqual(payments.reviews.count, reviews + 1)
+            }
+        }
+        XCTAssertEqual(prompt.spendAmounts.first, amount + 114_141, "a typed amount and its fee")
+        XCTAssertEqual(prompt.spendAmounts[1], 2_114_142, "a Max's sweep and its fee")
+    }
+
+    /// A check cancelled or failed on Confirm's Send sends nothing and records nothing; a send never asked hands
+    /// nothing over either.
+    func testANotGivenCheckOnConfirmsSendSendsNothing() async throws {
+        for result in [AuthenticationService.AuthOutcome.cancelled, .failed] {
+            prompt.result = result
+            let executor = makeExecutor()
+            let prepared = try await prepare()
+            guard case .promptRefused = await executor.authorize(prepared) else { return XCTFail("\(result)") }
+        }
+        prompt.result = .authenticated(usedBiometrics: false)
+        let executor = makeExecutor()
+        let unasked = try await prepare()
+        let outcome = await executor.send(unasked)
+        XCTAssertEqual(reason(outcome), .failed)
+        XCTAssertTrue(payments.reviews.isEmpty)
+        XCTAssertTrue(paidRecipients.records.isEmpty)
+    }
+
+    /// Through Confirm: a check not given goes back to Send, where Continue reads and plans again, with nothing sent
+    /// and the plan dropped (AC-11); a given one sends the reviewed plan.
+    func testConfirmsTapAsksThenSendsAndANotGivenCheckGoesBackToSend() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        for (result, sends) in [(AuthenticationService.AuthOutcome.cancelled, false),
+                                (.authenticated(usedBiometrics: false), true)] {
+            prompt.result = result
+            let confirm = ConfirmViewModel(
+                request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+            var back: [ConfirmViewModel.BackToSend] = []
+            var outcomes: [SendOutcome] = []
+            confirm.onBackToSend = { back.append($0) }
+            confirm.onOutcome = { outcomes.append($0) }
+            await confirm.start()
+            XCTAssertEqual(confirm.state, .ready)
+            let calls = prompt.calls
+            await confirm.confirm()
+            XCTAssertEqual(prompt.calls, calls + 1)
+            XCTAssertEqual(payments.reviews.count, sends ? 1 : 0, "\(result)")
+            XCTAssertEqual(back, sends ? [] : [.cancelled], "\(result)")
+            XCTAssertEqual(outcomes.count, sends ? 1 : 0, "\(result)")
+        }
+    }
+
+    /// AC-14: a plan that no longer held at the send goes back to Send from Confirm, with no result screen; a flow
+    /// whose host left ends instead (`ExternalSendFlowTests`).
+    func testAPlanThatNoLongerHeldAtTheSendGoesBackToSend() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        payments.outcome = .failed(.shieldedPlanChanged("x", payment: Self.notSent))
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        var outcomes: [SendOutcome] = []
+        confirm.onBackToSend = { back.append($0) }
+        confirm.onOutcome = { outcomes.append($0) }
+        await confirm.start()
+        await confirm.confirm()
+        XCTAssertEqual(back, [.planChanged])
+        XCTAssertTrue(outcomes.isEmpty)
+    }
+
+    /// A contact payment starts only while its Confirm is on screen: Confirm closed while its check is asked (the
+    /// host dismissed, Cancel) sends nothing, even when the check is then given.
+    func testConfirmClosedWhileItsCheckIsAskedSendsNothing() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        var outcomes: [SendOutcome] = []
+        confirm.onBackToSend = { back.append($0) }
+        confirm.onOutcome = { outcomes.append($0) }
+        await confirm.start()
+        prompt.whileAsked = { MainActor.assumeIsolated { confirm.cancel() } }
+        await confirm.confirm()
+        XCTAssertEqual(prompt.calls, 1)
+        XCTAssertEqual(back, [.cancelled])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertTrue(payments.reviews.isEmpty)
+        XCTAssertTrue(paidRecipients.records.isEmpty)
+    }
+
+    /// A payment its own checks already refuse asks nothing on Confirm's Send: the send reports the refusal.
+    func testARefusedPaymentAsksNoCheckOnConfirmsSend() async throws {
+        struct Refusal {
+            let name: String
+            let refuse: () -> Void
+            let expected: NotSentReason
+        }
+        let refusals = [
+            Refusal(name: "contact", refuse: { [contacts] in contacts.established = nil },
+                    expected: .contactNotEstablished),
+            Refusal(name: "scope", refuse: { [unowned self] in liveScope = nil }, expected: .contactScopeChanged),
+            Refusal(name: "held", refuse: { [balances] in balances.heldSources = [.shielded] },
+                    expected: .balanceChanged),
+        ]
+        for refusal in refusals {
+            let (name, refuse, expected) = (refusal.name, refusal.refuse, refusal.expected)
+            contacts.established = contact
+            liveScope = scope
+            balances.heldSources = []
+            let executor = makeExecutor()
+            let prepared = try await prepare()
+            refuse()
+            let calls = prompt.calls
+            guard case .refused(let outcome) = await executor.authorize(prepared) else { return XCTFail(name) }
+            XCTAssertEqual(prompt.calls, calls, name)
+            XCTAssertEqual(reason(outcome), expected, name)
+        }
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    /// A payment refused when Confirm's Send would have asked is that refusal, with no PIN, and its send is discarded:
+    /// it never goes out afterwards, also when the refusal cleared meanwhile.
+    func testARefusalAtConfirmEndsThePaymentEvenWhenItClears() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare()
+        contacts.established = nil
+        guard case .refused(let outcome) = await executor.authorize(prepared) else { return XCTFail("refused") }
+        XCTAssertEqual(reason(outcome), .contactNotEstablished)
+        contacts.established = contact
+        let discarded = await executor.send(prepared)
+        XCTAssertEqual(reason(discarded), .failed, "a discarded send never goes out")
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
+
+        // The wallet or network changed and changed back.
+        let again = try await prepare()
+        context = ExternalSendContext(walletId: Data([2]), network: .testnet)
+        guard case .refused(let back) = await executor.authorize(again) else { return XCTFail("refused") }
+        XCTAssertEqual(reason(back), .contactScopeChanged)
+        context = ExternalSendContext(walletId: Data([1]), network: .testnet)
+        let discardedAgain = await executor.send(again)
+        XCTAssertEqual(reason(discardedAgain), .failed)
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    /// The scope or the contact can change while the check is asked: the send checks again after it.
+    func testWhatChangesWhileTheCheckIsAskedRefusesTheSend() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare()
+        prompt.whileAsked = { [contacts] in contacts.established = nil }
+        guard case .authorized = await executor.authorize(prepared) else { return XCTFail("authorized") }
+        let outcome = await executor.send(prepared)
+        XCTAssertEqual(reason(outcome), .contactNotEstablished)
+        XCTAssertTrue(payments.reviews.isEmpty)
+    }
+
+    // MARK: - Confirm's To row with the changed-address caution (AC-12)
+
+    /// The caution asks the payer to check the new address: the To row shows the whole address the payment pays,
+    /// encoded for the active network, on a line of its own, collapsed or expanded, and VoiceOver reads what the row
+    /// shows. Without the caution the row stays the contact's name and username.
+    func testTheChangedAddressCautionShowsTheAddressThePaymentPays() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let address = try XCTUnwrap(Bech32m.shieldedDisplayAddress(
+            raw43: review.recipient.address, mainnet: WalletEnvironment.isMainnet))
+        let previous = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                            address: Data(repeating: 0xD5, count: 43))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: review.recipient, change: .changed(previous: previous), unresolved: false))
+        let changed = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await changed.start()
+        XCTAssertTrue(changed.hasAddressCaution)
+        XCTAssertEqual(changed.cautionAddress, address)
+        let target = try XCTUnwrap(ContactTarget(contact: contact))
+        let title = SendAmountViewModel.contactTitle(of: target)
+        let shown = title + "\n" + target.shownUsername + "\n" + address
+        XCTAssertEqual(changed.toText, shown, "collapsed: the address shows before the caution can be acknowledged")
+        XCTAssertEqual(changed.toAccessibilityValue, title + ", " + target.shownUsername + ", " + address)
+        XCTAssertFalse(changed.isRecipientExpandable, "a contact's row shows all it has")
+        changed.toggleRecipient()
+        XCTAssertEqual(changed.toText, shown)
+        XCTAssertFalse(changed.isConfirmEnabled)
+        changed.acknowledgeAddressCaution()
+        XCTAssertTrue(changed.isConfirmEnabled)
+
+        reader.answer = .payable(review)
+        let unchanged = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await unchanged.start()
+        unchanged.toggleRecipient()
+        XCTAssertFalse(unchanged.hasAddressCaution)
+        XCTAssertNil(unchanged.cautionAddress)
+        XCTAssertFalse(unchanged.toText.contains(address))
+        XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
+    }
+
+    /// A caution is never shown without the address it asks to check: a changed recipient whose address cannot be
+    /// shown is not offered on Confirm. Nothing is sent; Send's next Continue reads and plans again.
+    func testAChangedAddressThatCannotBeShownIsNotOffered() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let unshowable = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                              address: Data(repeating: 0xD4, count: 42))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: unshowable, change: .changed(previous: review.recipient), unresolved: false))
+        let confirm = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        var back: [ConfirmViewModel.BackToSend] = []
+        confirm.onBackToSend = { back.append($0) }
+        await confirm.start()
+        XCTAssertEqual(back, [.contactRefused(.couldNotBeChecked)])
+        XCTAssertEqual(confirm.state, .preparing)
+        XCTAssertFalse(confirm.hasAddressCaution)
+        XCTAssertFalse(confirm.isConfirmEnabled)
+        await confirm.confirm()
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
     }
 
     // MARK: - The record History names the payment by
@@ -698,7 +953,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         payments.outcome = .alreadySubmitted
-        let outcome = await confirmSend(executor, prepared)
+        let outcome = await confirmed(prepared, on: executor)
         guard case .inFlight = outcome else { return XCTFail("\(outcome)") }
         XCTAssertEqual(paidRecipients.records.map(\.address), [review.recipient.address])
     }
@@ -712,7 +967,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             sweepCredits: nil, destinationOwner: .unknownToSite)
         var recordsAtSend: [Data] = []
         payments.onSend = { recordsAtSend = self.paidRecipients.records.map(\.address) }
-        _ = await confirmSend(executor, prepared)
+        _ = await confirmed(prepared, on: executor)
         XCTAssertEqual(recordsAtSend, [review.recipient.address])
     }
 
@@ -730,7 +985,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
                 route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
                 sweepCredits: nil, destinationOwner: .unknownToSite)
             payments.outcome = outcome
-            _ = await confirmSend(executor, prepared)
+            _ = await confirmed(prepared, on: executor)
             XCTAssertEqual(recipients.records.map(\.address), [review.recipient.address], "\(outcome)")
         }
     }
@@ -742,7 +997,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         contacts.established = nil
-        _ = await confirmSend(executor, prepared)
+        _ = await confirmed(prepared, on: executor)
         XCTAssertTrue(payments.reviews.isEmpty)
         XCTAssertTrue(paidRecipients.records.isEmpty)
     }
@@ -753,7 +1008,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
             sweepCredits: nil, destinationOwner: .unknownToSite)
         contacts.established = nil
-        let outcome = await confirmSend(executor, prepared)
+        let outcome = await confirmed(prepared, on: executor)
         XCTAssertEqual(reason(outcome), .contactNotEstablished)
         XCTAssertTrue(payments.reviews.isEmpty)
     }
@@ -771,7 +1026,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
                 let prepared = try await executor.prepare(
                     route: route, destination: try destination(), amount: amount, isMax: false, sweepCredits: nil, destinationOwner: .unknownToSite)
                 context = other
-                let outcome = await confirmSend(executor, prepared)
+                let outcome = await confirmed(prepared, on: executor)
                 XCTAssertEqual(reason(outcome), .contactScopeChanged, "\(route) \(other)")
                 XCTAssertFalse(NotSentReason.contactScopeChanged.offersRetry)
             }
@@ -789,7 +1044,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
             walletId: scope.walletId, network: scope.network, identityId: Data(repeating: 0xB2, count: 32),
             identityIndex: 2, managerInstance: scope.managerInstance)
         contacts.established = nil
-        let outcome = await confirmSend(executor, prepared)
+        let outcome = await confirmed(prepared, on: executor)
         XCTAssertEqual(reason(outcome), .contactScopeChanged)
         XCTAssertTrue(payments.reviews.isEmpty)
     }
@@ -850,31 +1105,22 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(reason(outcome), .balanceChanged)
     }
 
-    /// AC-15: a pending tip is split by a second review made after the refusal.
-    func testAPendingTipIsSplitByASecondReview() async throws {
-        reader.answer = .payable(review)
-        let executor = makeExecutor()
-        let prepared = try await executor.prepare(
-            route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
-            sweepCredits: nil, destinationOwner: .unknownToSite)
-        payments.outcome = .failed(.shieldedTipPending("x", payment: Self.notSent))
-        let rows: [(ContactRecipientAnswer, NotSentReason)] = [
-            (.payable(review), .anotherPaymentSending),
-            (.payable(ShieldedTipReview(recipient: review.recipient, change: .unchanged, unresolved: true)),
-             .earlierPaymentMayArrive),
-            (.couldNotBeChecked, .earlierPaymentMayArrive)
-        ]
-        _ = prepared
-        for (answer, expected) in rows {
+    /// AC-15: a pending tip is never offered Retry, and no second read of the recipient decides it: the earlier
+    /// payment may be this same one. Only the app's own busy door is another payment being sent, with Retry.
+    func testAPendingTipMayStillArriveWithNoSecondRead() async throws {
+        for answer in [ContactRecipientAnswer.payable(review), .couldNotBeChecked] {
             reader.answer = .payable(review)
-            let next = try await makeExecutor().prepare(
-                route: .shieldedToContact, destination: try destination(), amount: amount, isMax: false,
-                sweepCredits: nil, destinationOwner: .unknownToSite)
+            let prepared = try await prepare()
+            let readsAtContinue = reader.calls.count
             reader.answer = answer
-            let outcome = await confirmSend(executor, next)
-            XCTAssertEqual(reason(outcome), expected, "\(answer)")
+            payments.outcome = .failed(.shieldedTipPending("x", payment: Self.notSent))
+            let outcome = await confirmed(prepared, on: makeExecutor())
+            XCTAssertEqual(reason(outcome), .earlierPaymentMayArrive, "\(answer)")
+            XCTAssertEqual(reader.calls.count, readsAtContinue, "no read after the refusal")
         }
-        XCTAssertEqual(reader.calls.count, 1 + rows.count * 2, "one read at Continue, one after each refusal")
+        reader.answer = .payable(review)
+        let busy = try await sendPrepared(.busy)
+        XCTAssertEqual(reason(busy), .anotherPaymentSending)
     }
 }
 #endif

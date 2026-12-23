@@ -101,8 +101,12 @@ struct ConfirmSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(viewModel.isRecipientExpandable ? .isButton : [])
         .accessibilityLabel(String(localized: "To", comment: "External send"))
         .accessibilityValue(viewModel.toAccessibilityValue)
+        .accessibilityHint(viewModel.isRecipientExpandable
+            ? String(localized: "Shows or shortens the whole recipient", comment: "External send: the To row's hint")
+            : "")
         .accessibilityIdentifier("send_confirm_to")
     }
 
@@ -380,7 +384,7 @@ private func previewSheet(
     route: SendRoute = .coreToCore, destination: Destination? = nil, recipient: IdentityRecipient? = nil,
     amount: UInt64 = 150_000_000, state: ConfirmViewModel.State = .ready, fee: UInt64? = 1_000,
     warnings: [ConfirmViewModel.Warning] = [], expanded: Bool = false, waitingForNetwork: Bool = false,
-    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil
+    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil
 ) -> some View {
     let target = destination ?? Destination(type: .coreAddress, text: previewAddress)
     let vm = ConfirmViewModel(
@@ -389,7 +393,7 @@ private func previewSheet(
         recipient: recipient, executor: PreviewExecutor(), balances: PreviewBalances(),
         converter: PreviewConverter())
     vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork,
-                  amountRounded: amountRounded, stays: stays)
+                  amountRounded: amountRounded, stays: stays, cautionAddress: cautionAddress)
     if expanded { vm.toggleRecipient() }
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ConfirmSheet(viewModel: vm) }
@@ -399,6 +403,7 @@ private let identityDestination = Destination(type: .identityID, text: previewId
 
 #Preview("Ready, exact fee") { previewSheet() }
 
+#if DASHPAY
 /// A contact payment (pay-contact-shielded SCR-07).
 private func previewContactDestination(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     let contact = ContactItem(
@@ -436,11 +441,19 @@ private let contactPrivacyLine = previewWarning(0, .info, "This contact won't se
                  amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
 }
 
+private let addressChangedLine = previewWarning(
+    1, .caution, "This contact's address changed since you last paid them. Check with them before you send.")
+
+/// AC-12: the To row shows the whole new address the caution asks to check, collapsed or not.
 #Preview("Contact, address changed") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine, previewWarning(
-                    1, .caution,
-                    "This contact's address changed since you last paid them. Check with them before you send.")])
+                 fee: 114_141, warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded)
+}
+
+#Preview("Contact, address changed, long name, large Dynamic Type") {
+    let contact = previewContactDestination(name: "Private Contact Test Second", username: "privatecontacttest-2")
+    return previewSheet(route: .shieldedToContact, destination: contact, amount: 1_000_000, fee: 114_141,
+                        warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded)
         .dynamicTypeSize(.accessibility3)
 }
 
@@ -453,6 +466,7 @@ private let contactPrivacyLine = previewWarning(0, .info, "This contact won't se
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
                  fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_000))
 }
+#endif
 
 /// "~" before fee and total, "about" for VoiceOver, no note under the fee.
 #Preview("Ready, estimated fee") { previewSheet(route: .platformToCore) }

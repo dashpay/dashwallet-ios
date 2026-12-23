@@ -118,7 +118,7 @@ final class ExternalSendFlow: ObservableObject {
     private let proverWarmUp: ShieldedProverWarmUp
     private let contactPlanChecks: ContactSourcePlanChecking
     private let contactSmallestFee: @MainActor () -> UInt64?
-    private let sourceBecameReadable: AnyPublisher<SendSource, Never>?
+    private let sourceReadability: AnyPublisher<SourceReadability, Never>?
     private let router = SendOutcomeRouter()
     private var pinned: SendSource?
     /// A scan or link is being opened, from `open(_:)` until it reached a screen the holder can act on or the flow
@@ -179,7 +179,7 @@ final class ExternalSendFlow: ObservableObject {
         proverWarmUp: ShieldedProverWarmUp? = nil,
         contactPlanChecks: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
         contactSmallestFee: @escaping @MainActor () -> UInt64? = { IdentityShieldedTransferPlanner.liveSmallestFee() },
-        sourceBecameReadable: AnyPublisher<SendSource, Never>? = nil
+        sourceReadability: AnyPublisher<SourceReadability, Never>? = nil
     ) {
         self.network = network
         self.identityLookup = identityLookup
@@ -197,7 +197,7 @@ final class ExternalSendFlow: ObservableObject {
         self.proverWarmUp = proverWarmUp ?? .shared
         self.contactPlanChecks = contactPlanChecks
         self.contactSmallestFee = contactSmallestFee
-        self.sourceBecameReadable = sourceBecameReadable
+        self.sourceReadability = sourceReadability
     }
 
     // MARK: - Entry points
@@ -496,7 +496,7 @@ final class ExternalSendFlow: ObservableObject {
             feeEstimator: feeEstimator, maxPlanner: maxPlanner, converter: converter, currentIdentity: currentIdentity,
             initialRestoreSync: initialRestoreSync, initialRestoreSyncNow: initialRestoreSyncNow,
             contactSmallestFee: contactSmallestFee, contactPlanChecks: contactPlanChecks,
-            sourceBecameReadable: sourceBecameReadable)
+            sourceReadability: sourceReadability)
         send.onContinue = { [weak self] request in await self?.openConfirm(request) }
         // A Send this one replaces (a Retry's request fetched again) stops its reads and plans.
         sendViewModel?.close()
@@ -521,9 +521,9 @@ final class ExternalSendFlow: ObservableObject {
             request: request, recipient: recipient, executor: recorder, balances: balances, converter: converter)
         confirm.onBackToSend = { [weak self] reason in
             guard let self, !isEnded else { return }
-            // Only preparation sends Confirm back; a running send reports an outcome instead, so a detached flow has
-            // nothing to go back to.
-            if isDetached { return DWLogger.log("External send: a detached flow ignored a return to Send") }
+            // A detached flow has no Send to go back to, and its host holds it until it finishes: a return from a
+            // running send ends it, with what the return means, as every other outcome of a detached flow ends it.
+            if isDetached { return endDetached(returningToSend: reason, request: request) }
             confirmViewModel = nil
             step = .send
             Self.report(reason, to: sendViewModel)
@@ -544,6 +544,20 @@ final class ExternalSendFlow: ObservableObject {
         guard confirm.state == .ready else { return }
         confirmViewModel = confirm
         step = .confirm
+    }
+
+    /// A return to Send that reaches a detached flow ends it: a check the payer did not give on Confirm's Send (or a
+    /// cancel) sent nothing by their own choice and closes it with nothing to show (AC-11); anything else returned
+    /// with nothing sent is a send that failed after the host left.
+    private func endDetached(returningToSend reason: ConfirmViewModel.BackToSend, request: SendAmountRequest) {
+        DWLogger.log("External send: a detached flow's return to Send (\(reason)) ends it")
+        switch reason {
+        case .cancelled:
+            finish(.closed)
+        case .planChanged, .sourceHeld, .balanceNotEnough, .feeFailed, .initialRestoreSync, .amountRefused,
+             .contactRefused:
+            route(.notSent(.failed), request: request, sentDetails: nil)
+        }
     }
 
     /// Tells Send why Confirm closed back onto it.

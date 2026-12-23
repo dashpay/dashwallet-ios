@@ -56,6 +56,8 @@ final class SendAmountViewModelTests: XCTestCase {
     @MainActor
     private final class FakeBalances: ExternalSendBalanceReading {
         var table: [SendSource: UInt64] = [:]
+        /// Sources read as held after a transfer.
+        var heldSources: Set<SendSource> = []
         /// When set, a read of this source suspends until `release`.
         var holdSource: SendSource?
         private var held: [CheckedContinuation<Void, Never>] = []
@@ -67,6 +69,12 @@ final class SendAmountViewModelTests: XCTestCase {
             reads += 1
             if source == holdSource { await withCheckedContinuation { held.append($0) } }
             return table[source]
+        }
+
+        func sourceBalance(of source: SendSource) async -> SourceBalanceRead {
+            let balance = await spendableBalance(of: source)
+            if heldSources.contains(source) { return .held }
+            return balance.map { .known($0) } ?? .unknown
         }
 
         func release() {
@@ -397,12 +405,16 @@ final class SendAmountViewModelTests: XCTestCase {
                                      converter: converter, currentIdentity: identity,
                                      initialRestoreSync: restoreSync(startingAt: restoreSyncBlocks),
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
-                                     decimalSeparator: decimalSeparator)
+                                     decimalSeparator: decimalSeparator,
+                                     sourceReadability: readability.eraseToAnyPublisher())
         vm.typingDebounce = .zero
         vm.onContinue = { [unowned self] request in continued.append(request) }
         if load { await vm.load() }
         return vm
     }
+
+    /// A shielded source turning readable or not, for every view model `makeVM` makes; `send` moves it.
+    private let readability = PassthroughSubject<SourceReadability, Never>()
 
     /// Whether the chain is synced, for every view model `makeVM` makes; `send` moves it.
     private let chainSyncGate = CurrentValueSubject<Bool, Never>(true)
@@ -1484,6 +1496,44 @@ final class SendAmountViewModelTests: XCTestCase {
         await core.confirmReportedNotEnough()
         XCTAssertEqual(core.state, .notEnough)
         XCTAssertFalse(core.isContinueEnabled)
+    }
+
+    /// SCR-04 «source not read»: Send follows its source's readability both ways while it is open. A hold that begins
+    /// drops the amount's running work and shows the source not read, with Continue off and the amount kept; its end
+    /// reads the source again and estimates the amount again. Another source's event changes nothing on screen.
+    func testAHoldThatBeginsWhileSendIsOpenShowsTheSourceNotReadAndItsEndReadsItAgain() async {
+        let vm = await makeVM(pinned: .shielded)
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isContinueEnabled)
+
+        readability.send(SourceReadability(source: .identityShielded, isReadable: false))
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(vm.state, .ready, "another source's hold")
+
+        // The hold begins while the next amount is being estimated: that estimate's answer lands on no screen.
+        estimator.gatedAmounts = [oneDash / 2]
+        let estimating = Task { await vm.setAmountText("0.5") }
+        await waitUntilGated(oneDash / 2)
+        balances.heldSources = [.shielded]
+        readability.send(SourceReadability(source: .shielded, isReadable: false))
+        for _ in 0 ..< 200 where vm.state != .sourceNotRead { await Task.yield() }
+        XCTAssertEqual(vm.state, .sourceNotRead)
+        XCTAssertFalse(vm.isContinueEnabled)
+        estimator.gatedAmounts = []
+        estimator.release(oneDash / 2)
+        await estimating.value
+        XCTAssertEqual(vm.state, .sourceNotRead, "the estimate the hold overtook changes nothing")
+        XCTAssertEqual(vm.amountText, "0.5")
+
+        balances.heldSources = []
+        let estimates = estimator.calls.count
+        readability.send(SourceReadability(source: .shielded, isReadable: true))
+        for _ in 0 ..< 200 where vm.state != .ready { await Task.yield() }
+        XCTAssertEqual(vm.state, .ready)
+        XCTAssertTrue(vm.isContinueEnabled)
+        XCTAssertEqual(vm.amountText, "0.5")
+        XCTAssertGreaterThan(estimator.calls.count, estimates, "the amount is estimated again")
     }
 
     /// Send's funding check finds an earlier Shielded spend still confirming before any Continue: the earlier-payment

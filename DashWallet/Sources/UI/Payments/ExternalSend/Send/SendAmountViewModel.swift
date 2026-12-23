@@ -202,6 +202,12 @@ struct LiveContactSourcePlanChecks: ContactSourcePlanChecking {
     }
 }
 
+/// A shielded source's balance turning readable (`isReadable`) or not, as Send follows it (SCR-04 «source not read»).
+struct SourceReadability: Equatable {
+    let source: SendSource
+    let isReadable: Bool
+}
+
 /// SCR-04 Send: the source, the amount in DASH or local currency, Max and the fee estimate for the pair.
 /// The amount is always held in duffs; the typed text is only how it is shown.
 @MainActor
@@ -323,8 +329,8 @@ final class SendAmountViewModel: ObservableObject {
     /// Feature 1's refusal of the amount from the contact payment's source, Shielded or Identity Shielded (AC-08):
     /// set by every contact check of an amount, cleared when the source is read again.
     @Published private var contactPlanRefusal: String?
-    /// Continue's refusal for a contact, reported after the PIN: when Continue can help, shown until a new amount,
-    /// a planned Max, a source, the next Continue or a return to Send; for the rest of this screen when it cannot.
+    /// Continue's refusal for a contact: when Continue can help, shown until a new amount, a planned Max, a source,
+    /// the next Continue or a return to Send; for the rest of this screen when it cannot.
     @Published private var contactContinueRefusal: ContactPrepareRefusal?
     /// Send's own reason why a contact's Max has no plan, before any Continue (`.notActiveOnNetwork`, AC-17): set by a
     /// contact check of a Max with no plan, cleared by the next check that answers and when the source is read again.
@@ -367,7 +373,7 @@ final class SendAmountViewModel: ObservableObject {
          decimalSeparator: String = Locale.current.decimalSeparator ?? ".",
          contactSmallestFee: @escaping @MainActor () -> UInt64? = { IdentityShieldedTransferPlanner.liveSmallestFee() },
          contactPlanChecks: ContactSourcePlanChecking = LiveContactSourcePlanChecks(),
-         sourceBecameReadable: AnyPublisher<SendSource, Never>? = nil) {
+         sourceReadability: AnyPublisher<SourceReadability, Never>? = nil) {
         self.destination = destination
         self.contactSmallestFee = contactSmallestFee
         self.contactPlanChecks = contactPlanChecks
@@ -384,8 +390,14 @@ final class SendAmountViewModel: ObservableObject {
             .sink { [weak self] in self?.isInitialRestoreSyncRunning = $0 }
         chainSyncCancellable = chainSynced.sink { [weak self] in self?.isChainSynced = $0 }
         // nil: the live coordinator's, read here on the main actor.
-        sourceReadableCancellable = (sourceBecameReadable ?? Self.liveSourceBecameReadable)
-            .sink { [weak self] in self?.sourceBecameReadable($0) }
+        sourceReadableCancellable = (sourceReadability ?? Self.liveSourceReadability)
+            .sink { [weak self] change in
+                if change.isReadable {
+                    self?.sourceBecameReadable(change.source)
+                } else {
+                    self?.sourceBecameUnreadable(change.source)
+                }
+            }
     }
 
     /// Whether the chain is synced (`SyncingActivityMonitor` `.syncDone`) now, then after every sync state change.
@@ -409,6 +421,18 @@ final class SendAmountViewModel: ObservableObject {
             return
         }
         Task { await self.rereadSource() }
+    }
+
+    /// A balance Send read stopped being readable while Send is open (a hold began, or the store no longer has a
+    /// balance): the source on screen is read again, which cancels its amount work and, read held or unknown, shows
+    /// it not read with nothing to continue (SCR-04 «source not read»); its readable event reads it again and plans
+    /// again. A readable event kept for the source no longer holds. A read Send cannot start now waits as a sync's
+    /// does (`rereadWhenSyncEnds`).
+    private func sourceBecameUnreadable(_ unreadable: SendSource) {
+        readableDuringRead.remove(unreadable)
+        guard didLoad, unreadable == source, state != .sourceNotRead else { return }
+        DWLogger.log("External send: \(unreadable) became unreadable while Send is open, read again")
+        rereadWhenSyncEnds()
     }
 
     /// Answers a kept readable event of the source on screen when it is not read: after a read ended (`readSource`
@@ -958,7 +982,7 @@ final class SendAmountViewModel: ObservableObject {
         await rereadSource()
     }
 
-    /// Continue for a contact was refused after the PIN: the refusal shows on the error line, with the contact, the
+    /// Continue for a contact was refused: the refusal shows on the error line, with the contact, the
     /// source and the amount kept (AC-06, AC-07, AC-20).
     func confirmReportedContactRefusal(_ refusal: ContactPrepareRefusal) {
         contactContinueRefusal = refusal
@@ -1198,33 +1222,31 @@ final class SendAmountViewModel: ObservableObject {
         return String(localized: "This tops up your own Identity credits.", comment: "External send")
     }
 
-    /// Shielded's or Identity Shielded's balance turning readable, once per turn: Shielded once read and not held,
-    /// Identity Shielded once its store has a balance; so a hold's end makes either readable (SCR-04 «source not
-    /// read»).
-    static func sourceBecameReadable(
+    /// Shielded's or Identity Shielded's balance turning readable or unreadable, once per turn each way: Shielded is
+    /// readable once read and not held, Identity Shielded once its store has a balance; so a hold's start makes
+    /// either unreadable and its end readable (SCR-04 «source not read»).
+    static func sourceReadability(
         shielded: AnyPublisher<ShieldedBalanceState, Never>, holds: AnyPublisher<ShieldedHoldState, Never>,
         identityShielded: AnyPublisher<IdentityShieldedState, Never>
-    ) -> AnyPublisher<SendSource, Never> {
+    ) -> AnyPublisher<SourceReadability, Never> {
         let shieldedReadable = shielded.combineLatest(holds)
             .map { $1.spendableCredits(of: 0, read: $0.credits) != nil }
             .removeDuplicates()
-            .filter { $0 }
-            .map { _ in SendSource.shielded }
+            .map { SourceReadability(source: .shielded, isReadable: $0) }
         let identityShieldedReadable = identityShielded
             .map { state -> Bool in
                 if case .available = state { return true }
                 return false
             }
             .removeDuplicates()
-            .filter { $0 }
-            .map { _ in SendSource.identityShielded }
+            .map { SourceReadability(source: .identityShielded, isReadable: $0) }
         return shieldedReadable.merge(with: identityShieldedReadable).eraseToAnyPublisher()
     }
 
-    /// The live coordinator's `sourceBecameReadable`, delivered on the main queue.
-    static var liveSourceBecameReadable: AnyPublisher<SendSource, Never> {
+    /// The live coordinator's `sourceReadability`, delivered on the main queue.
+    static var liveSourceReadability: AnyPublisher<SourceReadability, Never> {
         let coordinator = PlatformAddressSyncCoordinator.shared
-        return sourceBecameReadable(
+        return sourceReadability(
             shielded: coordinator.$shieldedBalanceState.eraseToAnyPublisher(),
             holds: coordinator.$shieldedHolds.eraseToAnyPublisher(),
             identityShielded: coordinator.identityShielded.$state.eraseToAnyPublisher()
@@ -1384,7 +1406,8 @@ final class SendAmountViewModel: ObservableObject {
         }
     }
 
-    /// A sync Send waited for ended: reads the source again, a Max on it planned again. Before the starting source is
+    /// A sync Send waited for ended, or the source on screen became unreadable: reads the source again, a Max on it
+    /// planned again. Before the starting source is
     /// applied there is no source to read again: `load` reads it once it is. While Continue prepares the amount on
     /// screen, nothing re-plans it: `proceed` reads it once it returns. Gates that end together start one reread; a
     /// closed Send reads nothing (`readSource`).

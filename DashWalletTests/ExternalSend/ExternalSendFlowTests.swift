@@ -1577,6 +1577,64 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertNotEqual(harness.flow.step, .sendFailed(content), "no sheet opens for a host that is gone")
     }
 
+    /// Every outcome of a detached flow ends it, with what it means: a contact payment's plan that no longer held at
+    /// the send has no Send to go back to, so it ends the flow as not sent, and the host that holds the flow hears it.
+    func testAPlanChangeAfterItsHostLeftEndsTheFlowAsNotSent() async throws {
+        let harness = makeHarness()
+        harness.executor.holdsSend = true
+        let confirm = try await openConfirm(harness)
+        let sending = Task { await confirm.confirm() }
+        for _ in 0 ..< 200 where !harness.executor.isHoldingSend { await Task.yield() }
+        XCTAssertTrue(harness.flow.isSending)
+        harness.flow.detach()
+
+        // What a contact payment's Confirm reports for a plan that no longer held (`ExecutorContactPrepareTests`).
+        confirm.onBackToSend?(.planChanged)
+
+        guard case .failedAfterLeaving(let content) = harness.finishes.all.first else {
+            return XCTFail("expected failedAfterLeaving, got \(harness.finishes.all)")
+        }
+        XCTAssertEqual(harness.finishes.all.count, 1)
+        XCTAssertEqual(content.reason, NotSentReason.failed.localizedMessage)
+        harness.executor.releaseSend()
+        await sending.value
+        XCTAssertEqual(harness.finishes.all.count, 1, "the flow ended once")
+    }
+
+    /// A contact payment starts only while its Confirm is on screen: while Confirm's Send asks for the PIN nothing is
+    /// sending, so the host's dismissal (a link, a scan, DashConnect) ends the flow closed and voids the check, and a
+    /// PIN given afterwards sends nothing. With Confirm still on screen a given check sends as before.
+    func testADismissalWhileConfirmsCheckIsAskedSendsNothing() async throws {
+        for dismissed in [true, false] {
+            let harness = makeHarness()
+            harness.executor.holdsAuthorize = true
+            let confirm = try await openConfirm(harness)
+            let confirming = Task { await confirm.confirm() }
+            for _ in 0 ..< 200 where !harness.executor.isHoldingAuthorize { await Task.yield() }
+            XCTAssertEqual(confirm.state, .authorizing)
+            XCTAssertFalse(harness.flow.isSending, "nothing is sending while the check is asked")
+            XCTAssertFalse(confirm.isDismissLocked)
+            XCTAssertFalse(confirm.isConfirmEnabled, "no second tap while the check is asked")
+            if dismissed {
+                // What the host does when it leaves with no send running (`viewDidDisappear`).
+                harness.flow.detach()
+                harness.flow.close()
+            }
+
+            harness.executor.releaseAuthorize()
+            await confirming.value
+
+            XCTAssertEqual(harness.executor.sendCount, dismissed ? 0 : 1, "dismissed=\(dismissed)")
+            if dismissed {
+                XCTAssertEqual(harness.finishes.all, [.closed])
+            } else {
+                guard case .success = harness.finishes.all.first else {
+                    return XCTFail("expected success, got \(harness.finishes.all)")
+                }
+            }
+        }
+    }
+
     /// A lock held while the host was gone: no sheet opens for it; a Toast says to finish it from the transaction
     /// details.
     func testALockHeldAfterItsHostLeftIsReportedAsAToast() async throws {
@@ -3178,17 +3236,32 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// When set, a send reports that it waits on the network before it answers.
     var reportsSlowNetwork = false
 
-    /// What `authorize` answers, one per call; none left authorizes.
+    /// What `authorize` answers, one per call; none left authorizes (or, with `authorizes` off, a refused prompt).
+    /// When `holdsAuthorize` is set it suspends at the prompt until `releaseAuthorize`.
     var authorizeResults: [ConfirmAuthorization] = []
+    var authorizes = true
+    var holdsAuthorize = false
+    private var heldAuthorize: CheckedContinuation<Void, Never>?
+    var isHoldingAuthorize: Bool { heldAuthorize != nil }
     private(set) var authorizations = 0
     private(set) var sends = 0
+    var sendCount: Int { sends }
+
+    func releaseAuthorize() {
+        holdsAuthorize = false
+        heldAuthorize?.resume()
+        heldAuthorize = nil
+    }
 
     func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
         -> ConfirmAuthorization {
         authorizations += 1
-        let result = authorizeResults.isEmpty ? .authorized : authorizeResults.removeFirst()
-        if case .authorized = result { promptOpens() }
-        return result
+        let result = authorizeResults.isEmpty
+            ? (authorizes ? ConfirmAuthorization.authorized : .promptRefused) : authorizeResults.removeFirst()
+        guard case .authorized = result else { return result }
+        promptOpens()
+        if holdsAuthorize { await withCheckedContinuation { heldAuthorize = $0 } }
+        return authorizes ? result : .promptRefused
     }
 
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {

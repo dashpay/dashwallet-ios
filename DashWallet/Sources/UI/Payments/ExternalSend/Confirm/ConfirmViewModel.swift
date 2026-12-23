@@ -48,7 +48,7 @@ final class ConfirmViewModel: ObservableObject {
         /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
         /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
         case amountRefused(ShieldedRefusal)
-        /// Continue for a contact was refused after the PIN, with nothing held or recorded (pay-contact-shielded).
+        /// Continue for a contact was refused, with nothing held or recorded (pay-contact-shielded).
         case contactRefused(ContactPrepareRefusal)
         /// A contact payment's plan no longer held at Confirm, with nothing sent: Send reviews a new plan for the
         /// same amount (AC-14).
@@ -85,9 +85,13 @@ final class ConfirmViewModel: ObservableObject {
     /// The To row shows the whole recipient instead of the short one.
     @Published private(set) var isRecipientExpanded = false
     /// A contact payment's recipient differs from the one on file (AC-12): Confirm stays off until acknowledged.
+    /// Set only with `cautionAddress`: a caution is never shown without the address it asks to check.
     @Published private(set) var hasAddressCaution = false
     /// The payer acknowledged the caution on this Confirm; a new Confirm asks again (OD-31).
     @Published private(set) var isCautionAcknowledged = false
+    /// The shielded address the reviewed contact payment pays, encoded for the active network, while the caution is
+    /// shown: the address it asks the payer to check (AC-12); nil otherwise.
+    @Published private(set) var cautionAddress: String?
     /// After a contact payment's Max: «Stays on <source>» with what stays, «cannot be moved» for an unmovable rest
     /// that feature 1 judged on a sweep of the payment plan's input; a plain amount when feature 1 did not judge it,
     /// judged another input or found nothing staying while more credits are read (AC-06, SCR-07); nil when nothing
@@ -168,10 +172,12 @@ final class ConfirmViewModel: ObservableObject {
 
     /// The address, short, or whole once expanded (`toggleRecipient`); an Identity ID shows its username (or "Your
     /// identity"), a link its label and a payment request its merchant before it. A contact shows its title, and its
-    /// username on a line of its own, so neither breaks mid-word (SCR-07).
+    /// username on a line of its own, so neither breaks mid-word (SCR-07); with the changed-address caution also the
+    /// whole address the payment pays, on a line of its own, expanded or not (`cautionAddress`, AC-12).
     var toText: String {
         if case .dashPayContact(let target) = request.destination.type {
-            return SendAmountViewModel.contactTitle(of: target) + "\n" + target.shownUsername
+            let contact = SendAmountViewModel.contactTitle(of: target) + "\n" + target.shownUsername
+            return cautionAddress.map { contact + "\n" + $0 } ?? contact
         }
         return named(isRecipientExpanded
             ? SendAmountViewModel.fullAddress(of: request.destination)
@@ -217,10 +223,12 @@ final class ConfirmViewModel: ObservableObject {
         }
     }
 
-    /// What VoiceOver reads for the To row: the whole recipient, expanded or not; a contact's name, then its username.
+    /// What VoiceOver reads for the To row: the whole recipient, expanded or not; a contact's name, then its username,
+    /// then, with the changed-address caution, the address the payment pays, as the row shows them.
     var toAccessibilityValue: String {
         if case .dashPayContact(let target) = request.destination.type {
-            return SendAmountViewModel.contactTitle(of: target) + ", " + target.shownUsername
+            let contact = SendAmountViewModel.contactTitle(of: target) + ", " + target.shownUsername
+            return cautionAddress.map { contact + ", " + $0 } ?? contact
         }
         return named(SendAmountViewModel.fullAddress(of: request.destination))
     }
@@ -292,6 +300,9 @@ final class ConfirmViewModel: ObservableObject {
         self.preparation = preparation
         await preparation.value
     }
+
+    /// Whether a tap on the To row shows more of the recipient: a contact's row shows all it has.
+    var isRecipientExpandable: Bool { !request.isContactPayment }
 
     func toggleRecipient() {
         isRecipientExpanded.toggle()
@@ -410,8 +421,10 @@ final class ConfirmViewModel: ObservableObject {
     #if DEBUG
     /// Lets a SwiftUI preview show a state without the executor and the balance readers.
     func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false,
-                    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil) {
+                    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil) {
         self.state = state
+        self.cautionAddress = cautionAddress
+        hasAddressCaution = cautionAddress != nil
         isPreparedRounded = amountRounded
         isPreparedAmountRounded = amountRounded
         self.stays = stays
@@ -473,7 +486,7 @@ final class ConfirmViewModel: ObservableObject {
             // A contact payment shows the plan's figures: what arrives (a Max's sweep rounded down) and the fee that
             // makes up the plan's debit rounded up (SCR-07).
             if request.isContactPayment { contactAmountDuffs = result.recipientAmount }
-            if case .changed = result.contactRecipientChange { hasAddressCaution = true }
+            guard takeAddressCaution(of: result) else { return }
             stays = result.contactStays
             staysRow = result.contactStays?.row(sourceName: fromText)
             warningItems = makeWarnings(reserveCheck: reserveCheck)
@@ -486,6 +499,26 @@ final class ConfirmViewModel: ObservableObject {
         } catch {
             handle(.feeUnavailable)
         }
+    }
+
+    /// A contact payment whose recipient changed since the last payment shows the caution with the whole address it
+    /// pays (AC-12). The caution asks the payer to check that address, so one that cannot be shown is not offered:
+    /// nothing was sent, and Send's next Continue reads and plans again. False when it went back to Send.
+    private func takeAddressCaution(of result: PreparedExternalSend) -> Bool {
+        guard case .changed = result.contactRecipientChange else { return true }
+        guard let address = result.contactPayment.flatMap({ review in
+            Bech32m.shieldedDisplayAddress(
+                raw43: review.expectedRecipient.address, mainnet: WalletEnvironment.isMainnet)
+        }) else {
+            DWLogger.log("Contact payment Confirm: the changed address cannot be shown, not offered")
+            executor.discard(result)
+            prepared = nil
+            backToSend(.contactRefused(.couldNotBeChecked))
+            return false
+        }
+        hasAddressCaution = true
+        cautionAddress = address
+        return true
     }
 
     private func handle(_ error: ExternalSendError) {
