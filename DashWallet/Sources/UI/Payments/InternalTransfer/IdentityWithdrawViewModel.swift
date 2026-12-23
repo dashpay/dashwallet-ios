@@ -66,17 +66,48 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// The least a withdrawal's Core recipient may receive, mirroring
-    /// `platform_version.system_limits.min_withdrawal_amount` — 1000 duffs
-    /// since protocol v12 (raised from 190). The protocol's minimum
-    /// withdrawal is this plus the Core fee, which the app adds on top of
-    /// the amount the recipient receives (`WithdrawalCoreFee`), so the
-    /// screens refuse a smaller amount before Confirm rather than letting
-    /// the network do it. The Shielded → Core withdrawals check it too.
+    /// The smallest withdrawal to Core Platform accepts, in credits: from protocol 14 every withdrawal to Core
+    /// (identity, shielded or address) must reserve `min_withdrawal_amount` (1000 duffs) plus the Core fee of its asset unlock
+    /// transaction, which is carved out of the amount (rs-dpp `withdrawal::min_withdrawal_amount_with_core_fee`:
+    /// `ASSET_UNLOCK_TX_SIZE` 190 bytes × `core_fee_per_byte` × 1000 credits per duff). The wallet sends a Core fee
+    /// of 1 per byte on every withdrawal (the SDK's identity withdrawal default, `shieldedWithdraw`'s
+    /// `coreFeePerByte` default), so the floor is 1_000_000 + 190_000 = 1_190_000 credits, 1190 duffs. The SDK does
+    /// not expose it, so it is derived here from the same formula. Protocols before 14 accept from 1000 duffs; the
+    /// higher floor refuses nothing there that protocol 14 accepts, and an amount between the two is never broadcast
+    /// to be rejected on 14 (an Identity withdrawal Platform rejects after broadcast reads as maybe sent).
     ///
     /// Applies to `.transparent` only: a credit transfer produces no L1
     /// output and carries no equivalent protocol floor.
-    static let minimumWithdrawalCredits: UInt64 = 1_000_000
+    nonisolated static let minimumWithdrawalCredits: UInt64 = 1_190_000
+
+    /// The most one withdrawal to Core may carry, in credits, inclusive: Platform's
+    /// `system_limits.max_withdrawal_amount`, 500 DASH in every system-limits version of the pinned platform
+    /// (`rs-platform-version` `system_limits/v1.rs`–`v4.rs`). Platform refuses above it both an Identity credit
+    /// withdrawal (`rs-drive-abci` `identity_credit_withdrawal/structure/v1`: `amount > max_withdrawal_amount`) and a
+    /// Shielded withdrawal (`rs-dpp` `shielded_withdrawal_transition` structure validation, `rs-drive-abci`
+    /// `shielded_proof.rs`); the SDK's own withdrawal sweep is capped at it. The SDK does not expose it, so it is
+    /// written here. The Shielded spend ceiling (`ShieldedTransferCoordinator.maximumSpendCredits`) and the Identity
+    /// withdrawal range (`withdrawalCreditsRange`) apply it.
+    nonisolated static let maximumWithdrawalCredits: UInt64 = 50_000_000_000_000
+
+    /// The amounts one Identity or Shielded withdrawal to Core may carry, in credits (Platform's minimum with the
+    /// asset unlock's Core fee, up to its maximum).
+    nonisolated static let withdrawalCreditsRange = minimumWithdrawalCredits ... maximumWithdrawalCredits
+
+    /// Why an amount below `minimumWithdrawalCredits` cannot be withdrawn: the consensus floor, not a product choice
+    /// (below it the network rejects the transition).
+    nonisolated static var minimumWithdrawalMessage: String {
+        String.localizedStringWithFormat(
+            String(localized: "Enter at least %@ DASH", comment: "Amount below its floor: identity top-up, Identity or Shielded withdrawal"),
+            (minimumWithdrawalCredits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol)
+    }
+
+    /// Why an amount above `maximumWithdrawalCredits` cannot be withdrawn.
+    nonisolated static var maximumWithdrawalMessage: String {
+        let formatted = (maximumWithdrawalCredits / 1000).formattedDashAmountWithoutCurrencySymbol
+        return String(localized: "One withdrawal can carry at most \(formatted) DASH. Enter an amount up to that.",
+                      comment: "Withdrawal to Core above Platform's maximum withdrawal")
+    }
 
     /// Platform's minimum fee for the transition a withdrawal to `target`
     /// runs, mirroring `STATE_TRANSITION_MIN_FEES_VERSION1`. Consensus checks
@@ -87,12 +118,16 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// - `.platform`: IdentityCreditTransferToAddresses to one address —
     ///   `credit_transfer_to_addresses` (500,000) plus one
     ///   `address_funds_transfer_output_cost` (6,000,000).
-    static func minimumFeeCredits(target: IdentityWithdrawalTarget) -> UInt64 {
+    nonisolated static func minimumFeeCredits(target: IdentityWithdrawalTarget) -> UInt64 {
         switch target {
         case .transparent: return 400_000_000
         case .platform: return 500_000 + 6_000_000
         }
     }
+
+    /// Platform's minimum fee for an IdentityCreditTransfer to another identity, mirroring
+    /// `STATE_TRANSITION_MIN_FEES_VERSION1` `credit_transfer` (100,000 credits).
+    static let identityCreditTransferMinimumFeeCredits: UInt64 = 100_000
 
     /// Held back from the identity balance on top of the amount the
     /// recipient receives: the transition's own fee, which is charged to the
@@ -152,6 +187,14 @@ final class IdentityWithdrawViewModel: ObservableObject {
         guard !isProcessing else { return false }
         failureSentNothing = false
         spendCalled = false
+        // A withdrawal to Core within Platform's range (what the recipient receives), refused before signing as the
+        // Send dispatch refuses it.
+        if target == .transparent, !Self.withdrawalCreditsRange.contains(amountCredits) {
+            errorMessage = amountCredits < Self.minimumWithdrawalCredits
+                ? NotSentReason.belowMinimum.localizedMessage : Self.maximumWithdrawalMessage
+            failureSentNothing = true
+            return false
+        }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
@@ -176,16 +219,15 @@ final class IdentityWithdrawViewModel: ObservableObject {
             }
             switch target {
             case .transparent:
-                guard let address = SwiftDashSDKReceiveAddressReader.receiveAddress(),
-                      !address.isEmpty else {
+                guard let own = SwiftDashSDKReceiveAddressReader.receiveDestination(),
+                      !own.address.isEmpty else {
                     throw WithdrawError.noCoreReceiveAddress
                 }
+                // The receive address is own by construction, for the wallet it was read from.
                 spendCalled = true
-                try await wallet.withdrawCredits(
-                    identityId: identityId,
-                    amount: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
-                    toAddress: address,
-                    signer: signer)
+                try await IdentityCreditSpend.withdraw(
+                    wallet: wallet, identityId: identityId, amountCredits: amountCredits, toCoreAddress: own.address,
+                    destinationOwner: .spendingWallet(own.walletId), signer: signer, coreFeeOnTop: true)
 
             case .platform:
                 try await transferToOwnPlatformAddress(
@@ -232,24 +274,134 @@ final class IdentityWithdrawViewModel: ObservableObject {
         wallet: ManagedPlatformWallet,
         signer: KeychainSigner
     ) async throws {
-        guard let destination = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address,
+        let coordinator = PlatformAddressSyncCoordinator.shared
+        guard let destination = coordinator.derivedAddresses.nextReceiveAddress?.address,
+            let addressesWalletId = coordinator.derivedAddressesWalletId,
             !destination.isEmpty,
-            let storageBytes = AddressTransformer.parseBech32mAddress(destination),
-            storageBytes.count == 21 else {
+            let recipient = PlatformAddressCreditOutput(
+                bech32mAddress: destination, credits: amountCredits, onMainnet: WalletEnvironment.isMainnet) else {
             // Typed so the generic catch surfaces THIS message instead of
             // overwriting it with an unrelated one.
             throw WithdrawError.noPlatformReceiveAddress
         }
-        let recipient = PlatformAddressCreditOutput(
+        spendCalled = true
+        try await IdentityCreditSpend.transfer(
+            wallet: wallet, identityId: identityId, to: recipient, platformAddress: destination,
+            destinationOwner: .spendingWallet(addressesWalletId), signer: signer)
+        Task { await PlatformAddressSyncCoordinator.shared.syncNow() }
+    }
+}
+
+/// The identity credit transfers and withdrawals: each runs the SDK call and records the send for History
+/// (`CreditSendLedger.recordingExternal`) for the wallet that spends, unless it pays one of that wallet's own Platform
+/// or Core addresses (dashpay/dashwallet-ios#1688). `destinationOwner` says whether the caller took the destination
+/// from that wallet's own addresses or identities. Used by the Internal transfer's withdrawal and by the new Send.
+/// Other identity credit spends (name purchases, registration) call the SDK elsewhere and are not recorded.
+@MainActor
+enum IdentityCreditSpend {
+    /// Credits → a Core address.
+    /// `coreFeeOnTop`: the withdrawal carries the Core fee on top of `amountCredits`, so the recipient receives it
+    /// (`WithdrawalCoreFee`, develop's #1606, the Internal transfer's withdrawal); without it the Core fee comes out of
+    /// `amountCredits` (the new Send, as before the merge: its Confirm shows the amount and a fee without the Core fee,
+    /// only the success screen marks the amount "about"). History records `amountCredits` either way.
+    /// TODO(external-send-recipient-terms): the new Send in recipient terms too (Core fee shown, recorded payout).
+    static func withdraw(
+        wallet: ManagedPlatformWallet, identityId: Data, amountCredits: UInt64, toCoreAddress address: String,
+        destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner, coreFeeOnTop: Bool
+    ) async throws {
+        try await withdraw(
+            spendingWalletId: wallet.walletId, amountCredits: amountCredits, toCoreAddress: address,
+            destinationOwner: destinationOwner, ledger: .live
+        ) {
+            try await wallet.withdrawCredits(
+                identityId: identityId, amount: submittedCredits(amountCredits, coreFeeOnTop: coreFeeOnTop),
+                toAddress: address, signer: signer)
+        }
+    }
+
+    /// What a withdrawal of `amountCredits` submits: with the Core fee on top, or as it is.
+    nonisolated static func submittedCredits(_ amountCredits: UInt64, coreFeeOnTop: Bool) -> UInt64 {
+        coreFeeOnTop ? WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits) : amountCredits
+    }
+
+    /// Credits → one Platform address, `platformAddress` being `recipient` in its bech32m form.
+    static func transfer(
+        wallet: ManagedPlatformWallet, identityId: Data, to recipient: PlatformAddressCreditOutput,
+        platformAddress: String, destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
+    ) async throws {
+        try await transfer(
+            spendingWalletId: wallet.walletId, amountCredits: recipient.credits, toPlatformAddress: platformAddress,
+            destinationOwner: destinationOwner, ledger: .live
+        ) {
+            _ = try await wallet.transferCreditsToAddresses(
+                fromIdentityId: identityId, recipients: [recipient], signer: signer)
+        }
+    }
+
+    /// Credits → another identity.
+    static func transfer(
+        wallet: ManagedPlatformWallet, identityId: Data, toIdentityId: Data, amountCredits: UInt64,
+        destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
+    ) async throws {
+        try await transfer(
+            spendingWalletId: wallet.walletId, amountCredits: amountCredits, toIdentityId: toIdentityId,
+            destinationOwner: destinationOwner, ledger: .live
+        ) {
+            try await wallet.transferCredits(
+                fromIdentityId: identityId, toIdentityId: toIdentityId, amount: amountCredits, signer: signer)
+        }
+    }
+
+    // The recording of each spend around its SDK call (`spend`).
+
+    static func withdraw(
+        spendingWalletId: Data, amountCredits: UInt64, toCoreAddress address: String,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> Void
+    ) async throws {
+        try await CreditSendLedger.recordingExternal(
+            send(.core, address, amountCredits), spendingWalletId: spendingWalletId,
+            destinationOwner: destinationOwner, context: ledger, spend)
+    }
+
+    static func transfer(
+        spendingWalletId: Data, amountCredits: UInt64, toPlatformAddress address: String,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> Void
+    ) async throws {
+        try await CreditSendLedger.recordingExternal(
+            send(.platform, address, amountCredits), spendingWalletId: spendingWalletId,
+            destinationOwner: destinationOwner, context: ledger, spend)
+    }
+
+    static func transfer(
+        spendingWalletId: Data, amountCredits: UInt64, toIdentityId: Data,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> Void
+    ) async throws {
+        try await CreditSendLedger.recordingExternal(
+            send(.identity, toIdentityId.toBase58String(), amountCredits), spendingWalletId: spendingWalletId,
+            destinationOwner: destinationOwner, context: ledger, spend)
+    }
+
+    private static func send(
+        _ kind: CreditSendDestinationKind, _ destination: String, _ credits: UInt64
+    ) -> CreditSend {
+        CreditSend(source: .identity, destinationKind: kind, destination: destination, amountCredits: credits)
+    }
+}
+
+extension PlatformAddressCreditOutput {
+    /// A Platform address in bech32m as the 21 storage bytes the SDK takes: the first is the address type, the rest the
+    /// 20-byte hash. Nil when the text is not such an address, or when its network is not the running one
+    /// (`onMainnet`).
+    init?(bech32mAddress: String, credits: UInt64, onMainnet: Bool) {
+        guard DashAddressClassifier.decodeBech32m(bech32mAddress)?.isMainnet == onMainnet,
+              let storageBytes = AddressTransformer.parseBech32mAddress(bech32mAddress),
+              storageBytes.count == 21 else { return nil }
+        self.init(
             addressType: storageBytes[storageBytes.startIndex],
             hash: Data(storageBytes.dropFirst()),
-            credits: amountCredits)
-        spendCalled = true
-        try await wallet.transferCreditsToAddresses(
-            fromIdentityId: identityId,
-            recipients: [recipient],
-            signer: signer)
-        Task { await PlatformAddressSyncCoordinator.shared.syncNow() }
+            credits: credits)
     }
 }

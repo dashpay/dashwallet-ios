@@ -16,7 +16,7 @@ enum InternalTransferUnit: String {
 /// Every balance-to-balance route the transfer engine can execute. The
 /// canonical read for validation, fees, and execution — derived from the
 /// current explicit (from, to) pair, whether the screen is standalone or
-/// one side is pinned by the send/receive sheet host.
+/// its destination is pinned by the receive sheet host.
 enum InternalTransferRoute: Equatable {
     /// BIP44 UTXOs → asset lock → Type 18 shield.
     case coreToShielded
@@ -203,7 +203,7 @@ enum CoreToShieldedAmountPolicy {
     /// A ShieldFromAssetLock pool fee from the shielded fee for the fixed
     /// `(transfer, 2)` shape: that fee plus the asset-lock base cost; nil
     /// when there is no estimate or the sum overflows, so callers fail closed.
-    static func poolFeeCredits(addingBaseCostTo shieldedFeeCredits: UInt64?) -> UInt64? {
+    nonisolated static func poolFeeCredits(addingBaseCostTo shieldedFeeCredits: UInt64?) -> UInt64? {
         guard let shieldedFeeCredits else { return nil }
         let (total, overflow) = shieldedFeeCredits.addingReportingOverflow(assetLockBaseCostCredits)
         return overflow ? nil : total
@@ -211,7 +211,7 @@ enum CoreToShieldedAmountPolicy {
 
     /// Pool fee in whole duffs, rounded UP so a duff-denominated lock always
     /// covers the full credit-denominated fee.
-    static func poolFeeDuffs(poolFeeCredits: UInt64) -> UInt64 {
+    nonisolated static func poolFeeDuffs(poolFeeCredits: UInt64) -> UInt64 {
         poolFeeCredits / 1000 + (poolFeeCredits.isMultiple(of: 1000) ? 0 : 1)
     }
 
@@ -266,7 +266,7 @@ enum CoreToPlatformAmountPolicy {
         return reserveDuffs(reserveCredits: reserveCredits)
     }
 
-    static func reserveDuffs(reserveCredits: UInt64) -> UInt64 {
+    nonisolated static func reserveDuffs(reserveCredits: UInt64) -> UInt64 {
         reserveCredits / 1000 + (reserveCredits.isMultiple(of: 1000) ? 0 : 1)
     }
 
@@ -625,17 +625,7 @@ final class InternalTransferViewModel: ObservableObject {
         didSet { guard oldValue != receiveTarget else { return }; routeEndpointDidChange() }
     }
 
-    /// Fixed source when this VM drives the send sheet's embedded form
-    /// (the balance-row out arrows): the balance being sent FROM. The To
-    /// rows pick `sendTarget` among the other two balances. Mutually
-    /// exclusive with `receiveTarget`; `nil` = not the send sheet.
-    @Published private(set) var sendSource: ChainNetwork? = nil {
-        didSet { guard oldValue != sendSource else { return }; routeEndpointDidChange() }
-    }
-
-    /// The destination balance picked on the send sheet's To rows. Only
-    /// meaningful while `sendSource` is set, but reused by the standalone
-    /// screen as the selected To balance as well.
+    /// The selected To balance of the standalone screen.
     @Published var sendTarget: ChainNetwork = .shielded {
         didSet { guard oldValue != sendTarget else { return }; routeEndpointDidChange() }
     }
@@ -651,7 +641,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// the spendable FROM balance, `route` keeps meaning balance-to-balance
     /// and is not consulted while this is set — validation, Continue and
     /// execution go through the identity top-up path instead. Standalone
-    /// only; the send/receive-pinned variants stay balance-to-balance.
+    /// only; the receive-pinned variant stays balance-to-balance.
     @Published private(set) var isIdentityDestination = false {
         didSet { guard oldValue != isIdentityDestination else { return }; routeEndpointDidChange() }
     }
@@ -861,13 +851,13 @@ final class InternalTransferViewModel: ObservableObject {
     /// keystroke.
     @Published private(set) var platformIdentityFundableDuffs: UInt64?
 
-    /// The SDK's answer about withdrawing the whole Platform balance
-    /// (Platform → Core), asked for the maximum it carries: Max fills from
-    /// it. Whether the amount on screen can be withdrawn is
-    /// `withdrawalAmountState`'s call, not this one's.
+    /// The SDK's range for a Platform → Core withdrawal, asked with one
+    /// credit (`PlatformWithdrawalAmountPolicy.maxProbeCredits`) for the
+    /// maximum it carries: Max fills from it. Whether the amount on screen
+    /// can be withdrawn is `withdrawalAmountState`'s call, not this one's.
     @Published private(set) var withdrawalMaxProbe: PlatformWithdrawalMaxProbe = .idle
     private var withdrawalPreflightTask: Task<Void, Never>?
-    /// The balance the probe was asked about; a changed balance asks again.
+    /// The cached balance when the probe was asked; a changed balance asks again.
     private var withdrawalMaxProbeBalance: UInt64?
 
     /// The SDK's answer about withdrawing the amount on screen (Platform →
@@ -910,22 +900,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// The From rows then pick the source among the other two balances.
     func applyReceiveRoute(into target: ChainNetwork) {
         applyingRouteChange {
-            sendSource = nil
             receiveTarget = target
             receiveSource = Self.sanitizedSource(into: target, proposed: receiveSource)
-        }
-    }
-
-    /// Pins the route for the send sheet: a transfer OUT OF `from`. The To
-    /// rows pick the destination among the other two balances. Default
-    /// destinations follow the old direct out-arrow routes: Core and
-    /// Platform default to Shielded (privacy-forward); Shielded defaults
-    /// to Core.
-    func applySendRoute(from source: ChainNetwork) {
-        applyingRouteChange {
-            receiveTarget = nil
-            sendSource = source
-            sendTarget = Self.sanitizedDestination(from: source, proposed: sendTarget)
         }
     }
 
@@ -1137,11 +1113,6 @@ final class InternalTransferViewModel: ObservableObject {
         }
     }
 
-    func selectSendTarget(_ network: ChainNetwork) {
-        let from = sendSource ?? source
-        sendTarget = Self.sanitizedDestination(from: from, proposed: network)
-    }
-
     func selectReceiveSource(_ network: ChainNetwork) {
         guard let receiveTarget else { return }
         receiveSource = Self.sanitizedSource(into: receiveTarget, proposed: network)
@@ -1151,7 +1122,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// ever equaling the active From — always the same endpoint `route`
     /// executes, so a radio can't highlight a balance the transfer won't use.
     var resolvedSendTarget: ChainNetwork {
-        Self.sanitizedDestination(from: sendSource ?? source, proposed: sendTarget)
+        Self.sanitizedDestination(from: source, proposed: sendTarget)
     }
 
     /// The From selection the receive sheet's pickers display, guarded
@@ -1163,11 +1134,6 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// The canonical route for validation/fees/execution.
     var route: InternalTransferRoute {
-        if let source = sendSource {
-            return Self.route(
-                from: source,
-                to: Self.sanitizedDestination(from: source, proposed: sendTarget))
-        }
         if let target = receiveTarget {
             return Self.route(
                 from: Self.sanitizedSource(into: target, proposed: receiveSource),
@@ -1194,8 +1160,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// has just become unreachable, or the screen would sit on a route it is no
     /// longer allowed to execute.
     ///
-    /// The pinned variants (`sendSource`, `receiveTarget`) are deliberately not
-    /// touched: they are entered from a balance row that still exists, and
+    /// The pinned variant (`receiveTarget`) is deliberately not
+    /// touched: it is entered from a balance row that still exists, and
     /// rewriting the endpoint the user tapped would be a different bug.
     private func applyAdvancedMode() {
         isAdvancedMode = DWGlobalOptions.sharedInstance().advancedModeEnabled
@@ -1500,11 +1466,11 @@ final class InternalTransferViewModel: ObservableObject {
     var shieldedBalance: UInt64 { shieldedBalanceState.credits ?? 0 }
 
     /// Largest amount the pool can fund inside ONE transition — see
-    /// `ShieldedTransferCoordinator.spendCeilingCredits`. A typed amount above
-    /// this needs more notes than the 20 KiB state-transition limit admits and
-    /// would be rejected at broadcast, after the proof was built. `nil` while
-    /// the note set is reconciling, in which case the balance envelope is the
-    /// only bound this screen can apply; the coordinator still fails closed.
+    /// `ShieldedTransferCoordinator.spendCeilingCredits`: its notes, and on a
+    /// withdrawal at most the maximum withdrawal; 0 when no note pays its fee.
+    /// `nil` while the note set is reconciling: the balance envelope, within
+    /// the withdrawal range (`withdrawalRangeError`, both bounds), is then this
+    /// screen's bound; the coordinator still fails closed.
     @Published private(set) var shieldedSpendCeilingCredits: UInt64?
 
     /// Drives the one-time restore gate reactively. A normal catch-up may set
@@ -1713,7 +1679,6 @@ final class InternalTransferViewModel: ObservableObject {
     private init(
         previewSource: ChainNetwork,
         previewTarget: ChainNetwork,
-        previewSendFrom: ChainNetwork?,
         previewReceiveInto: ChainNetwork?,
         previewIdentityDestination: Bool,
         previewIdentitySource: Bool,
@@ -1739,7 +1704,6 @@ final class InternalTransferViewModel: ObservableObject {
         source = previewSource
         sendTarget = previewTarget
         receiveSource = previewSource
-        sendSource = previewSendFrom
         receiveTarget = previewReceiveInto
         amountText = previewAmountText
         coreBalanceDuffs = previewCoreDuffs
@@ -1782,7 +1746,6 @@ final class InternalTransferViewModel: ObservableObject {
     static func makeForPreview(
         source: ChainNetwork = .core,
         target: ChainNetwork = .platform,
-        sendFrom: ChainNetwork? = nil,
         receiveInto: ChainNetwork? = nil,
         identityDestination: Bool = false,
         identitySource: Bool = false,
@@ -1803,7 +1766,6 @@ final class InternalTransferViewModel: ObservableObject {
         let model = InternalTransferViewModel(
             previewSource: source,
             previewTarget: target,
-            previewSendFrom: sendFrom,
             previewReceiveInto: receiveInto,
             previewIdentityDestination: identityDestination,
             previewIdentitySource: identitySource,
@@ -1832,7 +1794,7 @@ final class InternalTransferViewModel: ObservableObject {
         switch route {
         case .shieldedToCore: return .withdrawal
         case .shieldedToPlatform: return .unshield
-        default: return nil
+        case .coreToShielded, .platformToShielded, .coreToPlatform, .platformToCore: return nil
         }
     }
 
@@ -1924,7 +1886,7 @@ final class InternalTransferViewModel: ObservableObject {
         return DWGlobalOptions.sharedInstance().isResyncingCurrentNetworkWallet
     }
 
-    /// Embedded send/receive sheets pin the route independently of `source`.
+    /// The embedded receive sheet pins the route independently of `source`.
     /// Identity top-ups keep their separate funding-source selection.
     private var sourceBalanceNetwork: ChainNetwork {
         isIdentityDestination ? source : route.source
@@ -2218,8 +2180,12 @@ final class InternalTransferViewModel: ObservableObject {
                 return Self.coreWithdrawalMinimumMessage
             }
             // A Max sweep is planned against the real note set rather than the
-            // amount+reserve envelope, so it is affordable by construction.
-            if isFullShieldedSweep { return nil }
+            // amount+reserve envelope, so it is affordable by construction;
+            // only Platform's withdrawal range bounds it.
+            if isFullShieldedSweep {
+                return ShieldedTransferCoordinator.withdrawalRangeError(
+                    shieldedSweepAmountCredits ?? 0, feeKind: activeShieldedFeeKind)?.errorDescription
+            }
             return shieldedSpendValidationMessage(reserveCredits: feeReserveCredits)
 
         case .platformToCore:
@@ -2247,6 +2213,11 @@ final class InternalTransferViewModel: ObservableObject {
     /// reconciling. `nil` when the amount fits.
     private func shieldedSpendValidationMessage(reserveCredits: UInt64?) -> String? {
         let balanceName = ChainNetwork.shielded.balanceName
+        // A withdrawal the balance holds but outside Platform's range says so first.
+        if creditsPreview <= shieldedBalance,
+           let outside = ShieldedTransferCoordinator.withdrawalRangeError(creditsPreview, feeKind: activeShieldedFeeKind) {
+            return outside.errorDescription
+        }
         // The ceiling is priced from the notes that would actually be
         // spent, so it supersedes the flat reserve — which always charges
         // a full-size bundle and would reject amounts a one- or two-note
@@ -2260,7 +2231,8 @@ final class InternalTransferViewModel: ObservableObject {
                     requestedDuffs: creditsPreview / 1000,
                     spendableDuffs: ceiling / 1000)
             }
-            return creditsPreview > ceiling ? Self.shieldedCeilingMessage(ceiling) : nil
+            return creditsPreview > ceiling
+                ? SendViewModel.shieldedSpendLimitMessage(ceiling, feeKind: activeShieldedFeeKind) : nil
         }
         guard let reserve = reserveCredits else {
             return Self.feeEstimateUnavailableMessage
@@ -2275,6 +2247,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Amount-affordability of a shielded-pool spend, mirroring
     /// `shieldedSpendValidationMessage` gate for gate.
     private func canAffordShieldedSpend(reserveCredits: UInt64?) -> Bool {
+        guard ShieldedTransferCoordinator.withdrawalRangeError(creditsPreview, feeKind: activeShieldedFeeKind) == nil
+        else { return false }
         if let ceiling = shieldedSpendCeilingCredits {
             return creditsPreview <= ceiling
         }
@@ -2314,15 +2288,16 @@ final class InternalTransferViewModel: ObservableObject {
     }
 
     /// The Identity source's inline rejection, mirroring
-    /// `canContinueFromIdentity` gate for gate: no identity, below the
-    /// consensus withdrawal floor, or over what the credit balance can send
+    /// `canContinueFromIdentity` gate for gate: no identity, outside the
+    /// consensus withdrawal range, or over what the credit balance can send
     /// once the fee reserve is held back.
     private var identityWithdrawalValidationMessage: String? {
         if isIdentityBalanceRefreshing { return Self.identityBalanceRefreshingMessage }
         guard identityId != nil else { return Self.noIdentityToWithdrawFromMessage }
         if resolvedWithdrawalTarget == .transparent,
-           creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
-            return Self.coreWithdrawalMinimumMessage
+           !IdentityWithdrawViewModel.withdrawalCreditsRange.contains(creditsPreview) {
+            return creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits
+                ? IdentityWithdrawViewModel.minimumWithdrawalMessage : IdentityWithdrawViewModel.maximumWithdrawalMessage
         }
         let spendable = IdentityWithdrawViewModel.spendableCredits(
             balanceCredits: identityBalanceCredits,
@@ -2342,16 +2317,9 @@ final class InternalTransferViewModel: ObservableObject {
         localized: "You need a DashPay identity before you can move credits out of it.",
         comment: "Identity transfer source without a registered identity")
 
-    /// The consensus floor of what a withdrawal's Core recipient receives,
-    /// not a product choice: below it the network rejects the transition.
-    /// Shown by the Identity and Shielded withdrawals to Core, here and on
-    /// the Send screen.
-    static let coreWithdrawalMinimumMessage = String.localizedStringWithFormat(
-        String(
-            localized: "Enter at least %@ DASH",
-            comment: "Identity top-up sheet — custom amount below the floor"),
-        (IdentityWithdrawViewModel.minimumWithdrawalCredits / 1000).dashAmount
-            .formattedDashAmountWithoutCurrencySymbol)
+    /// The consensus floor of what a withdrawal's Core recipient receives (`IdentityWithdrawViewModel.minimumWithdrawalMessage`),
+    /// shown by the Identity and Shielded withdrawals to Core, here and on the Send screen.
+    static var coreWithdrawalMinimumMessage: String { IdentityWithdrawViewModel.minimumWithdrawalMessage }
 
     /// Card-length name for the identity's credit balance, matching how
     /// `ChainNetwork.balanceName` labels the other three.
@@ -2362,7 +2330,7 @@ final class InternalTransferViewModel: ObservableObject {
     private static let identityMinimumMessage = String.localizedStringWithFormat(
         String(
             localized: "Enter at least %@ DASH",
-            comment: "Identity top-up sheet — custom amount below the floor"),
+            comment: "Amount below its floor: identity top-up, Identity or Shielded withdrawal"),
         IdentityTopUpViewModel.customMinimumDuffs.dashAmount
             .formattedDashAmountWithoutCurrencySymbol)
 
@@ -2423,7 +2391,9 @@ final class InternalTransferViewModel: ObservableObject {
                 return false
             }
             if isFullShieldedSweep {
-                return shieldedSweepAmountCredits != nil
+                return shieldedSweepAmountCredits.map {
+                    ShieldedTransferCoordinator.withdrawalRangeError($0, feeKind: activeShieldedFeeKind) == nil
+                } ?? false
             }
             // Unshield/withdraw: the SDK debits amount + fee from the shielded
             // pool (recipient receives the full amount; a withdrawal also
@@ -2450,14 +2420,14 @@ final class InternalTransferViewModel: ObservableObject {
     /// The floor is the top-up executor's own minimum; the executor's plan
     /// remains the final authority at Confirm and surfaces its own error.
     /// Continue gate for the Identity source: an identity exists, the amount
-    /// clears the consensus withdrawal floor (transparent payouts only), and
+    /// is within the consensus withdrawal range (transparent payouts only), and
     /// it fits under the credit balance less the fee reserve the transition
     /// is charged on top. The executor's own failure remains the final
     /// authority at Confirm.
     private var canContinueFromIdentity: Bool {
         guard !isIdentityBalanceRefreshing, identityId != nil else { return false }
         if resolvedWithdrawalTarget == .transparent,
-           creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits {
+           !IdentityWithdrawViewModel.withdrawalCreditsRange.contains(creditsPreview) {
             return false
         }
         return creditsPreview <= IdentityWithdrawViewModel.spendableCredits(
@@ -2851,6 +2821,19 @@ final class InternalTransferViewModel: ObservableObject {
             guard let maximum = platformWithdrawalMaximumForMax() else { return }
             platformWithdrawalMaximum = maximum
         }
+        // A sweep outside Platform's withdrawal range is no Max either: a typed amount stays, an earlier Max goes
+        // with its amount (its text is no typed amount), and the notice says why.
+        let sweep = shieldedSweepForMax()
+        if let refusal = SendViewModel.sweepRangeRefusal(sweep) {
+            if maxAmountDuffs != nil || isFullShieldedSweep {
+                clearMaxSelection()
+                isApplyingMax = true
+                applyMaxAmountText(0)
+                isApplyingMax = false
+            }
+            routeMaxNotice = refusal
+            return
+        }
 
         clearMaxSelection()
         let sourceDuffs: UInt64
@@ -2890,16 +2873,15 @@ final class InternalTransferViewModel: ObservableObject {
             // the user's current text while queueing the Max request.
             return
         case .shieldedToCore, .shieldedToPlatform:
-            let feeKind: PlatformWalletManager.ShieldedFeeKind =
-                route == .shieldedToCore ? .withdrawal : .unshield
-            switch ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind, account: 0) {
+            guard let sweep else { return }
+            switch sweep.availability {
             case .ready(let plan):
                 // A remainder the plan leaves behind gets no notice either:
                 // the slot under the amount carries errors only. A
                 // withdrawal's recipient receives the plan less the Core fee.
                 let recipientCredits = ShieldedTransferCoordinator.recipientCredits(
-                    ofSpend: plan.amountCredits, feeKind: feeKind)
-                if feeKind == .withdrawal,
+                    ofSpend: plan.amountCredits, feeKind: sweep.feeKind)
+                if sweep.feeKind == .withdrawal,
                    recipientCredits < IdentityWithdrawViewModel.minimumWithdrawalCredits {
                     // The notes cover the pool fee but not the Core fee and
                     // the withdrawal minimum on top: say so rather than fill 0.
@@ -2910,6 +2892,12 @@ final class InternalTransferViewModel: ObservableObject {
                 isFullShieldedSweep = true
                 shieldedSweepAmountCredits = recipientCredits
                 sourceDuffs = recipientCredits / 1000
+            case .waitingForConfirmation(let credits):
+                routeMaxNotice = Self.shieldedConfirmingMessage(credits)
+                sourceDuffs = 0
+            case .insufficientForFee:
+                routeMaxNotice = Self.feeReserveExceedsBalanceMessage(.shielded)
+                sourceDuffs = 0
             case .unavailable:
                 routeMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
@@ -3379,9 +3367,10 @@ final class InternalTransferViewModel: ObservableObject {
             return
         }
         clearMaxSelection()
-        let spendable = IdentityWithdrawViewModel.spendableCredits(
-            balanceCredits: identityBalanceCredits,
-            target: resolvedWithdrawalTarget)
+        // A withdrawal to Core is not a sweep: above Platform's maximum it fills the maximum.
+        let spendable = min(IdentityWithdrawViewModel.spendableCredits(
+            balanceCredits: identityBalanceCredits, target: resolvedWithdrawalTarget),
+            resolvedWithdrawalTarget == .transparent ? IdentityWithdrawViewModel.maximumWithdrawalCredits : .max)
         // Credits below one duff cannot be sent either, so a remainder under
         // 1000 credits fills "0" just like an empty one and needs the same
         // explanation.
@@ -3473,6 +3462,19 @@ final class InternalTransferViewModel: ObservableObject {
         }
     }
 
+    /// The pool's sweep on the current route, read once per Max tap: the
+    /// range check (`SendViewModel.sweepRangeRefusal`) and the amount it
+    /// fills come from the same plan.
+    private func shieldedSweepForMax() -> ShieldedSweepForMax? {
+        let feeKind: PlatformWalletManager.ShieldedFeeKind
+        switch route {
+        case .shieldedToCore: feeKind = .withdrawal
+        case .shieldedToPlatform: feeKind = .unshield
+        case .coreToShielded, .platformToShielded, .coreToPlatform, .platformToCore: return nil
+        }
+        return (feeKind, ShieldedTransferCoordinator.sweepAvailability(feeKind: feeKind, account: 0))
+    }
+
     private func clearMaxSelection() {
         coreDrainMax.clear()
         maxAmountDuffs = nil
@@ -3532,7 +3534,7 @@ final class InternalTransferViewModel: ObservableObject {
         guard isBalanceRouteShown, route == .platformToCore, withdrawalPreflightTask == nil else { return }
         let balance = platformCredits
         withdrawalMaxProbeBalance = balance
-        let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits(balanceCredits: balance)
+        let amount = PlatformWithdrawalAmountPolicy.maxProbeCredits
         withdrawalMaxProbe = .asking
         withdrawalPreflightTask = Task { [weak self] in
             let result = try? await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amount)
@@ -3786,9 +3788,9 @@ final class InternalTransferViewModel: ObservableObject {
         String(localized: "Your \(source.balanceName) balance is empty.", comment: "Max pressed with no funds")
     }
 
-    private static func shieldedCeilingMessage(_ credits: UInt64) -> String {
+    private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction. Send the rest afterwards.", comment: "Shielded amount above the single-transaction ceiling")
+        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
     }
 
     // MARK: - Conversion on unit toggle

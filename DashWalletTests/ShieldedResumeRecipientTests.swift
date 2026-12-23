@@ -202,9 +202,53 @@ final class ShieldedResumeRecipientTests: XCTestCase {
         // Same txid, another output: no row.
         XCTAssertNil(ShieldedTransferCoordinator.resumeRow(
             outPointTxidWire: drainTxid, vout: 1, walletId: walletId, in: container))
+        // A lock with no row is told apart from one whose row could not be read: it is missing, not unavailable.
+        guard case .missing = ShieldedTransferCoordinator.resumeRowLookup(
+            outPointTxidWire: drainTxid, vout: 1, walletId: walletId, in: container)
+        else { return XCTFail("a lock with no row reads as missing") }
+        guard case .found = ShieldedTransferCoordinator.resumeRowLookup(
+            outPointTxidWire: drainTxid, vout: 0, walletId: walletId, in: container)
+        else { return XCTFail("a stored row is found") }
+    }
+
+    /// AC-19: ExternalSend's non-Max Core → Shielded lock is a plain row (no drain operation) with the SDK's recorded
+    /// external recipient. Generic recovery resumes it with no caller recipient and pays that recipient, never the
+    /// wallet's own address; the recipient is decided through the same `ResumeRow.recipient` call `resumeAssetLock`
+    /// makes.
+    func testGenericRecoveryOfAnUnfinishedExternalSendLockPaysItsRecordedRecipient() throws {
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        let walletId = Data(repeating: 0xA1, count: 32)
+        let txid = Data((0..<32).map { UInt8($0) })
+        container.mainContext.insert(PersistentAssetLock(
+            outPointHex: "\(AssetLockFailureStore.displayHex(txidWire: txid)):0",
+            walletId: walletId,
+            transactionBytes: Data(),
+            fundingTypeRaw: 5,
+            identityIndexRaw: -1,
+            amountDuffs: 250_000_000,
+            statusRaw: 2,
+            operationId: nil,
+            shieldedRecipientRaw43: recorded))
+        try container.mainContext.save()
+
+        let row = try XCTUnwrap(ShieldedTransferCoordinator.resumeRow(
+            outPointTxidWire: txid, vout: 0, walletId: walletId, in: container))
+        var markerReads = 0
+        let resolution = row.recipient(
+            marker: {
+                markerReads += 1
+                return .loaded(nil)
+            },
+            callerRaw43: nil,
+            ownRaw43: own)
+
+        XCTAssertEqual(resolution, .pay(recorded, source: .recorded))
+        XCTAssertEqual(markerReads, 0)
     }
 
     // MARK: - What a mismatch refusal shows and records
+
+    private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
 
     func testSDKMismatchShowsTheAppsMessageNotTheSDKText() {
         let expected = ShieldedTransferCoordinator.CoordinatorError.resumeRecipientMismatch.localizedDescription
@@ -218,23 +262,32 @@ final class ShieldedResumeRecipientTests: XCTestCase {
     }
 
     /// A resumed lock over the cap may have paid (Rust: `resumed: true` is
-    /// MaybeSent): no screen may advise combining coins and trying again.
+    /// MaybeSent): no screen may advise combining coins and trying again. The
+    /// SDK refusal is the input limit only when Rust classes it not sent; an
+    /// unclassified one proves nothing and keeps its own text.
     func testTheInputLimitAdvisesTryingAgainOnlyAfterAProvenNoSend() {
         let refusal = ShieldedTransferCoordinator.CoordinatorError.transferFailed(
-            PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)"))
+            PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)", payment: notSent))
         XCTAssertEqual(
             ShieldedTransferCoordinator.failureMessage(for: refusal, sentNothing: true),
             AssetLockInputLimit.message)
         XCTAssertEqual(
             ShieldedTransferCoordinator.failureMessage(for: refusal, sentNothing: false),
             PossibleSendText.message)
+        let unclassified = ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+            PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)"))
+        for sentNothing in [true, false] {
+            XCTAssertNotEqual(
+                ShieldedTransferCoordinator.failureMessage(for: unclassified, sentNothing: sentNothing),
+                AssetLockInputLimit.message)
+        }
     }
 
     func testOtherFailuresKeepTheirMessages() {
         XCTAssertEqual(
             ShieldedTransferCoordinator.failureMessage(
                 for: ShieldedTransferCoordinator.CoordinatorError.transferFailed(
-                    PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)")),
+                    PlatformWalletError.assetLockTooManyInputs("too many inputs: 121 (max 100)", payment: notSent)),
                 sentNothing: true),
             AssetLockInputLimit.message)
         let unknown = ShieldedTransferCoordinator.CoordinatorError.drainRecipientUnknown

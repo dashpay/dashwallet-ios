@@ -40,8 +40,6 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
         "    static func suppliedCredits(",
         "    private func executeTopUp(",
         "    enum TopUpError: LocalizedError {",
-        "    private func topUpFromShielded(",
-        "    private func requireActiveWallet(",
         "    private func noteFailure(",
         "    private func logFailure(",
         "    var mayHaveSent: Bool",
@@ -64,7 +62,8 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     scaffold = scaffold.replace(host_sentinel, declaration("    func keychainSigner(over", host))
     sentinel = "    // PRODUCTION_TOP_UP"
     assert scaffold.count(sentinel) == 1
-    (source / "IdentityTopUpHarness.swift").write_text(scaffold.replace(sentinel, methods))
+    (source / "IdentityTopUpHarness.swift").write_text(
+        scaffold.replace(sentinel, methods) + "\n@MainActor\n" + declaration("struct IdentityCreditsTopUp {") + "\n")
     (tests / "IdentityTopUpCompatibilityTests.swift").symlink_to(
         repository / "scripts/fixtures/IdentityTopUpCompatibilityTests.swift")
     (package / "Package.swift").write_text("""// swift-tools-version: 5.9

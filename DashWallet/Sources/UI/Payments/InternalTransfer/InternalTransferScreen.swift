@@ -62,12 +62,6 @@ struct InternalTransferScreen: View {
     /// swappable transfer screen.
     var receiveInto: ChainNetwork? = nil
 
-    /// Send-sheet variant (the balance-row out arrows): fixes the source
-    /// card (the balance being sent from) at the top, turns the rows below
-    /// it into the destination picker, and hides the swap badge. Takes
-    /// precedence over `receiveInto`.
-    var sendFrom: ChainNetwork? = nil
-
     @State private var confirmation: InternalTransferConfirmation?
 
     /// The review of a Shielded <-> Identity Shielded transfer, while it is open.
@@ -122,7 +116,6 @@ struct InternalTransferScreen: View {
 
                         TransferEndpointCards(
                             viewModel: viewModel,
-                            sendFrom: sendFrom,
                             receiveInto: receiveInto
                         )
                         .padding(.horizontal, 20)
@@ -442,7 +435,6 @@ private func transferScreenSample(
     target: ChainNetwork = .platform,
     identityDestination: Bool = false,
     amountText: String = "0",
-    sendFrom: ChainNetwork? = nil,
     receiveInto: ChainNetwork? = nil,
     showsHeader: Bool = true,
     isChainSynced: Bool = true,
@@ -452,15 +444,13 @@ private func transferScreenSample(
         viewModel: .makeForPreview(
             source: source,
             target: target,
-            sendFrom: sendFrom,
             receiveInto: receiveInto,
             identityDestination: identityDestination,
             amountText: amountText,
             isChainSynced: isChainSynced,
             isResyncingWallet: isResyncingWallet),
         showsHeader: showsHeader,
-        receiveInto: receiveInto,
-        sendFrom: sendFrom)
+        receiveInto: receiveInto)
 }
 
 @available(iOS 17, *)
@@ -552,7 +542,7 @@ private func identityShieldedFormSample(
         shieldedCredits: shieldedCredits, identityShieldedPlanner: planner)
     model.selectStandaloneDestination(.identityShielded)
     model.amountText = amountText
-    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil)
 }
 
 /// The plan fits: Continue is enabled.
@@ -644,7 +634,7 @@ private func heldPreviewStore() -> IdentityShieldedAccountStore {
         identityShieldedStore: heldPreviewStore(), shieldedHolds: previewHold(0, .awaitingScan))
     model.selectStandaloneDestination(.identityShielded)
     model.amountText = "0.01"
-    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil)
 }
 
 /// Identity Shielded is held after a transfer: its card says «Syncing», nothing is planned.
@@ -657,7 +647,7 @@ private func heldPreviewStore() -> IdentityShieldedAccountStore {
     store.setHeld(true)
     model.selectStandaloneDestination(.identityShielded)
     model.amountText = "0.01"
-    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil)
 }
 
 /// A transfer of the pair has no settled outcome: it holds the pair, the note says it is still confirming.
@@ -667,7 +657,7 @@ private func heldPreviewStore() -> IdentityShieldedAccountStore {
         identityShieldedStore: heldPreviewStore(), shieldedHolds: previewHold(0, .pending))
     model.selectStandaloneDestination(.identityShielded)
     model.amountText = "0.01"
-    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil, sendFrom: nil)
+    return InternalTransferScreen(viewModel: model, showsHeader: true, receiveInto: nil)
 }
 
 /// The plan request failed: a Toast, the input stays.
@@ -699,16 +689,6 @@ private func heldPreviewStore() -> IdentityShieldedAccountStore {
             shieldedHolds: ShieldedHoldState(
                 held: [0: ShieldedBalanceHold(reason: .pending, since: Date(timeIntervalSince1970: 1_800_000_000))],
                 shieldedReconciling: false)))
-}
-
-/// Send-sheet embedding: source pinned, host draws its own title.
-@available(iOS 17, *)
-#Preview("Send sheet · no header") {
-    transferScreenSample(
-        source: .core,
-        amountText: "0.5",
-        sendFrom: .core,
-        showsHeader: false)
 }
 
 /// Receive-sheet embedding: destination pinned at the bottom.

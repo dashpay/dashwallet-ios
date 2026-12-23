@@ -227,9 +227,20 @@ final class AssetLockInputPolicyTests: XCTestCase {
 
     private let check = AssetLockInputLimit.Check(amountDuffs: 1_000_000, inputBudget: 100)
 
+    /// The SDK's input-limit refusal as Rust classes a fresh build's: not sent.
+    private func refusal(_ message: String) -> PlatformWalletError {
+        .assetLockTooManyInputs(message, payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+    }
+
     func testTheSDKRefusalIsFFICodeSixty() {
         XCTAssertEqual(PlatformWalletResultCode.errorAssetLockTooManyInputs.rawValue, 60)
-        XCTAssertTrue(Limit.isTooManyInputs(PlatformWalletError.assetLockTooManyInputs("121 inputs, max 100")))
+        XCTAssertTrue(Limit.isTooManyInputs(refusal("121 inputs, max 100")))
+    }
+
+    /// An unclassified refusal proves nothing sent (`SpendFailureProof`), so combining coins is never offered for it.
+    func testAnUnclassifiedRefusalIsNotTheInputLimit() {
+        XCTAssertFalse(Limit.isTooManyInputs(PlatformWalletError.assetLockTooManyInputs("121 inputs, max 100")))
+        XCTAssertNil(Limit.check(for: PlatformWalletError.assetLockTooManyInputs("x")))
     }
 
     func testOtherAssetLockErrorsAreNotTheInputLimit() {
@@ -241,7 +252,7 @@ final class AssetLockInputPolicyTests: XCTestCase {
     }
 
     func testTheRefusalIsRecognisedThroughTheCoordinatorsWrappers() {
-        let sdk = PlatformWalletError.assetLockTooManyInputs("121 inputs, max 100")
+        let sdk = refusal("121 inputs, max 100")
         XCTAssertTrue(Limit.isTooManyInputs(ShieldedTransferCoordinator.CoordinatorError.transferFailed(sdk)))
         XCTAssertTrue(Limit.isTooManyInputs(DWIdentityRegistrationCoordinator.CoordinatorError.identityRegistration(sdk)))
         XCTAssertTrue(Limit.isTooManyInputs(DWIdentityRegistrationCoordinator.CoordinatorError.identityTopUp(sdk)))
@@ -262,7 +273,7 @@ final class AssetLockInputPolicyTests: XCTestCase {
         XCTAssertEqual(Limit.check(for: wrapped), check)
         // An SDK refusal no route mapped re-checks as a drain within the cap.
         XCTAssertEqual(
-            Limit.check(for: PlatformWalletError.assetLockTooManyInputs("x")),
+            Limit.check(for: refusal("x")),
             .drain(inputBudget: Policy.platformInputBudget))
     }
 
@@ -272,13 +283,13 @@ final class AssetLockInputPolicyTests: XCTestCase {
             DWIdentityRegistrationCoordinator.CoordinatorError
                 .identityTopUp(Limit.TooManyInputsError(check: check)).localizedDescription,
             Limit.message)
-        XCTAssertEqual(Limit.userMessage(for: PlatformWalletError.assetLockTooManyInputs("x")), Limit.message)
+        XCTAssertEqual(Limit.userMessage(for: refusal("x")), Limit.message)
     }
 
     func testMappingRefusalTurnsTheSDKErrorIntoTheCarriedCheck() async {
         do {
-            _ = try await Limit.mappingRefusal(check) { () async throws -> Int in
-                throw PlatformWalletError.assetLockTooManyInputs("x")
+            _ = try await Limit.mappingRefusal(check) { [refusal] () async throws -> Int in
+                throw refusal("x")
             }
             XCTFail("expected the refusal")
         } catch {
@@ -294,6 +305,56 @@ final class AssetLockInputPolicyTests: XCTestCase {
         }
     }
 
+    /// A refusal the wallet classes as a payment that may have left (a resumed tracked lock) is not the input limit:
+    /// it keeps its class through `mappingRefusal`, and no surface offers to combine coins and fund another lock.
+    func testARefusalClassedMaybeSentIsNotTheInputLimit() async {
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        for payment in [PlatformPaymentClass.maybeSent, held] {
+            let refusal = PlatformWalletError.assetLockTooManyInputs("x", payment: payment)
+            XCTAssertFalse(Limit.isTooManyInputs(refusal))
+            XCTAssertFalse(Limit.isTooManyInputs(ShieldedTransferCoordinator.CoordinatorError.transferFailed(refusal)))
+            do {
+                _ = try await Limit.mappingRefusal(check) { () async throws -> Int in throw refusal }
+                XCTFail("expected the refusal")
+            } catch {
+                XCTAssertEqual((error as? PlatformWalletError)?.delivery, payment.delivery, "thrown as it came")
+            }
+        }
+        for isRetryable in [false, true] {
+            let classedNotSent = PlatformWalletError.assetLockTooManyInputs(
+                "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: isRetryable))
+            XCTAssertTrue(Limit.isTooManyInputs(classedNotSent))
+            do {
+                _ = try await Limit.mappingRefusal(check) { () async throws -> Int in throw classedNotSent }
+                XCTFail("expected the refusal")
+            } catch {
+                XCTAssertTrue(error is Limit.TooManyInputsError, "a fresh build's refusal is the input limit")
+            }
+        }
+    }
+
+    /// A drain the wallet reports not sent ends with the input limit only when its refusal is not classed as a payment
+    /// that may have left; that one, and any other failure, reaches the outcome as it came.
+    func testADrainNotSentFailureKeepsAMaybeSentClass() {
+        typealias Coordinator = ShieldedTransferCoordinator
+        let fresh = PlatformWalletError.assetLockTooManyInputs(
+            "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        XCTAssertTrue(Coordinator.drainNotSentFailure(fresh) is Limit.TooManyInputsError)
+        XCTAssertTrue(Coordinator.drainNotSentFailure(PlatformWalletError.assetLockTooManyInputs("x"))
+            is Limit.TooManyInputsError)
+        let held = PlatformPaymentClass(
+            delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
+        for payment in [PlatformPaymentClass.maybeSent, held] {
+            let resumed = PlatformWalletError.assetLockTooManyInputs("x", payment: payment)
+            let failure = Coordinator.drainNotSentFailure(resumed)
+            XCTAssertEqual((failure as? PlatformWalletError)?.delivery, payment.delivery, "thrown as it came")
+            guard case .inFlight = SendOutcome(error: failure) else { return XCTFail("a Retry could fund a second lock") }
+        }
+        XCTAssertTrue(Coordinator.drainNotSentFailure(nil) is CoreShieldedDrainService.ServiceError)
+        XCTAssertEqual((Coordinator.drainNotSentFailure(PlatformWalletError.walletOperation("x")) as? PlatformWalletError)?
+            .delivery, nil)
+    }
     /// The miner fee shown with a Core-funded lock is priced for the fewest of
     /// the largest coins that cover the lock plus that fee.
     func testLockFeeCountsTheInputsTheLockNeeds() {
@@ -430,15 +491,28 @@ final class SpendFailureProofTests: XCTestCase {
     private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
     private let check = AssetLockInputLimit.Check(amountDuffs: 1_000, inputBudget: 100)
 
-    func testAnyFailureBeforeTheSpendCallProvesNothingWasSent() {
-        let errors: [Error] = [
+    /// Before the spend call a failure proves nothing was sent, unless Rust classes it as a payment that may have left
+    /// or a lock it holds: Rust's class outranks where the app thinks the attempt was.
+    func testBeforeTheSpendCallOnlyAnUnclassedOrNotSentFailureProvesNothingWasSent() {
+        let provesIt: [Error] = [
             NSError(domain: "test", code: 1),
             ShieldedTransferCoordinator.CoordinatorError.noWallet,
             ShieldedTransferCoordinator.CoordinatorError.transferFailed(NSError(domain: "test", code: 2)),
-            PlatformWalletError.walletOperation("unclassified", payment: .maybeSent),
+            PlatformWalletError.walletOperation("unclassified"),
+            PlatformWalletError.walletOperation("not sent", payment: notSent),
         ]
-        for error in errors {
+        for error in provesIt {
             XCTAssertTrue(SpendFailureProof.sentNothing(error, afterSpendCall: false), "\(error)")
+        }
+        let lock = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!
+        let classedLeft: [Error] = [
+            PlatformWalletError.walletOperation("maybe sent", payment: .maybeSent),
+            ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+                PlatformWalletError.walletOperation("lock held", payment: PlatformPaymentClass(
+                    delivery: .lockHeld(lock), isRetryable: false))),
+        ]
+        for error in classedLeft {
+            XCTAssertFalse(SpendFailureProof.sentNothing(error, afterSpendCall: false), "\(error)")
         }
     }
 
@@ -468,12 +542,47 @@ final class SpendFailureProofTests: XCTestCase {
                 }
                 XCTFail("expected the refusal")
             } catch {
-                XCTAssertEqual((error as? Limit.TooManyInputsError)?.delivery, payment.delivery)
+                // A not-sent refusal becomes the input limit; a maybe-sent one is thrown as it came (#1642).
+                let delivery = (error as? Limit.TooManyInputsError)?.delivery ?? (error as? PlatformWalletError)?.delivery
+                XCTAssertEqual(delivery, payment.delivery)
                 XCTAssertEqual(SpendFailureProof.sentNothing(error, afterSpendCall: true), sentNothing)
             }
         }
         XCTAssertFalse(SpendFailureProof.sentNothing(Limit.TooManyInputsError(check: check), afterSpendCall: true),
                        "a refusal with no class proves nothing after the spend call")
+    }
+
+    /// A not-sent refusal another payment may have caused proves nothing: that payment may be this one.
+    func testANotSentRefusalAnotherPaymentMayCauseProvesNothing() {
+        let blocked = PlatformWalletError.shieldedTipPending("pending", payment: notSent)
+        XCTAssertTrue(blocked.mayBeBlockedByAnotherPayment)
+        XCTAssertFalse(SpendFailureProof.sentNothing(blocked, afterSpendCall: true))
+        XCTAssertTrue(SpendFailureProof.sentNothing(blocked, afterSpendCall: false), "before the call nothing was sent")
+        let fold = PlatformWalletError.walletOperation(
+            "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        XCTAssertFalse(SpendFailureProof.sentNothing(fold, afterSpendCall: true), "a fold code Rust will not rerun")
+    }
+
+    /// A Max drain the wallet reports not sent proves it by its own verdict, unless its error is classed as a payment
+    /// that may have left or another payment may have caused it: the same rule as every other proof.
+    func testADrainNotSentProvesNothingSentByTheSameRule() {
+        typealias Coordinator = ShieldedTransferCoordinator
+        XCTAssertTrue(Coordinator.drainNotSentProvesNothingSent(nil))
+        XCTAssertTrue(Coordinator.drainNotSentProvesNothingSent(PlatformWalletError.assetLockTooManyInputs("x")))
+        XCTAssertTrue(Coordinator.drainNotSentProvesNothingSent(
+            PlatformWalletError.assetLockTooManyInputs("x", payment: notSent)))
+        XCTAssertFalse(Coordinator.drainNotSentProvesNothingSent(
+            PlatformWalletError.assetLockTooManyInputs("x", payment: .maybeSent)))
+        XCTAssertFalse(Coordinator.drainNotSentProvesNothingSent(
+            Coordinator.CoordinatorError.transferFailed(PlatformWalletError.shieldedTipPending("p", payment: notSent))))
+    }
+
+    /// FFI 98 on the Platform top-up is "removed before send" only when Rust classes it not sent.
+    func testRemovedBeforeSendNeedsTheNotSentClass() {
+        XCTAssertTrue(IdentityTopUpFromAddresses.isRemovedBeforeSend(PlatformWalletError.notFound("x", payment: notSent)))
+        XCTAssertFalse(IdentityTopUpFromAddresses.isRemovedBeforeSend(PlatformWalletError.notFound("x")))
+        XCTAssertFalse(IdentityTopUpFromAddresses.isRemovedBeforeSend(
+            PlatformWalletError.notFound("x", payment: .maybeSent)))
     }
 
     // MARK: The coordinator's proof

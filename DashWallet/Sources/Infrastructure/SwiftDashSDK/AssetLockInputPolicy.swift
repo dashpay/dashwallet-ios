@@ -242,14 +242,17 @@ enum AssetLockInputLimit {
 
     /// Whether `error` is the asset-lock input limit — the SDK's typed refusal
     /// (FFI code 60) or `TooManyInputsError` — directly or wrapped by one of
-    /// the coordinators that report it.
+    /// the coordinators that report it. An SDK refusal the wallet classes as a
+    /// payment that may have left (a resumed tracked lock) is not: combining
+    /// coins and trying again could fund a second lock, and neither is one it
+    /// does not class (it proves nothing sent: `SpendFailureProof`).
     static func isTooManyInputs(_ error: Error) -> Bool {
-        switch innermost(error) {
-        case is TooManyInputsError, PlatformWalletError.assetLockTooManyInputs:
-            return true
-        default:
+        let inner = innermost(error)
+        if inner is TooManyInputsError { return true }
+        guard case PlatformWalletError.assetLockTooManyInputs = inner, let refusal = inner as? PlatformWalletError else {
             return false
         }
+        return refusal.delivery == .notSent
     }
 
     /// The lock to re-check once the coins are combined, when `error` is the
@@ -283,12 +286,14 @@ enum AssetLockInputLimit {
     /// Runs `work`, the SDK call that builds the lock `check` describes, and
     /// reports the SDK's input-limit refusal as `TooManyInputsError`, so the
     /// surface can re-check that lock after combining coins.
+    /// A refusal the wallet classes as a payment that may have left is thrown
+    /// as it came, so its class reaches the caller.
     static func mappingRefusal<T>(_ check: Check, _ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
-        } catch let error as PlatformWalletError {
-            guard case .assetLockTooManyInputs = error else { throw error }
-            throw TooManyInputsError(check: check, delivery: error.delivery)
+        } catch let refusal as PlatformWalletError {
+            guard case .assetLockTooManyInputs = refusal, refusal.delivery == .notSent else { throw refusal }
+            throw TooManyInputsError(check: check, delivery: refusal.delivery)
         }
     }
 
@@ -435,20 +440,54 @@ enum AssetLockFeeQuote {
     #endif
 }
 
-/// Whether a failed spend proves that nothing left the wallet. Before the
-/// spend call nothing can have. After it, only the class Rust gave the failure
-/// proves it (`PlatformPaymentDelivery.notSent`), never a list of error cases;
-/// an unclassified failure may have sent.
+/// Whether a failed spend proves that nothing left the wallet. A failure Rust
+/// classes as a payment that may have left or a lock it holds
+/// (`PlatformPaymentDelivery` other than `.notSent`) never does, whenever it
+/// came: Rust's class outranks the app's own reading of where the attempt was.
+/// Otherwise, before the spend call nothing can have. After it, only the class
+/// Rust gave the failure proves it (`.notSent`), never a list of error cases;
+/// an unclassified failure may have sent. Neither does a not-sent refusal that
+/// another payment may have caused (`PlatformWalletError.mayBeBlockedByAnotherPayment`):
+/// that payment may be this same one and may still pay the recipient, so every
+/// screen shows it in progress (ADR-0040).
 enum SpendFailureProof {
     static func sentNothing(_ error: Error, afterSpendCall: Bool) -> Bool {
+        if let delivery = rustClass(of: error)?.delivery, delivery != .notSent { return false }
         guard afterSpendCall else { return true }
         switch AssetLockInputLimit.innermost(error) {
         case let refusal as PlatformWalletError:
-            return refusal.delivery == .notSent
+            return refusal.delivery == .notSent && !refusal.mayBeBlockedByAnotherPayment
         case let refusal as AssetLockInputLimit.TooManyInputsError:
             return refusal.delivery == .notSent
         default:
             return false
+        }
+    }
+
+    /// What Rust says about a failed payment, and nothing about which refusal it is: readers of the class use this,
+    /// readers of the case use `AssetLockInputLimit.innermost`.
+    struct RustClass {
+        /// nil when Rust gave no class.
+        let delivery: PlatformPaymentDelivery?
+        let isRetryable: Bool
+        let mayBeBlockedByAnotherPayment: Bool
+    }
+
+    /// The class of the SDK failure `error` carries, through every wrapper of the coordinators: the ones `innermost`
+    /// unwraps and the failed reads the coordinator wraps (a drain preview, a Platform shield preflight), whose case
+    /// readers keep the wrapper. nil for a failure that is not the SDK's.
+    static func rustClass(of error: Error) -> RustClass? {
+        switch AssetLockInputLimit.innermost(error) {
+        case let refusal as PlatformWalletError:
+            return RustClass(delivery: refusal.delivery, isRetryable: refusal.isRetryable,
+                             mayBeBlockedByAnotherPayment: refusal.mayBeBlockedByAnotherPayment)
+        case let refusal as AssetLockInputLimit.TooManyInputsError:
+            return RustClass(delivery: refusal.delivery, isRetryable: false, mayBeBlockedByAnotherPayment: false)
+        case ShieldedTransferCoordinator.CoordinatorError.drainPreviewUnreadable(let underlying),
+             ShieldedTransferCoordinator.CoordinatorError.platformShieldPreflightFailed(let underlying):
+            return rustClass(of: underlying)
+        default:
+            return nil
         }
     }
 }

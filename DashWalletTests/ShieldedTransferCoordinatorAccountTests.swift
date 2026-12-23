@@ -94,6 +94,33 @@ private final class FakeShieldedSpendSDK: ShieldedSpendSDK {
     func shieldedTransfer(account: UInt32, recipientRaw43: Data, plan: IdentityShieldedSpendPlan) async throws {
         spends.append(.transfer(account: account))
     }
+
+    /// The external send's plan-bound spends are not exercised by these tests: each refuses, sending nothing.
+    func shieldedPlanSpend(
+        account: UInt32, kind: ShieldedSpendKind, amount: ShieldedSpendAmount, coreFeePerByte: UInt32?
+    ) async throws -> ShieldedSpendPlan {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedWithdraw(
+        account: UInt32, toCoreAddress: String, amount: UInt64, coreFeePerByte: UInt32, plan: ShieldedSpendPlan
+    ) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedUnshield(account: UInt32, toPlatformAddress: String, amount: UInt64, plan: ShieldedSpendPlan) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedTransfer(account: UInt32, recipientRaw43: Data, amount: UInt64, plan: ShieldedSpendPlan) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
+    func shieldedIdentityTopUpFromPool(
+        account: UInt32, identityId: Data, amount: UInt64, plan: ShieldedSpendPlan?
+    ) async throws {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
 }
 
 @MainActor
@@ -137,9 +164,10 @@ final class ShieldedTransferCoordinatorAccountTests: XCTestCase {
         case .toPlatform: feeKind = .unshield
         case .shieldedToShielded: feeKind = .transfer
         }
+        // A typed amount within Platform's withdrawal range, which a withdrawal to Core checks before anything else.
         let amount: UInt64 = sweepAll
             ? ShieldedTransferCoordinator.recipientCredits(ofSpend: FakeShieldedSpendSDK.planCredits, feeKind: feeKind)
-            : 1_000_000
+            : 2_000_000
         switch route {
         case .toCore:
             await coordinator.performWithdraw(

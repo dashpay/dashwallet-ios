@@ -83,7 +83,7 @@ final class InvitationEntry: NSObject {
         topmost(from: presenter).present(dialog, animated: true)
     }
 
-    /// A wipe: nothing received before it is explained after it.
+    /// A wipe or a network switch: nothing received before it is explained after it.
     @objc
     static func discardHeldNotice() {
         heldNotice.discard()
