@@ -432,7 +432,7 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         } catch {
             Self.logger.error("🏛️ EVONODE :: withdrawal failed: \(error)")
             OwnerWithdrawalRefusal.log(error, screen: "wallet", role: "\(signingKey)")
-            phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? error.localizedDescription)
+            phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? PlatformRefusal.text(for: error))
         }
     }
 

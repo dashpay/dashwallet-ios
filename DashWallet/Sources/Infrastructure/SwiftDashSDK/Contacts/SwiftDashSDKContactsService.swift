@@ -105,7 +105,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 return ClassicContactRequestGate.closedNotice
             }
             if PlatformRefusal.of(error) == .documentTypeClosed { return ClassicContactRequestGate.closedNotice }
-            return PlatformRefusal.userMessage(for: error) ?? error.localizedDescription
+            return PlatformRefusal.text(for: error)
         }
     }
 

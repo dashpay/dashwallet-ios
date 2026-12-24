@@ -1,6 +1,11 @@
 import Foundation
 
 enum SDKError: Error { case stateTransitionResultUnconfirmed(String); case networkError(String) }
+/// No error of this harness has a refusal sentence, so each keeps its own text.
+enum PlatformRefusal {
+    static func text(for error: Error) -> String { error.localizedDescription }
+}
+
 enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case shieldedSpendUnconfirmed(String)

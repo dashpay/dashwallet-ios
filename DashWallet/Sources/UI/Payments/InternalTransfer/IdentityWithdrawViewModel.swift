@@ -294,9 +294,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// refusals `PlatformRefusal` words; everything else keeps the SDK's own
     /// description.
     ///
-    /// TODO(SwiftDashSDK): a node's refusal of either transition still
-    /// arrives as untyped text, classed as possibly sent. For `.platform`
-    /// dashpay/platform#7448 types it; until then such a refusal reads as an
+    /// TODO(SwiftDashSDK): a node's refusal of a withdrawal to Core still
+    /// arrives as untyped text, classed as possibly sent, so it reads as an
     /// unknown outcome.
     static func userFacingMessage(for error: Error) -> String {
         if isBalanceTooLow(error) { return balanceTooLowMessage }
@@ -310,7 +309,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
                 localized: "An earlier withdrawal from your Identity went through, so nothing was sent now. Check your balance before you withdraw again.",
                 comment: "Identity withdrawal — an earlier one turned out to have executed")
         default:
-            return PlatformRefusal.userMessage(for: error) ?? error.localizedDescription
+            return PlatformRefusal.text(for: error)
         }
     }
 

@@ -974,7 +974,7 @@ final class ConnectionsViewModel: ObservableObject {
         DWLogger.log("🔗 DASHCONNECT :: request not read: \(type(of: error))")
         let failure = ConnectionsScreenMessage(
             kind: .error,
-            text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+            text: String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect")
         )
         // A request that did not read leaves an open connection's
         // sheet, or the return step, up, and says so on it.
@@ -1232,7 +1232,7 @@ final class ConnectionsViewModel: ObservableObject {
                 Self.logApprovalStopped(error, offersTopUp: needsTopUp)
                 self.approveError = needsTopUp
                     ? Self.topUpThenAskAgainText
-                    : String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+                    : String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect")
                 self.approveNeedsTopUp = needsTopUp
             }
         }
@@ -1665,7 +1665,7 @@ final class ConnectionsViewModel: ObservableObject {
                 }
                 self.show(ConnectionsScreenMessage(
                     kind: .error,
-                    text: String(localized: "Could not disconnect: \(error.localizedDescription)", comment: "DashConnect")),
+                    text: String(localized: "Could not disconnect: \(PlatformRefusal.text(for: error))", comment: "DashConnect")),
                     from: connection)
                 self.runDeferredRefreshIfIdle()
                 return

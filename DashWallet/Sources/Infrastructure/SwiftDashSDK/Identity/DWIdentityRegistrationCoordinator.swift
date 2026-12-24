@@ -602,7 +602,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     private(set) var lastError: Error?
 
     /// `lastError`'s description.
-    var lastErrorMessage: String? { lastError?.localizedDescription }
+    var lastErrorMessage: String? { lastError.map(PlatformRefusal.text(for:)) }
 
     /// Username being registered. Stashed at submit time so the
     /// `.completed` mirror can write DWGlobalOptions.dashpayUsername.
@@ -787,11 +787,11 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .authFailed:
                 return String(localized: "Authentication failed", comment: "DashPay")
             case .keyDerivation(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.text(for: underlying)
             case .identityRegistration(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.text(for: underlying)
             case .dpnsRegistration(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.text(for: underlying)
             case .purchaseCompletedInOriginalContext(let name, _):
                 return String(localized: "“\(name)” was purchased successfully. Switch back to the original wallet and network to see it. Do not purchase it again.", comment: "DashPay purchase context changed")
             case .purchase(let underlying):
@@ -799,7 +799,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 // insufficient credits) get their friendly wording.
                 return UsernameMarketplaceService.userFacingMessage(for: underlying)
             case .availabilityCheck(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.text(for: underlying)
             case .insufficientPlatformCredits(let required, let available):
                 let requiredDuffs =
                     (required + PlatformPaymentIdentityFundingPolicy.creditsPerDuff - 1)
@@ -844,7 +844,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .invalidTemporaryUsername:
                 return String(localized: "The temporary username must not itself require voting.", comment: "Usernames")
             case .identityTopUp(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.text(for: underlying)
             case .identityBalanceUnavailable:
                 return String(localized: "Couldn’t check your identity balance. Check your connection and try again.", comment: "DashPay: existing identity top-up before a username")
             case .insufficientCoreBalanceForTopUp(let neededDuffs, let availableDuffs):
@@ -1304,7 +1304,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         do {
             try validateRegistrationContext(walletId: wallet.walletId, network: network)
         } catch {
-            newController.enterFailed(error.localizedDescription)
+            newController.enterFailed(PlatformRefusal.text(for: error))
             throw error
         }
 
@@ -1322,14 +1322,14 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             Self.logger.error("🪪 IDENT-COORD :: key derivation failed: \(error)")
             failedAtPhase = .processingPayment
             lastError = CoordinatorError.keyDerivation(error)
-            newController.enterFailed(error.localizedDescription)
+            newController.enterFailed(PlatformRefusal.text(for: error))
             throw CoordinatorError.keyDerivation(error)
         }
         // The wallet or the network can be switched while the network answers.
         do {
             try validateRegistrationContext(walletId: wallet.walletId, network: network)
         } catch {
-            newController.enterFailed(error.localizedDescription)
+            newController.enterFailed(PlatformRefusal.text(for: error))
             throw error
         }
 
@@ -1700,7 +1700,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             failedAtPhase = .creatingID
         }
         lastError = error
-        controller.enterFailed(error.localizedDescription)
+        controller.enterFailed(PlatformRefusal.text(for: error))
         return CoordinatorError.identityRegistration(error)
     }
 
@@ -1782,7 +1782,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             try validateRegistrationContext(walletId: wallet.walletId, network: network)
         } catch {
             lastError = error
-            newController.enterFailed(error.localizedDescription)
+            newController.enterFailed(PlatformRefusal.text(for: error))
             throw error
         }
         return try await finishUsernameRegistration(
@@ -1897,7 +1897,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             let isTopUpFailure = (error as? CoordinatorError)?.isIdentityTopUp == true
             failedAtPhase = isTopUpFailure ? .processingPayment : .registrationUsername
             lastError = error
-            newController.enterFailed(error.localizedDescription)
+            newController.enterFailed(PlatformRefusal.text(for: error))
             throw error
         }
     }
@@ -2275,7 +2275,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         contestedLabel: username,
                         // Raw, worded when shown: the wording follows the
                         // app's language at display time.
-                        reason: error.localizedDescription)
+                        reason: error.localizedDescription,
+                        refusalCode: PlatformRefusal.storableCode(of: error))
                 } else {
                     Self.logger.warning("🪪 IDENT-COORD :: failed instant username not recorded — the active wallet or network changed")
                 }
@@ -2518,7 +2519,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         do {
             try validatePurchaseContext(walletId: wallet.walletId, network: network, identityId: selectedIdentityId)
         } catch {
-            newController.enterFailed(error.localizedDescription)
+            newController.enterFailed(PlatformRefusal.text(for: error))
             throw error
         }
 
@@ -2576,7 +2577,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             let error = Self.preservingUnconfirmedOutcome(error)
             failedAtPhase = assetLockStatus < 2 ? .processingPayment : .creatingID
             lastError = error
-            newController.enterFailed(error.localizedDescription)
+            newController.enterFailed(PlatformRefusal.text(for: error))
             throw CoordinatorError.identityRegistration(error)
         }
 
