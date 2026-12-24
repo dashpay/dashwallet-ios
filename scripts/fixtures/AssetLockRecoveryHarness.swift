@@ -18,6 +18,7 @@ enum PlatformWalletError: Error {
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
     case transactionBroadcastRejected(String)
+    case assetLockAbandonedBeforeSend(String)
     case addressFeeAboveLimit(feeCredits: UInt64, maxFeeCredits: UInt64, payment: Int? = nil)
     var isRetryable: Bool { false }
 }
@@ -96,7 +97,10 @@ struct CoreShieldedDrainService {
         return try Self.statusReads.removeFirst().get()
     }
 }
-enum PlatformRecipientPolicy { enum OwnFundingRefusal: Error { case versionUnknown } }
+enum PlatformRecipientPolicy {
+    enum OwnFundingRefusal: Error { case versionUnknown }
+    enum Refusal: Error { case notActiveYet, retired, versionUnknown }
+}
 @MainActor
 final class ShieldedTxLookup {
     static let shared = ShieldedTxLookup()

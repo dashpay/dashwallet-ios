@@ -1362,15 +1362,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Ends the status poll of a fresh-build attempt whose funding call
     /// returned and takes over the claim its handler made, so the terminal
     /// phase releases it. After a failure (`armingRetryAfter` set) it also
-    /// records the lock's outpoint for "Try again", unless the broadcast was
-    /// definitely rejected, which removes the lock again. A lock the SDK kept
+    /// records the lock's outpoint for "Try again", unless the failure
+    /// removed the lock again (`keepsLockForRetry`). A lock the SDK kept
     /// stays tracked even when its row could not be saved, so the outpoint is
     /// recorded without reading the row.
     func finishNewAssetLock(_ capture: NewAssetLockCapture, armingRetryAfter failure: Error? = nil) {
         stopAssetLockPolling()
         guard let key = capture.withLock({ $0 }) else { return }
-        // A built lock holds the payment's coins unless its broadcast was
-        // definitely rejected, which removes it again.
+        // A built lock holds the payment's coins unless the failure removed
+        // it again.
         if failure.map(Self.keepsLockForRetry) ?? true { lockHeld = true }
         // A fresh build starts from `beginTransfer()`, which claims nothing,
         // and the terminal phase clears `inFlightOutPoint`, so another claim
@@ -1388,10 +1388,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Whether a fresh build's lock is still there after `failure`: every
-    /// failure except a definite broadcast rejection, which removes it again.
+    /// failure except the two that removed it again, a definite broadcast
+    /// rejection and a lock the SDK abandoned before sending it, whose
+    /// outpoint must never be resumed.
     static func keepsLockForRetry(after failure: Error) -> Bool {
-        if case PlatformWalletError.transactionBroadcastRejected = failure { return false }
-        return true
+        switch failure {
+        case PlatformWalletError.transactionBroadcastRejected, PlatformWalletError.assetLockAbandonedBeforeSend:
+            return false
+        default:
+            return true
+        }
     }
 
     /// Route 2: DIP-17 transparent Platform Payment credits → Type 15 shield.
@@ -1789,7 +1795,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         } catch {
             finishNewAssetLock(newLock)
             // No outpoint is recorded for a fresh Core → Platform lock, but a
-            // definitely rejected broadcast removed it: nothing holds the coins.
+            // failure that removed the lock leaves nothing holding the coins.
             if !Self.keepsLockForRetry(after: error) { lockHeld = false }
             if handleFeeAboveCeiling(error, lockDuffs: lockValueDuffs) { return }
             handlePlatformSpendError(error)
@@ -2421,7 +2427,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `SpendFailureProof`. A Platform-address helper's own refusal
     /// (`PlatformAddressSyncCoordinator.SendError`) proves it where its case
     /// says it is thrown before the SDK call; the refusal to choose an own
-    /// address while the protocol version is unknown always is.
+    /// address while the protocol version is unknown always is. A refused
+    /// recipient proves it too: the app checks one before the SDK call, and
+    /// the network credits no address of a type it retired.
     nonisolated static func failureProvesNothingSent(
         _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?
     ) -> Bool {
@@ -2431,19 +2439,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return refusal.isRaisedBeforeItsSDKCall
         }
         if AssetLockInputLimit.innermost(error) is PlatformRecipientPolicy.OwnFundingRefusal { return true }
+        if AssetLockInputLimit.innermost(error) is PlatformRecipientPolicy.Refusal { return true }
         return SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
     }
 
     /// Whether the payment may be sent again: only after a failure that
     /// proves nothing was sent, and after the spend call only where Rust
     /// allows running it again (`sdkAllowsRunningAgain`). `retryable` is the
-    /// route's answer where its failure replaced the SDK's error.
+    /// route's answer where its failure replaced the SDK's error. A refused
+    /// recipient is refused again, unless the version was only unknown.
     nonisolated static func failureAllowsSendingAgain(
         _ error: Error, spendCalled: Bool, lockHeld: Bool, proven: Bool?, retryable: Bool?
     ) -> Bool {
         guard failureProvesNothingSent(error, spendCalled: spendCalled, lockHeld: lockHeld, proven: proven)
         else { return false }
         if let retryable { return retryable }
+        if let refusal = AssetLockInputLimit.innermost(error) as? PlatformRecipientPolicy.Refusal {
+            return refusal == .versionUnknown
+        }
         return !spendCalled || sdkAllowsRunningAgain(error)
     }
 

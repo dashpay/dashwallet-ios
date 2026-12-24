@@ -758,13 +758,14 @@ final class AssetLockRecoveryTests: XCTestCase {
 
     /// A fresh build that reported its lock holds the payment's coins: a
     /// later failure Rust classed `.notSent` still may have sent, unless the
-    /// broadcast was definitely rejected.
+    /// broadcast was definitely rejected or the lock abandoned before it.
     func testAFreshLockThatWasBuiltHoldsThePayment() {
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: Data(repeating: 7, count: 32), vout: 0)
         let cases: [(Error?, Bool)] = [
             (nil, true),
             (NotSentRefusal(), true),
             (PlatformWalletError.transactionBroadcastRejected("rejected"), false),
+            (PlatformWalletError.assetLockAbandonedBeforeSend("recipient not stored"), false),
         ]
         for (failure, held) in cases {
             let coordinator = ShieldedTransferCoordinator(environment: .init(
