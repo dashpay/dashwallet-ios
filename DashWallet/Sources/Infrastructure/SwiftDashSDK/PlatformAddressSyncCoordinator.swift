@@ -693,8 +693,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// changes nothing, and only a change of the balance's scope drops them.
     ///
     /// `releasingPending`: accounts whose spend just sent nothing for certain and no other spend marks; their pending
-    /// hold is not kept by a non-pass read that no longer holds them (its row failed: a certain rejection holds
-    /// nothing, AC-17).
+    /// hold, and every pending hold held only by their rows' entries (the paid own account of a transfer), is not kept
+    /// by a non-pass read that no longer holds them (its row failed: a certain rejection holds nothing, AC-17).
     ///
     /// Returns whether it published an ending read: `endsHolds` with a read that found its wallet and did not fail.
     @discardableResult
@@ -710,7 +710,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         var read = fresh.readFailed
             ? failedHoldRead(fresh, previous: previous ?? [:], now: now, trigger: trigger) : fresh
         if !endsHolds, !read.readFailed {
-            let kept = (previous ?? [:]).filter { !(releasingPending.contains($0.key) && $0.value.reason == .pending) }
+            // A rejected spend's row may also hold its paid own account (a transfer between Shielded and Identity
+            // Shielded): every pending hold held only by the released accounts' rows goes too, and the read below
+            // holds again whatever still holds.
+            let releasedEntries = Set(releasingPending.flatMap { (previous?[$0]?.rows ?? []).map(\.entryId) })
+            let kept = (previous ?? [:]).filter { account, hold in
+                guard hold.reason == .pending else { return true }
+                if releasingPending.contains(account) { return false }
+                return hold.rows.isEmpty || !hold.rows.allSatisfy { releasedEntries.contains($0.entryId) }
+            }
             read = ShieldedHoldRead(
                 scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(kept, read.held),
                 readFailed: read.readFailed)

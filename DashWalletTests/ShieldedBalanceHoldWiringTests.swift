@@ -941,6 +941,28 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
     }
 
+    // A transfer from Shielded to the identity's own account, rejected for certain: neither account stays held (AC-17).
+    func testARejectedTransferToTheIdentitysAccountReleasesBothAccounts() async throws {
+        let base = IdentityShieldedAccountStore.accountBase
+        holdOwner = .own(base)
+        holdCandidates = [0, base]
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        try insertHeldPayment(status: 0)
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.reason, .pending)
+        XCTAssertEqual(coordinator.shieldedHolds.held[base]?.reason, .pending)
+
+        let rows = try context.fetch(FetchDescriptor<PersistentShieldedActivity>())
+        rows.forEach { $0.status = 2 }
+        try context.save()
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { !coordinator.shieldedHolds.isHeld(0) && !coordinator.shieldedHolds.isHeld(base) }
+
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(base), "the paid own account is not held by a failed row")
+    }
+
     // An older pass completing after a newer one ended the hold publishes nothing from its older evidence.
     func testAnOlderPassCompletingAfterANewerOneThatEndedTheHoldPublishesNothing() async throws {
         let coordinator = await readCoordinator()
