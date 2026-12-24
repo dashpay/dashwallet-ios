@@ -40,6 +40,7 @@ struct HomeBalanceView: View {
     @ObservedObject var viewModel: BalanceModel
     @ObservedObject private var platformSync = PlatformAddressSyncCoordinator.shared
     @ObservedObject private var shieldedSync = ShieldedSyncMonitor.shared
+    @ObservedObject private var identityShielded = PlatformAddressSyncCoordinator.shared.identityShielded
     @State private var opacity: Double = 0.3
     var onLongPress: () -> Void
     /// Tap on a row: opens the what-is-this-balance info sheet.
@@ -65,7 +66,9 @@ struct HomeBalanceView: View {
             transparentDuffs: viewModel.value,
             platformState: platformSync.platformBalanceState,
             shieldedCredits: platformSync.shieldedBalanceState.credits,
-            showsPlatformBalance: showsPlatformBalance)
+            showsPlatformBalance: showsPlatformBalance,
+            holds: platformSync.shieldedHolds,
+            identityShielded: identityShielded.state)
     }
 
     var body: some View {
@@ -116,25 +119,7 @@ struct HomeBalanceView: View {
                         .frame(width: 58, height: 58)
                 } else {
                     VStack(spacing: 0) {
-                        if let totalDuffs = balance.totalDuffs {
-                            DashAmount(amount: Int64(totalDuffs), font: .largeTitle, dashSymbolFactor: 0.7, showDirection: false)
-                                .foregroundColor(Color.dash.whiteText)
-                            Text(viewModel.fiatString(forDuffs: totalDuffs))
-                                .font(.subhead)
-                                .foregroundColor(Color.dash.whiteText)
-                            if balance.isPartial {
-                                Text(String(localized: "Known balance", comment: "Total excludes unavailable balances"))
-                                    .font(.caption)
-                                    .foregroundColor(.white.opacity(0.7))
-                            }
-                        } else {
-                            Text(verbatim: "—")
-                                .font(.largeTitle)
-                                .foregroundColor(Color.dash.whiteText)
-                            Text(String(localized: "Balance unavailable", comment: "Balance not restored"))
-                                .font(.subhead)
-                                .foregroundColor(Color.dash.whiteText)
-                        }
+                        HomeBalanceTotal(balance: balance, fiat: viewModel.fiatString(forDuffs:))
 
                         ZStack {
                             if viewModel.shouldShowTapToHideBalance {
@@ -242,8 +227,8 @@ struct HomeBalanceView: View {
             balanceRow(
                 icon: "shield",
                 title: ChainNetwork.shielded.balanceName,
-                duffs: balance.shieldedDuffs,
-                isSyncing: shieldedSync.isSyncing || platformSync.isShieldedBalanceReconciling,
+                duffs: balance.shieldedRowDuffs,
+                isSyncing: balance.isShieldedRowSyncing(scanning: shieldedSync.isSyncing),
                 infoAction: { onInfo(.shielded) })
         }
         .padding(.horizontal, 12)
@@ -276,6 +261,60 @@ struct HomeBalanceView: View {
         isSyncing: Bool = false,
         infoAction: @escaping () -> Void
     ) -> some View {
+        HomeBalanceRow(
+            icon: icon, title: title, duffs: duffs, isSyncing: isSyncing, fiat: viewModel.fiatString(forDuffs:),
+            infoAction: infoAction)
+    }
+
+}
+
+/// Home's total: the known total, with «Syncing» under it while Shielded or Identity Shielded is held (its expected
+/// balance counted, or «—» when that is not known) and «Known balance» while it leaves out a balance not read yet,
+/// or «—» with «Balance unavailable» before the transparent balance is read. Fed by `HomeBalancePresentation`, so it previews from fixed inputs.
+struct HomeBalanceTotal: View {
+    let balance: HomeBalancePresentation
+    let fiat: (UInt64) -> String
+
+    var body: some View {
+        if let totalDuffs = balance.totalDuffs {
+            DashAmount(amount: Int64(totalDuffs), font: .largeTitle, dashSymbolFactor: 0.7, showDirection: false)
+                .foregroundColor(Color.dash.whiteText)
+            Text(fiat(totalDuffs))
+                .font(.subhead)
+                .foregroundColor(Color.dash.whiteText)
+            if balance.isTotalSyncing {
+                Text(String(localized: "Syncing", comment: "Shielded balance"))
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.7))
+            }
+            if balance.isPartial {
+                Text(String(localized: "Known balance", comment: "Total excludes unavailable balances"))
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.7))
+            }
+        } else {
+            Text(verbatim: "—")
+                .font(.largeTitle)
+                .foregroundColor(Color.dash.whiteText)
+            Text(balance.isTotalSyncing
+                ? String(localized: "Syncing", comment: "Shielded balance")
+                : String(localized: "Balance unavailable", comment: "Balance not restored"))
+                .font(.subhead)
+                .foregroundColor(Color.dash.whiteText)
+        }
+    }
+}
+
+/// One Home balance row: title, the syncing marker or the fiat value, and the amount or «—».
+struct HomeBalanceRow: View {
+    let icon: String
+    let title: String
+    let duffs: UInt64?
+    var isSyncing = false
+    let fiat: (UInt64) -> String
+    let infoAction: () -> Void
+
+    var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 // Decorative: the title names the row. Unhidden, VoiceOver reads the symbol's own
@@ -301,7 +340,7 @@ struct HomeBalanceView: View {
                     Text(
                         isSyncing
                             ? String(localized: "Syncing", comment: "Shielded balance")
-                            : duffs.map { viewModel.fiatString(forDuffs: $0) }
+                            : duffs.map { fiat($0) }
                                 ?? String(localized: "Balance unavailable", comment: "Balance not restored")
                     )
                         .font(.caption2)
@@ -320,5 +359,82 @@ struct HomeBalanceView: View {
         }
         .padding(.vertical, 9)
     }
-
 }
+
+#if DEBUG
+private func homeBalancePreview(_ balance: HomeBalancePresentation, scanning: Bool = false) -> some View {
+    let fiat: (UInt64) -> String = { "US$ \($0 / 10_000).\($0 % 10_000 / 100)" }
+    return VStack(spacing: 12) {
+        HomeBalanceTotal(balance: balance, fiat: fiat)
+        HomeBalanceRow(
+            icon: "shield", title: "Shielded", duffs: balance.shieldedRowDuffs,
+            isSyncing: balance.isShieldedRowSyncing(scanning: scanning), fiat: fiat, infoAction: {})
+    }
+    .padding(20)
+    .background(Color.dash.blue)
+}
+
+#Preview("Shielded held, expected balance") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_000_000_000,
+        showsPlatformBalance: false, isShieldedHeld: true, shieldedExpectedCredits: 78_500_000_000))
+}
+
+#Preview("Shielded held, expected balance not known") {
+    // The row and the total show no amount, both say Syncing.
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, isShieldedHeld: true))
+}
+
+#Preview("Shielded scanning, not held") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false), scanning: true)
+}
+
+#Preview("Identity Shielded in the total") {
+    // Identity Shielded has no row: the rows add up to less than the total.
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .available(150_000_000_000)))
+}
+
+#Preview("Identity Shielded syncing") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .syncing))
+}
+
+#Preview("Identity Shielded held") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .held(expected: 150_000_000_000)))
+}
+
+#Preview("Identity Shielded held, expected balance not known") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, identityShielded: .held(expected: nil)))
+}
+
+#Preview("Shielded held, Identity Shielded not read") {
+    // Both markers: the figure is held and leaves out a balance not read yet.
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_000_000_000,
+        showsPlatformBalance: false, isShieldedHeld: true, shieldedExpectedCredits: 78_500_000_000,
+        identityShielded: .syncing))
+}
+
+#Preview("Identity Shielded unknown") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .available(120_000_000_000), shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: true, identityShielded: .unknown))
+}
+
+#Preview("Not held") {
+    homeBalancePreview(HomeBalancePresentation(
+        transparentDuffs: 245_000_000, platformState: .unavailable, shieldedCredits: 78_500_000_000,
+        showsPlatformBalance: false, isShieldedHeld: false))
+}
+#endif

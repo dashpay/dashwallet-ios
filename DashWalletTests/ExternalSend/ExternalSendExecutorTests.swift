@@ -787,6 +787,99 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
 
+    /// A held Shielded balance, or an earlier spend still confirming, found at Confirm's Send is refused before the
+    /// prompt on every Shielded route, typed and Max, from the one waiting reading Continue asked: not sent, an earlier
+    /// payment pending; holds not read are not known, not sent too. Nothing is re-planned for a refused send.
+    @MainActor
+    func testTheCreditSeamRefusesAHeldShieldedSourceBeforeThePrompt() async throws {
+        let plan = PlannedShieldedSpend(amountCredits: 6_082_800, recipientCredits: 6_082_800, feeCredits: 1,
+                                        totalDebitedCredits: 6_082_801, digest: Data([7]))
+        let shieldedText = try shieldedText(mainnet: WalletEnvironment.isMainnet)
+        let identityText = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF"
+        func recipient(_ route: SendRoute) -> Destination {
+            switch route {
+            case .shieldedToShielded: return Destination(type: .shieldedAddress, text: shieldedText)
+            case .shieldedToIdentity: return Destination(type: .identityID, text: identityText)
+            default: return destination(for: route)
+            }
+        }
+        var waiting = ShieldedSpendWaiting.clear
+        var sweepReads = 0
+        let live = LiveShieldedPlatformSend(sweepRefusal: { _ in sweepReads += 1; return nil })
+        var seam = live
+        seam.shieldedSpendWaiting = { waiting }
+        for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
+            for isMax in [false, true] {
+                waiting = .clear
+                let clear = await seam.refusalBeforeSend(
+                    route: route, destination: recipient(route), amount: Self.amount, bindingFeeDuffs: 1,
+                    isMax: isMax, shieldedPlan: plan)
+                XCTAssertNil(clear, "\(route) isMax \(isMax)")
+                for (state, reason) in [(ShieldedSpendWaiting.waiting(1), "earlierPaymentPending"), (.unknown, "failed")] {
+                    waiting = state
+                    let refusal = await seam.refusalBeforeSend(
+                        route: route, destination: recipient(route), amount: Self.amount, bindingFeeDuffs: 1,
+                        isMax: isMax, shieldedPlan: plan)
+                    let error = try XCTUnwrap(refusal, "\(route) isMax \(isMax) \(state)")
+                    XCTAssertTrue(isNotSent(SendOutcome(error: error), reason),
+                                  "\(route) isMax \(isMax) \(state): \(SendOutcome(error: error))")
+                }
+            }
+        }
+        XCTAssertEqual(sweepReads, 0, "a plan a test made has no sweep to re-plan")
+    }
+
+    /// The one waiting reading: a held account 0 waits whatever the records say, holds not read for the wallet or
+    /// records not read are not known, else a pending spend or a reconciling balance waits.
+    func testTheWaitingReadingReadsTheHoldBeforeTheRecords() {
+        typealias C = ShieldedTransferCoordinator
+        for held in [ShieldedSpendRefusal.held(.pending), .held(.awaitingScan)] {
+            for records in [Optional(false), true, nil] {
+                XCTAssertEqual(C.spendWaiting(holdRefusal: held, hasPendingSpend: records, reconciling: false,
+                                              publishedBalance: 7), .waiting(7), "\(held) \(String(describing: records))")
+            }
+        }
+        XCTAssertEqual(C.spendWaiting(holdRefusal: .balanceNotRead, hasPendingSpend: false, reconciling: false,
+                                      publishedBalance: 7), .unknown)
+        XCTAssertEqual(C.spendWaiting(holdRefusal: nil, hasPendingSpend: nil, reconciling: false,
+                                      publishedBalance: 7), .unknown)
+        XCTAssertEqual(C.spendWaiting(holdRefusal: nil, hasPendingSpend: true, reconciling: false,
+                                      publishedBalance: 7), .waiting(7))
+        XCTAssertEqual(C.spendWaiting(holdRefusal: nil, hasPendingSpend: false, reconciling: true,
+                                      publishedBalance: 7), .waiting(7))
+        XCTAssertEqual(C.spendWaiting(holdRefusal: nil, hasPendingSpend: false, reconciling: false,
+                                      publishedBalance: 7), .clear)
+    }
+
+    /// The new Send's Shielded ceiling is the sweep's: none (Send's limit unread) while the balance is not available,
+    /// Shielded is held or not read, or the notes do not add up to the published balance; the notes' ceiling otherwise.
+    func testTheSendsShieldedCeilingIsUnknownUnlessTheNotesMatchAnAvailableUnheldBalance() {
+        typealias C = ShieldedTransferCoordinator
+        let notes: [UInt64] = [600_000_000, 400_000_000]
+        func ceiling(_ holds: ShieldedHoldState, _ balance: dashpay.ShieldedBalanceState) -> UInt64? {
+            C.ceilingCredits(
+                of: C.sweepAvailability(holds: holds, balance: balance, noteValues: { notes },
+                                        feeForActions: { _ in 1_000 }),
+                feeKind: .transfer)
+        }
+        let read = ShieldedHoldState(held: [:], shieldedReconciling: false)
+        let unread = ShieldedHoldState(held: [:], shieldedReconciling: false, unread: true)
+        let spending = ShieldedHoldState(held: [:], shieldedReconciling: false, spending: [0])
+        XCTAssertNotNil(ceiling(read, .refreshed(1_000_000_000)))
+        XCTAssertNil(ceiling(read, .refreshed(999_999_999)), "notes not matching the published balance")
+        XCTAssertNil(ceiling(read, .unavailable), "balance not available")
+        XCTAssertNil(ceiling(unread, .refreshed(1_000_000_000)), "holds not read")
+        XCTAssertNil(ceiling(spending, .refreshed(1_000_000_000)), "a spend running from Shielded")
+
+        // A fee the notes' ceiling could not read: the sweep's figure is only a lower bound, so none.
+        let ready = C.sweepAvailability(holds: read, balance: .refreshed(1_000_000_000), noteValues: { notes },
+                                        feeForActions: { _ in 1_000 })
+        XCTAssertNotNil(C.sendCeilingCredits(availability: ready, notesCeiling: .known(1), feeKind: .transfer))
+        XCTAssertNil(C.sendCeilingCredits(availability: ready, notesCeiling: .atLeast(1), feeKind: .transfer))
+        XCTAssertNil(C.sendCeilingCredits(availability: ready, notesCeiling: .unreadable, feeKind: .transfer))
+    }
+
+
     // MARK: - Core to Core: cancel, failure, fee (AC-01b)
 
     func testCoreToCoreAuthenticationCancelledPreparesNothing() async {
@@ -1179,6 +1272,17 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(isNotSent(SendOutcome(error: CoordinatorError.assetLockFeeRose(feeDuffs: 30_000)), "failed"))
         XCTAssertTrue(isNotSent(SendOutcome(error: CoordinatorError.transferFailed(
             CoordinatorError.assetLockFeeRose(feeDuffs: 30_000))), "failed"))
+    }
+
+    /// A Shielded spend the balance's holds refused sent nothing: an earlier transfer still being processed reads as
+    /// such (decision 5), wrapped or not; holds not read yet are a plain failure with Retry.
+    func testAHeldShieldedBalanceIsAnEarlierPaymentPending() {
+        for reason in [ShieldedHoldReason.pending, .awaitingScan] {
+            XCTAssertTrue(isNotSent(SendOutcome(error: ShieldedSpendRefusal.held(reason)), "earlierPaymentPending"))
+            XCTAssertTrue(isNotSent(SendOutcome(error: TransferStoppedBeforeLock(
+                underlying: ShieldedSpendRefusal.held(reason))), "earlierPaymentPending"))
+        }
+        XCTAssertTrue(isNotSent(SendOutcome(error: ShieldedSpendRefusal.balanceNotRead), "failed"))
     }
 
     /// The executor reads a real coordinator: one that never reached its lock call stopped before the lock (not sent);

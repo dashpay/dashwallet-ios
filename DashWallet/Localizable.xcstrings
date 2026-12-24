@@ -6936,6 +6936,9 @@
         }
       }
     },
+    "%@ · Syncing" : {
+      "comment" : "Sync diagnostics: a held shielded balance's expected amount, marked Syncing"
+    },
     "%@ (payout address)" : {
       "comment" : "Evonode withdrawal",
       "localizations" : {
@@ -15644,6 +15647,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ wants to connect. Accept to pay each other directly by username."
+          }
+        }
+      }
+    },
+    "%@, %@" : {
+      "comment" : "More: a held identity balance below one duff: the expected amount, then «Syncing»",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
           }
         }
       }
@@ -46179,6 +46193,12 @@
         }
       }
     },
+    "A profile can't be left empty. Add a display name in Edit Profile first." : {
+      "comment" : "Profile shielded address"
+    },
+    "A profile change is being written. Save again when it has finished." : {
+      "comment" : "Profile shielded address"
+    },
     "A single wallet's recovery phrase cannot authorize deleting multiple different wallets." : {
       "localizations" : {
         "ar" : {
@@ -46703,6 +46723,9 @@
           }
         }
       }
+    },
+    "A transfer is still confirming. Don't resend it." : {
+      "comment" : "Internal Transfer: a submitted transfer has no settled outcome yet"
     },
     "A transfer is still in progress. Try again when it has finished, or restart the app if it never does." : {
       "comment" : "Remove never-accepted transaction: refused while a transfer is running",
@@ -70554,6 +70577,9 @@
         }
       }
     },
+    "Another address is published" : {
+      "comment" : "Profile shielded address"
+    },
     "Another DashConnect request arrived. Finish this one first, then try again." : {
       "comment" : "DashConnect: a second request arrived while one was on screen",
       "localizations" : {
@@ -71085,6 +71111,12 @@
     },
     "Another payment is in progress" : {
       "comment" : "External send"
+    },
+    "Another profile change is being written. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
+    "Another transfer is in progress. Nothing was sent." : {
+      "comment" : "Identity Shielded transfer: refused while another transfer or confirm runs"
     },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
@@ -72403,6 +72435,9 @@
           }
         }
       }
+    },
+    "Anyone can see this address on your profile, but not the payments to it." : {
+      "comment" : "Profile shielded address"
     },
     "Anyone that has your recovery phrase can access your funds." : {
       "comment" : "Recovery phrase backup: security warning body — anyone with the phrase can spend the funds",
@@ -88436,6 +88471,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "之後餘額"
+          }
+        }
+      }
+    },
+    "Balance hidden (More identity row)" : {
+      "comment" : "More: VoiceOver value of an identity balance row concealed by Autohide Balance",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Balance hidden"
           }
         }
       }
@@ -105856,7 +105903,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Coinbase\nDashSpend\nExternal send\nPayment confirmation\nPayments\nUsernames",
+      "comment" : "Coinbase\nDashSpend\nExternal send\nPayment confirmation\nPayments\nProfile shielded address\nUsernames",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -106959,6 +107006,9 @@
           }
         }
       }
+    },
+    "cannot be moved" : {
+      "comment" : "Identity Shielded review: an unmovable remainder"
     },
     "Cannot remove the last wallet here." : {
       "comment" : "Wallets",
@@ -112015,6 +112065,9 @@
         }
       }
     },
+    "Check again" : {
+      "comment" : "Profile shielded address"
+    },
     "Check date & time settings" : {
       "comment" : "TimeSkew",
       "localizations" : {
@@ -115278,6 +115331,9 @@
           }
         }
       }
+    },
+    "Checking the profile…" : {
+      "comment" : "Profile shielded address"
     },
     "Checking where the money went…" : {
       "comment" : "Usernames",
@@ -128221,7 +128277,7 @@
       }
     },
     "Confirming" : {
-      "comment" : "DashConnect: an approval whose identity update may still land",
+      "comment" : "DashConnect: an approval whose identity update may still land\nOwn transfer submitted, outcome not known yet",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -136690,6 +136746,12 @@
           }
         }
       }
+    },
+    "Contacts who read your profile from now on will pay this identity's Identity Shielded." : {
+      "comment" : "Profile shielded address"
+    },
+    "Contacts will no longer see a shielded address on this profile." : {
+      "comment" : "Profile shielded address"
     },
     "Continue" : {
       "comment" : "Buy Dash\nContinue\nDashPay registration recovery\nDashSpend\nExternal send",
@@ -168166,6 +168228,9 @@
         }
       }
     },
+    "Dash Platform refused the change. Your profile was not changed." : {
+      "comment" : "Profile shielded address"
+    },
     "Dash Platform will pay it out on the Dash chain shortly — it usually arrives within a few minutes." : {
       "comment" : "Evonode withdrawal",
       "localizations" : {
@@ -194289,6 +194354,9 @@
           }
         }
       }
+    },
+    "Each change uses a small amount of your identity's credits." : {
+      "comment" : "Profile shielded address"
     },
     "Earlier" : {
       "comment" : "DashPay Notifications",
@@ -250623,6 +250691,269 @@
         }
       }
     },
+    "Identity credits (More row)" : {
+      "comment" : "More: the title of the active identity's credits balance row",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أرصدة الهوية"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кредити на самоличността"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crèdits d'identitat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kredity identity"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identitetskreditter"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identitäts-Credits"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Credits ταυτότητας"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity credits"
+          }
+        },
+        "eo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kreditoj de identeco"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créditos de identidad"
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identiteedi krediidid"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اعتبارهای هویت"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identiteetin krediitit"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mga kredito ng pagkakakilanlan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crédits d'identité"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krediti identiteta"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identitáskreditek"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kredit identitas"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crediti dell'identità"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイデンティティのクレジット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아이덴티티 크레딧"
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кредити на идентитетот"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kredit identiti"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identitetskreditter"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identiteitskrediet"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kredyty tożsamości"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créditos de identidade"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Credite de identitate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кредиты идентификатора"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kredity identity"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krediti identitete"
+          }
+        },
+        "sl_SI" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krediti identitete"
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kreditet e identitetit"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krediti identiteta"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identitetskrediter"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เครดิตของตัวตน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik kredileri"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кредити ідентифікатора"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tín dụng danh tính"
+          }
+        },
+        "zh" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份积分"
+          }
+        },
+        "zh_TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分積分"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身份积分"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身分積分"
+          }
+        }
+      }
+    },
     "Identity funding limit" : {
       "comment" : "DashConnect approve sheet",
       "localizations" : {
@@ -252466,6 +252797,15 @@
           }
         }
       }
+    },
+    "Identity Shielded" : {
+      "comment" : "More: the shielded account of the user's identity\nThe identity's own shielded balance"
+    },
+    "Identity Shielded → Shielded" : {
+      "comment" : "Own funds between shielded balances"
+    },
+    "Identity Shielded is not ready yet" : {
+      "comment" : "Profile shielded address"
     },
     "Identity top-up" : {
       "comment" : "Asset lock topping up a DashPay identity's credits",
@@ -350247,6 +350587,9 @@
         }
       }
     },
+    "Not available on this network yet" : {
+      "comment" : "Profile shielded address"
+    },
     "Not available yet" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -351561,6 +351904,9 @@
           }
         }
       }
+    },
+    "Not confirmed yet" : {
+      "comment" : "Profile shielded address"
     },
     "Not converted · %@" : {
       "comment" : "Dash DEX / tx history row title",
@@ -354982,7 +355328,7 @@
       }
     },
     "Not known" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "A value that could not be recovered\nDashConnect connection sheet",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -355243,6 +355589,9 @@
           }
         }
       }
+    },
+    "Not known yet" : {
+      "comment" : "Profile shielded address"
     },
     "Not listed for sale" : {
       "comment" : "Username marketplace: own unlisted name",
@@ -356295,6 +356644,9 @@
           }
         }
       }
+    },
+    "Not published" : {
+      "comment" : "Profile shielded address"
     },
     "Not reported" : {
       "comment" : "Evonode status: the node omitted this field",
@@ -358925,8 +359277,20 @@
         }
       }
     },
+    "Nothing was sent: an earlier transfer from this balance is still confirming. Try again once it settles." : {
+      "comment" : "A shielded spend refused before sending: an earlier transfer from the same balance has no outcome yet"
+    },
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
+    },
+    "Nothing was sent: your Identity Shielded balance is updating. Try again in a few minutes." : {
+      "comment" : "Identity Shielded review: the source account waits for a sync"
+    },
+    "Nothing was sent: your Shielded balance is updating. Try again in a few minutes." : {
+      "comment" : "A shielded spend refused before sending: the balance waits for a sync"
+    },
+    "Nothing was sent. Review the transfer again." : {
+      "comment" : "Identity Shielded review: nothing moved, the holder confirms the fresh plan"
     },
     "Nothing was sent. Your money is still in your %@ balance." : {
       "comment" : "External send"
@@ -379768,6 +380132,9 @@
         }
       }
     },
+    "Payments already sent to the previous address still go to that address." : {
+      "comment" : "Profile shielded address"
+    },
     "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform." : {
       "comment" : "DashPay FAQ",
       "localizations" : {
@@ -380556,6 +380923,15 @@
           }
         }
       }
+    },
+    "Payments sent to it can still arrive." : {
+      "comment" : "Profile shielded address"
+    },
+    "Payments sent to that address still go to it." : {
+      "comment" : "Profile shielded address"
+    },
+    "Payments to this address don't reach this identity's Identity Shielded." : {
+      "comment" : "Profile shielded address"
     },
     "Payments unavailable" : {
       "comment" : "DashPay Contacts",
@@ -410362,6 +410738,12 @@
         }
       }
     },
+    "Publish" : {
+      "comment" : "Profile shielded address"
+    },
+    "Published" : {
+      "comment" : "Profile shielded address"
+    },
     "Pull down to try again." : {
       "comment" : "Voting",
       "localizations" : {
@@ -432971,7 +433353,7 @@
       }
     },
     "Remove" : {
-      "comment" : "DashConnect: takes a refused connection off the list\nWallets",
+      "comment" : "DashConnect: takes a refused connection off the list\nProfile shielded address\nWallets",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -435600,6 +435982,9 @@
         }
       }
     },
+    "Removing it later doesn't take it back from anyone who has already seen it." : {
+      "comment" : "Profile shielded address"
+    },
     "Removing the listing is a network transaction with a small fee, paid from your identity balance. You keep the name." : {
       "comment" : "Username marketplace: delist confirmation body",
       "localizations" : {
@@ -437440,6 +437825,9 @@
           }
         }
       }
+    },
+    "Replace" : {
+      "comment" : "Profile shielded address"
     },
     "Report an Issue" : {
       "comment" : "Translate it as short as possible! (24 symbols max)",
@@ -481517,6 +481905,9 @@
         }
       }
     },
+    "Shielded → Identity Shielded" : {
+      "comment" : "Own funds between shielded balances"
+    },
     "Shielded → Platform" : {
       "comment" : "Transfer of own funds from the private shielded balance to the Platform balance",
       "localizations" : {
@@ -482569,6 +482960,9 @@
           }
         }
       }
+    },
+    "Shielded address on profile" : {
+      "comment" : "Profile shielded address"
     },
     "Shielded balance" : {
       "comment" : "CoinJoin\nExternal send\nUsernames",
@@ -500519,6 +500913,9 @@
         }
       }
     },
+    "Stays on %@" : {
+      "comment" : "Identity Shielded review: the amount left on the source; %@ is the source balance name, Shielded or Identity Shielded"
+    },
     "Step %ld" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -501570,6 +501967,9 @@
           }
         }
       }
+    },
+    "Still confirming. Don't resend it." : {
+      "comment" : "Identity Shielded transfer: the outcome is not known yet"
     },
     "Still waiting for the network to confirm the transfer. This can take several minutes. Keep the app open." : {
       "comment" : "InternalTransfer recovery",
@@ -514982,7 +515382,270 @@
       }
     },
     "Syncing" : {
-      "comment" : "Buy Sell Portal\nShielded balance",
+      "comment" : "A shielded balance held after a transfer\nBuy Sell Portal\nIdentity Shielded balance not read yet in this session, or held after a transfer\nShielded balance",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتم المزامنة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Синхронизиране"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizace"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisiere"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Συγχρονισμός"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "eo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizando"
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "در حال همزمان‌سازی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagsi-sync"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En synchronisation"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menyingkronkan:"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizzazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화 중"
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "synchroniseren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizowanie"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizando"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Синхронизация"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizácia"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "sl_SI" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "กำลังซิงค์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senkronize ediliyor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Синхронізація"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang đồng bộ"
+          }
+        },
+        "zh" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在同步"
+          }
+        },
+        "zh_TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步中"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing"
+          }
+        }
+      }
+    },
+    "Syncing (More identity row)" : {
+      "comment" : "More: an identity balance row whose balance is not read yet in this session, or is held by a transfer",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -526399,6 +527062,9 @@
           }
         }
       }
+    },
+    "The change may have been applied. Check again before repeating it." : {
+      "comment" : "Profile shielded address"
     },
     "The chosen balance can't pay for this request. Check your balances and try again." : {
       "comment" : "Usernames: confirm the funding source",
@@ -541035,6 +541701,12 @@
         }
       }
     },
+    "The money on Identity Shielded is not involved." : {
+      "comment" : "Profile shielded address"
+    },
+    "The money on Identity Shielded stays." : {
+      "comment" : "Profile shielded address"
+    },
     "The most private place to hold your Dash" : {
       "comment" : "Balance info sheet",
       "localizations" : {
@@ -548435,6 +549107,9 @@
         }
       }
     },
+    "The profile could not be checked. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
     "The purchase limits for this merchant have changed. Please contact CTX Support for more information." : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -554415,6 +555090,9 @@
         }
       }
     },
+    "The transfer changed" : {
+      "comment" : "Identity Shielded review: the reviewed plan is out of date"
+    },
     "The transfer could not be finished. Try again, or finish it later from the transaction details." : {
       "comment" : "External send"
     },
@@ -560210,6 +560888,9 @@
         }
       }
     },
+    "The wallet could not send the change. Nothing was sent." : {
+      "comment" : "Profile shielded address"
+    },
     "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
       "comment" : "DashPay",
       "localizations" : {
@@ -563734,6 +564415,9 @@
           }
         }
       }
+    },
+    "The wallet, the identity or the profile changed meanwhile. Nothing was sent." : {
+      "comment" : "Profile shielded address"
     },
     "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it." : {
       "comment" : "SPV diagnostics",
@@ -568744,6 +569428,9 @@
         }
       }
     },
+    "This address also pays Identity Shielded, but it is not its main address. Replace publishes the main one." : {
+      "comment" : "Profile shielded address"
+    },
     "This address can't be paid from your %@ balance" : {
       "comment" : "Send sheet source/destination mismatch",
       "localizations" : {
@@ -572551,6 +573238,9 @@
         }
       }
     },
+    "This balance can't be sent from here yet. Nothing was sent." : {
+      "comment" : "Shielded send refused: the source account is not spent by amount"
+    },
     "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead." : {
       "comment" : "Core drain input limit preview",
       "localizations" : {
@@ -572813,6 +573503,12 @@
           }
         }
       }
+    },
+    "This balance is not larger than the transfer fee and cannot be moved" : {
+      "comment" : "Internal transfer, Identity Shielded: the balance cannot leave the account"
+    },
+    "This balance is split into amounts smaller than their transfer fee, so it cannot be moved." : {
+      "comment" : "Internal transfer, Identity Shielded: each note of the balance costs more than it holds"
     },
     "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits." : {
       "comment" : "SDK identity profile sheet — explains the identity credit balance",
@@ -614767,6 +615463,9 @@
         }
       }
     },
+    "Transfer done" : {
+      "comment" : "Identity Shielded transfer: confirmed"
+    },
     "Transfer Failed" : {
       "comment" : "Coinbase",
       "localizations" : {
@@ -615029,6 +615728,12 @@
           }
         }
       }
+    },
+    "Transfer failed. Nothing moved." : {
+      "comment" : "Identity Shielded transfer: rejected for certain"
+    },
+    "Transfer fee" : {
+      "comment" : "Fee of an own shielded transfer"
     },
     "Transfer from" : {
       "comment" : "Internal transfer source picker title",
@@ -631078,7 +631783,270 @@
       }
     },
     "Unknown" : {
-      "comment" : "Coinbase\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
+      "comment" : "Coinbase\nIdentity Shielded balance could not be read; never shown as zero\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مجهول"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Непознат"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neznámý"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbekannt"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Άγνωστο"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "eo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconocido"
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ناشناخته"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hindi kilala"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inconnu"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak diketahui"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sconosciuto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知の"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알 수 없음"
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onbekend"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieznany"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desconhecido"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Неизвестный"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neznáme"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "sl_SI" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nepoznato"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ซึ่งเป็นไม่เป็นที่รู้จัก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinmeyen"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Невідомий"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không biết"
+          }
+        },
+        "zh" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知"
+          }
+        },
+        "zh_TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知的"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        }
+      }
+    },
+    "Unknown (More identity row)" : {
+      "comment" : "More: an identity balance row whose balance could not be read; never shown as zero",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -635178,6 +636146,9 @@
           }
         }
       }
+    },
+    "Updating the profile…" : {
+      "comment" : "Profile shielded address"
     },
     "Upgrade" : {
       "localizations" : {
@@ -683795,6 +684766,9 @@
         }
       }
     },
+    "Writing the change to the profile…" : {
+      "comment" : "Profile shielded address"
+    },
     "Yes" : {
       "localizations" : {
         "ar" : {
@@ -695729,6 +696703,12 @@
         }
       }
     },
+    "You need %@ DASH more to cover this amount" : {
+      "comment" : "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"
+    },
+    "You need %@ DASH more to cover this amount and the transfer fee" : {
+      "comment" : "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"
+    },
     "You need a DashPay identity before you can move credits out of it." : {
       "comment" : "Identity transfer source without a registered identity",
       "localizations" : {
@@ -700725,6 +701705,9 @@
         }
       }
     },
+    "You won't see who paid you." : {
+      "comment" : "Profile shielded address"
+    },
     "You're all set. Other users can now send you contact requests — and you can send yours." : {
       "comment" : "DashPay: body of the enable success sheet",
       "localizations" : {
@@ -704407,6 +705390,9 @@
           }
         }
       }
+    },
+    "Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer" : {
+      "comment" : "Internal transfer, Identity Shielded: one transfer cannot carry the amount"
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Asset-lock input limit",
@@ -710867,6 +711853,9 @@
         }
       }
     },
+    "Your identity is not ready yet. Save again in a moment." : {
+      "comment" : "Edit Profile"
+    },
     "Your identity is ready. Finish registering a username using its existing credits." : {
       "comment" : "DashPay registration recovery",
       "localizations" : {
@@ -711392,6 +712381,9 @@
           }
         }
       }
+    },
+    "Your identity is still being registered. Save again when it is ready." : {
+      "comment" : "Edit Profile"
     },
     "Your identity needs %@ DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again." : {
       "comment" : "DashPay: existing identity top-up before a username",
@@ -712182,6 +713174,12 @@
         }
       }
     },
+    "Your Identity Shielded balance is still loading. Nothing was sent. Try again in a moment." : {
+      "comment" : "Identity Shielded review: the source account's hold is not read yet"
+    },
+    "Your Identity Shielded balance is updating. This can take a few minutes." : {
+      "comment" : "Internal Transfer: the identity's shielded balance waits for a sync, Shielded is not held"
+    },
     "Your identity's balance is too low for this connection. Top up, then ask the app for a new code." : {
       "comment" : "DashConnect approve sheet: Platform refused the approval for the identity's balance",
       "localizations" : {
@@ -712444,6 +713442,9 @@
           }
         }
       }
+    },
+    "Your identity's credits don't cover this change. Add credits with Top Up on this screen." : {
+      "comment" : "Profile shielded address"
     },
     "Your invitation from %@ has been already claimed" : {
       "localizations" : {
@@ -717337,6 +718338,9 @@
         }
       }
     },
+    "Your profile has nothing else on it yet, so you can remove the address later only after you add a display name." : {
+      "comment" : "Profile shielded address"
+    },
     "Your recently shielded Dash can be used for this username at %@" : {
       "comment" : "Usernames",
       "localizations" : {
@@ -721599,6 +722603,9 @@
         }
       }
     },
+    "Your Shielded balance is still loading. Nothing was sent. Try again in a moment." : {
+      "comment" : "A shielded spend refused: the balance's holds are not read yet"
+    },
     "Your shielded balance is still maturing. It will be ready around %@." : {
       "comment" : "DashPay",
       "localizations" : {
@@ -721861,6 +722868,9 @@
           }
         }
       }
+    },
+    "Your Shielded balance is updating. This can take a few minutes." : {
+      "comment" : "A Shielded balance waits for a sync: a transfer's notes not found yet, or the balance not read yet"
     },
     "Your shielded funds are resting. They will be ready around %@ — creating your username before then links it to where the funds came from." : {
       "comment" : "Usernames",

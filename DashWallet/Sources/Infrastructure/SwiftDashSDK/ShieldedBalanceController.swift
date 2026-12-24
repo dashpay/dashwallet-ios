@@ -37,7 +37,13 @@ final class ShieldedBalanceController: ObservableObject {
     private(set) var isPrepared = false
     /// Native binding can succeed even when a local balance read times out.
     private(set) var isBound = false
-    private var scope: Scope?
+    /// The wallet and network the balance is for; `nil` when cleared. The holds of a shielded transfer belong to
+    /// this scope: a change drops them (`scopeDidChange`).
+    private(set) var scope: Scope? {
+        didSet { if oldValue != scope { scopeDidChange?(scope) } }
+    }
+    /// Told every change of `scope` (`restore` of another wallet or network, `clear`).
+    var scopeDidChange: (@MainActor (Scope?) -> Void)?
     private var owner: ObjectIdentifier?
     private var generation: UInt64 = 0
     private var revision: UInt64 = 0
@@ -96,12 +102,13 @@ final class ShieldedBalanceController: ObservableObject {
         if generation == expectedGeneration { restoration = nil }
     }
 
-    /// The app can deliver two successful binds during launch. Retry only the
-    /// snapshot read when its delivery crossed a bind, before starting SPV;
-    /// configuration and binding themselves must not be repeated here.
+    /// The one retry of a local snapshot read: up to two more reads when `isBindingChange` says a fresh read may
+    /// answer (a delivery that crossed a bind; for a caller that passes it, a busy store), each after `pause`.
+    /// Configuration and binding themselves are never repeated here.
     static func readLocalSnapshot<Value>(
         load: @MainActor () async throws -> Value,
-        isBindingChange: (Error) -> Bool
+        isBindingChange: (Error) -> Bool,
+        pause: () async -> Void = {}
     ) async throws -> Value {
         var remainingBindRetries = 2
         while true {
@@ -113,6 +120,7 @@ final class ShieldedBalanceController: ObservableObject {
                 guard !(error is CancellationError), remainingBindRetries > 0,
                       isBindingChange(error) else { throw error }
                 remainingBindRetries -= 1
+                await pause()
             }
         }
     }

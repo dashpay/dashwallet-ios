@@ -241,7 +241,8 @@ final class SendLockHeldViewModel: ObservableObject {
 
     private static func isFinal(_ error: ShieldedTransferCoordinator.CoordinatorError) -> Bool {
         switch error {
-        case .resumeRecipientMismatch, .drainRecipientUnknown, .assetLockRowMissing:
+        // The same input is refused again: a source account the SDK does not spend by amount.
+        case .resumeRecipientMismatch, .drainRecipientUnknown, .assetLockRowMissing, .unsupportedSourceAccount:
             return true
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,

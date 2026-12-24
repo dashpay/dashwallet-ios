@@ -19,8 +19,9 @@ def check_spend_calls_are_marked():
     import re
     files = {
         "DashWallet/Sources/UI/Payments/InternalTransfer/Shielded/ShieldedTransferCoordinator.swift":
-            # Every SDK spend of the shielded manager; reads and plans spend nothing.
-            r"env\.manager\.shielded(?!PlanSpend\b|WalletDrainPreview\b|DefaultAddress\b)\w+\("
+            # Every SDK spend of the shielded manager or of the spend SDK seam (`ShieldedSpendSDK`); reads and plans
+            # spend nothing.
+            r"(?:env\.manager|\bsdk)\.shielded(?!PlanSpend\b|WalletDrainPreview\b|DefaultAddress\b)\w+\("
             r"|PlatformAddressSyncCoordinator\.shared\.(fundFromCore|resumeFundFromCore|withdrawToCore)\("
             r"|PlatformSendExecutor\.shared\.transfer\(",
         "DashWallet/Sources/UI/DashPay/Profile/SDKIdentityProfileSheet.swift":

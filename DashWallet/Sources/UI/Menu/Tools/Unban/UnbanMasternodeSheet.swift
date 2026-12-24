@@ -126,6 +126,11 @@ struct UnbanMasternodeSheet: View {
                         comment: "Masternode unban"))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
+                } else if let heldReason = viewModel.shieldedHoldReason {
+                    // A transfer holds Shielded: the top-up comes back once a sync finds its notes (AC-17).
+                    Text(heldReason.heldBannerText)
+                        .font(.caption)
+                        .foregroundColor(Color.dash.secondaryText)
                 } else {
                     Text(String(
                         localized: "Receive some DASH to this wallet, or fund its shielded balance, then return here.",

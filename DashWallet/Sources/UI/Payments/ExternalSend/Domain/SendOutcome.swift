@@ -102,6 +102,8 @@ enum SendOutcome {
             // `AssetLockInputLimit.requireFits` refuses before authorizing and before any lock exists; `mappingRefusal`
             // maps only an SDK refusal Rust classes not sent.
             self = .notSent(.failed)
+        } else if let refusal = error as? ShieldedSpendRefusal {
+            self = Self.outcome(for: refusal)
         } else if let topUp = error as? IdentityTopUpViewModel.TopUpError {
             self = Self.outcome(for: topUp)
         } else if error is PlatformPaymentIdentityFundingPolicy.PlanningError {
@@ -130,6 +132,7 @@ enum SendOutcome {
         // progress.
         guard SpendFailureProof.sentNothing(error, afterSpendCall: false) else { return .inFlight }
         if case CoreShieldedDrainFileStore.StoreError.pendingOperation = error { return .notSent(.earlierPaymentPending) }
+        if let refusal = error as? ShieldedSpendRefusal { return outcome(for: refusal) }
         guard let error = error as? ShieldedTransferCoordinator.CoordinatorError else { return .notSent(.failed) }
         switch error {
         // Thrown only for a Max (a drain's quote moved or could not be read again, a sweep re-priced): a Max not
@@ -146,7 +149,7 @@ enum SendOutcome {
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
              .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
-             .resumeRecipientMismatch, .assetLockFeeRose, .transferFailed:
+             .resumeRecipientMismatch, .assetLockFeeRose, .unsupportedSourceAccount, .transferFailed:
             return .notSent(.failed)
         }
     }
@@ -187,8 +190,9 @@ enum SendOutcome {
             return .notSent(.failed)
         case .shieldedSweepWaiting:
             return .notSent(.earlierPaymentPending)
-        // The asset lock's build would pay more miner fee than confirmed: refused before the lock was built.
-        case .assetLockFeeRose:
+        // The asset lock's build would pay more miner fee than confirmed: refused before the lock was built. A source
+        // account the SDK does not spend by amount is refused before any read or spend.
+        case .assetLockFeeRose, .unsupportedSourceAccount:
             return .notSent(.failed)
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
@@ -196,6 +200,17 @@ enum SendOutcome {
         case .assetLockInFlight, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
              .resumeRecipientMismatch:
             return .inFlight
+        }
+    }
+
+    /// A Shielded spend the balance's holds refused before anything was sent (`ShieldedTransferCoordinator`'s gate): an
+    /// earlier transfer from the balance is still being processed (decision 5), or the holds are not read yet.
+    private static func outcome(for refusal: ShieldedSpendRefusal) -> SendOutcome {
+        switch refusal {
+        case .held(.pending), .held(.awaitingScan):
+            return .notSent(.earlierPaymentPending)
+        case .balanceNotRead:
+            return .notSent(.failed)
         }
     }
 

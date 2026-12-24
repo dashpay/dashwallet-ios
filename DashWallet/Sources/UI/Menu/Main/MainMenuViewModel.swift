@@ -61,6 +61,10 @@ class MainMenuViewModel: ObservableObject {
     /// `DWCurrentUserIdentityInfo` itself, so a pending request never shows a
     /// profile that does not exist yet.
     @Published private(set) var profileUsername: String?
+    /// The active identity's credits and Identity Shielded rows; they hide themselves without one.
+    let identityBalanceCards = IdentityBalanceCardsViewModel(
+        store: PlatformAddressSyncCoordinator.shared.identityShielded,
+        credits: IdentityBalanceCardsViewModel.currentCredits)
     #endif
 
     weak var delegate: MainMenuViewModelDelegate?
@@ -114,7 +118,10 @@ class MainMenuViewModel: ObservableObject {
         ] {
             NotificationCenter.default.publisher(for: name)
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in self?.refreshProfileUsername() }
+                .sink { [weak self] _ in
+                    self?.refreshProfileUsername()
+                    self?.identityBalanceCards.refresh()
+                }
                 .store(in: &cancellableBag)
         }
     }

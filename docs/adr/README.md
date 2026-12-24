@@ -95,6 +95,13 @@ where they disagree, ADR-0001 wins.
 | [0092](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) | Build external send as a new module over the existing spend seams | payments | Proposed | |
 | [0093](0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md) | Ask for the PIN on the confirmation's Send, for the whole debit | payments | Accepted | |
 | [0101](0101-redeem-ctx-link-gift-cards-in-a-restricted-in-app-web-view.md) | Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback | ui | Proposed | |
+| [0104](0104-hold-identity-shielded-state-in-one-session-scoped-store.md) | Hold Identity Shielded state in one session-scoped store | platform | Proposed | |
+| [0105](0105-add-identity-shielded-as-a-transfer-endpoint-outside-chainnetwork.md) | Add Identity Shielded as a transfer endpoint outside ChainNetwork | payments | Proposed | |
+| [0106](0106-review-and-send-the-sdk-spend-plan.md) | Review and send the SDK's spend plan | payments | Proposed | |
+| [0107](0107-take-pending-from-the-sdks-reserved-spends.md) | Take pending from the SDK's reserved spends | payments | Proposed | |
+| [0108](0108-pair-own-transfer-rows-by-note-commitments-at-read-time.md) | Pair own-transfer rows by note commitments at read time | payments | Proposed | |
+| [0109](0109-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md) | Send Internal Transfer shielded spends through the coordinator with their source account | payments | Proposed | |
+| [0117](0117-read-the-own-profile-with-a-proved-document-query-that-reports-failure.md) | Read the own profile with a proved document query that reports failure | platform | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

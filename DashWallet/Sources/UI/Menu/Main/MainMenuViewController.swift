@@ -243,6 +243,11 @@ struct MainMenuScreen: View {
                     .padding(.horizontal, 20)
                 }
 
+                IdentityBalanceCardsGroup(
+                    viewModel: viewModel.identityBalanceCards,
+                    top: viewModel.profileUsername == nil ? 20 : 0,
+                    bottom: viewModel.showJoinDashpay ? 0 : 20)
+
                 if viewModel.showJoinDashpay {
                     JoinDashPayMenuItem(
                         viewModel: joinDPViewModel,
@@ -372,6 +377,11 @@ struct MainMenuScreen: View {
             // check is what notices. It was only triggered from Home, so More
             // kept showing "Voting" — or nothing — long after the result.
             DWIdentityRegistrationCoordinator.shared.checkPendingContestResolution()
+            // The stored credits are as old as their last read.
+            Task {
+                await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork()
+                viewModel.identityBalanceCards.refresh()
+            }
             #endif
         }
         .onReceive(viewModel.$navigationDestination) { destination in
@@ -713,13 +723,18 @@ extension MainMenuScreen {
             // already been broadcast, and against a mock counter that had
             // nothing to do with the identity.
             Task { @MainActor in
-                switch await controller.confirmAgainstIdentityCredits() {
-                case .proceed:
+                // A profile change being written refuses the save before the credits are asked; the editor stays open.
+                switch await EditProfileSaveGate.liveStep(
+                    refuse: { await controller.showProfileSaveRefusal($0) },
+                    creditGate: { await controller.confirmAgainstIdentityCredits() }) {
+                case .refused:
+                    return
+                case .credits(.proceed):
                     break
-                case .stop:
+                case .credits(.stop):
                     controller.dismiss(animated: true)
                     return
-                case .topUp:
+                case .credits(.topUp):
                     // After the editor is gone, not onto it: this screen is the one
                     // being dismissed, so whatever presented it does the presenting.
                     let presenter = controller.presentingViewController

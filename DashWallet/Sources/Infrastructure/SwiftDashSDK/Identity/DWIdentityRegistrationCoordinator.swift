@@ -533,6 +533,42 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// registered. Reported as the payment step, ahead of
     /// `isRegisteringUsername`, by `DWRegistrationPhaseAdapter`.
     private(set) var isFundingExistingIdentity = false
+    /// The identity slot the running attempt is creating an identity in; `nil` while it registers a name for,
+    /// tops up or buys a name with an identity that already exists. Read by the Identity Shielded scope, which
+    /// treats only that identity as not registered yet.
+    private(set) var creatingIdentityIndex: UInt32?
+
+    /// The slot a running attempt creates an identity in, only for the wallet and network the attempt belongs to:
+    /// another wallet's identity in the same slot stays registered.
+    func creatingIdentityIndex(walletId: Data, network: Network) -> UInt32? {
+        Self.creatingSlot(
+            attemptActive: isAttemptActive, slot: creatingIdentityIndex,
+            attemptWalletId: registrationWalletId, attemptNetwork: registrationNetwork,
+            walletId: walletId, network: network)
+    }
+
+    static func creatingSlot(
+        attemptActive: Bool, slot: UInt32?, attemptWalletId: Data?, attemptNetwork: Network?,
+        walletId: Data, network: Network
+    ) -> UInt32? {
+        guard attemptActive, attemptWalletId == walletId, attemptNetwork == network else { return nil }
+        return slot
+    }
+
+    /// The kinds of attempt that may create an identity.
+    enum CreatingAttempt {
+        case createIdentity(existingIdentityId: Data?)
+        case purchase(existingIdentityId: Data?)
+    }
+
+    /// The slot an attempt creates an identity in: the pinned one when it will create one, `nil` when an identity
+    /// already exists there — a name bought for it, or a resumed registration that skips IdentityCreate (it stays
+    /// registered and in the Identity Shielded scope).
+    static func creatingSlot(for attempt: CreatingAttempt) -> UInt32? {
+        switch attempt {
+        case .createIdentity(let existing), .purchase(let existing): return existing == nil ? pinnedIdentityIndex : nil
+        }
+    }
 
     /// Funding source for the in-flight attempt (the value the
     /// coordinator's caller passed into `startCreateUsername(_:fundingSource:)`).
@@ -618,6 +654,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         case insufficientShieldedBalance(requiredCredits: UInt64, availableCredits: UInt64)
         case shieldedBalanceImmature(readyAt: Date)
         case shieldedPoolTooSmall(currentNotes: UInt64)
+        /// A transfer holds the Shielded balance; it is read again once a sync finds the transfer's notes.
+        case shieldedBalanceUpdating(pending: Bool)
         case noShieldedFallbackAddress
         case shieldedCreateUnconfirmed
         /// A Shielded Type-20 create the network rejected after the exit left the pool.
@@ -725,6 +763,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .shieldedBalanceImmature(let readyAt):
                 let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
                 return String(localized: "Your shielded balance is still maturing. It will be ready around \(time).", comment: "DashPay")
+            case .shieldedBalanceUpdating(let pending):
+                // Thrown before any spend: the refusal's text says nothing was sent.
+                return ShieldedSpendRefusal.held(pending ? .pending : .awaitingScan).errorDescription
             case .shieldedPoolTooSmall(let currentNotes):
                 return String(localized: "The shared privacy pool is still growing (\(Int(currentNotes)) of \(Int(ShieldedIdentityFundingReadiness.minimumPoolNotes)) deposits). Try again once it reaches the minimum.", comment: "DashPay")
             case .noShieldedFallbackAddress:
@@ -1144,6 +1185,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         currentUsername = username
         registrationWalletId = wallet.walletId
         registrationNetwork = network
+        creatingIdentityIndex = Self.creatingSlot(for: .createIdentity(
+            existingIdentityId: lookupExistingIdentityId(walletId: wallet.walletId, modelContainer: modelContainer)))
         // A persisted identity-registration lock always wins over the
         // newly-selected funding source. The original Core payment has
         // already happened; presenting PP / shielded progress here would
@@ -1479,6 +1522,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         {
             Self.logger.info("🪪 IDENT-COORD :: recovery — local identity exists at index \(Self.pinnedIdentityIndex, privacy: .public), skipping IdentityCreate")
             identityId = existingId
+            // No identity is created here: the slot is not being created (Identity Shielded scope).
+            creatingIdentityIndex = nil
             reconcileConsumedRecoveryLock(
                 recoveryLock,
                 identityId: existingId,
@@ -1495,6 +1540,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             {
                 Self.logger.info("🪪 IDENT-COORD :: recovery — Platform identity found at index \(Self.pinnedIdentityIndex, privacy: .public), skipping IdentityCreate")
                 identityId = platformIdentityId
+                // No identity is created here: the slot is not being created (Identity Shielded scope).
+                creatingIdentityIndex = nil
                 reconcileConsumedRecoveryLock(
                     recoveryLock,
                     identityId: platformIdentityId,
@@ -1578,7 +1625,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .noWallet, .noNetwork, .noModelContainer, .noSDK, .authCancelled, .authFailed, .keyDerivation,
                  .identityRegistration, .dpnsRegistration, .availabilityCheck, .purchase,
                  .purchaseCompletedInOriginalContext, .insufficientPlatformCredits, .insufficientShieldedBalance,
-                 .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress,
+                 .shieldedBalanceImmature, .shieldedPoolTooSmall, .shieldedBalanceUpdating, .noShieldedFallbackAddress,
                  .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
                  .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
                  .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed,
@@ -1952,6 +1999,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     ) async throws -> Identifier {
         try validateRegistrationContext(walletId: wallet.walletId, network: network)
         isRegisteringUsername = true
+        creatingIdentityIndex = nil
         assetLockPollingTask?.cancel()
         let registrationContainer = SwiftDashSDKHost.shared.modelContainer
         let draftScope = UsernameRegistrationDraftStore.Scope(
@@ -2416,6 +2464,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let signer = KeychainSigner(modelContainer: modelContainer, network: network)
 
         let identityId: Identifier
+        creatingIdentityIndex = Self.creatingSlot(for: .purchase(existingIdentityId: selectedIdentityId))
         do {
             if let existingId = selectedIdentityId {
                 identityId = existingId
@@ -2468,6 +2517,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         signer: signer)
                 }
                 identityId = result.0
+                creatingIdentityIndex = nil
             }
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: purchase funding failed: \(error)")
@@ -3229,6 +3279,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         resumedIdentityId = nil
         isRegisteringUsername = false
         isFundingExistingIdentity = false
+        creatingIdentityIndex = nil
         currentFundingSource = .core
         registeredTemporaryUsername = nil
         temporaryUsernameError = nil
@@ -3512,6 +3563,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             throw CoordinatorError.shieldedBalanceImmature(readyAt: readyAt)
         case .poolTooSmall(let current):
             throw CoordinatorError.shieldedPoolTooSmall(currentNotes: current)
+        case .balanceUpdating(let pending):
+            throw CoordinatorError.shieldedBalanceUpdating(pending: pending)
         case .ready:
             break
         }
@@ -3537,33 +3590,35 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
-            self.clearShieldedChargedFailureRecord()
-            let identityId = try await manager.shieldedIdentityCreateFromPool(
-                walletId: walletId,
-                // Per-operation Orchard spend authority (seedless
-                // shielded bind) — same pattern as the app's other
-                // shielded spends in `ShieldedTransferCoordinator`.
-                resolver: MnemonicResolver(),
-                account: 0,
-                identityIndex: Self.pinnedIdentityIndex,
-                identityPubkeys: pubkeys,
-                denomination: denomination,
-                sendToAddressOnCreationFailure: fallbackAddressBytes,
-                identitySigner: signer)
-            PlatformAddressSyncCoordinator.shared
-                .refreshShieldedBalanceAfterSpend(using: manager)
+            // The sync owner refuses a held source before the call (nothing sent) and hears the outcome on every
+            // path, an error included (AC-10, AC-17).
+            let identityId = try await runShieldedSpend(walletId: walletId) {
+                self.clearShieldedChargedFailureRecord()
+                return try await manager.shieldedIdentityCreateFromPool(
+                    walletId: walletId,
+                    // Per-operation Orchard spend authority (seedless
+                    // shielded bind) — same pattern as the app's other
+                    // shielded spends in `ShieldedTransferCoordinator`.
+                    resolver: MnemonicResolver(),
+                    account: 0,
+                    identityIndex: Self.pinnedIdentityIndex,
+                    identityPubkeys: pubkeys,
+                    denomination: denomination,
+                    sendToAddressOnCreationFailure: fallbackAddressBytes,
+                    identitySigner: signer)
+            }
             return identityId
+        } catch let refusal as ShieldedSpendRefusal {
+            // Refused before the call: nothing was sent, and the balance reads as updating.
+            switch refusal {
+            case .held(let reason): throw CoordinatorError.shieldedBalanceUpdating(pending: reason == .pending)
+            case .balanceNotRead: throw CoordinatorError.shieldedBalanceUpdating(pending: false)
+            }
         } catch let unconfirmed as ShieldedIdentityCreateUnconfirmedError {
             Self.logger.error("🪪 IDENT-COORD :: shielded create unconfirmed id=\(unconfirmed.identityId.map { String(format: "%02x", $0) }.joined().prefix(8), privacy: .public)…")
-            PlatformAddressSyncCoordinator.shared
-                .refreshShieldedBalanceAfterSpend(using: manager)
             throw shieldedCreateFailureError(
                 unconfirmed, chargedRecord: chargedRecord, walletId: walletId, network: network)
         } catch {
-            // Every outcome of the create refreshes the Shielded balance: a charged failure has
-            // spent the notes, and a refusal before sending has released them.
-            PlatformAddressSyncCoordinator.shared
-                .refreshShieldedBalanceAfterSpend(using: manager)
             throw shieldedCreateFailureError(
                 error, chargedRecord: chargedRecord, walletId: walletId, network: network)
         }
