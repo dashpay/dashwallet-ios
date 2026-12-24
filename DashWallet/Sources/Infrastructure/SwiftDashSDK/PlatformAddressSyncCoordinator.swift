@@ -2697,9 +2697,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             guard pass >= self.shieldedHoldPass else { return }
             guard self.shieldedHoldGrowth == growthAtRead else {
                 self.evaluateShieldedHolds(trigger: "sync-pass-overtaken")
-                // If a pass is already running the SDK drops this request; that pass completes after this evaluation,
-                // so its evidence is newer: it ends the hold or asks again. If that pass fails, the hold waits for the
-                // next pass from any source.
+                // If a pass is already running the SDK drops this request. When that pass completes, its evidence is
+                // newer: it ends the hold or asks again. When it fails, is skipped by its cooldown or is cut short, the
+                // hold waits for the next pass from any source (#1810).
                 self.shieldedPassRequest(self)
                 return
             }
