@@ -224,6 +224,7 @@ struct DashSpendFlexibleContent: View {
             } else {
                 DashSpendMultiplePanel(
                     denominations: multipleDenominations,
+                    iconName: viewModel.denominationIconName,
                     quantities: $quantities,
                     actionEnabled: multipleActionEnabled,
                     inProgress: viewModel.isProcessingPayment,

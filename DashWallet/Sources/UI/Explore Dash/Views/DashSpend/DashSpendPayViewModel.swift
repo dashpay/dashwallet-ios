@@ -140,6 +140,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     private var foregroundObserver: AnyCancellable?
     private let fiatFormatter = NumberFormatter.fiatFormatter(currencyCode: defaultCurrency)
     private let provider: GiftCardProvider
+    var denominationIconName: String { provider.denominationIconName }
     private let dependencies: Dependencies
     private let exchangeRate: () -> GiftCardPaymentGuard.ExchangeRate
     private let now: () -> Date

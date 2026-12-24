@@ -20,6 +20,7 @@ import DashUIKit
 
 struct DashSpendDenominationRow: View {
     let denomination: Decimal
+    let iconName: String
     @Binding var count: Int
     var inventoryLimit: Int? = nil
 
@@ -32,7 +33,7 @@ struct DashSpendDenominationRow: View {
     var body: some View {
         HStack {
             HStack(spacing: 12) {
-                Icon(name: .custom("icon-gift_card-piggy_cards", maxHeight: 26))
+                Icon(name: .custom(iconName, maxHeight: 26))
 
                 Text(fiatFormatter.string(from: NSDecimalNumber(decimal: denomination)) ?? "")
                     .font(.headline)
@@ -48,9 +49,9 @@ struct DashSpendDenominationRow: View {
 
 #Preview {
     VStack(spacing: 10) {
-        DashSpendDenominationRowPreview(denomination: 5)
-        DashSpendDenominationRowPreview(denomination: 25)
-        DashSpendDenominationRowPreview(denomination: 100)
+        DashSpendDenominationRowPreview(denomination: 5, iconName: "icon-gift_card-piggy_cards")
+        DashSpendDenominationRowPreview(denomination: 25, iconName: "ctx.logo")
+        DashSpendDenominationRowPreview(denomination: 100, iconName: "cardsrelay.logo.small")
     }
     .padding(20)
     .background(Color.dash.secondaryBackground)
@@ -60,11 +61,13 @@ struct DashSpendDenominationRow: View {
 
 private struct DashSpendDenominationRowPreview: View {
     let denomination: Decimal
+    let iconName: String
     @State private var count = 0
 
     var body: some View {
         DashSpendDenominationRow(
             denomination: denomination,
+            iconName: iconName,
             count: $count
         )
     }

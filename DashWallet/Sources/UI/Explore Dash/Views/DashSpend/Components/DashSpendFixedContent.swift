@@ -63,6 +63,7 @@ struct DashSpendFixedContent: View {
 
             DashSpendMultiplePanel(
                 denominations: denominations,
+                iconName: viewModel.denominationIconName,
                 quantities: $quantities,
                 actionEnabled: actionEnabled,
                 inProgress: viewModel.isProcessingPayment,

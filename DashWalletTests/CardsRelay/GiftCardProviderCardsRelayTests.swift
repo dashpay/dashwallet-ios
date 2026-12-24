@@ -270,4 +270,12 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         XCTAssertNil(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
         XCTAssertNotNil(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
     }
+
+    /// Every provider's denomination rows carry that provider's own icon, never another's.
+    func testDenominationRowIconComesFromTheProvider() {
+        use(.testnet)
+        XCTAssertEqual(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).denominationIconName,
+                       "cardsrelay.logo.small")
+        XCTAssertEqual(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).denominationIconName, "ctx.logo")
+    }
 }

@@ -50,6 +50,20 @@ enum GiftCardProvider: CaseIterable {
         }
     }
 
+    /// The icon on a denomination row of the Enter amount list.
+    var denominationIconName: String {
+        switch self {
+        case .ctx:
+            return "ctx.logo"
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            return "icon-gift_card-piggy_cards"
+        #endif
+        case .cardsRelay:
+            return "cardsrelay.logo.small"
+        }
+    }
+
     var termsUrl: String? {
         switch self {
         case .ctx:

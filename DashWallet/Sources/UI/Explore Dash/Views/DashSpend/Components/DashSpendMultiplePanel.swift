@@ -52,6 +52,7 @@ struct DashSpendCartLimits {
 
 struct DashSpendMultiplePanel: View {
     let denominations: [Decimal]
+    let iconName: String
     @Binding var quantities: [Decimal: Int]
     let actionEnabled: Bool
     let inProgress: Bool
@@ -88,6 +89,7 @@ struct DashSpendMultiplePanel: View {
                 ScrollView {
                     DenominationCard(
                         denominations: denominations,
+                        iconName: iconName,
                         quantities: $quantities,
                         totalCap: totalCap,
                         inventoryLimits: inventoryLimits,
@@ -152,6 +154,7 @@ struct DashSpendMultiplePanel: View {
 
 private struct DenominationCard: View {
     let denominations: [Decimal]
+    let iconName: String
     @Binding var quantities: [Decimal: Int]
     let totalCap: Int?
     let inventoryLimits: [Decimal: Int]
@@ -162,6 +165,7 @@ private struct DenominationCard: View {
             ForEach(denominations, id: \.self) { denomination in
                 DashSpendDenominationRow(
                     denomination: denomination,
+                    iconName: iconName,
                     count: Binding(
                         get: { quantities[denomination] ?? 0 },
                         set: { newValue in
@@ -244,6 +248,7 @@ private struct DashSpendMultiplePanelPreview: View {
 
             DashSpendMultiplePanel(
                 denominations: denominations,
+                iconName: GiftCardProvider.cardsRelay.denominationIconName,
                 quantities: $quantities,
                 actionEnabled: !quantities.isEmpty,
                 inProgress: false,
