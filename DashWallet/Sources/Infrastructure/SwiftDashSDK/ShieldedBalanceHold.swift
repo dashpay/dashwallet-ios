@@ -92,18 +92,19 @@ struct ShieldedBalanceHold: Equatable {
 /// started before it, so a figure waits for the second. A newer row, or a hold that ended,
 /// starts the wait again; an older newest row (the newest one stopped holding) does not.
 struct ShieldedHoldFigureBaseline {
-    /// Per held account: its newest row, and the passes counted when a check first saw that row.
-    private var seen: [UInt32: (latest: Date, passCount: Int)] = [:]
+    /// Per held account: the rows a check saw it held by, and the passes counted when a check first saw the newest of
+    /// them. Rows are told apart by their key, never by their time.
+    private var seen: [UInt32: (rows: Set<ShieldedHoldRowKey>, passCount: Int)] = [:]
 
     /// `held` with the figure of every account still waiting removed; `passCount` counts completed passes.
     mutating func publishing(_ held: [UInt32: ShieldedBalanceHold], passCount: Int) -> [UInt32: ShieldedBalanceHold] {
         seen = seen.filter { held[$0.key] != nil }
         var published = held
         for (account, hold) in held {
-            if let first = seen[account], hold.latest <= first.latest {
-                // The same row, or an older one once the newest stopped holding: the passes since then count.
+            if let first = seen[account], hold.rows.isSubset(of: first.rows) {
+                // The same rows, or fewer once one stopped holding: the passes since then count.
             } else {
-                seen[account] = (hold.latest, passCount)
+                seen[account] = (hold.rows, passCount)
             }
             if let first = seen[account], passCount < first.passCount + 2 {
                 published[account] = hold.withMissingCredits(nil)
@@ -306,7 +307,8 @@ enum ShieldedBalanceHoldPredicate {
                 old.reason == .pending || fresh.reason == .pending ? .pending : .awaitingScan
             kept[account] = ShieldedBalanceHold(
                 reason: reason, since: min(old.since, fresh.since), latest: max(old.latest, fresh.latest),
-                missingCredits: fresh.latest > old.latest ? nil : old.missingCredits, rows: old.rows.union(fresh.rows))
+                missingCredits: fresh.rows.isSubset(of: old.rows) ? old.missingCredits : nil,
+                rows: old.rows.union(fresh.rows))
         }
         return kept
     }

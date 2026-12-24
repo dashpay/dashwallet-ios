@@ -395,15 +395,20 @@ final class ShieldedBalanceHoldTests: XCTestCase {
     func testKeepingANewerRowOrAHoldOnlyTheCheckSawPublishesNoFigure() {
         let later = since.addingTimeInterval(60)
         let published: [UInt32: ShieldedBalanceHold] = [
-            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300)]
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key(1)])]
         let fresh: [UInt32: ShieldedBalanceHold] = [
-            0: ShieldedBalanceHold(reason: .pending, since: since, latest: later, missingCredits: 600),
+            0: ShieldedBalanceHold(reason: .pending, since: since, latest: later, missingCredits: 600, rows: [key(2)]),
             identityAccount: ShieldedBalanceHold(reason: .pending, since: later, missingCredits: 600),
         ]
         let kept = ShieldedBalanceHoldPredicate.keeping(published, fresh)
         XCTAssertNil(kept[0]?.missingCredits, "a transfer the read does not reflect yet")
         XCTAssertEqual(kept[0]?.reason, .pending)
         XCTAssertEqual(kept[0]?.latest, later)
+        // A clock set back: the new row is older by its time, and still a new row by its key.
+        let backdated: [UInt32: ShieldedBalanceHold] = [
+            0: ShieldedBalanceHold(
+                reason: .pending, since: since.addingTimeInterval(-60), missingCredits: 600, rows: [key(1), key(2)])]
+        XCTAssertNil(ShieldedBalanceHoldPredicate.keeping(published, backdated)[0]?.missingCredits)
         XCTAssertNil(kept[identityAccount]?.missingCredits, "a hold no pass has read beside yet")
     }
 
@@ -411,28 +416,29 @@ final class ShieldedBalanceHoldTests: XCTestCase {
     /// transfer (the first may have started before it).
     func testAFigureIsPublishedOnlyTwoPassesAfterItsNewestRowWasSeen() {
         var baseline = ShieldedHoldFigureBaseline()
-        let hold = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300)
+        let hold = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key(1)])
         XCTAssertNil(baseline.publishing([0: hold], passCount: 5)[0]?.missingCredits, "first seen")
         XCTAssertNil(baseline.publishing([0: hold], passCount: 6)[0]?.missingCredits, "one pass since")
         XCTAssertEqual(baseline.publishing([0: hold], passCount: 7)[0]?.missingCredits, 300, "two passes since")
+        // An earlier time than the first row (a clock set back): a new row by its key all the same.
         let newer = ShieldedBalanceHold(
-            reason: .pending, since: since, latest: since.addingTimeInterval(1), missingCredits: 600)
-        XCTAssertNil(baseline.publishing([0: newer], passCount: 7)[0]?.missingCredits, "a newer row starts again")
+            reason: .pending, since: since.addingTimeInterval(-60), missingCredits: 600, rows: [key(1), key(2)])
+        XCTAssertNil(baseline.publishing([0: newer], passCount: 7)[0]?.missingCredits, "a new row starts again")
         XCTAssertNil(baseline.publishing([0: newer], passCount: 8)[0]?.missingCredits)
         XCTAssertEqual(baseline.publishing([0: newer], passCount: 9)[0]?.missingCredits, 600)
         XCTAssertTrue(baseline.publishing([:], passCount: 9).isEmpty)
         XCTAssertNil(baseline.publishing([0: newer], passCount: 10)[0]?.missingCredits, "an ended hold starts again")
     }
 
-    /// Only a newer row waits again: when the newest holding row stops holding and an older one still holds, the
-    /// figure stays.
+    /// Only a new row waits again: when one holding row stops holding and another still holds, the figure stays.
     func testAnOlderNewestRowKeepsThePublishedFigure() {
         var baseline = ShieldedHoldFigureBaseline()
         let newer = ShieldedBalanceHold(
-            reason: .awaitingScan, since: since, latest: since.addingTimeInterval(1), missingCredits: 600)
+            reason: .awaitingScan, since: since, latest: since.addingTimeInterval(1), missingCredits: 600,
+            rows: [key(1), key(2)])
         _ = baseline.publishing([0: newer], passCount: 1)
         XCTAssertEqual(baseline.publishing([0: newer], passCount: 3)[0]?.missingCredits, 600)
-        let older = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300)
+        let older = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key(1)])
         XCTAssertEqual(baseline.publishing([0: older], passCount: 3)[0]?.missingCredits, 300)
     }
 
