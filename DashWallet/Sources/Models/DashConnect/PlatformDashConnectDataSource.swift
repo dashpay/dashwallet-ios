@@ -1923,7 +1923,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         if cause is CancellationError || cause is AppConnectWriteTimedOut || platformError.map(retrying.contains) == true {
             return AppConnect.Refusal(.failed, spent)
         }
-        return AppConnect.Refusal(.failed, "\(cause.localizedDescription) \(spent)")
+        return AppConnect.Refusal(.failed, "\(PlatformRefusal.text(for: cause)) \(spent)")
     }
 
     /// The row an answered approval shows.

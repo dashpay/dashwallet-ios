@@ -542299,6 +542299,9 @@
     "The network could not verify the wallet's signature. Please try again." : {
       "comment" : "Platform refusal: invalid signature"
     },
+    "The network does not accept the keys or key limits this change would give your identity." : {
+      "comment" : "Identity update: the network refuses an added key or its limits"
+    },
     "The network does not accept the keys this version of the wallet gives a new identity. Update the wallet, then try again." : {
       "comment" : "New identity: the network refuses its keys"
     },

@@ -536,7 +536,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     localized: "The Platform fee for this transfer is now up to \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
                     comment: "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount")
             case .transferFailed(let underlying):
-                return underlying.localizedDescription
+                return PlatformRefusal.text(for: underlying)
             }
         }
     }
@@ -2499,10 +2499,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if isRecipientMismatch(error) {
             return CoordinatorError.resumeRecipientMismatch.localizedDescription
         }
-        if let local = error as? LocalizedError, let description = local.errorDescription {
-            return description
-        }
-        return error.localizedDescription
+        return PlatformRefusal.text(for: error)
     }
 
     /// Map a shielded-spend FFI error to the right terminal phase. The SDK

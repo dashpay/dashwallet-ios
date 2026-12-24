@@ -210,9 +210,20 @@ extension PlatformRefusal {
                 comment: "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount")
         case PlatformWalletError.documentTypeClosedToNewDocuments:
             return sentence(for: .documentTypeClosed).map { withDelivery($0, payment?.delivery) }
+        case PlatformWalletError.identityKeysUpdateRefused:
+            // The code does not tell a refused key type from refused limits.
+            return withDelivery(String(
+                localized: "The network does not accept the keys or key limits this change would give your identity.",
+                comment: "Identity update: the network refuses an added key or its limits"), payment?.delivery)
         default:
             return of(error).flatMap(sentence(for:)).map { withDelivery($0, payment?.delivery) }
         }
+    }
+
+    /// The text a screen shows for `error`: its sentence from
+    /// `userMessage(for:)`, else the error's own description.
+    static func text(for error: Error) -> String {
+        userMessage(for: error) ?? error.localizedDescription
     }
 
     private static func sentence(for refusal: PlatformRefusal) -> String? {

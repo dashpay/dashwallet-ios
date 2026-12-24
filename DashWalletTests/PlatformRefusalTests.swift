@@ -160,6 +160,52 @@ final class PlatformRefusalTests: XCTestCase {
             ClassicContactRequestGate.closedNotice)
     }
 
+    func testShouldWordRefusedIdentityKeysWithoutTheSDKsText() throws {
+        let message = try XCTUnwrap(PlatformRefusal.userMessage(
+            for: PlatformWalletError.identityKeysUpdateRefused("raw", payment: notSent)))
+
+        XCTAssertFalse(message.contains("raw"), message)
+        XCTAssertTrue(message.hasSuffix("Nothing was sent."), message)
+    }
+
+    func testShouldKeepAnErrorsOwnTextWhenItHasNoSentence() {
+        let error = PlatformWalletError.unknown("raw")
+        XCTAssertEqual(PlatformRefusal.text(for: error), error.localizedDescription)
+    }
+
+    @MainActor
+    func testShouldWordARefusalInsideEveryRegistrationFailure() {
+        typealias Failure = DWIdentityRegistrationCoordinator.CoordinatorError
+        let refusal = PlatformWalletError.consensusRejection(consensus(41_400), "raw", payment: .maybeSent)
+        let failures: [Failure] = [
+            .keyDerivation(refusal), .identityRegistration(refusal), .dpnsRegistration(refusal),
+            .availabilityCheck(refusal), .identityTopUp(refusal),
+        ]
+        for failure in failures {
+            XCTAssertEqual(failure.localizedDescription, PlatformRefusal.userMessage(for: refusal), "\(failure)")
+        }
+    }
+
+    @MainActor
+    func testShouldWordARefusalOfAShieldedTransfer() {
+        let refusal = PlatformWalletError.consensusRejection(consensus(41_400), "raw", payment: notSent)
+        let shown = PlatformRefusal.userMessage(for: refusal)
+
+        XCTAssertNotNil(shown)
+        XCTAssertEqual(ShieldedTransferCoordinator.failureMessage(for: refusal, sentNothing: true), shown)
+        XCTAssertEqual(ShieldedTransferCoordinator.CoordinatorError.transferFailed(refusal).localizedDescription, shown)
+    }
+
+    @MainActor
+    func testShouldTellTheUserWhyDashConnectKeysWereRefused() throws {
+        let refused = PlatformWalletError.identityKeysUpdateRefused("raw", payment: notSent)
+        let failure = PlatformDashConnectDataSource.approvalFailure(after: refused)
+        let message = try XCTUnwrap(failure as? AppConnect.Refusal).reason
+
+        XCTAssertTrue(message.hasPrefix(PlatformRefusal.text(for: refused)), message)
+        XCTAssertFalse(message.contains("raw"), message)
+    }
+
     func testShouldUnwrapARegistrationFailureToTheRefusalInside() {
         let keys = PlatformWalletError.newIdentityKeysRefused("raw", payment: notSent)
         let failure = DWIdentityRegistrationCoordinator.CoordinatorError.identityRegistration(keys)

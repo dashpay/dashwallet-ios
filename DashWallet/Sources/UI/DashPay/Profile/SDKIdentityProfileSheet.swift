@@ -689,7 +689,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             if failureSentNothing, let check = AssetLockInputLimit.check(for: error) {
                 inputLimitCheck = check
             } else {
-                errorMessage = PossibleSendText.failure(error.localizedDescription, sentNothing: failureSentNothing)
+                errorMessage = PossibleSendText.failure(PlatformRefusal.text(for: error), sentNothing: failureSentNothing)
             }
             return nil
         }
