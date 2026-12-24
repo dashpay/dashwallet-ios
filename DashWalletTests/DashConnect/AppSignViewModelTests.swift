@@ -552,7 +552,7 @@ final class AppSignViewModelTests: XCTestCase {
     }
 
     func testNothingIsSignedWithoutTheTopUp() async {
-        for (outcome, text) in [(AppSignTopUpOutcome.failed("no coins"), "no coins"), (.unconfirmed, "does not know its result")] {
+        for (outcome, text) in [(AppSignTopUpOutcome.failed("no coins"), "no coins"), (.unconfirmed, "may still arrive")] {
             try? await setUp()
             platform.topUpOutcome = outcome
             let viewModel = await shortOfBalance()
@@ -562,6 +562,67 @@ final class AppSignViewModelTests: XCTestCase {
             guard case .approval = viewModel.phase else { return XCTFail("the request is still open") }
             XCTAssertFalse(platform.calls.contains("sign 3"))
         }
+    }
+
+    private static let quick: @Sendable (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0 == .seconds(3) ? .milliseconds(5) : .seconds(600))
+    }
+
+    /// The balance is read again after a failure: the same money is not moved twice.
+    func testAFailureAfterTheTopUpDoesNotOfferItAgain() async {
+        for error in [AppTransitionError.readFailed(message: ""), .signingFailed(message: "")] {
+            try? await setUp()
+            platform.signError = error
+            platform.whileToppingUp = { [unowned self] in platform.balance = 1_000_000_000 }
+            let viewModel = await shortOfBalance()
+            viewModel.approve()
+            await wait(for: viewModel) { $0.note != nil && !$0.isApproving }
+            XCTAssertTrue(viewModel.note?.contains(AppSignViewModel.toppedUpText) == true, viewModel.note ?? "")
+            guard case .approval(let approval) = viewModel.phase else { return XCTFail("\(viewModel.phase)") }
+            XCTAssertNil(approval.funding)
+
+            platform.signError = nil
+            viewModel.approve()
+            let result = await waitForResult(viewModel)
+            XCTAssertEqual(result, .confirmed)
+            XCTAssertEqual(platform.topUps.count, 1)
+        }
+    }
+
+    /// A node that is behind still shows the old balance.
+    func testATopUpThatDoesNotShowYetIsNotSuggestedAgain() async {
+        platform.balance = 60_000_000
+        platform.signError = AppTransitionError.readFailed(message: "")
+        let viewModel = viewModel(sleep: Self.quick)
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        viewModel.approve()
+        await wait(for: viewModel) { $0.note != nil && !$0.isApproving }
+        XCTAssertNil(viewModel.topUpSource)
+        XCTAssertFalse(viewModel.canApprove)
+        platform.balance = 1_000_000_000
+        await wait(for: viewModel) { $0.canApprove }
+        XCTAssertNil(viewModel.topUp)
+    }
+
+    /// Also on the next sheet, and after the app was killed.
+    func testATopUpWithoutAResultIsRememberedForTheRequest() async {
+        platform.topUpOutcome = .unconfirmed
+        let first = await shortOfBalance()
+        first.approve()
+        await wait(for: first) { $0.note != nil && !$0.isApproving }
+
+        let second = await shortOfBalance()
+        XCTAssertNotNil(second.note)
+        XCTAssertNil(second.topUpSource)
+        XCTAssertFalse(second.canApprove)
+        second.topUpSource = .core
+        XCTAssertTrue(second.canApprove, "another one is the user's own choice")
+
+        DashConnectStores.removeAll(walletIdHex: platform.walletIdHex, in: defaults, refusals: refusals)
+        let wiped = await shortOfBalance()
+        XCTAssertNil(wiped.note)
+        XCTAssertEqual(wiped.topUpSource, .core)
     }
 
     func testARequestThatExpiresDuringTheTopUpIsNotSigned() async {

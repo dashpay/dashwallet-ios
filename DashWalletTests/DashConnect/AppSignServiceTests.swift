@@ -83,6 +83,8 @@ final class FakeAppSignPlatform: AppSignPlatform {
         return balance
     }
 
+    func shieldFee(actions: Int) -> UInt64? { nil }
+
     func topUpOptions(netCredits: UInt64) async -> [AppSignTopUpOption] {
         payingBalances.map { .init(topUp: AppSignTopUp(from: $0, netCredits: netCredits), balanceDuffs: 1_000_000_000) }
     }

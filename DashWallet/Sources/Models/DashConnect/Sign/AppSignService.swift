@@ -181,12 +181,20 @@ final class AppSignService {
     /// balances that can top it up; `nil` when it can pay, or when the wallet
     /// cannot tell. Platform has the last word when the request is sent.
     func funding(of effects: AppSignEffects, identity identityId: Data) async -> AppSignFunding? {
-        guard let spent = effects.spentCredits, let needed = effects.neededCredits,
-              let balance = try? await platform.balance(ofIdentity: identityId), needed > balance else { return nil }
+        guard let balance = try? await platform.balance(ofIdentity: identityId) else { return nil }
+        return await funding(of: effects, balance: balance)
+    }
+
+    func funding(of effects: AppSignEffects, balance: UInt64) async -> AppSignFunding? {
+        guard let spent = effects.spentCredits, let needed = effects.neededCredits, needed > balance else { return nil }
         let net = AppSignTopUp.netCredits(shortfall: needed - balance, estimatedFee: effects.estimatedFeeCredits)
         return AppSignFunding(
             shortfallCredits: needed - balance, topUpCredits: net, isCertain: spent > balance,
             options: await platform.topUpOptions(netCredits: net))
+    }
+
+    func earlierTopUp(for request: AppSignUri, scope: AppSignScope) -> AppSignEarlierTopUp? {
+        store.earlierTopUp(for: AppSignRecord.hash(of: request.transition), scope: scope)
     }
 
     // MARK: - Approving
@@ -239,10 +247,17 @@ final class AppSignService {
         try await requireUnchanged(context, for: request)
         try requireValid(request)
         if let topUp = approval.topUp {
-            switch await platform.topUp(identity: review.ownerId, with: topUp, scope: context.scope) {
-            case .toppedUp: approval.onToppedUp()
-            case .unconfirmed: throw Interruption.topUpUnconfirmed
-            case .failed(let message): throw Interruption.topUpFailed(message)
+            let (hash, scope) = (review.transitionHash, context.scope)
+            store.setEarlierTopUp(.unconfirmed, for: hash, scope: scope)
+            switch await platform.topUp(identity: review.ownerId, with: topUp, scope: scope) {
+            case .toppedUp:
+                store.setEarlierTopUp(.arrived, for: hash, scope: scope)
+                approval.onToppedUp()
+            case .unconfirmed:
+                throw Interruption.topUpUnconfirmed
+            case .failed(let message):
+                store.setEarlierTopUp(nil, for: hash, scope: scope)
+                throw Interruption.topUpFailed(message)
             }
             // A top-up can take minutes.
             try await requireUnchanged(context, for: request)

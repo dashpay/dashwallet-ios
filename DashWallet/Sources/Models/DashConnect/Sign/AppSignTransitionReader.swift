@@ -71,6 +71,14 @@ enum AppSignTransitionReader {
         }
     }
 
+    /// How many actions a shield from the identity has, which its fee grows with.
+    static func shieldActions(in transition: Data) -> Int? {
+        var reader = Reader(transition)
+        guard reader.integer() == UInt64(Variant.shieldFromIdentity.rawValue), reader.integer() == 0,
+              reader.bytes(32) != nil, reader.integer() != nil else { return nil }
+        return reader.integer(max: 1024).map(Int.init)
+    }
+
     private static func withdrawal(_ reader: inout Reader, version: UInt64, isMainnet: Bool) -> [AppSignMove]? {
         guard version <= 1, let credits = reader.integer(),
               reader.integer(max: UInt64(UInt32.max)) != nil, reader.integer(max: 2) != nil else { return nil }

@@ -168,6 +168,25 @@ final class AppSignEffectsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(effects(.other, transition: Bytes.withdrawal).estimatedFeeCredits, 400_000_000)
     }
 
+    func testAShieldsFeeIsTheSdksForItsActions() {
+        let shield = Data([21, 0]) + Self.someone + Data([100, 4]) + Data(count: 9)
+        XCTAssertEqual(AppSignTransitionReader.shieldActions(in: shield), 4)
+        XCTAssertNil(AppSignTransitionReader.shieldActions(in: Bytes.withdrawal))
+        XCTAssertGreaterThanOrEqual(effects(.other, transition: shield).estimatedFeeCredits, 300_000_000, "without the SDK's answer")
+        var asked: [Int] = []
+        let review = AppTransitionReview(
+            ownerId: Self.someone, transitionHash: Data(count: 32),
+            signingKey: .init(id: 1, purpose: .transfer, securityLevel: .critical, keyType: .ecdsaSecp256k1),
+            summary: .init(kindName: "x", ownerId: Self.someone, isSigned: false, userFeeIncrease: 0, complete: false,
+                           serialized: shield, details: "x", kind: .other))
+        let effects = AppSignEffects(review, transition: shield, isMainnet: false, identityKeys: [:], shieldFee: {
+            asked.append($0)
+            return 900_000_000
+        })
+        XCTAssertEqual(asked, [4])
+        XCTAssertEqual(effects.neededCredits, 900_000_100)
+    }
+
     // MARK: - The top-up
 
     func testATopUpCoversTheShortfallAndPlatformsMinimum() {

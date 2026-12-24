@@ -164,6 +164,10 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
         return try await sdk.identityGetBalance(identityId: identityId.toBase58String())
     }
 
+    func shieldFee(actions: Int) -> UInt64? {
+        try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .shieldFromIdentity, numActions: actions)
+    }
+
     func authorize(_ authorization: AppSignAuthorization) async throws {
         try await authorizer.authorizeForDashConnect(authorization)
     }

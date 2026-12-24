@@ -39,6 +39,12 @@ final class AppSignHostingController: UIHostingController<AppSignSheet>, UIAdapt
         presentationController?.delegate = self
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isBeingDismissed else { return }
+        NotificationCenter.default.post(name: DashConnectInbox.requestDidCloseNotification, object: nil)
+    }
+
     @MainActor dynamic required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }

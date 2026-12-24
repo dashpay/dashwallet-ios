@@ -38,6 +38,9 @@ signed with the MASTER key.
   on testnet), and takes its turn with the DashConnect writes, as each update names the next revision.
 - A failed or unanswered try waits for the next sync, which reads the identity first, so a key that
   landed is not added again. An identity that lacks nothing is not read again until the app restarts.
+  Three failed tries end it for that run of the app.
+- It waits while a DashConnect request is open or may still open: the app built it on the identity as it
+  is, and an update of the wallet's own would make it out of date.
 - Without the MASTER key in the wallet nothing can be added, and nothing is tried.
 
 ## Consequences

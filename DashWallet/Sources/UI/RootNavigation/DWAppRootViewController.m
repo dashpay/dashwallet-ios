@@ -618,8 +618,9 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             // entry opens (Send, Connections, a refusal Toast) or the dismissals it causes would take the notice
             // away unread or cover it. Otherwise the notice stays held for a later unlock, until the app quits, a
             // wipe or a network switch, or a newer receipt taken while locked or onboarding replaces it.
-            BOOL showsHeldNotice = self.heldPaymentEntry == nil && ![DWDashConnectInbox shared].isHolding && ![self.model shouldShowLockScreen] &&
-                                   ![DWExternalSendLauncher isRoutePending] && !DWSendInFlight.isActive;
+            BOOL showsHeldNotice = self.heldPaymentEntry == nil && ![DWDashConnectInbox shared].isHolding &&
+                                   ![self.model shouldShowLockScreen] && ![DWExternalSendLauncher isRoutePending] &&
+                                   !DWSendInFlight.isActive;
             if (showsHeldNotice) {
                 [DWInvitationEntry presentHeldNoticeFrom:self];
             }

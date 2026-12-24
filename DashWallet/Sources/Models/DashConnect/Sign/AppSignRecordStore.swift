@@ -98,6 +98,8 @@ final class AppSignRefusals: @unchecked Sendable {
 struct AppSignRecordStore {
     /// Ends the key of a record, after the scope and the request's hash.
     static let keySuffix = ".app-sign.v1"
+    /// Ends the key of what is known of a request's top-up, named like its record.
+    static let topUpKeySuffix = ".app-sign-top-up.v1"
     /// How long a confirmed request is remembered. Its link expired long
     /// before.
     private static let confirmedLifetime: TimeInterval = 30 * 24 * 60 * 60
@@ -140,6 +142,7 @@ struct AppSignRecordStore {
     func insert(_ record: AppSignRecord, scope: AppSignScope, now: Date) -> Bool {
         DashConnectStores.excludingWipe {
             refusals.byKey[Self.key(record.transitionHash, scope)] = nil
+            defaults.removeObject(forKey: Self.key(record.transitionHash, scope, suffix: Self.topUpKeySuffix))
             removeExpired(scope: scope, now: now)
             return write(record, scope: scope)
         }
@@ -172,6 +175,22 @@ struct AppSignRecordStore {
         }
     }
 
+    /// The top-up made for a request that was not signed after it.
+    func earlierTopUp(for transitionHash: Data, scope: AppSignScope) -> AppSignEarlierTopUp? {
+        defaults.string(forKey: Self.key(transitionHash, scope, suffix: Self.topUpKeySuffix))
+            .map { AppSignEarlierTopUp(rawValue: $0) ?? .unconfirmed }
+    }
+
+    /// Kept across a kill, which can come while the top-up runs.
+    func setEarlierTopUp(_ topUp: AppSignEarlierTopUp?, for transitionHash: Data, scope: AppSignScope) {
+        DashConnectStores.excludingWipe {
+            let key = Self.key(transitionHash, scope, suffix: Self.topUpKeySuffix)
+            guard let topUp else { return defaults.removeObject(forKey: key) }
+            defaults.set(topUp.rawValue, forKey: key)
+            _ = defaults.synchronize()
+        }
+    }
+
     private func write(_ record: AppSignRecord, scope: AppSignScope) -> Bool {
         do {
             defaults.set(try PropertyListEncoder().encode(record), forKey: Self.key(record.transitionHash, scope))
@@ -196,8 +215,8 @@ struct AppSignRecordStore {
         }
     }
 
-    private static func key(_ transitionHash: Data, _ scope: AppSignScope) -> String {
+    private static func key(_ transitionHash: Data, _ scope: AppSignScope, suffix: String = keySuffix) -> String {
         let chain = scope.endpoint.map { AppSignRecord.hash(of: Data($0.utf8)).prefix(8).hexEncodedString() + "-" } ?? ""
-        return "\(scope.storeKey).\(chain)\(transitionHash.hexEncodedString())\(keySuffix)"
+        return "\(scope.storeKey).\(chain)\(transitionHash.hexEncodedString())\(suffix)"
     }
 }

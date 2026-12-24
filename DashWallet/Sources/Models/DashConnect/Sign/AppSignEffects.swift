@@ -67,7 +67,10 @@ struct AppSignEffects: Equatable {
         return .payment(duffs: duffs.addingClamped(topUpDuffs))
     }
 
-    init(_ review: AppTransitionReview, transition: Data, isMainnet: Bool, identityKeys: [UInt32: AppSignIdentityKey]) {
+    init(
+        _ review: AppTransitionReview, transition: Data, isMainnet: Bool, identityKeys: [UInt32: AppSignIdentityKey],
+        shieldFee: (_ actions: Int) -> UInt64? = { _ in nil }
+    ) {
         let summary = review.summary
         var reasons: [AppSignRisk.Reason] = []
         var masterKeyChanges = false
@@ -143,7 +146,11 @@ struct AppSignEffects: Equatable {
             case .creditTransfer, nil:
                 spentCredits = nil
             }
-            if variant == .shieldFromIdentity { add(.shieldsToUnknownAddress) }
+            if variant == .shieldFromIdentity {
+                add(.shieldsToUnknownAddress)
+                let actions = AppSignTransitionReader.shieldActions(in: transition) ?? 2
+                fee.addShield(estimate: shieldFee(actions), actions: actions)
+            }
             if variant == .creditWithdrawal { fee.addWithdrawal() }
             if variant == .creditTransferToAddresses { fee.addAddressOutputs(moves.count) }
         }
@@ -180,7 +187,7 @@ enum AppSignAuthorization: Equatable {
 
 /// What Platform is expected to charge for a request, to compare with the
 /// identity's balance before it is approved. Platform meters the real fee when
-/// it executes the transition; the SDK has no estimate of it.
+/// it executes the transition; the SDK has an estimate for a shield only.
 struct AppSignFeeEstimate: Equatable {
     /// Paid to process any transition; the app may have raised it.
     private var processing: UInt64 = 20_000_000
@@ -216,6 +223,12 @@ struct AppSignFeeEstimate: Equatable {
 
     mutating func addAddressOutputs(_ count: Int) {
         processing += UInt64(count) * 6_000_000
+    }
+
+    /// The SDK estimates this one. Without its answer, what protocol 14 asks
+    /// for at least: about 0.00075 DASH an action.
+    mutating func addShield(estimate: UInt64?, actions: Int) {
+        processing = max(processing, estimate ?? UInt64(max(actions, 2)) * 75_000_000)
     }
 
     mutating func addKeys(_ count: Int) {
