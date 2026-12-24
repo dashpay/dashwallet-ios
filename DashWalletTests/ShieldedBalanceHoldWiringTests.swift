@@ -884,6 +884,22 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the older pass read the change note")
     }
 
+    // A newer pass whose hold read failed holds a candidate the older pass's evidence did not: the older pass, completing
+    // after it, ends no hold from that evidence.
+    func testAnOlderPassDoesNotEndAHoldANewerFailedReadStarted() async throws {
+        let coordinator = await readCoordinator()
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        let older = await startPass(coordinator)
+        failRead = true
+        let newer = await startPass(coordinator)
+        failRead = false
+
+        await finishPass(newer)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "a failed read holds its candidate")
+        await finishPass(older)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the older evidence was read before that hold")
+    }
+
     // An older pass completing after a newer one ended the hold publishes nothing from its older evidence.
     func testAnOlderPassCompletingAfterANewerOneThatEndedTheHoldPublishesNothing() async throws {
         let coordinator = await readCoordinator()

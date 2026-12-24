@@ -663,7 +663,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedHoldScope: ShieldedBalanceController.Scope?
     /// Which held figures have a balance read beside them; reset with the holds' wallet.
     private var shieldedHoldFigures = ShieldedHoldFigureBaseline()
-    /// Counts the evaluations other than a pass's ending one that changed the held set the published read had
+    /// Counts the evaluations other than a pass's ending read (a pass whose hold read failed counts here too) that
+    /// changed the held set the published read had
     /// (`ShieldedBalanceHoldPredicate.changes`): a new account held, another row on one already held, whatever its
     /// timestamp, or a hold released (a spend that sent nothing for certain, AC-17). A pass's evidence read before such
     /// a change may lack a newer row or still hold the released one, so the pass ends no hold from it and publishes
@@ -698,6 +699,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         reading: ShieldedHoldRead?? = nil
     ) -> Bool {
         guard let fresh = reading ?? shieldedHoldReading(self) else { return false }
+        let ends = endsHolds && !fresh.readFailed
         let now = holdClock()
         let readScope = ShieldedBalanceController.Scope(walletId: fresh.scope.walletId, network: fresh.scope.network)
         let previous = shieldedHoldScope == readScope ? shieldedHolds.held : nil
@@ -709,7 +711,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(kept, read.held),
                 readFailed: read.readFailed)
         }
-        if !endsHolds, ShieldedBalanceHoldPredicate.changes(previous, to: read.held) {
+        if !ends, ShieldedBalanceHoldPredicate.changes(previous, to: read.held) {
             shieldedHoldGrowth &+= 1
         }
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
@@ -732,7 +734,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         shieldedHoldScope = readScope
         let held = shieldedHoldFigures.publishing(read.held, passCount: shieldedReadPassCount)
         publishShieldedHolds(held: held)
-        return endsHolds && !fresh.readFailed
+        return ends
     }
 
     /// A read whose rows or notes could not be fetched: the holds published for the same wallet stay, and every
