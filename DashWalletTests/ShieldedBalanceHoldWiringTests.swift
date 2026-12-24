@@ -847,6 +847,29 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertEqual(passRequests, 1)
     }
 
+    // A pass read the spend's pending row; the SDK then refused the spend for certain and its hold was released: the
+    // pass's evidence still holds the row, so it publishes nothing from it (AC-17). The outcome's own passes are asked
+    // here too, so the count of requests says nothing about this pass.
+    func testAPassThatReadBeforeASentNothingReleaseDoesNotHoldAgain() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        try insertHeldPayment(status: 0)
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.reason, .pending)
+        let pass = await startPass(coordinator)
+
+        let rows = try context.fetch(FetchDescriptor<PersistentShieldedActivity>())
+        rows.forEach { $0.status = 2 }
+        try context.save()
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { self.heldReads.count == pass + 2 }
+        releaseRead(pass + 1, with: 4_000)
+        await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
+
+        await finishPass(pass)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the older evidence still held the refused row")
+    }
+
     // An older pass completing after a newer one ended the hold publishes nothing from its older evidence.
     func testAnOlderPassCompletingAfterANewerOneThatEndedTheHoldPublishesNothing() async throws {
         let coordinator = await readCoordinator()

@@ -311,14 +311,16 @@ enum ShieldedBalanceHoldPredicate {
         return kept
     }
 
-    /// Whether `held` holds a pair (account, row) `previous` (the published read) did not: an account it did not hold,
-    /// or a row it did not know on one it held. No published read (`nil`: the first read of a wallet) counts as growth.
-    /// A row that only changed its status is the same row.
-    static func grows(_ previous: [UInt32: ShieldedBalanceHold]?, to held: [UInt32: ShieldedBalanceHold]) -> Bool {
+    /// Whether `held` differs from `previous` (the published read) in its accounts, an account's rows or an account's
+    /// reason: an account held newly or no longer (a spend that sent nothing for certain releases its pending hold), a
+    /// row added, or a pending hold released. No published read (`nil`: the first read of a wallet) counts as a change.
+    /// A row that only changed its status is the same row, and a figure or a time is not part of the set.
+    static func changes(_ previous: [UInt32: ShieldedBalanceHold]?, to held: [UInt32: ShieldedBalanceHold]) -> Bool {
         guard let previous else { return true }
+        guard Set(previous.keys) == Set(held.keys) else { return true }
         return held.contains { account, hold in
             guard let old = previous[account] else { return true }
-            return !hold.rows.isSubset(of: old.rows)
+            return hold.rows != old.rows || hold.reason != old.reason
         }
     }
 

@@ -663,11 +663,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private var shieldedHoldScope: ShieldedBalanceController.Scope?
     /// Which held figures have a balance read beside them; reset with the holds' wallet.
     private var shieldedHoldFigures = ShieldedHoldFigureBaseline()
-    /// Counts the evaluations other than a pass's ending one that published a pair (account, holding row) the
-    /// published read did not have (`ShieldedBalanceHoldPredicate.grows`): a new account held, or another row on one
-    /// already held, whatever its timestamp. A pass's evidence read before such a growth may lack that pair, so the
-    /// pass ends no hold from it. A re-publish of the same pairs (a check before the PIN, a spend's start, a restore,
-    /// a scope refresh) and a row that only changed its status are not growth.
+    /// Counts the evaluations other than a pass's ending one that changed the held set the published read had
+    /// (`ShieldedBalanceHoldPredicate.changes`): a new account held, another row on one already held, whatever its
+    /// timestamp, or a hold released (a spend that sent nothing for certain, AC-17). A pass's evidence read before such
+    /// a change may lack a newer row or still hold the released one, so the pass ends no hold from it and publishes
+    /// none of it. A re-publish of the same set (a check before the PIN, a spend's start, a restore, a scope refresh)
+    /// and a row that only changed its status are not a change.
     /// Known conservative case: evidence that already saw a row which a non-pass evaluation publishes first during the
     /// pass's balance read is refused too, and that pass asks for one more.
     private var shieldedHoldGrowth: UInt64 = 0
@@ -705,7 +706,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 scope: read.scope, held: ShieldedBalanceHoldPredicate.keeping(kept, read.held),
                 readFailed: read.readFailed)
         }
-        if !endsHolds, ShieldedBalanceHoldPredicate.grows(previous, to: read.held) {
+        if !endsHolds, ShieldedBalanceHoldPredicate.changes(previous, to: read.held) {
             shieldedHoldGrowth &+= 1
         }
         for (account, hold) in read.held.sorted(by: { $0.key < $1.key }) where previous?[account] == nil {
@@ -2673,8 +2674,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // The pass's own balance is read from the store first: it ends holds and counts marks only beside it. A read
         // that fails leaves both to a later pass, and the balance on screen stays held. The rows and notes that may
         // end a hold are read before the balance, so the evidence is never newer than the balance beside it.
-        // A hold another evaluation publishes while the balance is read (a transfer's outcome, a newer row) is not
-        // in that evidence (`shieldedHoldGrowth`): such a pass ends no hold and asks for one more. A balance read that
+        // A change another evaluation publishes while the balance is read (a transfer's outcome, a newer row, a
+        // pending hold released) is not in that evidence (`shieldedHoldGrowth`): such a pass ends no hold, publishes
+        // none of its evidence and asks for one more. A balance read that
         // fails asks for nothing: the hold is left to the next pass, from any source. Passes are ordered by their
         // number: one completing after a newer pass ended holds publishes nothing from its older evidence.
         let pass = shieldedPassCount
