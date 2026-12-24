@@ -147,7 +147,9 @@ struct ShieldedActivityItem: Identifiable {
         status = awaitingReceipt ? .pending : storedStatus
         amountDuffs = (amountCreditsOverride ?? row.amount) / 1000
         feeDuffs = row.hasFee ? row.fee / 1000 : nil
-        blockHeight = row.hasBlockHeight ? row.blockHeight : nil
+        // A row that keeps a note position was found by a sync: its height only
+        // bounds the payment's block from above, so it is not shown as one.
+        blockHeight = row.hasBlockHeight && !row.hasMinNotePosition ? row.blockHeight : nil
         hasKnownDate = row.createdAtMs > 0
         date = hasKnownDate
             ? Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0)
