@@ -9,6 +9,16 @@ extension AppTransitionOutcome {
     }
 }
 
+/// The wallet read one of its identities again, after a signed request may have
+/// changed its keys.
+enum AppConnectIdentityChange {
+    static let notification = Notification.Name("DWAppConnectIdentityWasReadAgain")
+
+    static func announce() {
+        NotificationCenter.default.post(name: notification, object: nil)
+    }
+}
+
 /// The wallet and the chain a signed request belongs to.
 struct AppSignScope: Equatable {
     /// Names the wallet and the network, as the DashConnect stores do.
@@ -37,6 +47,12 @@ struct AppSignIdentityKey: Equatable {
     let expiresAt: UInt64?
 }
 
+/// Another identity, as the sheet names it next to its id.
+struct AppSignProfile: Equatable {
+    var username: String?
+    var isContact = false
+}
+
 /// What answering a `dashpay://sign` request asks of the wallet and the SDK.
 /// Every rule about a transition or a key is the SDK's (`AppTransitionReview`
 /// and what goes with it); tests stand in for it here.
@@ -55,8 +71,17 @@ protocol AppSignPlatform: AnyObject {
     func context() async throws -> AppSignContext
     /// Checks and describes `transition`. Signs nothing.
     func review(_ transition: Data) async throws -> AppTransitionReview
-    /// Asks for the PIN or biometrics.
-    func authorize() async throws
+    /// Whether DashConnect is available on the network now. Throws when that
+    /// cannot be read.
+    func isAvailable() async throws -> Bool
+    /// The credits of an identity, read from Platform.
+    func balance(ofIdentity identityId: Data) async throws -> UInt64
+    /// The balances that can pay a top-up of `netCredits`, fees included.
+    func topUpOptions(netCredits: UInt64) async -> [AppSignTopUpOption]
+    /// Tops an identity of the wallet up. The user has authorized it.
+    func topUp(identity identityId: Data, with topUp: AppSignTopUp, scope: AppSignScope) async -> AppSignTopUpOutcome
+    /// Asks for the PIN or biometrics, as `authorization` says.
+    func authorize(_ authorization: AppSignAuthorization) async throws
     /// Signs `transition` with the key `keyId`, or throws `keyChanged`.
     /// `reviewedHash` is the hash of the review the user approved, never one
     /// worked out from `transition`: the SDK refuses bytes it does not match.
@@ -72,9 +97,17 @@ protocol AppSignPlatform: AnyObject {
     func refresh(identity identityId: Data, scope: AppSignScope) async throws
     /// The name the wallet shows for an identity it holds.
     func name(ofIdentity identityId: Data) -> String?
+    /// What the wallet can find out about any identity. May read Platform.
+    func profile(ofIdentity identityId: Data) async -> AppSignProfile
     /// The keys on an identity the wallet holds, by id.
     func keys(ofIdentity identityId: Data) -> [UInt32: AppSignIdentityKey]
     /// Makes an identity of the wallet that `scope` names the active one.
     /// Changes nothing once another wallet or chain is active.
     func activate(identity identityId: Data, scope: AppSignScope)
+    /// Shows what the signed bytes send away in the Home history, as on its
+    /// way. Showing the same transaction again changes nothing.
+    func recordInHistory(_ signed: Data, transactionId: Data, scope: AppSignScope)
+    /// Ends those rows by what the wallet knows of the transaction: confirmed,
+    /// maybe on its way, or with no copy out.
+    func settleInHistory(transactionId: Data, as state: AppSignRecord.State)
 }

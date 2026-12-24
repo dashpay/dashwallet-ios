@@ -7442,7 +7442,7 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
 
     // MARK: Return step
 
-    func testALinkThatDoesNotReadKeepsTheReturnStep() async throws {
+    func testAnotherRequestLeavesTheReturnStepAsItIs() async throws {
         var request = MockDashConnectDataSource.sampleLoginRequest
         request.appConnect = try DashConnectUri.parseConnectRequest("dashpay://connect?v=2&n=d&r=AgPoPLkn6F-WrlCpXKO-Icx6N1UTmpQbFdmbAa9P7PDScPiDPHotWKuBbCSukV_iqpRnZYi0Z7oenyskwaPff9t4BVlhcHByAjICAbBZDlkmnGiFrPcdJ9386FGH4syXNsQulYEnzTW-bTjoAAAAC6Q7dAAAAAGi9760AAI6AQKiobSsb-8i6ioaaOgSNkSzV4dfa0EsGBCSgcFG57JxvAAAAAA7msoAAAABove-tAAHcHJvZmlsZQMQppsbT2ZmgUU97Dc0ZnpasgQh-IM8ei1Yq4FsJK6RX-KqlGdliLRnuh6fKyTBo99_23gBBggAAAGhKEJcAA&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62")
         let shown = Self.request(platformTimeMs: Self.platformNow, expiresAt: Self.platformNow + 3_600_000)
@@ -7455,14 +7455,12 @@ final class ConnectionsViewModelTermsTests: XCTestCase {
         await waitUntil { viewModel.pendingRequest == nil }
         let asked = try XCTUnwrap(viewModel.pendingReturn)
 
-        spy.parseFailure = DashConnectPlatformError.noIdentity
-        viewModel.onURIReceived("not a request")
-        await waitUntil { viewModel.returnStepNote != nil }
-        XCTAssertEqual(spy.parseCount, 2)
+        viewModel.onURIReceived("login")
+        XCTAssertEqual(spy.parseCount, 1, "not taken while the sheet is open")
 
         XCTAssertEqual(viewModel.pendingReturn, asked)
-        // The page's alert cannot show over the return step: the failure is said on it.
-        XCTAssertEqual(viewModel.returnStepNote?.contains("Could not complete the DashConnect request"), true)
+        // The page's alert cannot show over the return step: the refusal is said on it.
+        XCTAssertEqual(viewModel.returnStepNote, ConnectionsViewModel.anotherRequestArrivedText)
         XCTAssertNil(viewModel.message)
     }
 

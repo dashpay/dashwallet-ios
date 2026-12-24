@@ -27,10 +27,13 @@ enum DWDashPayIdentityKeys {
         let keyId: UInt32
         let purpose: KeyPurpose
         let keyType: KeyType = .ecdsaSecp256k1
-        let securityLevel: SecurityLevel = .medium
+        var securityLevel: SecurityLevel = .medium
 
-        var contractBounds: ManagedPlatformWallet.ContractBounds {
-            .singleContractDocumentType(
+        /// The messaging keys work for contact requests alone; the others for
+        /// everything the identity may do at their level.
+        var contractBounds: ManagedPlatformWallet.ContractBounds? {
+            guard purpose == .encryption || purpose == .decryption else { return nil }
+            return .singleContractDocumentType(
                 id: DWDashPayIdentityKeys.dashPayContractId,
                 documentTypeName: DWDashPayIdentityKeys.contactRequestDocumentType)
         }

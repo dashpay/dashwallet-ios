@@ -114,6 +114,7 @@ where they disagree, ADR-0001 wins.
 | [0119](0119-derive-the-refund-label-from-the-stored-read-through-its-own-provider.md) | Derive the refund label from the stored read through its own history provider | payments | Proposed | |
 | [0120](0120-encode-itf-code-39-ean-13-and-upc-a-in-the-app.md) | Encode ITF, Code 39, EAN-13 and UPC-A in the app | payments | Proposed | |
 | [0121](0121-sign-an-apps-transition-through-the-sdk-and-store-it-before-sending.md) | Sign an app's transition through the SDK, and store it before sending | platform | Proposed | |
+| [0122](0122-add-an-identitys-missing-keys-in-the-background.md) | Add an identity's missing keys in the background | keys | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

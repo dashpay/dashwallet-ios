@@ -189,7 +189,8 @@ final class AppSignViewModelTests: XCTestCase {
                 viewModel.approve()
             }
             guard case .refused(.invalid, let reason) = await waitForResult(viewModel) else { return XCTFail("\(viewModel.phase)") }
-            XCTAssertTrue(reason.contains("nothing was signed"), reason)
+            XCTAssertEqual(reason, String(
+                localized: "The wallet cannot read this request. Ask the app for a new one. If that does not help, update the wallet."))
             XCTAssertEqual(platform.calls.contains("authorize"), isRefusedAfterApproval)
             XCTAssertFalse(platform.calls.contains("submit"))
             viewModel.returnToApp()
@@ -210,7 +211,7 @@ final class AppSignViewModelTests: XCTestCase {
             purpose: .authentication, securityLevel: .master, bounds: nil, totalBudget: nil, expiresAt: nil)]
         viewModel.check()
         let approval = await waitForApproval(viewModel)
-        XCTAssertEqual(approval?.description.changesMasterKeys, true)
+        XCTAssertEqual(approval?.effects.involvesMasterKey, true)
     }
 
     func testApprovingSignsTheReviewThatIsOnScreen() async {
@@ -264,7 +265,6 @@ final class AppSignViewModelTests: XCTestCase {
 
         await wait(for: viewModel) { $0.phase == .sending }
         XCTAssertFalse(viewModel.isApproving)
-        XCTAssertFalse(viewModel.mayBeReplaced)
         viewModel.close()
         XCTAssertEqual(closed, 1)
         XCTAssertEqual(opened, [])
@@ -421,6 +421,178 @@ final class AppSignViewModelTests: XCTestCase {
         XCTAssertEqual(platform.identityId, FakeAppSignPlatform.active)
     }
 
+    private static func shortId(_ id: String) -> String { DashConnectIdentifierFormatting.truncateMiddle(id) }
+
+    func testARequestForAnIdentityOfAnotherWalletNamesBoth() async {
+        platform.identityId = FakeAppSignPlatform.other
+        platform.profiles = [FakeAppSignPlatform.active: AppSignProfile(username: "alice")]
+        platform.reviewError = AppTransitionError.notHeld(ownerId: FakeAppSignPlatform.active)
+        for (carrier, returned) in [(AppSignCarrier.link, ["https://yap.pr/moderation-teams/?contract=social&ac=failed"]), (.scanned, [])] {
+            opened = []
+            let viewModel = viewModel()
+            viewModel.receive(AppSignVector.uri, carrier: carrier)
+            await wait(for: viewModel) {
+                $0.phase == .notInWallet(.init(requested: "alice", active: "bob", host: "yap.pr"))
+            }
+            viewModel.returnToApp()
+            XCTAssertEqual(opened.map(\.absoluteString), returned)
+        }
+
+        // Without a name, a short id stands for it.
+        platform.profiles = [:]
+        platform.identityId = Data(repeating: 7, count: 32)
+        let unnamed = viewModel()
+        unnamed.receive(AppSignVector.uri, carrier: .link)
+        await wait(for: unnamed) {
+            $0.phase == .notInWallet(.init(
+                requested: Self.shortId(FakeAppSignPlatform.active.toBase58String()),
+                active: Self.shortId(Data(repeating: 7, count: 32).toBase58String()), host: "yap.pr"))
+        }
+    }
+
+    func testAWalletWithoutAnIdentityIsToldWhichOneToUse() async {
+        platform.identityId = nil
+        platform.reviewError = AppTransitionError.notHeld(ownerId: FakeAppSignPlatform.active)
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        guard case .refused(.failed, let text)? = await waitForResult(viewModel) else { return XCTFail("not refused") }
+        XCTAssertTrue(text.contains(FakeAppSignPlatform.active.toBase58String()))
+        XCTAssertTrue(text.contains(String(localized: "Open this request in the wallet that holds this identity.")))
+    }
+
+    func testANetworkWithoutDashConnectIsUnsupported() async {
+        platform.isDashConnectAvailable = false
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result?.status, .unsupported)
+        XCTAssertEqual(platform.calls, [])
+    }
+
+    // MARK: - Who asks and who receives
+
+    func testTheSheetSaysWhatTheRequestClaimsAndNamesTheRecipient() async {
+        platform.profiles = [FakeAppSignPlatform.other: AppSignProfile(username: "bob", isContact: true)]
+        for carrier in [AppSignCarrier.link, .scanned] {
+            let viewModel = viewModel()
+            viewModel.receive(AppSignVector.uri, carrier: carrier)
+            let approval = await waitForApproval(viewModel)
+            XCTAssertEqual(approval?.claimedHost, "yap.pr")
+            XCTAssertEqual(approval?.carrier, carrier)
+            await wait(for: viewModel) { $0.profiles[FakeAppSignPlatform.other]?.isContact == true }
+        }
+    }
+
+    // MARK: - The PIN
+
+    func testARequestCountsAsAPaymentAndARiskyOneTakesThePin() async {
+        let transfer = viewModel()
+        transfer.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(transfer)
+        transfer.approve()
+        _ = await waitForResult(transfer)
+        XCTAssertEqual(platform.authorized, [.payment(duffs: 100_000)])
+
+        try? await setUp()
+        platform.summary = FakeAppSignPlatform.summary(.dataContractUpdate(.init(
+            contractId: FakeAppSignPlatform.other, ownerId: FakeAppSignPlatform.active, documentTypeNames: ["post"])), details: "x")
+        let update = viewModel()
+        update.receive(AppSignVector.uri, carrier: .link)
+        let approval = await waitForApproval(update)
+        XCTAssertEqual(approval?.effects.risk.level, .high)
+        update.approve()
+        _ = await waitForResult(update)
+        XCTAssertEqual(platform.authorized, [.pin])
+    }
+
+    // MARK: - Topping up
+
+    /// The transfer sends 0.001 DASH.
+    private func shortOfBalance(_ balance: UInt64 = 60_000_000) async -> AppSignViewModel {
+        platform.balance = balance
+        let viewModel = viewModel()
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        return viewModel
+    }
+
+    func testOneApprovalTopsUpThenSigns() async {
+        let viewModel = await shortOfBalance()
+        guard case .approval(let approval) = viewModel.phase, let funding = approval.funding else { return XCTFail("not short") }
+        XCTAssertEqual(funding.shortfallCredits, 100_000_000 + approval.effects.estimatedFeeCredits - 60_000_000)
+        XCTAssertEqual(funding.options.map(\.id), [.core, .shielded])
+        viewModel.topUpSource = .shielded
+        viewModel.approve()
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result, .confirmed)
+        XCTAssertEqual(platform.calls, ["review", "authorize", "topUp", "sign 3", "submit"])
+        XCTAssertEqual(platform.topUps.map(\.source), [.shielded])
+        XCTAssertEqual(platform.authorized, [.payment(duffs: 100_000 + platform.topUps[0].amountDuffs)])
+        XCTAssertTrue(viewModel.hasToppedUp)
+    }
+
+    /// The link started the app, and a balance was still syncing.
+    func testABalanceThatCanPayLaterIsOfferedThen() async {
+        platform.balance = 60_000_000
+        platform.payingBalances = []
+        let viewModel = viewModel(sleep: { try await Task.sleep(for: $0 == .seconds(3) ? .milliseconds(5) : .seconds(600)) })
+        viewModel.receive(AppSignVector.uri, carrier: .link)
+        _ = await waitForApproval(viewModel)
+        XCTAssertFalse(viewModel.canApprove)
+        platform.payingBalances = [.platform, .core]
+        await wait(for: viewModel) { $0.canApprove }
+        XCTAssertEqual(viewModel.topUpSource, .platform)
+        viewModel.topUpSource = .core
+        platform.payingBalances = [.core, .shielded]
+        await wait(for: viewModel) {
+            guard case .approval(let approval) = $0.phase else { return false }
+            return approval.funding?.options.map(\.id) == [.core, .shielded]
+        }
+        XCTAssertEqual(viewModel.topUpSource, .core, "the choice stays while it can pay")
+    }
+
+    func testNothingIsSignedWithoutTheTopUp() async {
+        for (outcome, text) in [(AppSignTopUpOutcome.failed("no coins"), "no coins"), (.unconfirmed, "does not know its result")] {
+            try? await setUp()
+            platform.topUpOutcome = outcome
+            let viewModel = await shortOfBalance()
+            viewModel.approve()
+            await wait(for: viewModel) { $0.note != nil && !$0.isApproving }
+            XCTAssertTrue(viewModel.note?.contains(text) == true, viewModel.note ?? "")
+            guard case .approval = viewModel.phase else { return XCTFail("the request is still open") }
+            XCTAssertFalse(platform.calls.contains("sign 3"))
+        }
+    }
+
+    func testARequestThatExpiresDuringTheTopUpIsNotSigned() async {
+        let viewModel = await shortOfBalance()
+        platform.whileToppingUp = { [unowned self] in now = Date(timeIntervalSince1970: TimeInterval(AppSignVector.expiresAt)) }
+        viewModel.approve()
+        let result = await waitForResult(viewModel)
+        XCTAssertEqual(result?.status, .stale)
+        XCTAssertFalse(platform.calls.contains("sign 3"))
+        XCTAssertTrue(viewModel.hasToppedUp, "the sheet says that the credits stay")
+    }
+
+    func testWithoutABalanceThatCanPayTheAmountIsNotApproved() async {
+        platform.payingBalances = []
+        let short = await shortOfBalance()
+        XCTAssertNil(short.topUp)
+        XCTAssertFalse(short.canApprove)
+
+        // Short of the estimated fee alone: Platform has the last word.
+        let nearly = await shortOfBalance(100_000_000)
+        XCTAssertTrue(nearly.canApprove)
+
+        // A balance that cannot be read says nothing.
+        platform.balance = nil
+        let unknown = viewModel()
+        unknown.receive(AppSignVector.uri, carrier: .link)
+        let approval = await waitForApproval(unknown)
+        XCTAssertNil(approval?.funding)
+        XCTAssertTrue(unknown.canApprove)
+    }
+
     // MARK: - Trying again
 
     func testAReadThatFailedCanBeTriedAgain() async {
@@ -428,6 +600,8 @@ final class AppSignViewModelTests: XCTestCase {
         let viewModel = viewModel()
         viewModel.receive(AppSignVector.uri, carrier: .link)
         await wait(for: viewModel) { $0.phase == .unreadable }
+        viewModel.returnToApp()
+        XCTAssertEqual(opened, [], "the request is not answered yet")
         platform.reviewError = nil
         viewModel.check()
         _ = await waitForApproval(viewModel)
@@ -696,8 +870,8 @@ final class AppSignViewModelTests: XCTestCase {
         viewModel.approve()
         _ = await waitForResult(viewModel)
         viewModel.receive("dashpay://sign?v=3", carrier: .link)
-        let result = await waitForResult(viewModel)
-        XCTAssertEqual(result?.status, .unsupported)
+        XCTAssertEqual(viewModel.phase, .finished(.confirmed), "also once the first has its answer")
+        XCTAssertEqual(viewModel.note, ConnectionsViewModel.anotherRequestArrivedText)
     }
 
     func testTheExpiryInWords() {

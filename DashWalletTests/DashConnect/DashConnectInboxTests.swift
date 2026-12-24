@@ -1,0 +1,84 @@
+import SwiftDashSDK
+import XCTest
+@testable import dashpay
+
+@MainActor
+final class DashConnectInboxTests: XCTestCase {
+    private var isLocked = false
+    private var opened: [String] = []
+
+    private func inbox() -> DashConnectInbox {
+        DashConnectInbox(isLocked: { [unowned self] in isLocked }, openNow: { [unowned self] in opened.append("\($1 ? "scan" : "link") \($0)") })
+    }
+
+    func testAScanBehindTheLockScreenOpensAfterTheUnlock() {
+        let inbox = inbox()
+        isLocked = true
+        inbox.openScanned(AppSignVector.uri, from: nil)
+        XCTAssertEqual(opened, [])
+        isLocked = false
+        inbox.openHeld()
+        inbox.openHeld()
+        XCTAssertEqual(opened, ["scan \(AppSignVector.uri)"])
+        inbox.openScanned("dashpay://connect?v=2", from: nil)
+        XCTAssertEqual(opened.last, "scan dashpay://connect?v=2")
+    }
+
+    /// The first link's sheet tells the user about the second.
+    func testALaterLinkFollowsTheFirstOne() {
+        let inbox = inbox()
+        inbox.hold(link: URL(string: AppSignVector.uri)!)
+        inbox.hold(link: URL(string: "dash:yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr")!)
+        inbox.openHeld()
+        XCTAssertEqual(opened, ["link \(AppSignVector.uri)"])
+    }
+
+    func testAWipeForgetsWhatWaited() {
+        let inbox = inbox()
+        inbox.hold(link: URL(string: AppSignVector.uri)!)
+        inbox.discard()
+        inbox.openHeld()
+        XCTAssertEqual(opened, [])
+    }
+
+    // MARK: - The keys the wallet adds by itself
+
+    private typealias Upgrader = DWIdentityKeyUpgrader
+    private let master = Upgrader.HeldKey(purpose: .authentication, securityLevel: .master, keyType: .ecdsaSecp256k1)
+    private let critical = Upgrader.HeldKey(purpose: .authentication, securityLevel: .critical, keyType: .ecdsaSecp256k1)
+    private let transfer = Upgrader.HeldKey(purpose: .transfer, securityLevel: .critical, keyType: .ecdsaSecp256k1)
+    private let encryption = Upgrader.HeldKey(purpose: .encryption, securityLevel: .medium, keyType: .ecdsaSecp256k1, isLimited: true, isHeld: false)
+    private let decryption = Upgrader.HeldKey(purpose: .decryption, securityLevel: .medium, keyType: .ecdsaSecp256k1, isLimited: true)
+
+    func testACompleteIdentityGetsNoKey() {
+        XCTAssertEqual(Upgrader.missingKeys(in: [master, critical, transfer, encryption, decryption], lastId: 5), .none)
+    }
+
+    func testMissingKeysAreAddedAfterTheLastOne() {
+        guard case .add(let keys) = Upgrader.missingKeys(in: [master], lastId: 7) else { return XCTFail("nothing added") }
+        XCTAssertEqual(keys.map(\.keyId), [8, 9, 10, 11])
+        XCTAssertEqual(keys.map(\.purpose), [.authentication, .transfer, .encryption, .decryption])
+        XCTAssertEqual(keys.map(\.securityLevel), [.critical, .critical, .medium, .medium])
+        XCTAssertEqual(keys.map { $0.contractBounds == nil }, [true, true, false, false])
+    }
+
+    func testAKeyThatCannotSignEveryRequestDoesNotCount() {
+        var limited = critical, off = critical, elsewhere = critical
+        limited.isLimited = true
+        off.isEnabled = false
+        elsewhere.isHeld = false
+        for unusable in [limited, off, elsewhere] {
+            guard case .add(let keys) = Upgrader.missingKeys(in: [master, unusable, transfer, encryption, decryption], lastId: 5) else {
+                return XCTFail("nothing added")
+            }
+            XCTAssertEqual(keys, [.init(keyId: 6, purpose: .authentication, securityLevel: .critical)])
+        }
+    }
+
+    func testWithoutTheMasterKeyNothingCanBeAdded() {
+        XCTAssertEqual(Upgrader.missingKeys(in: [critical], lastId: 1), .cannotAdd)
+        var elsewhere = master
+        elsewhere.isHeld = false
+        XCTAssertEqual(Upgrader.missingKeys(in: [elsewhere], lastId: 0), .cannotAdd)
+    }
+}

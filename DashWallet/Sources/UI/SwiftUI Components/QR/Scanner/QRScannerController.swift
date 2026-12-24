@@ -22,9 +22,9 @@ final class QRScannerController: UIViewController {
     /// receives every result and cross-context routing is the caller's
     /// job; when nil, non-payment results are routed automatically.
     var onResult: ((QRScanResult) -> Void)?
-    /// A payment scanner that hands DashConnect codes to the router instead
-    /// of refusing them. Set before presenting.
-    @objc var readsDashConnectCodes = false
+    /// Hands DashConnect codes over instead of reading them as something else
+    /// (`QRScannerViewModel.readsDashConnect`). Set before presenting.
+    var readsDashConnectCodes = true
     /// YES on the lock screen: while the wallet is locked no merchant is contacted, so a code's payment request is
     /// handed on unfetched and Send fetches it after the unlock. Set before presenting.
     @objc var defersPaymentRequests = false

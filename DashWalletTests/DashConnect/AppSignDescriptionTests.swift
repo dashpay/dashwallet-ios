@@ -55,7 +55,6 @@ final class AppSignDescriptionTests: XCTestCase {
         }
         XCTAssertTrue(description.actions[4].title.contains("2"))
         XCTAssertTrue(values(description.actions[4]).contains(AppSignDescription.name(of: SecurityLevel.critical)))
-        XCTAssertFalse(description.changesMasterKeys)
         XCTAssertFalse(description.canBeShown, "nothing is known of key 9")
     }
 
@@ -82,14 +81,6 @@ final class AppSignDescriptionTests: XCTestCase {
         XCTAssertEqual(short.count, readOnly.count)
         XCTAssertEqual(changed.count, 1, "one line says whether it is read-only")
         XCTAssertEqual(changed.first?.0.title, changed.first?.1.title)
-    }
-
-    func testAddingOrTurningOffAMasterKeyIsCalledOut() {
-        let master = AppSignIdentityKey(purpose: .authentication, securityLevel: .master, bounds: nil, totalBudget: nil, expiresAt: nil)
-        XCTAssertTrue(AppSignDescription(summary(.identityUpdate(.init(
-            identityId: someone, addPublicKeys: [key(4, .authentication, .master)], disablePublicKeyIds: [])))).changesMasterKeys)
-        XCTAssertTrue(AppSignDescription(summary(.identityUpdate(.init(
-            identityId: someone, addPublicKeys: [], disablePublicKeyIds: [0]))), identityKeys: [0: master]).changesMasterKeys)
     }
 
     func testABatchKeepsItsOrderAndTheFieldsOfIncompleteRows() {

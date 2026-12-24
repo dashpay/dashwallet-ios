@@ -1330,6 +1330,7 @@ enum HomeTransactionRoute {
         case .shieldedToCore: return ("shield.fill", "d.circle.fill")
         case .coreToPlatform: return ("d.circle.fill", "creditcard.fill")
         case .coreToIdentity: return ("d.circle.fill", "person.crop.circle.fill")
+        case .identityToCore: return ("person.crop.circle.fill", "d.circle.fill")
         case .coreToCore, nil: return nil
         }
     }
@@ -1355,7 +1356,7 @@ enum HomeTransactionRoute {
             return String(localized: "Shielded → Core", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
         case .coreToPlatform:
             return String(localized: "Core → Platform", comment: "Transfer of own funds into the Platform balance")
-        case .coreToIdentity, .coreToCore, nil:
+        case .coreToIdentity, .identityToCore, .coreToCore, nil:
             // Identity fundings carry their purpose in the title
             // ("Identity registration"), so no route pill.
             return nil

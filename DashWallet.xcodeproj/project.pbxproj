@@ -111,6 +111,10 @@
 		E5E0D0010000000000000071 /* SendOutcomeRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000070 /* SendOutcomeRouterTests.swift */; };
 		E5E0D0010000000000000051 /* SendOutcomeMappingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000050 /* SendOutcomeMappingTests.swift */; };
 		E5E0D0010000000000000005 /* DestinationParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0010000000000000004 /* DestinationParserTests.swift */; };
+		A11CE0BE57AA000000000122 /* DashConnectInboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0BE57AA000000000121 /* DashConnectInboxTests.swift */; };
+		A11CE0BE57AA000000000112 /* AppSignHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0BE57AA000000000111 /* AppSignHistoryTests.swift */; };
+		A11CE0BE57AA000000000102 /* AppSignEffectsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0BE57AA000000000101 /* AppSignEffectsTests.swift */; };
+		A11CE0BE57AA000000000002 /* DWIdentityKeyMaintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0BE57AA000000000001 /* DWIdentityKeyMaintenance.swift */; };
 		A11C00001274000000000002 /* AssetLockInputPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11C00001274000000000001 /* AssetLockInputPolicy.swift */; };
 		A11C00001274000000000003 /* AssetLockInputPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11C00001274000000000001 /* AssetLockInputPolicy.swift */; };
 		A11C00001274000000000012 /* CoreCoinConsolidationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11C00001274000000000011 /* CoreCoinConsolidationViewModel.swift */; };
@@ -2263,6 +2267,12 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		DA40F4639073CBBA115CE494 /* SetupComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupComponents.swift; sourceTree = "<group>"; };
 		A2ADCE57B337C00995F78FEE /* SetupViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupViewController.swift; sourceTree = "<group>"; };
 		3A5FDAEEFBC4B8C788E5ABDB /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		A11CE0BE57AA000000000121 /* DashConnectInboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DashConnectInboxTests.swift; path = DashConnect/DashConnectInboxTests.swift; sourceTree = "<group>"; };
+		A11CE0BE57AA000000000111 /* AppSignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignHistoryTests.swift; path = DashConnect/AppSignHistoryTests.swift; sourceTree = "<group>"; };
+		A11CE0BE57AA000000000101 /* AppSignEffectsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignEffectsTests.swift; path = DashConnect/AppSignEffectsTests.swift; sourceTree = "<group>"; };
+		A11CE0BE57AA000000000001 /* DWIdentityKeyMaintenance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DWIdentityKeyMaintenance.swift; sourceTree = "<group>"; };
+		C5E5D0010000000000000010 /* CreditSendActivityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditSendActivityStore.swift; sourceTree = "<group>"; };
+		C5E5D0010000000000000040 /* CreditSendHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditSendHistory.swift; sourceTree = "<group>"; };
 		757E09971ADB8EEB006FD352 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		E5E0D0C90000000000000001 /* ConfirmViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmViewModel.swift; sourceTree = "<group>"; };
 		E5E0D0CA0000000000000001 /* ConfirmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmSheet.swift; sourceTree = "<group>"; };
@@ -7369,6 +7379,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				471DD1BB290AE30B00E030C8 /* String+DashWalletTests.swift */,
 				2A7CAFFF191922CBF6075212 /* DashConnectUriTests.swift */,
 				E27180DCABB17F10A1EF98E8 /* AppSignDescriptionTests.swift */,
+				A11CE0BE57AA000000000121 /* DashConnectInboxTests.swift */,
+				A11CE0BE57AA000000000111 /* AppSignHistoryTests.swift */,
+				A11CE0BE57AA000000000101 /* AppSignEffectsTests.swift */,
 				F8963E09EB4CE149DFA06DAD /* AppSignViewModelTests.swift */,
 				F6878D1E15E2DDAE1F413824 /* AppSignServiceTests.swift */,
 				2A1F1EF221AE055F1F89D5EE /* AppSignUriTests.swift */,
@@ -7559,6 +7572,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				33FBA94DA84A9EE303FF48B4 /* DWIdentityAuthorizer.swift */,
 				DA5A00000000000000000003 /* DWDashPayIdentityKeys.swift */,
 				74AAC8F08DF00D0070EE71C3 /* DWIdentityKeyUpgrader.swift */,
+				A11CE0BE57AA000000000001 /* DWIdentityKeyMaintenance.swift */,
 				D826C39F49D5CD6EC19C8C8E /* DWIdentityRegistrationCoordinator.swift */,
 				CF36BF1A7ACD652EDDA7D25D /* DWUsernameRegistrationRecovery.swift */,
 				BABA10000000000000000001 /* DWIdentityBalanceRefresh.swift */,
@@ -10557,6 +10571,9 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				471DD1C0290AECE900E030C8 /* String+DashWalletTests.swift in Sources */,
 				0438F3D117619B14594F95E6 /* DashConnectUriTests.swift in Sources */,
 				978FA5A634C7FCFCDFA42ACF /* AppSignDescriptionTests.swift in Sources */,
+				A11CE0BE57AA000000000122 /* DashConnectInboxTests.swift in Sources */,
+				A11CE0BE57AA000000000112 /* AppSignHistoryTests.swift in Sources */,
+				A11CE0BE57AA000000000102 /* AppSignEffectsTests.swift in Sources */,
 				38EAC3F988AAD318268AD0B4 /* AppSignViewModelTests.swift in Sources */,
 				C64A56924300E537DA85A5F7 /* AppSignServiceTests.swift in Sources */,
 				CC95CADE9C2ACFC25DD0D093 /* AppSignUriTests.swift in Sources */,
@@ -11535,6 +11552,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				3E715F8F82AA68ED8270F7CE /* ContactAvatarView.swift in Sources */,
 				9A1606353B5B4E5481AC5C6A /* NotificationsScreen.swift in Sources */,
 				51629A945A8CEF6EF50F9A4A /* DWIdentityKeyUpgrader.swift in Sources */,
+				A11CE0BE57AA000000000002 /* DWIdentityKeyMaintenance.swift in Sources */,
 				F4202BDB27E7066201C23A58 /* DWIdentityRegistrationCoordinator.swift in Sources */,
 				7843C0A14DF4CBD4FFA605CD /* DWUsernameRegistrationRecovery.swift in Sources */,
 				BABA10000000000000000002 /* DWIdentityBalanceRefresh.swift in Sources */,

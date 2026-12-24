@@ -131,12 +131,13 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     // or start a second payment. It is refused; the wait is usually under a second.
     if (DWSendInFlight.isActive) {
         DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
+        [[DWDashConnectInbox shared] noteMissedLink:url];
         return;
     }
 
     // Defer URL until unlocked: a link opens Send, which shows the source balances and may contact a merchant, so
-    // nothing of it runs while locked. Only the first entry is kept: a later link is dropped, never handled behind
-    // the lock and never replacing what is already held. A code scanned on the lock screen does replace it
+    // nothing of it runs while locked. Only the first entry is kept, and a later DashConnect link apart from it: any
+    // other later link is dropped, never handled behind the lock and never replacing what is already held. A code scanned on the lock screen does replace it
     // (`didHoldScannedInputForUnlock:`).
     // This also prevents an issue with too fast unlocking via Face ID.
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
@@ -211,6 +212,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 #if DASHPAY
     [DWInvitationEntry discardHeldNotice];
 #endif
+    [[DWDashConnectInbox shared] discard];
     [DWExternalSendLauncher cancelPendingRoute];
 }
 
@@ -225,10 +227,13 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 /// Holds `entry` for the unlock when nothing is held: a link opened while locked, or an entry the router hands back
 /// because the app locked while it cleared the modals. Only a code scanned on the lock screen replaces what is held
-/// (`didHoldScannedInputForUnlock:`).
+/// (`didHoldScannedInputForUnlock:`). A DashConnect link that is not the first waits in `DWDashConnectInbox`.
 - (void)holdForUnlock:(id)entry {
     if (self.heldPaymentEntry != nil) {
-        DWLog(@"Entry dropped, another one is already waiting for unlock");
+        DWLog(@"Entry not first, another one is already waiting for unlock");
+        if ([entry isKindOfClass:[NSURL class]]) {
+            [[DWDashConnectInbox shared] holdLink:entry];
+        }
         return;
     }
     DWLog(@"Entry deferred until unlock");
@@ -560,6 +565,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             // network: the held link is then dropped like one that arrives during the wait.
             if (DWSendInFlight.isActive && (self.heldPaymentEntry || self.showsInvitationAfterUnlock)) {
                 DWLog(@"URL: held entry dropped at unlock, a send is waiting for the network");
+                [self noteMissedEntry:self.heldPaymentEntry];
                 self.heldPaymentEntry = nil;
                 self.showsInvitationAfterUnlock = NO;
             }
@@ -576,13 +582,17 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             // A scan opens even when an invitation brought Home forward (its card stays there); a link does not
             // then, as before. Both are routed: every modal is cleared first, then Send opens; the router holds the
             // entry again if the app locked meanwhile.
+            // Codes scanned for DashConnect on the lock screen, and DashConnect links after the first, open after it,
+            // but not over a payment that opens now: the user is told about those.
             void (^openHeldEntry)(void) = ^{
                 if ([self.model shouldShowLockScreen]) {
                     return;
                 }
                 id heldEntry = self.heldPaymentEntry;
                 self.heldPaymentEntry = nil;
+                BOOL opensPayment = !showsInvitation && [self opensPayment:heldEntry];
                 if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
+                    opensPayment = YES;
                     [DWExternalSendLauncher routeScanned:heldEntry
                                                       on:self.mainController
                                                 isLocked:[self lockCheck]
@@ -593,11 +603,14 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                 else if ([heldEntry isKindOfClass:[NSURL class]]) {
                     if (showsInvitation) {
                         DWLog(@"Held link not opened: an invitation shows after this unlock");
+                        [self noteMissedEntry:heldEntry];
                     }
                     else {
                         [self processURL:heldEntry];
                     }
                 }
+                [[DWDashConnectInbox shared] openHeldUnlessPaying:opensPayment];
+                [self presentMissedRequestNoticeIfPossible];
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
@@ -605,7 +618,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             // entry opens (Send, Connections, a refusal Toast) or the dismissals it causes would take the notice
             // away unread or cover it. Otherwise the notice stays held for a later unlock, until the app quits, a
             // wipe or a network switch, or a newer receipt taken while locked or onboarding replaces it.
-            BOOL showsHeldNotice = self.heldPaymentEntry == nil && ![self.model shouldShowLockScreen] &&
+            BOOL showsHeldNotice = self.heldPaymentEntry == nil && ![DWDashConnectInbox shared].isHolding && ![self.model shouldShowLockScreen] &&
                                    ![DWExternalSendLauncher isRoutePending] && !DWSendInFlight.isActive;
             if (showsHeldNotice) {
                 [DWInvitationEntry presentHeldNoticeFrom:self];
@@ -624,14 +637,41 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     didHoldScannedInputForUnlock:(DWPaymentInput *)paymentInput {
     if (self.heldPaymentEntry != nil) {
         DWLog(@"Scan on the lock screen replaces the entry waiting for unlock");
+        [self noteMissedEntry:self.heldPaymentEntry];
     }
     self.heldPaymentEntry = paymentInput;
+}
+
+#pragma mark - DashConnect requests that did not open
+
+/// `entry` will not open: if it is a DashConnect link, the user is told once nothing covers the notice.
+- (void)noteMissedEntry:(nullable id)entry {
+    if ([entry isKindOfClass:[NSURL class]]) {
+        [[DWDashConnectInbox shared] noteMissedLink:entry];
+    }
+}
+
+/// Whether the held link `entry` opens Send or a scanner.
+- (BOOL)opensPayment:(nullable id)entry {
+    if (![entry isKindOfClass:[NSURL class]]) {
+        return NO;
+    }
+    DWURLAction *action = [DWURLParser actionForURL:entry];
+    return [action isKindOfClass:DWURLPayAction.class] || [action isKindOfClass:DWURLScanQRAction.class];
+}
+
+/// Not over a send that waits for the network, nor while an entry clears the modals, which would take the notice away
+/// unread: it then stays for the next unlock or the end of a send.
+- (void)presentMissedRequestNoticeIfPossible {
+    if (DWSendInFlight.isActive || [DWExternalSendLauncher isRoutePending]) {
+        return;
+    }
+    [[DWDashConnectInbox shared] presentMissedNoticeFrom:self];
 }
 
 #pragma mark - Send in flight
 
 - (void)sendInFlightDidEndNotification {
-#if DASHPAY
     // An invitation refused during the wait, once unlocked, is explained after the outcome:
     // late enough for the outcome's own presentation to have settled. While locked, or while an
     // entry is held or being routed, it stays held, as at an unlock.
@@ -643,9 +683,11 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                            strongSelf.heldPaymentEntry != nil || [DWExternalSendLauncher isRoutePending]) {
                            return;
                        }
+#if DASHPAY
                        [DWInvitationEntry presentHeldNoticeFrom:strongSelf];
-                   });
 #endif
+                       [[DWDashConnectInbox shared] presentMissedNoticeFrom:strongSelf];
+                   });
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {

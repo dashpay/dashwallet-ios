@@ -134,7 +134,8 @@ final class AddressViewModel: ObservableObject {
             objectWillChange.send()
             return
         }
-        replaceText(with: edited)
+        // A DashConnect code opens its own sheet, as one scanned here does.
+        replaceText(with: DashConnectInbox.takesPasted(edited) ? "" : edited)
     }
 
     /// Puts `newText` in the field as new contents: any link, check or clipboard row of the old ones is gone.
@@ -184,6 +185,10 @@ final class AddressViewModel: ObservableObject {
             // Content the clipboard holds but the read did not return is a paste the user declined: nothing is said
             // about what the clipboard holds.
             clipboard = pasteboard.hasContent ? .button : .nothing
+            return
+        }
+        guard !DashConnectInbox.takesPasted(content) else {
+            clipboard = .button
             return
         }
         let found = DestinationParser.findMatch(in: content, network: network)

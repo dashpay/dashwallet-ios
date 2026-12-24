@@ -34,6 +34,10 @@ struct AppSignSheet: View {
             DashConnectReturnStep(
                 host: viewModel.returnHost ?? "", note: viewModel.note,
                 onOpen: viewModel.returnToApp, onStay: viewModel.close)
+        } else if case .notInWallet(let request) = viewModel.phase {
+            AppSignNotInWalletView(
+                request: request, returnHost: viewModel.returnHost, note: viewModel.note,
+                onReturn: viewModel.returnToApp, onClose: viewModel.close)
         } else {
             // No title in the bar: the content below names the request. A
             // swipe-down goes to the presenter, which declines without asking
@@ -92,14 +96,15 @@ struct AppSignSheet: View {
             AppSignOutcomeView(
                 illustration: .error,
                 title: String(localized: "Could not check this request", comment: "DashConnect sign"),
-                text: AppSignViewModel.unreadableText, returnHost: viewModel.returnHost
+                text: AppSignViewModel.unreadableText, returnHost: nil
             ) {
+                // No way back to the app: nothing has been answered yet.
                 primary(String(localized: "Try again", comment: ""), { viewModel.check() })
-                leaveButtons
+                secondary(closeText, viewModel.close)
             }
         case .finished(let result):
             finished(result)
-        case .returning:
+        case .notInWallet, .returning:
             EmptyView()
         }
     }
@@ -107,7 +112,7 @@ struct AppSignSheet: View {
     private func finished(_ result: AppSignViewModel.Result) -> some View {
         AppSignOutcomeView(
             illustration: Self.illustration(of: result),
-            title: Self.title(of: result), text: Self.text(of: result), detail: Self.detail(of: result),
+            title: Self.title(of: result), text: Self.text(of: result) + toppedUpText(result), detail: Self.detail(of: result),
             returnHost: viewModel.returnHost
         ) {
             if result == .insufficientCredits, let onTopUp {
@@ -168,6 +173,14 @@ struct AppSignSheet: View {
 
     private func button(_ text: String, style: DashUIKit.DashButtonStyle, _ action: @escaping () -> Void) -> some View {
         DashUIKit.DashButton(text: text, fillsWidth: true, size: .large, style: style, action: action)
+    }
+
+    /// The credits stay when the request they were for does not go through.
+    private func toppedUpText(_ result: AppSignViewModel.Result) -> String {
+        guard viewModel.hasToppedUp, result.status != .ok, result.status != .pending else { return "" }
+        return "\n\n" + String(
+            localized: "The top-up went through, and its credits stay on your identity.",
+            comment: "DashConnect sign: a request failed after the identity was topped up for it")
     }
 
     // MARK: - Results in words
@@ -250,18 +263,38 @@ private struct AppSignApproval: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        Text(description.title)
-                            .dashFont(.title1)
-                            .foregroundColor(Color.dash.primaryText)
-                            .accessibilityAddTraits(.isHeader)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(String(localized: "Sign a request", comment: "DashConnect sign: the sheet's title"))
+                                .dashFont(.title1)
+                                .foregroundColor(Color.dash.primaryText)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(String(localized: "Approve only if you started this yourself.", comment: "DashConnect sign"))
+                                .dashFont(.subhead)
+                                .foregroundColor(Color.dash.secondaryText)
+                            Text(origin)
+                                .dashFont(.footnote)
+                                .foregroundColor(Color.dash.tertiaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         cautions
+                        if description.actions.count > 1 || description.actions.first?.title != description.title {
+                            Text(description.title)
+                                .dashFont(.title2)
+                                .foregroundColor(Color.dash.primaryText)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         ForEach(Array(description.actions.enumerated()), id: \.offset) { _, action in
                             actionCard(action)
                         }
+                        if let funding = approval.funding {
+                            AppSignFundingCard(
+                                funding: funding, source: $viewModel.topUpSource, isEnabled: !viewModel.isApproving)
+                        }
+                        senderCard
+                        signerCard
                         if !description.decodedFields.isEmpty {
                             decodedFields.id(Self.fieldsId)
                         }
-                        requestCard
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
@@ -276,19 +309,13 @@ private struct AppSignApproval: View {
     }
 
     @ViewBuilder private var cautions: some View {
-        SystemMessageView(
-            title: ConnectionsViewModel.unknownAppText(returnHost: viewModel.returnHost),
-            subtitle: String(localized: "Approve only if you started this yourself.", comment: "DashConnect sign"),
-            backgroundColor: Color.dash.yellowAlpha10)
-        if description.changesMasterKeys {
+        if approval.effects.risk.level > .normal {
+            AppSignRiskCard(risk: approval.effects.risk)
+        }
+        if approval.effects.involvesMasterKey {
             SystemMessageView(
-                title: String(localized: "This changes who controls your identity", comment: "DashConnect sign: the request adds or turns off a master key"),
-                subtitle: String(localized: "It adds or turns off a master key. Whoever holds a master key can take over your identity.", comment: "DashConnect sign"),
-                backgroundColor: Color.dash.redAlpha10)
-        } else if approval.key.securityLevel == .master {
-            SystemMessageView(
-                title: String(localized: "This uses your identity's master key", comment: "DashConnect sign"),
-                subtitle: String(localized: "The master key can change every key of your identity. Check each change below.", comment: "DashConnect sign"),
+                title: String(localized: "This changes who controls your identity.", comment: "DashConnect sign: a request that involves a master key"),
+                subtitle: String(localized: "Whoever holds a master key can take over your identity.", comment: "DashConnect sign: a request that involves a master key"),
                 backgroundColor: Color.dash.redAlpha10)
         }
         if description.feeIncrease > 0 {
@@ -301,23 +328,18 @@ private struct AppSignApproval: View {
         }
     }
 
-    /// One thing the request does. A single one is named by the sheet's title.
+    /// One thing the request does.
     private func actionCard(_ action: AppSignDescription.Action) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if action.title != description.title {
-                Text(action.title)
-                    .dashFont(.headline)
-                    .foregroundColor(Color.dash.primaryText)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 12)
-                    .padding(.bottom, action.lines.isEmpty ? 12 : 0)
-            }
+            Text(action.title)
+                .dashFont(.headline)
+                .foregroundColor(Color.dash.primaryText)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, action.lines.isEmpty ? 12 : 0)
             ForEach(Array(action.lines.enumerated()), id: \.offset) { _, line in
-                DashConnectDetailLine(title: line.title, value: line.value)
-                if let whole = line.whole {
-                    AppSignCopyButton(text: whole)
-                }
+                AppSignDetailRow(line: line, profile: line.identity.flatMap { viewModel.profiles[$0] })
             }
         }
         .modifier(AppSignCard())
@@ -367,7 +389,60 @@ private struct AppSignApproval: View {
                 .strokeBorder(Color.dash.gray300Alpha20, lineWidth: 2))
     }
 
-    private var requestCard: some View {
+    /// How the request came and where it leads, before anything else: the card
+    /// with the rest of what it claims is further down.
+    private var origin: String {
+        switch (approval.carrier, approval.claimedHost) {
+        case (.link, let host?):
+            return String(
+                localized: "It came as a link and wants to return to \(host).",
+                comment: "DashConnect sign: under the sheet's title; the placeholder is a website, e.g. yap.pr")
+        case (.link, nil):
+            return String(localized: "It came as a link that names no website.", comment: "DashConnect sign: under the sheet's title")
+        case (.scanned, let host?):
+            return String(
+                localized: "It came as a code and names the website \(host).",
+                comment: "DashConnect sign: under the sheet's title; the placeholder is a website, e.g. yap.pr")
+        case (.scanned, nil):
+            return String(localized: "It came as a code that names no website.", comment: "DashConnect sign: under the sheet's title")
+        }
+    }
+
+    /// Who asks, in the request's own words: the wallet cannot check any of it.
+    private var senderCard: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(localized: "Who is asking", comment: "DashConnect sign: over what the request says about the app that sent it"))
+                    .dashFont(.headline)
+                    .foregroundColor(Color.dash.primaryText)
+                    .accessibilityAddTraits(.isHeader)
+                Text(String(
+                    localized: "This is what the request says. The wallet cannot check it.",
+                    comment: "DashConnect sign: over what the request says about the app that sent it"))
+                    .dashFont(.footnote)
+                    .foregroundColor(Color.dash.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            if let appId = approval.claimedAppId {
+                AppSignClaimedIdRow(
+                    title: String(localized: "App ID, as the request claims", comment: "DashConnect sign: an app id the wallet cannot check"),
+                    id: appId)
+            }
+            if let host = approval.claimedHost {
+                DashConnectDetailLine(
+                    title: String(localized: "Return link", comment: "DashConnect sign: the website the request wants to go back to"), value: host)
+            }
+            DashConnectDetailLine(
+                title: String(localized: "Received as", comment: "DashConnect sign: how the request reached the wallet"),
+                value: approval.carrier == .link
+                    ? String(localized: "A link", comment: "DashConnect sign: how the request reached the wallet")
+                    : String(localized: "A scanned or pasted code", comment: "DashConnect sign: how the request reached the wallet"))
+        }
+        .modifier(AppSignCard())
+    }
+
+    private var signerCard: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let name = approval.identityName {
                 DashConnectDetailLine(title: String(localized: "Signs as", comment: "DashConnect sign: the identity that signs"), value: name)
@@ -380,11 +455,6 @@ private struct AppSignApproval: View {
                 value: String(
                     localized: "Key \(String(approval.key.id)), \(AppSignDescription.name(of: approval.key.purpose)), \(AppSignDescription.name(of: approval.key.securityLevel))",
                     comment: "DashConnect sign: a key's number, what it is for and its security level, e.g. Key 3, Authentication, Critical"))
-            if let appId = approval.claimedAppId {
-                DashConnectDetailLine(
-                    title: String(localized: "App ID, as the request claims", comment: "DashConnect sign: an app id the wallet cannot check"),
-                    value: appId)
-            }
             TimelineView(.periodic(from: .now, by: 5)) { context in
                 DashConnectDetailLine(
                     title: String(localized: "Request expires", comment: "DashConnect sign"),
@@ -396,11 +466,20 @@ private struct AppSignApproval: View {
 
     private func footer(_ scroll: ScrollViewProxy) -> some View {
         VStack(spacing: 10) {
+            if viewModel.isApproving, viewModel.topUp != nil {
+                Text(String(
+                    localized: "Topping up your identity first. This can take a minute.",
+                    comment: "DashConnect sign: shown while the identity's top-up runs"))
+                    .dashFont(.footnote)
+                    .foregroundColor(Color.dash.secondaryText)
+                    .multilineTextAlignment(.center)
+            }
             if viewModel.hasSeenDecodedFields {
                 DashUIKit.DashButton(
                     text: String(localized: "Approve", comment: "DashConnect"),
                     isEnabled: viewModel.canApprove, isLoading: viewModel.isApproving,
-                    fillsWidth: true, size: .large, style: .filledBlue, action: viewModel.approve)
+                    fillsWidth: true, size: .large,
+                    style: approval.effects.risk.level == .critical ? .filledRed : .filledBlue, action: viewModel.approve)
             } else {
                 // In Approve's place until everything has been on screen.
                 DashUIKit.DashButton(
@@ -427,33 +506,6 @@ private struct AppSignExactText: ViewModifier {
             // "No linguistic content": at large text sizes a long word would
             // otherwise be broken with a hyphen it does not have.
             .typesettingLanguage(.init(identifier: "zxx"))
-    }
-}
-
-/// Copies the whole of a value that is shown shortened.
-private struct AppSignCopyButton: View {
-    let text: String
-    @State private var isCopied = false
-
-    var body: some View {
-        DashUIKit.DashButton(
-            text: isCopied ? String(localized: "Copied", comment: "") : String(localized: "Copy", comment: ""),
-            size: .small, style: .plainBlue,
-            action: {
-                UIPasteboard.general.string = text
-                isCopied = true
-            })
-            .padding(.horizontal, 4)
-    }
-}
-
-private struct AppSignCard: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.dash.gray300Alpha10)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
