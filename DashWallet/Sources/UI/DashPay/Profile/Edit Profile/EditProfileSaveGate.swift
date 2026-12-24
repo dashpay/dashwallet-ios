@@ -5,9 +5,10 @@
 //  Edit Profile's Save while a profile change is being written (OD-34): both
 //  save handlers take their next step here, before they dismiss the editor and
 //  before the credit gate, so the holder is told and the editor keeps its
-//  input. The save itself takes the profile coordinator's one write slot
-//  when it starts; a shielded-address change cannot start meanwhile, because
-//  My Profile is dismissed before the editor opens.
+//  input. An automatic publish of the shielded address is waited for, up
+//  to 30 seconds. The save itself takes the profile coordinator's one write
+//  slot when it starts; a shielded-address change cannot start meanwhile,
+//  because My Profile is dismissed before the editor opens.
 //
 
 import UIKit
@@ -31,58 +32,172 @@ enum EditProfileSaveGate {
         case credits(IdentityCreditGate)
     }
 
-    /// The Save step of both handlers. Refused, with the reason shown and the credit gate not asked, while a
-    /// profile change holds the write slot or while the wallet has no active identity; otherwise the credit gate
-    /// answers. The save takes the slot itself when it starts (`DWProfileUpdateCoordinator.updateProfile`).
+    /// Which profile write a Save meets.
+    enum Writing: Equatable {
+        case none
+        /// The holder's own change, or another save: the Save is refused at once.
+        case holder
+        /// The app's automatic publish: the Save waits for it.
+        case automatic
+    }
+
+    /// How long a Save waits for an automatic write before it is refused.
+    static let automaticWaitLimit: TimeInterval = 30
+    /// How often the wait looks again.
+    static let automaticWaitPoll: TimeInterval = 0.5
+
+    /// What the Save step reads and does on the editor and the coordinator.
+    struct Actions {
+        /// Turns the wait for an automatic write on and off.
+        let waiting: @MainActor (Bool) -> Void
+        /// Whether the profile write slot is held now: asked again after the credit gate answered.
+        let isSlotHeld: @MainActor () -> Bool
+        let readiness: @MainActor () -> DWProfileUpdateCoordinator.EditProfileReadiness
+        let refuse: @MainActor (Refusal) async -> Void
+        let creditGate: @MainActor () async -> IdentityCreditGate
+        /// Marks the save pending: no automatic write starts until the save ends.
+        let savePending: @MainActor () -> Void
+        /// Ends the pending mark of a save the gate stopped.
+        let savePendingEnded: @MainActor () -> Void
+    }
+
+    /// The Save step of both handlers, before the editor is dismissed and before the PIN. A holder's write is
+    /// refused at once; an automatic write is waited for, with `waiting` on, up to 30 seconds and refused after
+    /// that; a wallet with no active identity is refused. Then the save is marked pending (`savePending`), with no
+    /// suspension in between, so no automatic write starts while the credit gate's dialog is open. The credit
+    /// question may have stayed open a while: once it proceeds, the slot and the identity are checked again, so a
+    /// refusal still keeps the input. A save the gate stops ends the mark; a save that proceeds keeps it until the
+    /// profile coordinator ends it. The save takes the slot itself when it starts
+    /// (`DWProfileUpdateCoordinator.updateProfile`).
     @MainActor
-    static func step(isWriting: @MainActor () -> Bool,
-                     readiness: @MainActor () -> DWProfileUpdateCoordinator.EditProfileReadiness,
-                     refuse: @MainActor (Refusal) async -> Void,
-                     creditGate: @MainActor () async -> IdentityCreditGate) async -> Step {
-        if let refusal = refusal(isWriting: isWriting, readiness: readiness) {
-            return await refused(refusal, refuse)
+    static func step(writing: @MainActor () -> Writing, clock: ProfileShieldedAddressClock,
+                     actions: Actions) async -> Step {
+        switch writing() {
+        case .none:
+            break
+        case .holder:
+            return await refused(.writeInFlight, reason: "writeInFlight", actions.refuse)
+        case .automatic:
+            actions.waiting(true)
+            let met = await waitForAutomatic(writing: writing, clock: clock)
+            actions.waiting(false)
+            switch met {
+            case .none: break
+            case .holder: return await refused(.writeInFlight, reason: "writeInFlight", actions.refuse)
+            case .automatic: return await refused(.writeInFlight, reason: "automaticWriteTimeout", actions.refuse)
+            }
         }
-        let answer = await creditGate()
+        if let refusal = readinessRefusal(actions.readiness()) {
+            return await refused(refusal, reason: "\(refusal)", actions.refuse)
+        }
+        actions.savePending()
+        let answer = await actions.creditGate()
         switch answer {
         case .proceed:
-            // The credit question may have stayed open a while: what it was asked for is checked again before the
-            // editor closes, so a refusal still keeps the input.
-            if let refusal = refusal(isWriting: isWriting, readiness: readiness) {
-                return await refused(refusal, refuse)
+            let refusal = actions.isSlotHeld() ? .writeInFlight : readinessRefusal(actions.readiness())
+            if let refusal {
+                actions.savePendingEnded()
+                return await refused(refusal, reason: "\(refusal)", actions.refuse)
             }
-        case .stop, .topUp:
-            break
+        case .stop, .topUp, .unanswered:
+            actions.savePendingEnded()
         }
         return .credits(answer)
     }
 
-    @MainActor
-    private static func refusal(isWriting: @MainActor () -> Bool,
-                                readiness: @MainActor () -> DWProfileUpdateCoordinator.EditProfileReadiness)
-        -> Refusal? {
-        if isWriting() { return .writeInFlight }
-        switch readiness() {
+    private static func readinessRefusal(_ readiness: DWProfileUpdateCoordinator.EditProfileReadiness) -> Refusal? {
+        switch readiness {
         case .ready: return nil
         case .identityRegistering: return .identityRegistering
         case .identityNotReady: return .identityNotReady
         }
     }
 
+    /// Waits while the write is automatic and the limit has not passed; what the Save meets when it stops.
     @MainActor
-    private static func refused(_ refusal: Refusal, _ refuse: @MainActor (Refusal) async -> Void) async -> Step {
-        DWLogger.log("PROFILE-WRITE fields refused reason=\(refusal) source=editProfile")
+    private static func waitForAutomatic(writing: @MainActor () -> Writing,
+                                         clock: ProfileShieldedAddressClock) async -> Writing {
+        let started = clock.now
+        while true {
+            let current = writing()
+            switch current {
+            case .none, .holder: return current
+            case .automatic: break
+            }
+            guard clock.now.timeIntervalSince(started) < automaticWaitLimit else { return .automatic }
+            await clock.sleep(seconds: automaticWaitPoll)
+        }
+    }
+
+    @MainActor
+    private static func refused(_ refusal: Refusal, reason: String,
+                                _ refuse: @MainActor (Refusal) async -> Void) async -> Step {
+        DWLogger.log("PROFILE-WRITE fields refused reason=\(reason) source=editProfile")
         await refuse(refusal)
         return .refused(refusal)
     }
 
-    /// The live step: the app's profile coordinator holds the slot and knows the host's active identity.
+    /// Which write a Save meets: the store's automatic write or the auto-publisher's attempt (whose fresh read
+    /// runs before the store holds the write) is automatic; the store's change for the holder until its read back
+    /// ended, another coordinator write or another save still pending is the holder's.
     @MainActor
-    static func liveStep(refuse: @MainActor (Refusal) async -> Void,
-                         creditGate: @MainActor () async -> IdentityCreditGate) async -> Step {
+    static func writingSource(coordinator: DWProfileUpdateCoordinator, store: ProfileShieldedAddressStore,
+                              isPublishing: @escaping @MainActor () -> Bool) -> @MainActor () -> Writing {
+        { [weak coordinator, weak store] in
+            switch store?.state {
+            case .some(.writing(_, .automatic)): return .automatic
+            case .some(.writing(_, .holder)): return .holder
+            case .some(.idle), .some(.unconfirmed), .none: break
+            }
+            if isPublishing() { return .automatic }
+            return coordinator?.isWriting == true || coordinator?.savePending == true ? .holder : .none
+        }
+    }
+
+    /// The live source: the app's profile coordinator, the session's shielded-address store and its auto-publisher.
+    @MainActor
+    static func liveWritingSource() -> @MainActor () -> Writing {
+        let sync = PlatformAddressSyncCoordinator.shared
+        return writingSource(coordinator: .shared, store: sync.profileShieldedAddress,
+                             isPublishing: { [weak publisher = sync.profileShieldedAddressAutoPublisher] in
+                                 publisher?.isPublishing == true
+                             })
+    }
+
+    /// The live step of both save handlers: the wait shows the Save activity indicator, tells VoiceOver, and takes
+    /// no input, Cancel included, since a save that went on after its editor closed would write unseen.
+    @MainActor
+    static func liveStep(for controller: RootEditProfileViewController) async -> Step {
         let coordinator = DWProfileUpdateCoordinator.shared
-        return await step(isWriting: { coordinator.isWriting },
-                          readiness: { coordinator.editProfileReadiness },
-                          refuse: refuse, creditGate: creditGate)
+        return await step(
+            writing: liveWritingSource(), clock: SystemProfileShieldedAddressClock(),
+            actions: Actions(
+                waiting: { [weak controller] waiting in
+                    if waiting { controller?.showActivityIndicator() } else { controller?.hideActivityIndicator() }
+                    controller?.view.isUserInteractionEnabled = !waiting
+                    if waiting {
+                        UIAccessibility.post(notification: .announcement,
+                                             argument: ProfileShieldedAddressDisplay.Texts.updatingProfile)
+                    }
+                },
+                isSlotHeld: { coordinator.isWriting },
+                readiness: { coordinator.editProfileReadiness },
+                refuse: { [weak controller] in await controller?.showProfileSaveRefusal($0) },
+                creditGate: { [weak controller] in await controller?.confirmAgainstIdentityCredits() ?? .stop },
+                savePending: { coordinator.beginSavePending() },
+                savePendingEnded: { coordinator.endSavePending() }))
+    }
+
+    /// Hands a proceeding save to the profile update, which ends its pending mark; with no update to hand it to,
+    /// the mark ends here.
+    @MainActor
+    static func handOver(_ update: (() -> Void)?, endPending: () -> Void) {
+        guard let update else {
+            DWLogger.log("PROFILE-WRITE fields refused reason=noProfileModel source=editProfile")
+            endPending()
+            return
+        }
+        update()
     }
 
     static func text(for refusal: Refusal) -> String {

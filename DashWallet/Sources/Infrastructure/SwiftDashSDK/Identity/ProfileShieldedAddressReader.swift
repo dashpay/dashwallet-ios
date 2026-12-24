@@ -17,6 +17,8 @@ struct ProfileShieldedAddressDocument: Equatable {
     let shieldedAddress: Data?
     let profileExists: Bool
     let hasOtherFields: Bool
+    /// The shielded-address field holds bytes that are not an address of the network.
+    var holdsUnreadableAddress = false
 }
 
 enum ProfileShieldedAddressReadFailure: Error, Equatable {
@@ -59,18 +61,22 @@ final class SystemProfileShieldedAddressClock: ProfileShieldedAddressClock {
 /// Reads the shielded-address state of the scope identity's profile, in the order of the opening read: the
 /// default address (none → not ready), the network's support (no → unsupported), the proved profile query,
 /// then the ownership of a named address. Any failure, an unknown ownership answer, or no answer within the
-/// time limit is `notKnown`; an answer that arrives after the limit is dropped. It has no write.
+/// time limit is `notKnown`; an answer that arrives after the limit is dropped. It writes no profile; each
+/// proved reading is recorded in the device's publish record, so every caller's read records it.
 @MainActor
 final class ProfileShieldedAddressReader {
     /// How long one read, with its checks, may take.
     static let timeLimit: TimeInterval = 30
 
     private let calls: ProfileShieldedAddressCalls
+    private let record: ProfileShieldedAddressPublishRecord
     private let clock: ProfileShieldedAddressClock
 
     /// Without a `clock` the limit runs on the system clock.
-    init(calls: ProfileShieldedAddressCalls, clock: ProfileShieldedAddressClock? = nil) {
+    init(calls: ProfileShieldedAddressCalls, record: ProfileShieldedAddressPublishRecord,
+         clock: ProfileShieldedAddressClock? = nil) {
         self.calls = calls
+        self.record = record
         self.clock = clock ?? SystemProfileShieldedAddressClock()
     }
 
@@ -80,15 +86,34 @@ final class ProfileShieldedAddressReader {
         try? calls.defaultAddress(scope: scope)
     }
 
+    /// The network's support alone, within the read's time limit; nil when the check fails or times out.
+    func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool? {
+        let deadline = clock.now.addingTimeInterval(Self.timeLimit)
+        let supported: Bool? = await withinLimit(deadline: deadline, timedOut: nil, cancelled: nil) {
+            do {
+                return try await self.calls.supportsShieldedAddress(scope: scope)
+            } catch {
+                DWLogger.log("PROFILE-SHIELDED support failed kind=\(Self.caseName(error))")
+                return nil
+            }
+        }
+        if supported == nil { DWLogger.log("PROFILE-SHIELDED support notKnown") }
+        return supported
+    }
+
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
         let started = clock.now
+        // Taken before the read's first await: a wipe while it runs leaves its reading unrecorded.
+        let ticket = record.ticket(scope)
         DWLogger.log("PROFILE-SHIELDED read started")
         let deadline = started.addingTimeInterval(Self.timeLimit)
-        let outcome = await withinLimit(deadline: deadline) { await self.readUnbounded(scope: scope) }
+        let outcome = await withinLimit(deadline: deadline, timedOut: Outcome.failed("timedOut"),
+                                        cancelled: .failed("cancelled")) { await self.readUnbounded(scope: scope) }
         let elapsed = String(format: "%.1f", clock.now.timeIntervalSince(started))
         switch outcome {
         case .answered(let result):
             DWLogger.log("PROFILE-SHIELDED read answered kind=\(Self.kind(result)) elapsed=\(elapsed)s")
+            recordReading(result, scope: scope, since: ticket)
             return result
         case .failed(let kind):
             DWLogger.log("PROFILE-SHIELDED read failed kind=\(kind) elapsed=\(elapsed)s")
@@ -97,6 +122,29 @@ final class ProfileShieldedAddressReader {
     }
 
     // MARK: - Internals
+
+    /// The own address → mark and published; another, or a value that is not an address of the network → mark
+    /// and not published; none → not published. A result that proves nothing records nothing, and nothing is
+    /// recorded once the wallet was wiped since `ticket`.
+    private func recordReading(_ result: ProfileShieldedAddressReadResult, scope: IdentityShieldedScope,
+                               since ticket: ProfileShieldedAddressPublishRecord.Ticket) {
+        switch result {
+        case .reading(let reading):
+            switch reading.address {
+            case .own:
+                record.recordMark(scope, since: ticket)
+                record.setLastKnownState(.published, scope: scope, since: ticket)
+            case .other:
+                record.recordMark(scope, since: ticket)
+                record.setLastKnownState(.notPublished, scope: scope, since: ticket)
+            case .none:
+                if reading.holdsUnreadableAddress { record.recordMark(scope, since: ticket) }
+                record.setLastKnownState(.notPublished, scope: scope, since: ticket)
+            }
+        case .unsupported, .notReady, .notKnown:
+            break
+        }
+    }
 
     private enum Outcome {
         case answered(ProfileShieldedAddressReadResult)
@@ -108,8 +156,9 @@ final class ProfileShieldedAddressReader {
     /// for; with `timedOut` when the deadline passes first or the outcome completes after it, however late the
     /// timer or the completion got to run; with `cancelled` when the caller is cancelled. The SDK call cannot be
     /// cancelled; a late answer finds its task cancelled, stops at its next step and is dropped.
-    private func withinLimit(deadline: Date, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
-        let gate = OnceGate<Outcome>()
+    private func withinLimit<Value>(deadline: Date, timedOut: Value, cancelled: Value,
+                                    _ work: @escaping @MainActor () async -> Value) async -> Value {
+        let gate = OnceGate<Value>()
         let worker = Task { @MainActor in await work() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -119,17 +168,17 @@ final class ProfileShieldedAddressReader {
                     if remaining > 0 { await clock.sleep(seconds: remaining) }
                     guard !Task.isCancelled else { return }
                     worker.cancel()
-                    gate.resume(.failed("timedOut"))
+                    gate.resume(timedOut)
                 }
                 Task { @MainActor [clock] in
                     let outcome = await worker.value
                     timer.cancel()
-                    gate.resume(clock.now < deadline ? outcome : .failed("timedOut"))
+                    gate.resume(clock.now < deadline ? outcome : timedOut)
                 }
             }
         } onCancel: {
             worker.cancel()
-            gate.resume(.failed("cancelled"))
+            gate.resume(cancelled)
         }
     }
 
@@ -167,7 +216,8 @@ final class ProfileShieldedAddressReader {
         }
         guard let named = document.shieldedAddress else {
             return .answered(.reading(ShieldedAddressReading(address: .none, profileExists: document.profileExists,
-                                                             hasOtherFields: document.hasOtherFields)))
+                                                             hasOtherFields: document.hasOtherFields,
+                                                             holdsUnreadableAddress: document.holdsUnreadableAddress)))
         }
         let isOwn: Bool?
         do {
@@ -253,11 +303,14 @@ final class ProfileShieldedAddressReader {
         default:
             return .failure(.malformedAnswer)
         }
-        let address = bytes.flatMap {
+        // An empty value is no value; anything else that is not an address of the network is unreadable.
+        let value = bytes.flatMap { $0.isEmpty ? nil : $0 }
+        let address = value.flatMap {
             DashPayProfile.paymentAddressString(kind: .shielded, bytes: $0, network: network) == nil ? nil : $0
         }
         return .success(ProfileShieldedAddressDocument(shieldedAddress: address, profileExists: true,
-                                                       hasOtherFields: hasOtherFields))
+                                                       hasOtherFields: hasOtherFields,
+                                                       holdsUnreadableAddress: value != nil && address == nil))
     }
 
     /// A number of the answer as a byte: only a finite, exactly integral value in 0...255 that is not a boolean.

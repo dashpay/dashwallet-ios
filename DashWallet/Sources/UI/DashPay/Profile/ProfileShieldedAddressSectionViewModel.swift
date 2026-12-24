@@ -60,18 +60,24 @@ struct ProfileShieldedAddressDisplayState: Equatable {
 }
 
 /// Maps the store's state for the scope, this opening's read, the in-place step and the last outcome to what the
-/// section shows. First match wins: writing, unconfirmed, an Edit Profile save being waited for, not ready, not
-/// available, checking / not known, then the profile's state.
+/// section shows. First match wins: the holder's write, unconfirmed, a profile write being waited for (an Edit Profile
+/// save or an automatic write), not ready, not available, checking / not known, then the profile's state.
 enum ProfileShieldedAddressDisplay {
     /// `starting` is the window from a tap that starts a change until the store writes or returns: the PIN and
-    /// the fresh read. `savingProfile` is the opening's wait for an Edit Profile save of the scope's identity.
+    /// the fresh read. `savingProfile` is the opening's wait for an Edit Profile save of the scope's identity or for
+    /// the scope's automatic write.
     static func make(store: ProfileShieldedAddressScopeState, read: ProfileShieldedAddressReadResult?,
                      confirmation: ProfileShieldedAddressConfirmation?, outcome: ProfileShieldedAddressOutcome?,
                      network: Network?, starting: Bool = false,
                      savingProfile: Bool = false) -> ProfileShieldedAddressDisplayState {
-        // An Edit Profile save being waited for ranks below the store's writing and mark, above every read.
-        if savingProfile, store == .idle {
-            return state(.updatingProfile, Texts.updatingProfile, progress: true, outcome: outcomeLine(outcome))
+        // A profile write being waited for ranks below the holder's write and the mark, above every read.
+        if savingProfile {
+            switch store {
+            case .idle, .writing(.automatic):
+                return state(.updatingProfile, Texts.updatingProfile, progress: true, outcome: outcomeLine(outcome))
+            case .writing(.holder), .unconfirmed:
+                break
+            }
         }
         let shown = shownState(store: store, read: read, confirmation: confirmation, outcome: outcome,
                                network: network)
@@ -88,8 +94,12 @@ enum ProfileShieldedAddressDisplay {
                                    network: Network?) -> ProfileShieldedAddressDisplayState {
         let line = outcomeLine(outcome)
         switch store {
-        case .writing:
+        case .writing(.holder):
             return state(.writing, Texts.writing, progress: true, outcome: nil)
+        case .writing(.automatic):
+            // Past the opening's wait the section shows what its read finds; an automatic write is never the
+            // holder's «not confirmed yet».
+            break
         case .unconfirmed:
             return state(.unconfirmed, Texts.unconfirmed, details: [Texts.unconfirmedDetail], actions: [.checkAgain],
                          outcome: line)
@@ -332,6 +342,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     /// change restarts, so one opening waits at most the time limit in all (owner, 2026-12-19).
     private var waitDeadline: Date?
     private var openedAt: Date?
+    /// This opening is reported to the store as open, until `onDisappear` closes it.
+    private var isReportedOpen = false {
+        didSet { openReport.isOpen = isReportedOpen }
+    }
+    /// Closes an opening still reported when this model goes away without `onDisappear`, so the automatic
+    /// publish does not wait on a My Profile that is no longer there.
+    private let openReport: OpenReport
     /// The kind and the not-usable actions last logged, so a change of either is logged once.
     private var shown: (kind: ProfileShieldedAddressDisplayState.Kind,
                         disabled: Set<ProfileShieldedAddressSectionAction>)?
@@ -341,6 +358,7 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
          readiness: AnyPublisher<Void, Never>, clock: ProfileShieldedAddressClock? = nil,
          editProfileSaves: AnyPublisher<[Identifier], Never> = Just([]).eraseToAnyPublisher()) {
         self.store = store
+        self.openReport = OpenReport(close: { [weak store] in store?.sectionClosed() })
         self.reader = reader
         self.clock = clock ?? SystemProfileShieldedAddressClock()
         display = ProfileShieldedAddressDisplay.make(store: .idle, read: nil, confirmation: nil, outcome: nil,
@@ -376,9 +394,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             editProfileSaves: DWProfileUpdateCoordinator.shared.$editProfileSaves.eraseToAnyPublisher())
     }
 
-    /// A new opening: with no step and no outcome from an earlier one, it reads, or first waits for an Edit Profile
-    /// save of the scope's identity that is still running.
+    /// A new opening: with no step and no outcome from an earlier one, it reads, or first waits for a profile write
+    /// of the scope that is still running.
     func onAppear() {
+        if !isReportedOpen {
+            isReportedOpen = true
+            store.sectionOpened()
+        }
         // One opening at a time: a second appearance while My Profile stays open restarts nothing (its deadline,
         // outcome line and in-place step stay).
         guard openedAt == nil else { return }
@@ -403,9 +425,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         }
     }
 
-    /// Leaving My Profile drops the in-place step and ends a wait for a save, so nothing is read for this
-    /// opening when the save ends; nothing is written.
+    /// Leaving My Profile drops the in-place step, ends a wait for a save (so nothing is read for this opening
+    /// when the save ends) and ends the opening the store counts; nothing is written.
     func onDisappear() {
+        if isReportedOpen {
+            isReportedOpen = false
+            store.sectionClosed()
+        }
         confirmation = nil
         switch phase {
         case .waiting:
@@ -497,12 +523,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         case ignore
     }
 
-    /// What a cause does in a phase. An automatic read waits for a running save of the scope's identity only while
-    /// the store is idle and the opening's budget is not spent; with the budget spent it reads at once, as Check
-    /// again reads during a save (screens.md:87): only a live wait's timer shows «not known» without a read.
+    /// What a cause does in a phase. An automatic read waits for the scope's automatic write, or for a running save
+    /// of the scope's identity while the store is idle, and only while the opening's budget is not spent; with the
+    /// budget spent it reads at once, as Check again reads during a save (screens.md:87): only a live wait's timer
+    /// shows «not known» without a read.
     static func decide(_ cause: ReadCause, phase: ReadPhase, budget: SaveWaitBudget, saveHolds: Bool,
-                       storeIdle: Bool) -> ReadDecision {
-        let automatic = automaticDecision(budget: budget, waits: storeIdle && saveHolds)
+                       storeIdle: Bool, automaticWriting: Bool = false) -> ReadDecision {
+        let automatic = automaticDecision(budget: budget, waits: automaticWriting || (storeIdle && saveHolds))
         switch cause {
         case .opening, .scopeChanged:
             // A restart replaces whatever runs: an older read's answer and an older wait's timer are dropped.
@@ -551,9 +578,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     /// The one entry of every read and every wait for a save.
     private func requestRead(_ cause: ReadCause) {
         let next = store.scope
-        let storeIdle = (next.map { store.state(for: $0) } ?? .idle) == .idle
+        let storeState = next.map { store.state(for: $0) } ?? .idle
         let decision = Self.decide(cause, phase: phase, budget: budget, saveHolds: savesHoldRead(of: next),
-                                   storeIdle: storeIdle)
+                                   storeIdle: storeState == .idle, automaticWriting: storeState == .writing(.automatic))
         switch decision {
         case .ignore:
             return
@@ -572,7 +599,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         }
     }
 
-    /// Waits for an Edit Profile save of the scope's identity: its end reads; the opening's limit shows not known.
+    /// Waits for an Edit Profile save of the scope's identity or the scope's automatic write: its end reads; the
+    /// opening's limit shows not known.
     private func startWait(seconds: TimeInterval, scope next: IdentityShieldedScope?) {
         waitDeadline = waitDeadline ?? clock.now.addingTimeInterval(ProfileShieldedAddressReader.timeLimit)
         generation += 1
@@ -581,7 +609,11 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         scope = next
         read = nil
         phase = .waiting(id: thisWait)
-        DWLogger.log("PROFILE-SHIELDED section waits for an Edit Profile save")
+        if next.map({ store.state(for: $0) }) == .writing(.automatic) {
+            DWLogger.log("PROFILE-SHIELDED section waits for an automatic write")
+        } else {
+            DWLogger.log("PROFILE-SHIELDED section waits for an Edit Profile save")
+        }
         refresh()
         Task { @MainActor in
             await clock.sleep(seconds: seconds)
@@ -614,9 +646,19 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         return editProfileSaves.contains(scope.identityId)
     }
 
+    /// Whether a running profile write holds the read of `scope`: its automatic write, or, while the store holds no
+    /// write and no mark of it, an Edit Profile save.
+    private func writeHoldsRead(of scope: IdentityShieldedScope?) -> Bool {
+        switch scope.map({ store.state(for: $0) }) ?? .idle {
+        case .writing(.automatic): return true
+        case .idle: return savesHoldRead(of: scope)
+        case .writing(.holder), .unconfirmed: return false
+        }
+    }
+
     private func savesChanged(_ saves: [Identifier]) {
         editProfileSaves = saves
-        guard case .waiting = phase, !savesHoldRead(of: scope) else { return }
+        guard case .waiting = phase, !writeHoldsRead(of: scope) else { return }
         requestRead(.saveEnded)
     }
 
@@ -674,7 +716,12 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         requestRead(.scopeChanged)
     }
 
+    /// A wait for a write that the store's change ended reads; otherwise a stale read is read again.
     private func storeChanged() {
+        if case .waiting = phase, !writeHoldsRead(of: scope) {
+            requestRead(.saveEnded)
+            return
+        }
         refresh()
         readAgainIfStale()
     }
@@ -780,5 +827,21 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
         case .published: "published"
         case .another: "another"
         }
+    }
+}
+
+/// One My Profile opening as the store counts it; dropped while still open, it closes the opening on the main actor.
+private final class OpenReport {
+    var isOpen = false
+    private let close: @MainActor () -> Void
+
+    init(close: @escaping @MainActor () -> Void) {
+        self.close = close
+    }
+
+    deinit {
+        guard isOpen else { return }
+        let close = close
+        Task { @MainActor in close() }
     }
 }
