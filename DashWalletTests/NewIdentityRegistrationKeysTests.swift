@@ -113,7 +113,7 @@ final class NewIdentityRegistrationKeysTests: XCTestCase {
         collaborators.shieldedFailureStore = ShieldedChargedFailureStore(defaults: defaults)
         return try await Coordinator(collaborators: collaborators).recoverIdentity(
             from: .init(outPointHex: String(repeating: "00", count: 31) + "ab:1", statusRaw: 2),
-            wallet: wallet, pubkeys: keys,
+            wallet: wallet, network: .testnet, pubkeys: keys,
             signer: KeychainSigner(modelContainer: container, network: .testnet),
             modelContainer: container)
     }

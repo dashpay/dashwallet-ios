@@ -120,6 +120,15 @@ final class IdentityWithdrawFailureTests: XCTestCase {
         }
     }
 
+    func testShouldReportAnUnknownOutcomeForAnUnclassifiedErrorUnlessItCameBeforeTheSpendCall() {
+        let error = PlatformWalletError.unknown(raw)
+
+        XCTAssertEqual(ViewModel.failure(for: error, target: .platform, record: nil), .unconfirmed)
+        XCTAssertEqual(
+            ViewModel.failure(for: error, target: .platform, record: nil, sentNothing: true),
+            .failed(message: error.localizedDescription))
+    }
+
     func testShouldKeepTheSDKsTextForAnUnnamedErrorThatWasNotSent() {
         let error = PlatformWalletError.unknown(raw, payment: notSent)
 

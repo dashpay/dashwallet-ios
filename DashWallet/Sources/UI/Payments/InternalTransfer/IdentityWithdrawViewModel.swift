@@ -43,6 +43,11 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// The last withdrawal may have been sent and its outcome is not known.
     /// It must not be offered again; `errorMessage` stays `nil`.
     @Published private(set) var submittedUnconfirmed = false
+    /// Whether the last withdrawal's failure proves nothing was sent
+    /// (`SpendFailureProof`). False after a success.
+    private(set) var failureSentNothing = false
+    /// Set just before the withdrawal's SDK spend call.
+    private var spendCalled = false
 
     private let authorizer = DWIdentityAuthorizer()
 
@@ -152,9 +157,12 @@ final class IdentityWithdrawViewModel: ObservableObject {
         // The runner keeps one instance: an earlier outcome must not answer for this attempt.
         submittedUnconfirmed = false
         errorMessage = nil
+        failureSentNothing = false
+        spendCalled = false
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            failureSentNothing = true
             return false
         }
         isProcessing = true
@@ -172,6 +180,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
         do {
             guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
                 errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+                failureSentNothing = true
                 return false
             }
             switch target {
@@ -180,6 +189,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
                       !address.isEmpty else {
                     throw WithdrawError.noCoreReceiveAddress
                 }
+                spendCalled = true
                 try await wallet.withdrawCredits(
                     identityId: identityId,
                     amount: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
@@ -199,10 +209,17 @@ final class IdentityWithdrawViewModel: ObservableObject {
                 Self.newWithdrawal(
                     of: identityId, in: Self.recordedOperations(walletId: wallet.walletId) ?? [], besides: before)
             }
-            switch Self.failure(for: error, target: target, record: record?.status) {
-            case .unconfirmed: submittedUnconfirmed = true
-            case .failed(let message): errorMessage = message
+            let proven = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+            switch Self.failure(for: error, target: target, record: record?.status, sentNothing: proven) {
+            case .unconfirmed:
+                submittedUnconfirmed = true
+            case .failed(let message):
+                errorMessage = message
+                failureSentNothing = proven || record?.status == .cannotLand
             }
+            DWLogger.log("Identity withdrawal: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
+                + "spend called: \(spendCalled), sent nothing: \(failureSentNothing), "
+                + "result unknown: \(submittedUnconfirmed)")
             return false
         }
     }
@@ -220,12 +237,14 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// the wallet's pending operation of this withdrawal stands. A record not
     /// found or not read leaves the outcome unknown, whatever a node answered.
     /// A credit transfer (`.platform`) keeps no record, so there the network's
-    /// verdict the error carries decides.
+    /// verdict the error carries decides. `sentNothing` is the error's own
+    /// proof (`SpendFailureProof`); an unclassified error has none and may
+    /// have been sent. `nil` reads the proof as after the spend call.
     static func failure(
-        for error: Error, target: IdentityWithdrawalTarget, record: PendingOperationStatus?
+        for error: Error, target: IdentityWithdrawalTarget, record: PendingOperationStatus?,
+        sentNothing: Bool? = nil
     ) -> Failure {
-        let maybeSent = (error as? PlatformWalletError)?.payment?.delivery == .maybeSent
-        guard maybeSent || PlatformRefusal.isUnconfirmedOutcome(error) else {
+        if sentNothing ?? SpendFailureProof.sentNothing(error, afterSpendCall: true) {
             return .failed(message: userFacingMessage(for: error))
         }
         switch record {
@@ -326,6 +345,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
             // overwriting it with an unrelated one.
             throw WithdrawError.noPlatformReceiveAddress
         }
+        spendCalled = true
         switch destination.type {
         case .classical:
             let storageBytes = destination.storageBytes

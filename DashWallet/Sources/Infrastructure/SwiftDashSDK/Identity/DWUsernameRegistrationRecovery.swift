@@ -130,22 +130,31 @@ struct ShieldedChargedFailureStore {
         defaults.removeObject(forKey: key)
     }
 
-    /// Drops the active wallet's record on the active network: a registration there is about to pay.
-    @MainActor
-    static func clearActive() {
-        ShieldedChargedFailureStore().clear(
-            networkRawValue: WalletEnvironment.networkKind.rawValue,
-            walletIdHex: WalletEnvironment.activeWalletIdHex as String?)
+    /// Drops the record of the wallet and network a registration captured: it is about to pay there.
+    func clear(walletId: Data, network: Network) {
+        clear(networkRawValue: WalletEnvironment.networkKind(for: network).rawValue,
+              walletIdHex: walletId.hexEncodedString())
     }
 
     /// Whether the active wallet owns a username or contends for one in a vote: the one read
     /// every surface of the record uses to decide that the failure no longer needs explaining.
+    /// Only a confirmed request counts as a vote: a running registration's provisional marker is
+    /// set before its availability lookup, and a refusal there must keep the explanation.
     @MainActor
     static func activeWalletHoldsName() -> Bool {
         let identity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
         return holdsName(
             ownsUsername: identity.ownsUsername,
-            pendingContestedLabel: DWContestedNameStatusService.shared.pendingLabel ?? identity.pendingContestedName)
+            pendingContestedLabel: confirmedVoteLabel(network: WalletEnvironment.network, identityId: identity.identityId))
+    }
+
+    /// The identity's oldest name in a vote whose request is confirmed sent; nil `walletId` is
+    /// the active wallet.
+    @MainActor
+    static func confirmedVoteLabel(network: Network?, identityId: Data?, walletId: Data? = nil) -> String? {
+        guard let network else { return nil }
+        return DWContestedNameStatusService.shared.pendingLabels(
+            for: network, identityId: identityId, walletId: walletId, confirmedOnly: true).first
     }
 
     /// A name owned, or one in a vote, both end the explanation.

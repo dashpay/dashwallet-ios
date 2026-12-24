@@ -15,11 +15,10 @@ enum PlatformWalletError: Error {
         default: return nil
         }
     }
+    var delivery: PlatformPaymentDelivery? { payment?.delivery }
 }
-struct PlatformPaymentClass {
-    enum Delivery { case notSent, maybeSent }
-    let delivery: Delivery
-}
+enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
+struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
 enum TestBoundaryError: Error { case unusedRoute }
 final class ModelContainer {}
@@ -75,8 +74,9 @@ enum PlatformPaymentIdentityFundingPolicy {
         guard let networkBalance else { throw TestBoundaryError.unusedRoute }
         return networkBalance
     }
+    var fundingFailure: Error?
     func topUpIdentityWithFunding(identityId: Data, amountDuffs: UInt64, accountIndex: Int) async throws -> UInt64 {
-        throw TestBoundaryError.unusedRoute
+        throw fundingFailure ?? TestBoundaryError.unusedRoute
     }
     func topUpIdentityFromAccountAddresses(
         identityId: Data, accountIndex: UInt32, amountCredits: UInt64, feeReserveCredits: UInt64,
@@ -130,8 +130,11 @@ enum Network: Hashable { case testnet, mainnet }
     // PRODUCTION_FUNDING_SOURCE
     var isProcessing = false
     var submittedUnconfirmed = false
+    var failedAfterPossibleSend = false
     var errorMessage: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
+    var failureSentNothing = false
+    var spendCalled = false
     let authorizer = TestAuthorizer()
     // PRODUCTION_TOP_UP
 }
@@ -144,7 +147,7 @@ enum DWIdentityRegistrationCoordinator {
     enum CoordinatorError: Error { case identityRegistration(Error), identityTopUp(Error), purchase(Error) }
 }
 enum DWLogger {
-    static func log(_ message: String, className: String) {}
+    static func log(_ message: String, className: String = "") {}
 }
 // The SDK prices a size at 100 duffs per byte, rounded up as its builder rounds.
 enum CoreTransactionBuilder {
@@ -168,5 +171,7 @@ struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
 @MainActor final class InternalTransferRunner {
     var phase: Phase = .idle
     var notice: Notice?
+    var settlements: [Bool] = []
+    func settle(sentNothing: Bool) { settlements.append(sentNothing) }
     // PRODUCTION_RUNNER
 }

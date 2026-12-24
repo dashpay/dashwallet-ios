@@ -521,10 +521,21 @@ final class IdentityTopUpViewModel: ObservableObject {
     @Published var isProcessing = false
     @Published var errorMessage: String?
     @Published private(set) var submittedUnconfirmed = false
+    /// A failure that did not prove nothing was sent: the payment may have
+    /// gone out, so this screen does not offer the same top-up again.
+    @Published private(set) var failedAfterPossibleSend = false
+    /// The last top-up may have gone out: the screen says so and offers no
+    /// other top-up.
+    var mayHaveSent: Bool { submittedUnconfirmed || failedAfterPossibleSend }
     /// Set instead of `errorMessage` when a transparent top-up would need
     /// more inputs than one asset lock may carry: the lock to re-check once
     /// `CoreCoinConsolidationSheet` has combined the coins.
     @Published var inputLimitCheck: AssetLockInputLimit.Check?
+    /// Whether the last top-up's failure proves nothing was sent
+    /// (`SpendFailureProof`). False after a success or an unknown result.
+    private(set) var failureSentNothing = false
+    /// Set just before the top-up's SDK spend call.
+    private var spendCalled = false
     private let authorizer = DWIdentityAuthorizer()
 
     enum TopUpError: LocalizedError {
@@ -569,7 +580,9 @@ final class IdentityTopUpViewModel: ObservableObject {
             kind: .identityTopUpFromPool, numActions: 2)
     }
 
-    var canTopUp: Bool { !isProcessing && !submittedUnconfirmed }
+    /// Whether a top-up may start, from any source: never after one that may
+    /// have gone out.
+    var canTopUp: Bool { !isProcessing && !mayHaveSent }
 
     /// nil = cancelled or failed (errorMessage carries the failure).
     ///
@@ -599,9 +612,12 @@ final class IdentityTopUpViewModel: ObservableObject {
 
     private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
         guard canTopUp else { return nil }
+        failureSentNothing = false
+        spendCalled = false
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            failureSentNothing = true
             return nil
         }
         isProcessing = true
@@ -612,6 +628,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             amountDuffs: amountDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
         if source == .transparent, AssetLockInputLimit.verdict(for: inputCheck) == .needsConsolidation {
             inputLimitCheck = inputCheck
+            failureSentNothing = true
             return nil
         }
         do {
@@ -624,6 +641,7 @@ final class IdentityTopUpViewModel: ObservableObject {
             try requireActiveWallet(wallet, manages: identityId)
             switch source {
             case .transparent:
+                spendCalled = true
                 return try await AssetLockInputLimit.mappingRefusal(inputCheck) {
                     try await wallet.topUpIdentityWithFunding(
                         identityId: identityId,
@@ -646,26 +664,50 @@ final class IdentityTopUpViewModel: ObservableObject {
             }
         } catch where Self.isOutcomeUnknown(error) {
             submittedUnconfirmed = true
-            errorMessage = String(
-                localized: "The transfer may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your balances and history before making another transfer.",
-                comment: "Identity transfer result unknown")
+            errorMessage = PossibleSendText.message
+            DWLogger.log("Identity top-up: result unknown, source: \(source)")
             return nil
         } catch let error as TopUpError {
-            errorMessage = error.localizedDescription
+            noteFailure(error, source: source)
+            errorMessage = PossibleSendText.failure(error.localizedDescription, sentNothing: failureSentNothing)
             return nil
         } catch let error as PlatformPaymentIdentityFundingPolicy.PlanningError {
+            // `shortfall` names one only behind a refusal the SDK classed as not sent.
+            noteFailure(error, source: source, sentNothing: true)
+            let text: String
             if case .insufficient(let required, let available) = error {
-                errorMessage = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+                text = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+            } else {
+                text = error.localizedDescription
             }
+            errorMessage = PossibleSendText.failure(text, sentNothing: failureSentNothing)
             return nil
         } catch {
-            if let check = AssetLockInputLimit.check(for: error) {
+            noteFailure(error, source: source)
+            // Combining coins leads to another top-up: only after a refusal
+            // that proved nothing was sent.
+            if failureSentNothing, let check = AssetLockInputLimit.check(for: error) {
                 inputLimitCheck = check
             } else {
-                errorMessage = error.localizedDescription
+                errorMessage = PossibleSendText.failure(error.localizedDescription, sentNothing: failureSentNothing)
             }
             return nil
         }
+    }
+
+    /// Records a failure's proof: one that did not prove nothing was sent
+    /// closes every source on this screen. `sentNothing` overrides the proof
+    /// only where the failure replaced the SDK's own error, which carried it.
+    private func noteFailure(_ error: Error, source: FundingSource, sentNothing: Bool? = nil) {
+        failureSentNothing = sentNothing ?? SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+        failedAfterPossibleSend = !failureSentNothing
+        logFailure(error, source: source)
+    }
+
+    private func logFailure(_ error: Error, source: FundingSource) {
+        DWLogger.log("Identity top-up: failed (\(type(of: AssetLockInputLimit.innermost(error)))), source: \(source), "
+            + "spend called: \(spendCalled), sent nothing: \(failureSentNothing), "
+            + "may have sent: \(failedAfterPossibleSend)")
     }
 
     /// Whether the top-up that failed with `error` may have been submitted, so
@@ -698,6 +740,7 @@ final class IdentityTopUpViewModel: ObservableObject {
         let coordinator = PlatformAddressSyncCoordinator.shared
         let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
         do {
+            spendCalled = true
             let newBalance = try await wallet.topUpIdentityFromAccountAddresses(
                 identityId: identityId,
                 accountIndex: coordinator.fundingAccountIndex ?? 0,
@@ -730,6 +773,7 @@ final class IdentityTopUpViewModel: ObservableObject {
         }
         // A failure can have spent or reserved notes too.
         defer { PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager) }
+        spendCalled = true
         try await manager.shieldedIdentityTopUpFromPool(
             walletId: wallet.walletId,
             resolver: MnemonicResolver(),
@@ -942,6 +986,17 @@ struct IdentityTopUpSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
+                // Why Top Up stays off after a top-up that may have gone out.
+                if viewModel.mayHaveSent, !viewModel.isProcessing {
+                    Text(PossibleSendText.message)
+                        .scaledSystemFont(size: 13, relativeTo: .footnote)
+                        .foregroundColor(.dash.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+                }
+
                 Button {
                     dismiss()
                 } label: {
@@ -959,7 +1014,7 @@ struct IdentityTopUpSheet: View {
         .background(Color.dash.primaryBackground)
         .interactiveDismissDisabled(viewModel.isProcessing)
         .alert(
-            viewModel.submittedUnconfirmed
+            viewModel.mayHaveSent
                 ? String(localized: "Confirmation pending", comment: "Identity transfer result unknown")
                 : String(localized: "Error", comment: ""),
             isPresented: Binding(

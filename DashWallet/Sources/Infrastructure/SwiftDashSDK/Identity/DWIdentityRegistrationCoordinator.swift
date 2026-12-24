@@ -456,10 +456,6 @@ extension DWIdentityRegistrationCoordinator {
         var isActiveContext: @MainActor (Data, Network) -> Bool
         /// Where a charged Shielded registration failure is recorded.
         var shieldedFailureStore = ShieldedChargedFailureStore()
-        /// The active network and wallet: the scope a registration start clears the record in.
-        var activeFailureRecordScope: @MainActor () -> (networkRawValue: Int, walletIdHex: String?) = {
-            (WalletEnvironment.networkKind.rawValue, WalletEnvironment.activeWalletIdHex as String?)
-        }
 
         @MainActor
         static var production: Collaborators {
@@ -1452,7 +1448,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             let result = try await AssetLockInputLimit.mappingRefusal(
                 Self.coreInputCheck(amountDuffs: requiredIdentityFundingDuffs)
             ) {
-                self.clearShieldedChargedFailureRecord()
+                self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: context.network)
                 return try await wallet.registerIdentityWithFunding(
                     amountDuffs: requiredIdentityFundingDuffs,
                     accountIndex: Self.defaultAccountIndex,
@@ -1467,9 +1463,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 UInt64(requiredIdentityFundingDuffs)
                 * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
             Self.logger.info("🪪 IDENT-COORD :: PP targetCredits=\(targetCredits, privacy: .private)")
-            let clearedRecord = activeShieldedChargedFailureRecord()
+            let clearedRecord = shieldedChargedFailureRecord(walletId: wallet.walletId, network: context.network)
             do {
-                self.clearShieldedChargedFailureRecord()
+                self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: context.network)
                 // The SDK reads the addresses' balances from Platform and
                 // selects inputs that give the identity `targetCredits` and
                 // leave the first one the fee of exactly these keys.
@@ -1506,7 +1502,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 throw CoordinatorError.missingInvitation
             }
             do {
-                self.clearShieldedChargedFailureRecord()
+                self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: context.network)
                 let managed = try await wallet.claimInvitation(
                     uri: invitationURI,
                     identityIndex: Self.pinnedIdentityIndex,
@@ -1578,7 +1574,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 modelContainer: modelContainer)
         } else if let recoveryLock {
             identityId = try await recoverIdentity(
-                from: recoveryLock, wallet: wallet, pubkeys: pubkeys,
+                from: recoveryLock, wallet: wallet, network: context.network, pubkeys: pubkeys,
                 signer: signer, modelContainer: modelContainer)
         } else {
             return (try await createFundedIdentity(context), true)
@@ -1594,6 +1590,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     func recoverIdentity<Wallet: IdentityLockResuming>(
         from recoveryLock: RegistrationRecoveryLock,
         wallet: Wallet,
+        network: Network,
         pubkeys: [ManagedPlatformWallet.IdentityPubkey],
         signer: KeychainSigner,
         modelContainer: ModelContainer
@@ -1623,7 +1620,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 ])
         }
         Self.logger.info("🪪 IDENT-COORD :: recovery — resuming original asset lock vout=\(outPoint.vout, privacy: .public)")
-        self.clearShieldedChargedFailureRecord()
+        self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
         let result = try await wallet.resumeIdentityWithAssetLock(
             outPointTxid: outPoint.txidWire,
             outPointVout: outPoint.vout,
@@ -1988,7 +1985,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     walletId: wallet.walletId, network: network, identityId: identityId,
                     suppliedCredits: topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
                     try await AssetLockInputLimit.mappingRefusal(inputCheck) {
-                        self.clearShieldedChargedFailureRecord()
+                        self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                         return try await wallet.topUpIdentityWithFunding(
                             identityId: identityId,
                             amountDuffs: topUpDuffs,
@@ -1997,12 +1994,12 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 }
             case .platformPayment:
                 let targetCredits = topUpDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-                let clearedRecord = activeShieldedChargedFailureRecord()
+                let clearedRecord = shieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                 do {
                     _ = try await IdentityTopUpDidComplete.announcing(
                         walletId: wallet.walletId, network: network, identityId: identityId,
                         suppliedCredits: targetCredits) {
-                        self.clearShieldedChargedFailureRecord()
+                        self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                         return try await wallet.topUpIdentityFromAccountAddresses(
                             identityId: identityId,
                             accountIndex: Self.platformFundingAccountIndex,
@@ -2131,7 +2128,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                             wallet: wallet, network: network, signer: signer,
                             newController: newController)
                     }
-                    self.clearShieldedChargedFailureRecord()
+                    self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                     _ = try await wallet.registerDpnsName(
                         identityId: identityId, name: username, signer: signer,
                         maxContestFund: maxContestFund)
@@ -2246,7 +2243,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                             temporaryUsername, identityId: identityId, wallet: wallet)
                     },
                     register: {
-                        self.clearShieldedChargedFailureRecord()
+                        self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                         _ = try await wallet.registerDpnsName(
                             identityId: identityId, name: temporaryUsername, signer: signer)
                     })
@@ -2357,9 +2354,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             collaborators.draftStore.clear(for: draftScope)
         }
         // A registration succeeded: the registering wallet's charged failure is explained no more.
-        collaborators.shieldedFailureStore.clear(
-            networkRawValue: WalletEnvironment.networkKind(for: network).rawValue,
-            walletIdHex: walletId.hexEncodedString())
+        collaborators.shieldedFailureStore.clear(walletId: walletId, network: network)
         do {
             try validateRegistrationContext(walletId: walletId, network: network)
         } catch {
@@ -2547,7 +2542,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         walletId: wallet.walletId, network: network, identityId: existingId,
                         suppliedCredits: shortfallDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff) {
                         try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: shortfallDuffs)) {
-                            self.clearShieldedChargedFailureRecord()
+                            self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                             return try await wallet.topUpIdentityWithFunding(
                                 identityId: existingId,
                                 amountDuffs: shortfallDuffs,
@@ -2566,7 +2561,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 newController.enterInFlight()
                 let fundingDuffs = Self.purchaseIdentityFundingDuffs(requiredCredits: requiredCredits)
                 let result = try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: fundingDuffs)) {
-                    self.clearShieldedChargedFailureRecord()
+                    self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
                     return try await wallet.registerIdentityWithFunding(
                         amountDuffs: fundingDuffs,
                         accountIndex: Self.defaultAccountIndex,
@@ -2591,7 +2586,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         // index keys on the normalized label.
         do {
             try validatePurchaseContext(walletId: wallet.walletId, network: network, identityId: selectedIdentityId)
-            self.clearShieldedChargedFailureRecord()
+            self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
             _ = try await wallet.purchaseDpnsName(
                 purchaserIdentityId: identityId,
                 name: normalizedName,
@@ -3660,7 +3655,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
-            self.clearShieldedChargedFailureRecord()
+            self.clearShieldedChargedFailureRecord(walletId: walletId, network: network)
             let identityId = try await manager.shieldedIdentityCreateFromPool(
                 walletId: walletId,
                 // Per-operation Orchard spend authority (seedless
@@ -3739,14 +3734,14 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         return CoordinatorError.contestFundUnavailable
     }
 
-    /// Drops the active wallet's charged-failure record on the active network:
-    /// a registration is about to pay there. Called right before each paid call
-    /// (identity create, top-up, name registration or purchase), after the PIN,
-    /// the wallet and network check and every pre-flight that can still refuse
-    /// the attempt, so a cancelled prompt or a refusal keeps the explanation.
-    private func clearShieldedChargedFailureRecord() {
-        let scope = collaborators.activeFailureRecordScope()
-        collaborators.shieldedFailureStore.clear(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+    /// Drops the charged-failure record of the wallet and network the attempt
+    /// captured: a registration is about to pay there. Called right before each
+    /// paid call (identity create, top-up, name registration or purchase), after
+    /// the PIN, the wallet and network check and every pre-flight that can still
+    /// refuse the attempt, so a cancelled prompt or a refusal keeps the
+    /// explanation. Never the selected wallet: it can change while the attempt waits.
+    private func clearShieldedChargedFailureRecord(walletId: Data, network: Network) {
+        collaborators.shieldedFailureStore.clear(walletId: walletId, network: network)
     }
 
     /// A charged-failure record with the wallet and network it belongs to.
@@ -3756,14 +3751,15 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let walletIdHex: String?
     }
 
-    /// The active wallet's charged-failure record on the active network.
-    func activeShieldedChargedFailureRecord() -> ScopedChargedFailureRecord? {
-        let scope = collaborators.activeFailureRecordScope()
+    /// The charged-failure record of the wallet and network the attempt captured.
+    func shieldedChargedFailureRecord(walletId: Data, network: Network) -> ScopedChargedFailureRecord? {
+        let networkRawValue = WalletEnvironment.networkKind(for: network).rawValue
+        let walletIdHex = walletId.hexEncodedString()
         return collaborators.shieldedFailureStore
-            .record(networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+            .record(networkRawValue: networkRawValue, walletIdHex: walletIdHex)
             .map {
                 ScopedChargedFailureRecord(
-                    record: $0, networkRawValue: scope.networkRawValue, walletIdHex: scope.walletIdHex)
+                    record: $0, networkRawValue: networkRawValue, walletIdHex: walletIdHex)
             }
     }
 
