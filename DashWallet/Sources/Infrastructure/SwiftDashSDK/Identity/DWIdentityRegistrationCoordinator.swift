@@ -2275,7 +2275,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                         contestedLabel: username,
                         // Raw, worded when shown: the wording follows the
                         // app's language at display time.
-                        reason: error.localizedDescription)
+                        reason: error.localizedDescription,
+                        refusalCode: PlatformRefusal.storableCode(of: error))
                 } else {
                     Self.logger.warning("🪪 IDENT-COORD :: failed instant username not recorded — the active wallet or network changed")
                 }

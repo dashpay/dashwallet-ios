@@ -300,6 +300,16 @@ enum UsernameRegistrationFailureWording {
         }
     }
 
+    /// The words for why an instant username failed, or `nil` for a cause not
+    /// recognised: that one comes back unchanged as Platform's debug text.
+    static func recognisedCause(of failed: UsernamePrefs.FailedCompanion) -> String? {
+        if let code = failed.refusalCode, let refusal = PlatformRefusal.sentence(for: PlatformRefusal(code: code)) {
+            return refusal
+        }
+        let worded = message(forRaw: failed.reason, username: failed.username)
+        return failed.reason.isEmpty || worded == failed.reason ? nil : worded
+    }
+
     static func message(forRaw raw: String, username: String, paidFromShielded: Bool = false) -> String {
         // The vote poll ended in a LOCK: masternodes decided nobody gets the
         // name. Re-submitting can only fail the same way.

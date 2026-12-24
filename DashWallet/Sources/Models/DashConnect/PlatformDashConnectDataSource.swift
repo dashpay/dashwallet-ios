@@ -177,7 +177,11 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
             return String(
                 localized: "The network does not accept this connection's expiry or spending limit. Ask the app for a new code.",
                 comment: "DashConnect App Connect v2: the network refused the key's limits")
-        case .networkRefused:
+        case .networkRefused(let code):
+            if let reason = PlatformRefusal.sentence(for: PlatformRefusal(code: code)),
+               let spent = DashConnectPlatformError.sessionKeyUnusable.errorDescription {
+                return "\(reason) \(spent)"
+            }
             return String(
                 localized: "The network refused this sign-in for good. Ask the app for a new code.",
                 comment: "DashConnect App Connect v2")
@@ -1915,7 +1919,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         if let refusal = cause as? AppConnect.Refusal { return refusal }
         let platformError = cause as? DashConnectPlatformError
         // Its own text already sends the user to the app.
-        if platformError == .appConnectEncryptionKeyChanged { return AppConnect.Refusal(.failed, cause.localizedDescription) }
+        if platformError == .appConnectEncryptionKeyChanged || isNetworkRefused(cause) { return AppConnect.Refusal(.failed, cause.localizedDescription) }
         let retrying: [DashConnectPlatformError] = [
             .sessionKeyUnusable, .identityReadBehind, .approvalOutOfDate, .appConnectKeysOutOfDate, .appConnectKeysUnreadable,
             .walletChanged, .identityKeysOutOfDate,

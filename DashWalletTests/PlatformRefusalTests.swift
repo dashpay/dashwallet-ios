@@ -206,6 +206,36 @@ final class PlatformRefusalTests: XCTestCase {
         XCTAssertFalse(message.contains("raw"), message)
     }
 
+    func testShouldTellTheUserWhyTheNetworkRefusedADashConnectSignIn() throws {
+        let reason = try XCTUnwrap(PlatformRefusal.sentence(for: .switchedOff))
+        let spent = DashConnectPlatformError.sessionKeyUnusable.localizedDescription
+
+        XCTAssertEqual(DashConnectPlatformError.networkRefused(code: 41_400).localizedDescription, "\(reason) \(spent)")
+        XCTAssertFalse(DashConnectPlatformError.networkRefused(code: 40_100).localizedDescription.contains(spent))
+    }
+
+    func testShouldKeepTheReasonOfAFailedInstantUsername() throws {
+        let refused = PlatformWalletError.consensusRejection(consensus(41_400), "raw", payment: notSent)
+        let closed = PlatformWalletError.documentTypeClosedToNewDocuments("raw", payment: notSent)
+        for (error, refusal) in [(refused, PlatformRefusal.switchedOff), (closed, .documentTypeClosed)] {
+            let failed = UsernamePrefs.FailedCompanion(
+                username: "alice1", contestedLabel: "alice", reason: "raw",
+                refusalCode: PlatformRefusal.storableCode(of: error))
+            let stored = try JSONDecoder().decode(
+                UsernamePrefs.FailedCompanion.self, from: JSONEncoder().encode(failed))
+            XCTAssertEqual(
+                UsernameRegistrationFailureWording.recognisedCause(of: stored), PlatformRefusal.sentence(for: refusal))
+        }
+    }
+
+    func testShouldReadAFailedInstantUsernameStoredWithoutACode() throws {
+        let stored = Data(#"{"username":"alice1","contestedLabel":"alice","reason":"raw"}"#.utf8)
+        let failed = try JSONDecoder().decode(UsernamePrefs.FailedCompanion.self, from: stored)
+
+        XCTAssertNil(failed.refusalCode)
+        XCTAssertNil(UsernameRegistrationFailureWording.recognisedCause(of: failed), "an unknown cause is not shown raw")
+    }
+
     func testShouldUnwrapARegistrationFailureToTheRefusalInside() {
         let keys = PlatformWalletError.newIdentityKeysRefused("raw", payment: notSent)
         let failure = DWIdentityRegistrationCoordinator.CoordinatorError.identityRegistration(keys)

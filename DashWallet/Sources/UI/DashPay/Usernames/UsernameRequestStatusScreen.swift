@@ -170,8 +170,7 @@ final class UsernameRequestStatusViewModel: ObservableObject {
         } catch IdentityVerifyService.ServiceError.authCancelled {
             // The user backed out of the PIN prompt; nothing happened.
         } catch {
-            verificationError = (error as? LocalizedError)?.errorDescription
-                ?? String(describing: error)
+            verificationError = PlatformRefusal.text(for: error)
         }
     }
 
@@ -365,11 +364,8 @@ struct UsernameRequestStatusScreen: View {
                 text: String(localized: "The instant username “\(failed.username)” could not be registered, so you have no username to use while the vote runs.", comment: "Usernames: request details, failed instant username"),
                 tone: .error)
                 .padding(.horizontal, 20)
-            // Only a recognised cause is worth a line; an unrecognised one
-            // comes back unchanged as Platform's debug text.
-            let worded = UsernameRegistrationFailureWording.message(forRaw: failed.reason, username: failed.username)
-            if !failed.reason.isEmpty, worded != failed.reason {
-                caption(worded)
+            if let cause = UsernameRegistrationFailureWording.recognisedCause(of: failed) {
+                caption(cause)
             }
             if let onRetryCompanion {
                 DashUIKit.DashButton(

@@ -226,7 +226,19 @@ extension PlatformRefusal {
         userMessage(for: error) ?? error.localizedDescription
     }
 
-    private static func sentence(for refusal: PlatformRefusal) -> String? {
+    /// The code to keep with a stored failure so `sentence(for:)` can word it
+    /// later, in the language of that moment; `nil` when `error` names no
+    /// refusal by code.
+    static func storableCode(of error: Error) -> UInt32? {
+        if case PlatformWalletError.documentTypeClosedToNewDocuments = error {
+            return PlatformConsensusCode.documentCreationNotAllowed
+        }
+        return consensusError(in: error)?.code
+    }
+
+    /// The sentence for `refusal`, without a delivery note; `nil` when it has
+    /// none here.
+    static func sentence(for refusal: PlatformRefusal) -> String? {
         switch refusal {
         case .documentTypeClosed:
             return String(
