@@ -1779,6 +1779,15 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
             Decimal(string: "0.000065"))
     }
 
+    func testShouldKeepTheLeadingZeroWhenASeparatorIsTypedFirst() {
+        XCTAssertEqual(InternalTransferViewModel.keypadText(","), "0,")
+        XCTAssertEqual(InternalTransferViewModel.keypadText("."), "0.")
+        XCTAssertEqual(InternalTransferViewModel.keypadText(",02"), "0,02")
+        XCTAssertEqual(InternalTransferViewModel.keypadText("0,02"), "0,02")
+        XCTAssertEqual(InternalTransferViewModel.keypadText("12"), "12")
+        XCTAssertEqual(InternalTransferViewModel.keypadText(""), "")
+    }
+
     func testTypedTextFitsPrecisionStopsBelowOneDuffAndOneCent() {
         XCTAssertTrue(InternalTransferViewModel.typedTextFitsPrecision("1", unit: .dash))
         XCTAssertTrue(InternalTransferViewModel.typedTextFitsPrecision("0.", unit: .dash))
