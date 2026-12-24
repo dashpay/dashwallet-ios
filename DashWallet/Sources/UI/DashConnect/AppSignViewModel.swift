@@ -130,6 +130,8 @@ final class AppSignViewModel: ObservableObject {
     private var task: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private var fundingRefresh: Task<Void, Never>?
+    /// What is known of a top-up made for this request before.
+    private var earlierTopUp: AppSignEarlierTopUp?
 
     init(
         platform: any AppSignPlatform,
@@ -187,9 +189,7 @@ final class AppSignViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 switch opening {
                 case .review(let review, let context, let keys):
-                    await show(review, context: context, keys: keys, of: request)
-                    guard !Task.isCancelled else { return }
-                    self.note = note
+                    await show(review, context: context, keys: keys, of: request, note: note)
                 case .otherIdentity(let id, let scope):
                     phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id), scope: scope)
                 case .notInWallet(let owner, let active):
@@ -218,10 +218,12 @@ final class AppSignViewModel: ObservableObject {
     }
 
     private func show(
-        _ review: AppTransitionReview, context: AppSignContext, keys: [UInt32: AppSignIdentityKey], of request: AppSignUri
+        _ review: AppTransitionReview, context: AppSignContext, keys: [UInt32: AppSignIdentityKey], of request: AppSignUri,
+        note: String? = nil
     ) async {
         let effects = AppSignEffects(
-            review, transition: request.transition, isMainnet: request.network == .mainnet, identityKeys: keys)
+            review, transition: request.transition, isMainnet: request.network == .mainnet, identityKeys: keys,
+            shieldFee: platform.shieldFee)
         let description = AppSignDescription(review.summary, identityKeys: keys, moves: effects.moves)
         guard description.canBeShown else {
             finish(refusedBy: AppSignService.unsupported)
@@ -230,7 +232,8 @@ final class AppSignViewModel: ObservableObject {
         let funding = await service.funding(of: effects, identity: review.ownerId)
         guard !Task.isCancelled else { return }
         opening = (review, context)
-        topUpSource = funding?.options.first?.id
+        earlierTopUp = service.earlierTopUp(for: request, scope: context.scope)
+        topUpSource = suggestedSource(among: funding?.options ?? [])
         hasSeenDecodedFields = description.isComplete
         phase = .approval(Approval(
             description: description, effects: effects, funding: funding,
@@ -240,6 +243,8 @@ final class AppSignViewModel: ObservableObject {
             claimedAppId: request.appId?.toBase58String(),
             claimedHost: request.callback?.host, carrier: carrier ?? .scanned,
             expiresAt: Date(timeIntervalSince1970: TimeInterval(request.expiresAt))))
+        // With the sheet, not after the names: it can be about money.
+        self.note = note ?? (funding == nil ? nil : earlierTopUp.map(Self.text(of:)))
         expireWhenDue(request)
         if funding != nil { keepTopUpOptionsCurrent() }
         await lookUp(description.identities)
@@ -254,13 +259,41 @@ final class AppSignViewModel: ObservableObject {
             while true {
                 do { try await sleep(.seconds(3)) } catch { return }
                 guard case .approval(let shown) = self?.phase, let funding = shown.funding else { return }
-                let options = await platform.topUpOptions(netCredits: funding.topUpCredits)
+                var current: AppSignFunding? = funding
+                // An earlier top-up can still arrive: the balance is read again too.
+                if self?.earlierTopUp != nil, let owner = Data.identifier(fromBase58: shown.identityId) {
+                    if let balance = try? await platform.balance(ofIdentity: owner), let service = self?.service {
+                        current = await service.funding(of: shown.effects, balance: balance)
+                    }
+                } else {
+                    current?.options = await platform.topUpOptions(netCredits: funding.topUpCredits)
+                }
                 guard !Task.isCancelled, let self, case .approval(var approval) = phase, !isApproving,
-                      approval.funding == funding, options != funding.options else { continue }
-                approval.funding?.options = options
+                      approval.funding == funding, current != funding else { continue }
+                approval.funding = current
                 phase = .approval(approval)
-                if !options.contains(where: { $0.id == self.topUpSource }) { topUpSource = options.first?.id }
+                let options = current?.options ?? []
+                if !options.contains(where: { $0.id == self.topUpSource }) { topUpSource = suggestedSource(among: options) }
             }
+        }
+    }
+
+    /// Nothing once a top-up was made for this request: another one is only
+    /// the user's own choice.
+    private func suggestedSource(among options: [AppSignTopUpOption]) -> ChainNetwork? {
+        earlierTopUp == nil ? options.first?.id : nil
+    }
+
+    private static func text(of earlier: AppSignEarlierTopUp) -> String {
+        switch earlier {
+        case .arrived:
+            return String(
+                localized: "You topped up your identity for this request already. The new balance can take a moment to show.",
+                comment: "DashConnect sign: the balance still reads too low after a top-up that went through")
+        case .unconfirmed:
+            return String(
+                localized: "A top-up for this request may still arrive, and nothing was signed. Check your balances before you approve another one.",
+                comment: "DashConnect sign: the result of an earlier top-up is not known")
         }
     }
 
@@ -311,6 +344,7 @@ final class AppSignViewModel: ObservableObject {
     func approve() {
         guard canApprove, let request, let opening, case .approval(let approval) = phase else { return }
         let topUp = topUp
+        var toppedUp = false
         // The names still being looked up do not matter any more.
         task?.cancel()
         isApproving = true
@@ -327,7 +361,10 @@ final class AppSignViewModel: ObservableObject {
                     request, review: opening.review, context: opening.context,
                     as: AppSignService.Approval(
                         authorization: approval.effects.authorization(topUpDuffs: topUp?.amountDuffs ?? 0), topUp: topUp,
-                        onToppedUp: { self.hasToppedUp = true },
+                        onToppedUp: {
+                            toppedUp = true
+                            self.hasToppedUp = true
+                        },
                         onStored: {
                             self.phase = .sending
                             self.isApproving = false
@@ -343,18 +380,28 @@ final class AppSignViewModel: ObservableObject {
                 check(note: message)
             } catch AppSignService.Interruption.topUpUnconfirmed {
                 isApproving = false
-                check(note: String(
-                    localized: "The top-up was sent, but the wallet does not know its result yet, so nothing was signed. Check your balances before you approve another one.",
-                    comment: "DashConnect sign: the identity's top-up may still arrive"))
+                check(note: Self.text(of: .unconfirmed))
             } catch AppSignService.Interruption.cancelled {
                 note = nil
             } catch let refusal as AppConnect.Refusal {
                 finish(refusedBy: refusal)
+            } catch where toppedUp {
+                // The balance is read again, so that the same top-up is not
+                // offered once more.
+                isApproving = false
+                check(note: Self.text(ofFailure: error) + " " + Self.toppedUpText)
+                hasFailed = true
             } catch {
                 hasFailed = true
                 note = Self.text(ofFailure: error)
             }
         }
+    }
+
+    static var toppedUpText: String {
+        String(
+            localized: "The top-up went through, and its credits stay on your identity.",
+            comment: "DashConnect sign: a request failed after the identity was topped up for it")
     }
 
     /// Why an approval that may be tried again did not go on.

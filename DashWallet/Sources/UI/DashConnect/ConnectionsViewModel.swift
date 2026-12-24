@@ -201,6 +201,7 @@ final class ConnectionsViewModel: ObservableObject {
     private let usernameReadTimeout: Duration
     @Published var pendingRequest: ConnectionRequest? {
         didSet {
+            DashConnectInbox.shared.isConnecting = pendingRequest != nil
             // Terms belong to one request, by its ephemeral key: a sheet for
             // another request starts from its defaults; the same request
             // rebuilt keeps what the user chose, also across a rebuild that

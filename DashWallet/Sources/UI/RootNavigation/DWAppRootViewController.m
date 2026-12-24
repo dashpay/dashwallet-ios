@@ -547,8 +547,14 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             if (!showsInvitation && deferredURL) {
                 [self processURL:deferredURL];
             }
+            else if (deferredURL) {
+                [[DWDashConnectInbox shared] noteMissedLink:deferredURL];
+            }
             // Codes scanned from the lock screen, and links after the first.
             [[DWDashConnectInbox shared] openHeld];
+            if (!DWSendInFlight.isActive) {
+                [[DWDashConnectInbox shared] presentMissedNoticeFrom:self];
+            }
 
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];

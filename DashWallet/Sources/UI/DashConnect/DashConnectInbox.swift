@@ -9,6 +9,24 @@ import UIKit
 final class DashConnectInbox: NSObject {
     @objc static let shared = DashConnectInbox()
 
+    /// Posted when a request's sheet is gone.
+    static let requestDidCloseNotification = Notification.Name("DWDashConnectRequestDidClose")
+
+    /// Whether a request is on screen, or may open once the wallet is unlocked.
+    var hasRequestWaitingOrOpen: Bool {
+        if isLocked() || !held.isEmpty { return true }
+        let presented = QRScanResultRouter.mainTabbar()?.presentedViewController
+        return presented is AppSignHostingController || isConnecting
+    }
+
+    /// The Connections page asks about a sign-in.
+    var isConnecting = false {
+        didSet {
+            guard oldValue, !isConnecting else { return }
+            NotificationCenter.default.post(name: Self.requestDidCloseNotification, object: nil)
+        }
+    }
+
     private var held: [(uri: String, scanned: Bool)] = []
     private var hasMissedOne = false
     private let isLocked: @MainActor () -> Bool
@@ -50,6 +68,10 @@ final class DashConnectInbox: NSObject {
     @objc func openHeld() {
         let requests = held
         held = []
+        guard !SendInFlight.isActive else {
+            hasMissedOne = hasMissedOne || !requests.isEmpty
+            return
+        }
         for request in requests { openNow(request.uri, request.scanned) }
     }
 

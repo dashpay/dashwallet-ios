@@ -77,8 +77,8 @@ enum DashConnectStores {
         var scoped = key.dropFirst(prefix.count)
         // The signed requests have one key each, which names the request
         // after the wallet; what is before it is a key like the others.
-        if scoped.hasSuffix(AppSignRecordStore.keySuffix) {
-            let named = scoped.dropLast(AppSignRecordStore.keySuffix.count)
+        if let suffix = [AppSignRecordStore.keySuffix, AppSignRecordStore.topUpKeySuffix].first(where: scoped.hasSuffix) {
+            let named = scoped.dropLast(suffix.count)
             scoped = named[..<(named.lastIndex(of: ".") ?? named.startIndex)]
         }
         return scopedSuffixes.contains { suffix in

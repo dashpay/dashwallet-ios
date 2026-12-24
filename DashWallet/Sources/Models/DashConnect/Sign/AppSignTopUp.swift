@@ -46,6 +46,14 @@ struct AppSignTopUpOption: Equatable, Identifiable {
     var id: ChainNetwork { topUp.source }
 }
 
+/// A top-up already made for a request, which is not signed yet. Another one
+/// is never suggested then: the balance may be read from a node that is behind.
+enum AppSignEarlierTopUp: String, Codable, Equatable {
+    /// Started, and not known to have failed: it may still arrive.
+    case unconfirmed
+    case arrived
+}
+
 enum AppSignTopUpOutcome: Equatable {
     case toppedUp
     /// It may have been sent, and its result is not known.

@@ -178,9 +178,7 @@ struct AppSignSheet: View {
     /// The credits stay when the request they were for does not go through.
     private func toppedUpText(_ result: AppSignViewModel.Result) -> String {
         guard viewModel.hasToppedUp, result.status != .ok, result.status != .pending else { return "" }
-        return "\n\n" + String(
-            localized: "The top-up went through, and its credits stay on your identity.",
-            comment: "DashConnect sign: a request failed after the identity was topped up for it")
+        return "\n\n" + AppSignViewModel.toppedUpText
     }
 
     // MARK: - Results in words

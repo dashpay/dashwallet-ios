@@ -76,6 +76,9 @@ protocol AppSignPlatform: AnyObject {
     func isAvailable() async throws -> Bool
     /// The credits of an identity, read from Platform.
     func balance(ofIdentity identityId: Data) async throws -> UInt64
+    /// What Platform charges for a shield from the identity with `actions`;
+    /// `nil` when the SDK cannot tell.
+    func shieldFee(actions: Int) -> UInt64?
     /// The balances that can pay a top-up of `netCredits`, fees included.
     func topUpOptions(netCredits: UInt64) async -> [AppSignTopUpOption]
     /// Tops an identity of the wallet up. The user has authorized it.

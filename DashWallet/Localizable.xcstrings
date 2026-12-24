@@ -46457,6 +46457,9 @@
         }
       }
     },
+    "A top-up for this request may still arrive, and nothing was signed. Check your balances before you approve another one." : {
+      "comment" : "DashConnect sign: the result of an earlier top-up is not known"
+    },
     "A top-up hasn't finished" : {
       "comment" : "Usernames: unfinished identity top-up",
       "localizations" : {
@@ -553806,9 +553809,6 @@
         }
       }
     },
-    "The top-up was sent, but the wallet does not know its result yet, so nothing was signed. Check your balances before you approve another one." : {
-      "comment" : "DashConnect sign: the identity's top-up may still arrive"
-    },
     "The top-up went through, and its credits stay on your identity." : {
       "comment" : "DashConnect sign: a request failed after the identity was topped up for it"
     },
@@ -698649,6 +698649,9 @@
           }
         }
       }
+    },
+    "You topped up your identity for this request already. The new balance can take a moment to show." : {
+      "comment" : "DashConnect sign: the balance still reads too low after a top-up that went through"
     },
     "You voted" : {
       "comment" : "Voting",

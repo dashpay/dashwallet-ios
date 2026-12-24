@@ -93,7 +93,9 @@ signed bytes before it sends them and only ever sends those again.
 - **A balance too low is topped up with the same approval.** The sheet compares the balance with the
   amounts and an estimated fee, and offers only the balances that can pay the whole top-up. After one
   prompt the wallet tops the identity up, checks the request again, and signs it unchanged. A top-up
-  that failed or whose result is unknown signs nothing. When the balance is short of the estimated fee
+  that failed or whose result is unknown signs nothing. The wallet remembers a top-up that was made for
+  a request and not followed by a signature, also across a kill, and never suggests another one for it:
+  the balance is read again, and a second top-up is only the user's own choice. When the balance is short of the estimated fee
   alone, the request can be approved as it is, and Platform decides.
 - **What the request moves is in the Home history** like the wallet's own sends, in the credit-send
   ledger of the external-send redesign (#1501), whose table and rows come with this change. A row
@@ -120,7 +122,7 @@ signed bytes before it sends them and only ever sends those again.
 - A signed transition stays in the wallet's settings until its result is known. It holds nothing secret
   and is what goes on chain, but whoever has it can send it.
 - A long request has to be scrolled through before it can be approved.
-- The fee in the balance check is the app's estimate: the SDK has none. A margin covers it, and Platform
+- The fee in the balance check is the app's estimate: the SDK has one for a shield only. A margin covers it, and Platform
   may still refuse for balance.
 
 **Neutral**

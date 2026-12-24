@@ -20,13 +20,19 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
     private var task: Task<Void, Never>?
     /// The identities known to need nothing more in this run of the app.
     private var settled = Set<String>()
+    /// Tries that failed, by identity. Platform can refuse an update for good.
+    private var failures: [String: Int] = [:]
+    private static let maxFailures = 3
+    /// After a signal the app may still open the link that started it.
+    private static let quietTime: Duration = .seconds(5)
 
     /// Looks now, and again after each sync and whenever the active identity
     /// may have become known or changed. A failed try waits for the next.
     func start() {
         guard cancellables.isEmpty else { return }
         for name in [Notification.Name.DWDashPayRegistrationStatusUpdated,
-                     DWSameSeedIdentityRecoveryCoordinator.didSettleNotification] {
+                     DWSameSeedIdentityRecoveryCoordinator.didSettleNotification,
+                     DashConnectInbox.requestDidCloseNotification, Notification.Name("DWAppDidUnlockNotification")] {
             NotificationCenter.default.publisher(for: name)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.run() }
@@ -50,9 +56,13 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
               let wallet = SwiftDashSDKHost.shared.wallet, let network = SwiftDashSDKHost.shared.runningNetwork,
               let identityId = DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId else { return }
         let key = "\(wallet.walletId.hexEncodedString()) \(network.persistenceScope) \(identityId.hexEncodedString())"
-        guard !settled.contains(key) else { return }
+        guard !settled.contains(key), failures[key, default: 0] < Self.maxFailures else { return }
         task = Task {
             defer { task = nil }
+            // An app built its request on the identity as it is: an update of
+            // the wallet's own would make it out of date. Closing it asks again.
+            try? await Task.sleep(for: Self.quietTime)
+            guard !DashConnectInbox.shared.hasRequestWaitingOrOpen else { return }
             do {
                 // One turn with the DashConnect writes: each update names the
                 // identity's next revision.
@@ -61,6 +71,7 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
                 }
                 if isSettled { settled.insert(key) }
             } catch {
+                failures[key, default: 0] += 1
                 Self.logger.warning("🪪 KEYS :: not checked or added, waits for the next sync: \(AppLogMessage.errorSummary(error), privacy: .public)")
             }
         }
