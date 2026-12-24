@@ -61,9 +61,26 @@ final class DWIdentityAuthorizer {
             return
         }
 
-        let biometricEnabled = DWGlobalOptions.sharedInstance().biometricAuthEnabled
-        Self.logger.info("🪪 IDENTITY-AUTH :: authenticating via AuthenticationGate (biometric=\(biometricEnabled, privacy: .public))")
-        let outcome = await AuthenticationGate.authenticate(biometric: biometricEnabled)
+        try await authenticate(biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled, spendAmount: nil)
+    }
+
+    /// Asks as a payment of `duffs` does: biometrics only up to the biometric
+    /// spending limit, which it counts against.
+    @MainActor
+    func authorizeSpending(duffs: UInt64) async throws {
+        try await authenticate(biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled, spendAmount: duffs)
+    }
+
+    /// Asks for the PIN, whatever the settings allow biometrics for.
+    @MainActor
+    func authorizeWithPin() async throws {
+        try await authenticate(biometric: false, spendAmount: nil)
+    }
+
+    @MainActor
+    private func authenticate(biometric: Bool, spendAmount: UInt64?) async throws {
+        Self.logger.info("🪪 IDENTITY-AUTH :: authenticating via AuthenticationGate (biometric=\(biometric, privacy: .public))")
+        let outcome = await AuthenticationGate.authenticate(biometric: biometric, spendAmount: spendAmount)
 
         switch outcome {
         case .ok:

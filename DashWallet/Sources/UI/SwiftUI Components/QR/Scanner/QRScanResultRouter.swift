@@ -14,7 +14,7 @@ import UIKit
 @MainActor
 enum QRScanResultRouter {
 
-    private static var appRootController: UIViewController? {
+    static var appRootController: UIViewController? {
         UIApplication.shared.delegate?.window??.rootViewController
     }
 
@@ -57,6 +57,11 @@ enum QRScanResultRouter {
     }
 
     static func route(_ result: QRScanResult, from presenter: UIViewController?) {
+        if case .dashConnect(let uri) = result {
+            // Where a tapped DashConnect link goes, but as a scan.
+            DashConnectInbox.shared.openScanned(uri, from: presenter)
+            return
+        }
         guard !isWalletLocked() else { return }
         switch result {
         case .payment(let input):
@@ -76,14 +81,10 @@ enum QRScanResultRouter {
             }
         #endif
 
-        case .dashConnect(let uri):
-            // Where a tapped DashConnect link goes, but as a scan.
-            mainTabbar()?.openDashConnect(uri, scanned: true)
-
         case .needsNewerApp:
             presenter?.presentAppUpdateDialog()
 
-        case .text:
+        case .dashConnect, .text:
             break
         }
     }
@@ -126,7 +127,7 @@ enum QRScanResultRouter {
     /// presenter misses it whenever the scan came from a sheet presented
     /// by a root-level container, and following only the presented branch
     /// misses it whenever that container is presenting a modal.
-    private static func mainTabbar() -> MainTabbarController? {
+    static func mainTabbar() -> MainTabbarController? {
         appRootController?.dw_firstTabBarController() as? MainTabbarController
     }
 }

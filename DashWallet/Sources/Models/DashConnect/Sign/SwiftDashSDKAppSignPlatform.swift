@@ -137,8 +137,114 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
         DWCurrentUserIdentityInfo.shared.selectMainIdentity(identityId, walletId: wallet.walletId)
     }
 
-    func authorize() async throws {
-        try await authorizer.authorizeForDashConnect()
+    func profile(ofIdentity identityId: Data) async -> AppSignProfile {
+        #if DASHPAY
+        let contacts = SwiftDashSDKContactsService.shared
+        let username = await contacts.resolveUsername(for: identityId)
+        return AppSignProfile(
+            username: username.map(AppSignText.escaped),
+            isContact: contacts.contacts.contains { $0.contactIdentityId == identityId })
+        #else
+        return AppSignProfile()
+        #endif
+    }
+
+    func isAvailable() async throws -> Bool {
+        guard let sdk = SwiftDashSDKHost.shared.sdk, let network = SwiftDashSDKHost.shared.runningNetwork else {
+            throw AppTransitionError.readFailed(message: "The wallet is not running")
+        }
+        return AppConnect.isAvailable(
+            protocolVersion: try await PlatformDashConnectDataSource.networkProtocolVersion(sdk: sdk, network: network))
+    }
+
+    func balance(ofIdentity identityId: Data) async throws -> UInt64 {
+        guard let sdk = SwiftDashSDKHost.shared.sdk else {
+            throw AppTransitionError.readFailed(message: "The wallet is not running")
+        }
+        return try await sdk.identityGetBalance(identityId: identityId.toBase58String())
+    }
+
+    func authorize(_ authorization: AppSignAuthorization) async throws {
+        try await authorizer.authorizeForDashConnect(authorization)
+    }
+
+    // MARK: - Topping up
+
+    func topUpOptions(netCredits: UInt64) async -> [AppSignTopUpOption] {
+        ChainNetwork.allCases.compactMap { source in
+            let topUp = AppSignTopUp(from: source, netCredits: netCredits)
+            guard let balance = balance(of: source, toPay: topUp.amountDuffs) else { return nil }
+            return AppSignTopUpOption(topUp: topUp, balanceDuffs: balance)
+        }
+    }
+
+    /// What is in `source`, in duffs, when it can pay `amountDuffs` and the
+    /// fees of the transaction that moves them; `nil` otherwise.
+    private func balance(of source: ChainNetwork, toPay amountDuffs: UInt64) -> UInt64? {
+        let sync = PlatformAddressSyncCoordinator.shared
+        let creditsPerDuff = PlatformCreditsFormatter.creditsPerDuff
+        switch source {
+        case .core:
+            let state = SwiftDashSDKWalletState.shared
+            let lock = AssetLockInputLimit.Check(amountDuffs: amountDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
+            guard SyncingActivityMonitor.shared.state == .syncDone, amountDuffs <= state.feeAwareMaxSendable(),
+                  AssetLockInputLimit.verdict(for: lock) == .fits else { return nil }
+            return state.balance?.total
+        case .platform:
+            guard PlatformPaymentIdentityFundingPolicy.canFundCurrentWallet(fundingDuffs: amountDuffs) else { return nil }
+            return sync.platformBalance / creditsPerDuff
+        case .shielded:
+            guard let fee = try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
+                      kind: .unshield, numActions: ShieldedActionBudget.maxActionsPerTransition),
+                  sync.derivedAddresses.nextReceiveAddress?.address.isEmpty == false else { return nil }
+            let (credits, overflow) = amountDuffs.multipliedReportingOverflow(by: creditsPerDuff)
+            guard !overflow, credits.addingClamped(fee) <= sync.shieldedBalance else { return nil }
+            return sync.shieldedBalance / creditsPerDuff
+        }
+    }
+
+    func topUp(identity identityId: Data, with topUp: AppSignTopUp, scope: AppSignScope) async -> AppSignTopUpOutcome {
+        guard self.scope(on: network) == scope, let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
+            return .failed(String(
+                localized: "The active wallet changed. Start the top-up again.",
+                comment: "Identity top-up refused: the identity does not belong to the active wallet"))
+        }
+        // A top-up from Core is a Core transaction, which the history shows.
+        let history = topUp.source == .core ? nil : AppSignHistory.beginTopUp(
+            of: identityId, credits: IdentityTopUpViewModel.suppliedCredits(
+                amountDuffs: topUp.amountDuffs, source: .init(spending: topUp.source)), walletId: walletId)
+        let executor = IdentityTopUpViewModel()
+        let start = Date()
+        let balance = await DWIdentityAuthorizer.preauthorized {
+            await executor.topUp(identityId: identityId, amountDuffs: topUp.amountDuffs, source: .init(spending: topUp.source))
+        }
+        if topUp.source == .core, let container = SwiftDashSDKHost.shared.modelContainer {
+            AppSignCoreTopUps.shared.insertLock(since: start, walletId: walletId, in: container)
+        }
+        if balance != nil {
+            history?.settle(as: .confirmed)
+            return .toppedUp
+        }
+        if executor.mayHaveSent {
+            history?.settle(as: .sent)
+            return .unconfirmed
+        }
+        history?.settle(as: .signed)
+        let message = executor.inputLimitCheck == nil ? executor.errorMessage : AssetLockInputLimit.message
+        return .failed(message ?? String(localized: "Wallet is not ready", comment: "DashPay"))
+    }
+
+    // MARK: - History
+
+    func recordInHistory(_ signed: Data, transactionId: Data, scope: AppSignScope) {
+        guard let wallet = wallet(of: scope), let runningNetwork = SwiftDashSDKHost.shared.runningNetwork else { return }
+        AppSignHistory.record(
+            AppSignTransitionReader.moves(in: signed, isMainnet: network == .mainnet) ?? [],
+            transactionId: transactionId, walletId: wallet.walletId, scope: runningNetwork.persistenceScope)
+    }
+
+    func settleInHistory(transactionId: Data, as state: AppSignRecord.State) {
+        AppSignHistory.settle(transactionId: transactionId, as: state)
     }
 
     // MARK: - The SDK
@@ -179,6 +285,9 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
                 "🔗 DASHCONNECT :: identity not read again: \(AppConnectWriteExecutor.logDescription(of: error), privacy: .public)")
             throw error
         }
+        AppConnectIdentityChange.announce()
+        // The balance on screen is the active wallet's.
+        guard self.scope(on: network) == scope else { return }
         await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork()
     }
 

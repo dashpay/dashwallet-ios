@@ -268,6 +268,9 @@ class MainTabbarController: UITabBarController {
         delegate = self
         tabBar.barTintColor = .dw_background()
         setupRatesErrorHandling()
+        #if DASHPAY
+        DWIdentityKeyMaintenance.shared.start()
+        #endif
     }
 }
 

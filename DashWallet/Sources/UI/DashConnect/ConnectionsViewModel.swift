@@ -433,6 +433,11 @@ final class ConnectionsViewModel: ObservableObject {
                 }
                 .store(in: &cancellables)
         }
+        // A request the user signed can turn off or limit the key of a connection.
+        notificationCenter.publisher(for: AppConnectIdentityChange.notification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.refreshConnections() } }
+            .store(in: &cancellables)
         #if DASHPAY
         notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
             .receive(on: DispatchQueue.main)
@@ -891,6 +896,11 @@ final class ConnectionsViewModel: ObservableObject {
             anotherRequestNote = Self.anotherRequestArrivedText
             return
         }
+        guard pendingReturn == nil else {
+            DWLogger.log("🔗 DASHCONNECT :: request not taken: the last one still asks about its return")
+            returnStepNote = Self.anotherRequestArrivedText
+            return
+        }
 
         // Without a username a request is not approved
         // (`answerWithoutUsername`), or waits while the names are unread.
@@ -938,10 +948,6 @@ final class ConnectionsViewModel: ObservableObject {
                 // still resolving from publishing one.
                 let request = try await dataSource.parseQR(content)
                 guard generation == requestGeneration else { return }
-                // A request that reads ends the return step of the one
-                // before: its return is not opened. One that does not read
-                // leaves that choice on screen.
-                pendingReturn = nil
                 // Resolve first, publish second, and publish the pair
                 // together. Between these two lines a newer request may
                 // have arrived; if it has, this one is stale and must

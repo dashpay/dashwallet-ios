@@ -794,6 +794,10 @@ final class SendViewModel: ObservableObject {
             addressText = sanitized
             return // didSet re-enters with the sanitized text
         }
+        if DashConnectInbox.takesPasted(addressText) {
+            addressText = ""
+            return
+        }
         let newDestination = Self.classify(addressText)
         guard newDestination != destination else { return }
         destination = newDestination

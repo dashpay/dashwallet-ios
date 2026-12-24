@@ -116,12 +116,16 @@ final class RefundAddressViewModel: ObservableObject {
             hasRevealedClipboard = true
             refreshClipboardAddress()
         }
-        guard let content = currentClipboardContent() else { return }
+        guard let content = currentClipboardContent(), !DashConnectInbox.takesPasted(content) else { return }
         addressText = Self.extractAddressFromURI(content)
         clearValidationError()
     }
 
     func onAddressChanged() {
+        if DashConnectInbox.takesPasted(addressText) {
+            addressText = ""
+            return
+        }
         clearValidationError()
         orderError = nil
     }

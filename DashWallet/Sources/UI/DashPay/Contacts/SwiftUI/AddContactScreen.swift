@@ -470,14 +470,12 @@ struct AddContactScreen: View {
         switch result {
         case .dashPayUser(let link):
             verifyScannedLink(link)
-        case .payment, .invitation:
-            // Accepted redirect offer: the QR belongs to another flow —
-            // leave this sheet for it once the scanner is gone.
+        case .payment, .invitation, .dashConnect, .needsNewerApp:
+            // Accepted redirect offer, or a DashConnect code: the QR belongs
+            // to another flow — leave this sheet for it once the scanner is gone.
             pendingRedirect = result
-        case .dashConnect, .needsNewerApp, .text:
-            // The contact scanner produces none of them: only Home's payment
-            // scanner reads DashConnect codes, and only field scanners
-            // hand back text.
+        case .text:
+            // Only field scanners hand back text.
             break
         }
     }

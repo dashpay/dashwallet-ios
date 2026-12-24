@@ -28,13 +28,29 @@ final class AppSignViewModel: ObservableObject {
     /// What the sheet shows of a request that may be approved.
     struct Approval: Equatable {
         let description: AppSignDescription
+        let effects: AppSignEffects
+        /// What the identity is short of; `nil` when it can pay.
+        var funding: AppSignFunding?
         /// The name of the identity that signs, when the wallet knows one.
         let identityName: String?
         let identityId: String
         let key: AppTransitionSigningKey
         /// The app the request says it comes from.
         let claimedAppId: String?
+        /// The website of the return link in the request, also of a scanned
+        /// one, which never opens it.
+        let claimedHost: String?
+        let carrier: AppSignCarrier
         let expiresAt: Date
+    }
+
+    /// A request for an identity that this wallet, which has one, does not
+    /// hold, with the names or shortened ids of both.
+    struct NotInWallet: Equatable {
+        let requested: String
+        let active: String
+        /// The website that asks, when the request names one.
+        let host: String?
     }
 
     /// How a request ended.
@@ -66,6 +82,7 @@ final class AppSignViewModel: ObservableObject {
         case approval(Approval)
         /// Another identity of the wallet in the scope has to sign.
         case otherIdentity(id: Data, name: String?, scope: AppSignScope)
+        case notInWallet(NotInWallet)
         /// Platform could not be read; the request itself may be good.
         case unreadable
         /// Signed bytes are on their way, or being sent again. The sheet may be
@@ -85,6 +102,12 @@ final class AppSignViewModel: ObservableObject {
     /// The decoded fields have been on screen. Approve waits for it when the
     /// sheet's words do not say everything.
     @Published private(set) var hasSeenDecodedFields = false
+    /// The balance that tops the identity up, when the request needs it.
+    @Published var topUpSource: ChainNetwork?
+    /// The identities the request names, once the wallet has looked them up.
+    @Published private(set) var profiles: [Data: AppSignProfile] = [:]
+    /// The identity got its top-up in this approval.
+    @Published private(set) var hasToppedUp = false
 
     /// Closes the sheet. Set by its presenter.
     var onClose: () -> Void = {}
@@ -96,6 +119,7 @@ final class AppSignViewModel: ObservableObject {
     private let sleep: @Sendable (Duration) async throws -> Void
 
     private var request: AppSignUri?
+    private var carrier: AppSignCarrier?
     private var opening: (review: AppTransitionReview, context: AppSignContext)?
     /// The last try failed, which giving up now reports. Cancelling the PIN
     /// is no failure.
@@ -105,6 +129,7 @@ final class AppSignViewModel: ObservableObject {
     private var callback: URL?
     private var task: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
+    private var fundingRefresh: Task<Void, Never>?
 
     init(
         platform: any AppSignPlatform,
@@ -122,31 +147,15 @@ final class AppSignViewModel: ObservableObject {
 
     // MARK: - Taking a request
 
-    /// Whether a newer request may take this one's place: not while the user
-    /// is deciding on it or it is being signed and sent.
-    var mayBeReplaced: Bool {
-        switch phase {
-        case .approval, .sending: return false
-        case .checking, .otherIdentity, .unreadable, .finished, .returning: return !isApproving
-        }
-    }
-
-    /// Reads `uri` and shows what it asks for. Refused with a note while
-    /// another request is on screen.
+    /// Reads `uri` and shows what it asks for. A sheet takes one request: any
+    /// later one is refused with a note, whatever became of the first.
     func receive(_ uri: String, carrier: AppSignCarrier) {
-        guard mayBeReplaced else {
-            DWLogger.log("🔗 DASHCONNECT :: sign request not taken: another one is on screen")
-            note = ConnectionsViewModel.anotherRequestArrivedText
+        guard self.carrier == nil else {
+            refuseAnotherRequest()
             return
         }
         DWLogger.log("🔗 DASHCONNECT :: sign request received (\(carrier == .link ? "link" : "scan"))")
-        task?.cancel()
-        expiry?.cancel()
-        request = nil
-        opening = nil
-        hasFailed = false
-        note = nil
-        phase = .checking
+        self.carrier = carrier
         // Only of a request that came as a link, and also of one that does
         // not read otherwise: the user may still go back.
         callback = carrier == .link ? DashConnectUri.signCallback(of: uri, carrier: carrier) : nil
@@ -157,6 +166,11 @@ final class AppSignViewModel: ObservableObject {
             return
         }
         check()
+    }
+
+    func refuseAnotherRequest() {
+        DWLogger.log("🔗 DASHCONNECT :: sign request not taken: another one is on screen")
+        note = ConnectionsViewModel.anotherRequestArrivedText
     }
 
     /// Reads the request again, after Platform could not be read or another
@@ -173,10 +187,13 @@ final class AppSignViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 switch opening {
                 case .review(let review, let context, let keys):
-                    show(review, context: context, keys: keys, of: request)
+                    await show(review, context: context, keys: keys, of: request)
+                    guard !Task.isCancelled else { return }
                     self.note = note
                 case .otherIdentity(let id, let scope):
                     phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id), scope: scope)
+                case .notInWallet(let owner, let active):
+                    await show(notInWallet: owner, active: active, of: request)
                 case .signedBefore(let record, let scope):
                     await resume(record, scope: scope)
                 case .refusedBefore(let outcome):
@@ -189,24 +206,71 @@ final class AppSignViewModel: ObservableObject {
         }
     }
 
+    private func show(notInWallet owner: Data, active: Data, of request: AppSignUri) async {
+        func shown(_ name: String?, _ id: Data) -> String {
+            name ?? DashConnectIdentifierFormatting.truncateMiddle(id.toBase58String())
+        }
+        let requested = await platform.profile(ofIdentity: owner).username
+        guard !Task.isCancelled else { return }
+        phase = .notInWallet(NotInWallet(
+            requested: shown(requested, owner), active: shown(platform.name(ofIdentity: active), active),
+            host: request.callback?.host))
+    }
+
     private func show(
         _ review: AppTransitionReview, context: AppSignContext, keys: [UInt32: AppSignIdentityKey], of request: AppSignUri
-    ) {
-        let description = AppSignDescription(review.summary, identityKeys: keys)
+    ) async {
+        let effects = AppSignEffects(
+            review, transition: request.transition, isMainnet: request.network == .mainnet, identityKeys: keys)
+        let description = AppSignDescription(review.summary, identityKeys: keys, moves: effects.moves)
         guard description.canBeShown else {
             finish(refusedBy: AppSignService.unsupported)
             return
         }
+        let funding = await service.funding(of: effects, identity: review.ownerId)
+        guard !Task.isCancelled else { return }
         opening = (review, context)
+        topUpSource = funding?.options.first?.id
         hasSeenDecodedFields = description.isComplete
         phase = .approval(Approval(
-            description: description,
+            description: description, effects: effects, funding: funding,
             identityName: platform.name(ofIdentity: review.ownerId),
             identityId: review.ownerId.toBase58String(),
             key: review.signingKey,
             claimedAppId: request.appId?.toBase58String(),
+            claimedHost: request.callback?.host, carrier: carrier ?? .scanned,
             expiresAt: Date(timeIntervalSince1970: TimeInterval(request.expiresAt))))
         expireWhenDue(request)
+        if funding != nil { keepTopUpOptionsCurrent() }
+        await lookUp(description.identities)
+    }
+
+    /// Looks again which balances can pay the top-up while the sheet is open.
+    /// A link can start the app, and a balance that is still syncing cannot
+    /// pay yet.
+    private func keepTopUpOptionsCurrent() {
+        fundingRefresh?.cancel()
+        fundingRefresh = Task { [weak self, sleep, platform] in
+            while true {
+                do { try await sleep(.seconds(3)) } catch { return }
+                guard case .approval(let shown) = self?.phase, let funding = shown.funding else { return }
+                let options = await platform.topUpOptions(netCredits: funding.topUpCredits)
+                guard !Task.isCancelled, let self, case .approval(var approval) = phase, !isApproving,
+                      approval.funding == funding, options != funding.options else { continue }
+                approval.funding?.options = options
+                phase = .approval(approval)
+                if !options.contains(where: { $0.id == self.topUpSource }) { topUpSource = options.first?.id }
+            }
+        }
+    }
+
+    /// Finds the names of the identities on the sheet, which is up already.
+    private func lookUp(_ identities: [Data]) async {
+        for identity in identities where profiles[identity] == nil {
+            let profile = await platform.profile(ofIdentity: identity)
+            guard !Task.isCancelled else { return }
+            profiles[identity] = profile
+        }
     }
 
     /// Ends an approval that is still on screen when the request expires.
@@ -231,13 +295,24 @@ final class AppSignViewModel: ObservableObject {
         hasSeenDecodedFields = true
     }
 
+    /// The top-up that comes with an approval, from the balance chosen.
+    var topUp: AppSignTopUp? {
+        guard case .approval(let approval) = phase else { return nil }
+        return approval.funding?.options.first { $0.id == topUpSource }?.topUp
+    }
+
     var canApprove: Bool {
-        guard case .approval = phase else { return false }
-        return !isApproving && hasSeenDecodedFields
+        guard case .approval(let approval) = phase else { return false }
+        // Short of the fee alone, which is an estimate, it may still go through.
+        let canPay = approval.funding.map { topUp != nil || !$0.isCertain } ?? true
+        return !isApproving && hasSeenDecodedFields && canPay
     }
 
     func approve() {
-        guard canApprove, let request, let opening else { return }
+        guard canApprove, let request, let opening, case .approval(let approval) = phase else { return }
+        let topUp = topUp
+        // The names still being looked up do not matter any more.
+        task?.cancel()
         isApproving = true
         hasFailed = false
         note = nil
@@ -250,16 +325,27 @@ final class AppSignViewModel: ObservableObject {
             do {
                 let outcome = try await service.approve(
                     request, review: opening.review, context: opening.context,
-                    onStored: {
-                        phase = .sending
-                        isApproving = false
-                    })
+                    as: AppSignService.Approval(
+                        authorization: approval.effects.authorization(topUpDuffs: topUp?.amountDuffs ?? 0), topUp: topUp,
+                        onToppedUp: { self.hasToppedUp = true },
+                        onStored: {
+                            self.phase = .sending
+                            self.isApproving = false
+                        }))
                 await finish(outcome, signedBy: opening.review.ownerId, scope: opening.context.scope)
             } catch AppSignService.Interruption.changed {
                 isApproving = false
                 check(note: String(
                     localized: "What would sign this request changed while it was on screen. Check it and approve again.",
                     comment: "DashConnect sign: the identity, network or key changed during the approval"))
+            } catch AppSignService.Interruption.topUpFailed(let message) {
+                isApproving = false
+                check(note: message)
+            } catch AppSignService.Interruption.topUpUnconfirmed {
+                isApproving = false
+                check(note: String(
+                    localized: "The top-up was sent, but the wallet does not know its result yet, so nothing was signed. Check your balances before you approve another one.",
+                    comment: "DashConnect sign: the identity's top-up may still arrive"))
             } catch AppSignService.Interruption.cancelled {
                 note = nil
             } catch let refusal as AppConnect.Refusal {
@@ -284,7 +370,7 @@ final class AppSignViewModel: ObservableObject {
             return String(
                 localized: "The wallet could not sign this request. Try again.",
                 comment: "DashConnect sign: the key did not sign")
-        case .changed, .cancelled, nil:
+        case .changed, .cancelled, .topUpFailed, .topUpUnconfirmed, nil:
             return unreadableText
         }
     }
@@ -331,9 +417,11 @@ final class AppSignViewModel: ObservableObject {
                 case _ where result == .pending:
                     phase = .finished(.pending)
                 case .review(let review, let context, let keys):
-                    show(review, context: context, keys: keys, of: request)
+                    await show(review, context: context, keys: keys, of: request)
                 case .otherIdentity(let id, let scope):
                     phase = .otherIdentity(id: id, name: platform.name(ofIdentity: id), scope: scope)
+                case .notInWallet(let owner, let active):
+                    await show(notInWallet: owner, active: active, of: request)
                 }
             } catch {
                 if result == .pending {
@@ -379,6 +467,7 @@ final class AppSignViewModel: ObservableObject {
 
     private func finish(_ outcome: AppTransitionOutcome, signedBy identityId: Data, scope: AppSignScope) async {
         expiry?.cancel()
+        fundingRefresh?.cancel()
         note = nil
         if outcome == .insufficientCredits {
             await askForCredits(of: identityId, scope: scope)
@@ -416,6 +505,7 @@ final class AppSignViewModel: ObservableObject {
 
     private func finish(refusedBy error: Error) {
         expiry?.cancel()
+        fundingRefresh?.cancel()
         guard let refusal = error as? AppConnect.Refusal else {
             DWLogger.log("🔗 DASHCONNECT :: sign request not read: \(AppConnectWriteExecutor.logDescription(of: error))")
             hasFailed = true
@@ -444,8 +534,9 @@ final class AppSignViewModel: ObservableObject {
         switch phase {
         case .returning: status = hasFailed ? .failed : .declined
         case .finished(let result): status = result.status
-        case .otherIdentity, .unreadable: status = .failed
-        case .checking, .approval, .sending: return
+        case .otherIdentity, .notInWallet: status = .failed
+        // A request the wallet could not check is not answered yet.
+        case .checking, .approval, .sending, .unreadable: return
         }
         onClose()
         guard let url = AppConnect.callbackURL(callback, status: status) else { return }
@@ -481,6 +572,7 @@ final class AppSignViewModel: ObservableObject {
     /// that its result is stored.
     private func stopReading() {
         expiry?.cancel()
+        fundingRefresh?.cancel()
         if phase != .sending { task?.cancel() }
     }
 }

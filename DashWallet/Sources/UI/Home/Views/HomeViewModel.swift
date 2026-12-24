@@ -496,6 +496,14 @@ class HomeViewModel: ObservableObject {
             }
             .store(in: &cancellableBag)
 
+        // Same for the record of a Platform or identity send.
+        NotificationCenter.default.publisher(for: .creditSendActivityRecorded)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.txReloadRequests.send()
+            }
+            .store(in: &cancellableBag)
+
         // Balance changes can precede or arrive without a SwiftData save (for
         // example seed/clear transitions), so retain an independent trigger.
         // Equal snapshots are filtered and the initial current-value emission
@@ -859,6 +867,9 @@ class HomeViewModel: ObservableObject {
         // row that resolves once that day is paged in.
         let shieldedItems = SwiftDashSDKWalletSource.fetchShieldedActivity(
             coreTransactions: transactions)
+        // Own withdrawals an app asked for, before Core rows are classified,
+        // like the shielded ones above.
+        let creditSends = AppSignArrivals.withoutPaidOut(SwiftDashSDKWalletSource.fetchCreditSends(), coreTransactions: transactions)
         self.coinJoinTxSets = [:]
         self.coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet()
 
@@ -906,6 +917,7 @@ class HomeViewModel: ObservableObject {
         appendInterleavedActivity(
             to: &items,
             shieldedItems: shieldedItems,
+            creditSends: creditSends,
             selectedFilters: selectedFilters,
             hasRewards: hasRewards,
             hasMasternodes: hasMasternodes)
@@ -994,6 +1006,7 @@ class HomeViewModel: ObservableObject {
     private func appendInterleavedActivity(
         to items: inout [TransactionListDataItem],
         shieldedItems: [ShieldedActivityItem],
+        creditSends: [CreditSendRecord],
         selectedFilters: Set<TransactionFilterCategory>,
         hasRewards: Bool,
         hasMasternodes: Bool
@@ -1009,7 +1022,8 @@ class HomeViewModel: ObservableObject {
             items.append(.shieldedActivity(shielded))
         }
 
-        let platformItems = SwiftDashSDKWalletSource.fetchPlatformActivity()
+        // What arrived from an own send is shown by that send's row.
+        let platformItems = AppSignArrivals.withoutOwnSends(SwiftDashSDKWalletSource.fetchPlatformActivity(), creditSends)
         for platform in platformItems {
             guard windowCovers(date: platform.date) else { continue }
             guard self.passesCategoryFilter(
@@ -1019,6 +1033,19 @@ class HomeViewModel: ObservableObject {
                 hasMasternodes: hasMasternodes)
             else { continue }
             items.append(.platformActivity(platform))
+        }
+
+        // Platform and identity sends: a send is Sent; an own transfer, like a Core `.moved` one, has no category.
+        for creditSend in creditSends {
+            guard windowCovers(date: creditSend.sentAt) else { continue }
+            guard self.passesCategoryFilter(
+                categories: creditSend.isOwnDestination ? [] : [.sent],
+                selected: selectedFilters,
+                hasRewards: hasRewards,
+                hasMasternodes: hasMasternodes)
+            else { continue }
+            items.append(.creditSend(CreditSendActivityItem(
+                record: creditSend, recipient: SwiftDashSDKWalletSource.recipient(of: creditSend))))
         }
 
         // Buy swap orders made in this wallet whose deposit is on record but whose Dash is
@@ -2552,7 +2579,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// True when `address` is one of the ACTIVE wallet's own DIP-17
     /// Platform Payment addresses (same active-wallet scoping rationale
     /// as `isActiveWalletCoreAddress`).
-    private static func isActiveWalletPlatformAddress(
+    static func isActiveWalletPlatformAddress(
         _ address: String,
         walletId: Data,
         in context: ModelContext
@@ -2580,6 +2607,33 @@ class SwiftDashSDKWalletSource: TransactionSource {
             .map { PlatformAddressActivityItem(record: $0) }
     }
 
+    /// The active wallet's recorded Platform and identity sends (`CreditSendActivityStore`).
+    static func fetchCreditSends() -> [CreditSendRecord] {
+        let handles: (walletId: Data, scope: String)? = onMain {
+            guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
+                  let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }
+            return (walletId, network.persistenceScope)
+        }
+        guard let handles else { return [] }
+        return CreditSendActivityDAO.shared.records(walletId: handles.walletId, scope: handles.scope)
+    }
+
+    /// The name of the identity a send paid, from what the wallet has already
+    /// read. Nothing for an address or the wallet's own identity.
+    static func recipient(of record: CreditSendRecord) -> CreditSendActivityItem.Recipient? {
+        #if DASHPAY
+        guard record.send.destinationKind == .identity, !record.isOwnDestination,
+              let identityId = Data.identifier(fromBase58: record.send.destination) else { return nil }
+        return onMain {
+            let contact = SwiftDashSDKContactsService.shared.contacts.first { $0.contactIdentityId == identityId }
+            let username = contact?.username ?? SwiftDashSDKContactsService.usernameHints(for: [identityId])[identityId]
+            return username.map { .init(name: $0, isContact: contact != nil) }
+        }
+        #else
+        return nil
+        #endif
+    }
+
     /// Decode a withdrawal entry's counterparty (a Core scriptPubKey)
     /// to a Base58Check address. Nil for empty / non-P2PKH/P2SH scripts.
     private static func withdrawalDestinationAddress(counterparty: Data) -> String? {
@@ -2594,7 +2648,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// pools. Scoped to the active wallet on purpose: a withdrawal to
     /// another on-device wallet's address is still external from this
     /// wallet's perspective (this wallet gets no Core receipt row).
-    private static func isActiveWalletCoreAddress(
+    static func isActiveWalletCoreAddress(
         _ address: String,
         walletId: Data,
         in context: ModelContext

@@ -28,6 +28,10 @@ struct AppSignDescription: Equatable {
         let value: String
         /// The whole value, for the user to copy, when `value` is shortened.
         var whole: String?
+        /// The amount `value` shows in DASH.
+        var credits: UInt64?
+        /// The identity `value` is the id of.
+        var identity: Data?
     }
 
     /// One thing the request does: a key added, a document changed.
@@ -43,7 +47,7 @@ struct AppSignDescription: Equatable {
         let lines: [String]
     }
 
-    /// The sheet's title: what approving does.
+    /// What approving does, in one line.
     let title: String
     let actions: [Action]
     let decodedFields: [Fields]
@@ -55,16 +59,14 @@ struct AppSignDescription: Equatable {
     let canBeShown: Bool
     /// Percentage the app added to the processing fee; 0 for none.
     let feeIncrease: UInt16
-    /// The request adds a MASTER key to the identity, or turns one off.
-    let changesMasterKeys: Bool
 
     /// `identityKeys` are the keys of the identity that signs, to describe
-    /// the ones the request turns off.
+    /// the ones the request turns off. `moves` are the credits it sends away,
+    /// for the kinds the SDK only decodes.
     init(
         _ summary: ManagedPlatformWallet.ParsedStateTransition,
-        identityKeys: [UInt32: AppSignIdentityKey] = [:]
+        identityKeys: [UInt32: AppSignIdentityKey] = [:], moves: [AppSignMove] = []
     ) {
-        var changesMasterKeys = false
         var fields: [Fields] = []
         switch summary.kind {
         case .creditTransfer(let transfer):
@@ -73,16 +75,14 @@ struct AppSignDescription: Equatable {
             actions = [Action(
                 title: String(localized: "Send from your identity balance", comment: "DashConnect sign: a credit transfer"),
                 lines: [
-                    Line(title: Self.amountTitle, value: amount),
-                    Line(title: Self.recipientTitle, value: transfer.recipientId.toBase58String()),
+                    Self.amountLine(Self.amountTitle, transfer.amount),
+                    Self.identityLine(Self.recipientTitle, transfer.recipientId),
                 ])]
         case .identityUpdate(let update):
             title = String(localized: "Change your identity's keys", comment: "DashConnect sign: the sheet's title")
             actions = update.addPublicKeys.map(Self.added) + update.disablePublicKeyIds.map {
                 Self.turnedOff($0, key: identityKeys[$0])
             }
-            changesMasterKeys = update.addPublicKeys.contains { $0.securityLevel == .master }
-                || update.disablePublicKeyIds.contains { identityKeys[$0]?.securityLevel == .master }
         case .batch(let batch):
             actions = batch.transitions.map(Self.action)
             title = actions.count == 1
@@ -100,6 +100,9 @@ struct AppSignDescription: Equatable {
         case .dataContractUpdate(let contract):
             title = String(localized: "Change a data contract", comment: "DashConnect sign: the sheet's title")
             actions = [Self.contract(contract, title: String(localized: "Changed data contract", comment: "DashConnect sign"))]
+        case .other where !moves.isEmpty:
+            title = Self.title(of: moves)
+            actions = moves.map(Self.action)
         case .other:
             title = String(localized: "Sign a request", comment: "DashConnect sign: the sheet's title for a request the wallet has no words for")
             actions = [Action(
@@ -125,7 +128,56 @@ struct AppSignDescription: Equatable {
             canBeShown = isCovered
         }
         feeIncrease = summary.userFeeIncrease
-        self.changesMasterKeys = changesMasterKeys
+    }
+
+    static func amountLine(_ title: String, _ credits: UInt64) -> Line {
+        Line(title: title, value: PlatformCreditsFormatter.dashString(credits), credits: credits)
+    }
+
+    private static func identityLine(_ title: String, _ id: Data) -> Line {
+        Line(title: title, value: id.toBase58String(), identity: id)
+    }
+
+    /// The identities on the other side, each once.
+    var identities: [Data] {
+        actions.flatMap(\.lines).compactMap(\.identity).reduce(into: []) { found, id in
+            if !found.contains(id) { found.append(id) }
+        }
+    }
+
+    // MARK: - Moving credits
+
+    private static func title(of moves: [AppSignMove]) -> String {
+        let amount = PlatformCreditsFormatter.dashString(moves.reduce(0) { $0.addingClamped($1.credits) })
+        switch moves[0].destination {
+        case .identity, .platformAddress:
+            return String(localized: "Send \(amount)", comment: "DashConnect sign: the sheet's title; the placeholder is an amount with its unit, e.g. 0.5 DASH")
+        case .coreAddress, .registeredPayout:
+            return String(localized: "Withdraw \(amount)", comment: "DashConnect sign: credits leave the identity for a Core address; the placeholder is an amount with its unit, e.g. 0.5 DASH")
+        case .shielded:
+            return String(localized: "Move \(amount) to a shielded address", comment: "DashConnect sign: the placeholder is an amount with its unit, e.g. 0.5 DASH")
+        }
+    }
+
+    private static func action(_ move: AppSignMove) -> Action {
+        let recipient: Line?
+        switch move.destination {
+        case .identity(let id):
+            recipient = identityLine(recipientTitle, id)
+        case .platformAddress(let address), .coreAddress(let address):
+            recipient = Line(title: recipientTitle, value: address)
+        case .registeredPayout:
+            recipient = Line(title: recipientTitle, value: String(
+                localized: "The payout address registered for this identity",
+                comment: "DashConnect sign: a withdrawal that names no address of its own"))
+        case .shielded:
+            recipient = Line(title: recipientTitle, value: String(
+                localized: "A shielded address the wallet cannot see",
+                comment: "DashConnect sign: the recipient is encrypted in the request"))
+        }
+        return Action(
+            title: String(localized: "Send from your identity balance", comment: "DashConnect sign: a credit transfer"),
+            lines: [amountLine(amountTitle, move.credits), recipient].compactMap { $0 })
     }
 
     // MARK: - Keys
@@ -175,7 +227,8 @@ struct AppSignDescription: Equatable {
             Line(
                 title: String(localized: "Spending limit", comment: "DashConnect sign: a key's budget"),
                 value: totalBudget.map(PlatformCreditsFormatter.dashString)
-                    ?? String(localized: "No limit", comment: "DashConnect connection sheet: a key with no spending limit")),
+                    ?? String(localized: "No limit", comment: "DashConnect connection sheet: a key with no spending limit"),
+                credits: totalBudget),
             Line(
                 title: String(localized: "Expires", comment: "DashConnect sign: when a key stops working"),
                 value: expiresAt.map { DashConnectPermissionText.expiryFormatter.string(from: Date(timeIntervalSince1970: TimeInterval($0) / 1000)) }
@@ -254,10 +307,8 @@ struct AppSignDescription: Equatable {
                 comment: "DashConnect sign: a technical action name, then a document type name")
         }
         return Action(title: title, lines: [
-            document.amount.map {
-                Line(title: String(localized: "Price", comment: "DashConnect sign"), value: PlatformCreditsFormatter.dashString($0))
-            },
-            document.recipientId.map { Line(title: recipientTitle, value: $0.toBase58String()) },
+            document.amount.map { amountLine(String(localized: "Price", comment: "DashConnect sign"), $0) },
+            document.recipientId.map { identityLine(recipientTitle, $0) },
             Line(title: contractTitle, value: document.dataContractId.toBase58String()),
             Line(title: String(localized: "Document", comment: "DashConnect sign: a document's id"), value: document.documentId.toBase58String()),
         ].compactMap { $0 })
@@ -302,10 +353,10 @@ struct AppSignDescription: Equatable {
             token.tokenCount.map { Line(title: amountTitle, value: units($0)) },
             token.amount.map {
                 amountIsPrice
-                    ? Line(title: String(localized: "Total price", comment: "DashConnect sign"), value: PlatformCreditsFormatter.dashString($0))
+                    ? amountLine(String(localized: "Total price", comment: "DashConnect sign"), $0)
                     : Line(title: amountTitle, value: units($0))
             },
-            token.recipientId.map { Line(title: recipientTitle, value: $0.toBase58String()) },
+            token.recipientId.map { identityLine(recipientTitle, $0) },
             Line(title: String(localized: "Token", comment: "DashConnect sign: a token's id"), value: token.tokenId.toBase58String()),
             Line(title: contractTitle, value: token.dataContractId.toBase58String()),
         ].compactMap { $0 })

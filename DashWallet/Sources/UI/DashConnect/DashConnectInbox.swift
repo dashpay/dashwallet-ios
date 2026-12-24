@@ -1,0 +1,92 @@
+import UIKit
+
+/// Where a DashConnect code or link goes that cannot open right away, so that
+/// none is dropped without a word: one read behind the lock screen waits for
+/// the unlock, and one that comes while a payment is being sent is answered
+/// once that is over.
+@MainActor
+@objc(DWDashConnectInbox)
+final class DashConnectInbox: NSObject {
+    @objc static let shared = DashConnectInbox()
+
+    private var held: [(uri: String, scanned: Bool)] = []
+    private var hasMissedOne = false
+    private let isLocked: @MainActor () -> Bool
+    private let openNow: @MainActor (_ uri: String, _ scanned: Bool) -> Void
+
+    /// The closures are for tests.
+    init(
+        isLocked: @escaping @MainActor () -> Bool = QRScanResultRouter.isWalletLocked,
+        openNow: @escaping @MainActor (String, Bool) -> Void = { uri, scanned in
+            QRScanResultRouter.mainTabbar()?.openDashConnect(uri, scanned: scanned)
+        }
+    ) {
+        self.isLocked = isLocked
+        self.openNow = openNow
+    }
+
+    /// Opens a code one of the wallet's scanners read, or that was pasted into
+    /// an address field. Behind the lock screen it waits, and what covers the
+    /// lock screen closes, so that the user can unlock.
+    func openScanned(_ uri: String, from presenter: UIViewController?) {
+        guard isLocked() else {
+            openNow(uri, true)
+            return
+        }
+        DWLogger.log("🔗 DASHCONNECT :: scan waits for unlock")
+        held.append((uri, true))
+        (presenter?.view.window ?? Self.keyWindow)?.rootViewController?.dismiss(animated: true)
+    }
+
+    /// Keeps a link that came while another one already waits for the unlock.
+    @objc(holdLink:)
+    func hold(link: URL) {
+        guard let uri = DashConnectDeepLink.uri(from: link) else { return }
+        held.append((uri, false))
+    }
+
+    /// Opens what waited for the unlock. The first gets the sheet, which tells
+    /// the user about any other.
+    @objc func openHeld() {
+        let requests = held
+        held = []
+        for request in requests { openNow(request.uri, request.scanned) }
+    }
+
+    /// Remembers that a link was not taken because a payment was being sent.
+    @objc(noteMissedLink:)
+    func noteMissed(link: URL) {
+        guard DashConnectDeepLink.canHandle(link) else { return }
+        hasMissedOne = true
+    }
+
+    /// Says so, over the payment's outcome.
+    @objc(presentMissedNoticeFrom:)
+    func presentMissedNotice(from presenter: UIViewController) {
+        guard hasMissedOne else { return }
+        hasMissedOne = false
+        let alert = UIAlertController(
+            title: nil, message: ConnectionsViewModel.anotherRequestArrivedText, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+        presenter.topController().present(alert, animated: true)
+    }
+
+    /// Nothing received before a wipe may be acted on after it.
+    @objc func discard() {
+        held = []
+        hasMissedOne = false
+    }
+
+    /// Opens a DashConnect code that was put into an address field. False for
+    /// any other text.
+    static func takesPasted(_ text: String) -> Bool {
+        // The query tells a whole code from one being typed.
+        guard let uri = DashConnectDeepLink.uri(from: text), uri.contains("?") else { return false }
+        shared.openScanned(uri, from: nil)
+        return true
+    }
+
+    private static var keyWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    }
+}

@@ -300,6 +300,7 @@ NS_ASSUME_NONNULL_BEGIN
     // alert would cover the screen its outcome shows on.
     if (DWSendInFlight.isActive) {
         DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
+        [[DWDashConnectInbox shared] noteMissedLink:url];
         return;
     }
 

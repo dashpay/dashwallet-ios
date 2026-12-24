@@ -355,6 +355,14 @@ class Transaction: TransactionDataItem, Identifiable {
             && snapshot.outputAddresses.contains { ShieldedWithdrawalStore.shared.contains($0) }
     }
 
+    /// True when this incoming tx is the L1 payout of a withdrawal from the
+    /// wallet's identity that an app asked for (`AppSignArrivals`).
+    var isIdentityWithdrawalReceipt: Bool {
+        direction == .received && AppSignArrivals.isPayout(txHashData)
+    }
+
+    var outputAddresses: [String] { snapshot.outputAddresses }
+
     /// The balance-to-balance route of an internal transfer, driving the
     /// route-specific icon pair on the tx row (source icon + destination
     /// badge). `nil` for anything that isn't a transfer of own funds.
@@ -371,6 +379,8 @@ class Transaction: TransactionDataItem, Identifiable {
         case coreToPlatform
         /// Identity registration / top-up / invitation asset lock.
         case coreToIdentity
+        /// L1 payout of an identity withdrawal an app asked for (Identity → Core).
+        case identityToCore
         /// Self-send within the transparent wallet.
         case coreToCore
     }
@@ -378,6 +388,7 @@ class Transaction: TransactionDataItem, Identifiable {
     var internalTransferRoute: InternalTransferRoute? {
         if isShieldedTransfer { return .coreToShielded }
         if isShieldedWithdrawalReceipt { return .shieldedToCore }
+        if isIdentityWithdrawalReceipt { return .identityToCore }
         if isPlatformFundingTransfer { return .coreToPlatform }
         if isIdentityFundingTransfer { return .coreToIdentity }
         if direction == .moved { return .coreToCore }
@@ -627,6 +638,9 @@ class Transaction: TransactionDataItem, Identifiable {
             case 3:
                 return String(localized: "Invitation", comment: "")
             default:
+                if AppSignCoreTopUps.shared.contains(txHashData, walletIdHex: WalletEnvironment.activeWalletIdHex as String? ?? "") {
+                    return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
+                }
                 return String(localized: "Identity top-up", comment: "Asset lock topping up a DashPay identity's credits")
             }
         }

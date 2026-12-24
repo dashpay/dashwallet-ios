@@ -800,6 +800,7 @@ struct HomeViewContent<Content: View>: View {
         case .shieldedToCore: return ("shield.fill", "d.circle.fill")
         case .coreToPlatform: return ("d.circle.fill", "creditcard.fill")
         case .coreToIdentity: return ("d.circle.fill", "person.crop.circle.fill")
+        case .identityToCore: return ("person.crop.circle.fill", "d.circle.fill")
         case .coreToCore, nil: return nil
         }
     }
@@ -818,7 +819,7 @@ struct HomeViewContent<Content: View>: View {
             return String(localized: "Shielded → Core", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
         case .coreToPlatform:
             return String(localized: "Core → Platform", comment: "Transfer of own funds into the Platform balance")
-        case .coreToIdentity, .coreToCore, nil:
+        case .coreToIdentity, .identityToCore, .coreToCore, nil:
             // Identity fundings carry their purpose in the title
             // ("Identity registration"), so no route pill.
             return nil
@@ -969,6 +970,24 @@ struct HomeViewContent<Content: View>: View {
                 dashAmount: item.signedDashAmount,
                 amountSign: .always,
                 fiat: item.fiatAmount
+            ) {
+                self.selectedTxDataItem = txDataItem
+            }
+            .frame(minHeight: 66)
+
+        case .creditSend(let item):
+            DashUIKit.TransactionView(
+                iconView: transferRouteIcon(item.sourceSymbol),
+                secondaryIcon: DashIconSource.system(item.secondarySymbol),
+                title: item.title,
+                subtitle: item.shortTimeString,
+                details: item.detailsText,
+                dashAmount: item.signedDashAmount,
+                // An own transfer carries no direction, as the Core internal transfers.
+                amountSign: item.isOwnDestination ? .none : .always,
+                amountAccessorySystemImage: item.isOwnDestination ? "arrow.triangle.2.circlepath" : nil,
+                fiat: item.fiatAmount,
+                trailingStatusText: item.trailingStatusText
             ) {
                 self.selectedTxDataItem = txDataItem
             }
@@ -1206,6 +1225,8 @@ struct TransactionDetailsSheet: View {
             ShieldedActivityDetailsView(item: item)
         case .platformActivity(let item):
             PlatformAddressActivityDetailsView(item: item)
+        case .creditSend(let item):
+            CreditSendActivityDetailsView(item: item)
         case .swapOrder(let item):
             // No Dash transaction yet: the standard screen, with what the order knows.
             TXDetailVCWrapper(swapOrder: item, navigateBack: .constant(false))

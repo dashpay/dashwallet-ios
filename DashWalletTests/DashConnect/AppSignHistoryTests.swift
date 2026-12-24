@@ -1,0 +1,109 @@
+import SQLite
+import SwiftDashSDK
+import XCTest
+@testable import dashpay
+
+/// The Home rows of what an app moves through `dashpay://sign`.
+@MainActor
+final class AppSignHistoryTests: XCTestCase {
+    private let walletId = Data(repeating: 0x5A, count: 32)
+    private let transactionId = Data(repeating: 9, count: 32)
+    private let identity = Data(repeating: 0x0B, count: 32)
+    private let sentAt = Date(timeIntervalSince1970: 1_800_000_000)
+    private let platformAddress = "tdash1kq3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygepghrz"
+    private var dao: CreditSendActivityDAO!
+
+    override func setUp() async throws {
+        let connection = try Connection(.inMemory)
+        try AddCreditSendActivityTable().migrateDatabase(connection)
+        dao = CreditSendActivityDAO(connection: { connection }, postWrite: {})
+    }
+
+    private var records: [CreditSendRecord] { dao.records(walletId: walletId, scope: "testnet") }
+
+    private func record(_ moves: [AppSignMove], isOwn: Bool = false) {
+        AppSignHistory.record(
+            moves, transactionId: transactionId, walletId: walletId, scope: "testnet", isOwn: { _ in isOwn }, dao: dao, now: sentAt)
+    }
+
+    private func item(_ record: CreditSendRecord, _ recipient: CreditSendActivityItem.Recipient? = nil) -> CreditSendActivityItem {
+        CreditSendActivityItem(record: record, recipient: recipient)
+    }
+
+    func testATransferIsSentWithTheNameTheWalletKnows() throws {
+        record([AppSignMove(destination: .identity(identity), credits: 2_000)])
+        let row = try XCTUnwrap(records.first)
+        XCTAssertNotNil(item(row).trailingStatusText, "until its result is known")
+        let sent = String(localized: "Sent", comment: "")
+        XCTAssertEqual(item(row).title, sent)
+        XCTAssertEqual(item(row).detailsText, ShieldedActivityItem.shortAddress(identity.toBase58String()))
+        XCTAssertEqual(item(row, .init(name: "bob", isContact: false)).title, sent)
+        XCTAssertEqual(item(row, .init(name: "bob", isContact: false)).detailsText, "bob")
+        XCTAssertNotEqual(item(row, .init(name: "bob", isContact: true)).title, sent)
+        XCTAssertTrue(item(row, .init(name: "bob", isContact: true)).title.contains("bob"))
+        XCTAssertEqual(item(row).signedDashAmount, -2)
+    }
+
+    func testEachRecipientHasARowAndTheyEndTogether() {
+        let moves = [
+            AppSignMove(destination: .platformAddress(platformAddress), credits: 2_000),
+            AppSignMove(destination: .coreAddress("yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr"), credits: 3_000),
+        ]
+        record(moves)
+        record(moves)
+        XCTAssertEqual(records.count, 2, "sent again, it is the same transaction")
+        AppSignHistory.settle(transactionId: transactionId, as: .sent, dao: dao)
+        XCTAssertEqual(Set(records.map(\.status)), [.pending])
+        AppSignHistory.settle(transactionId: transactionId, as: .confirmed, dao: dao)
+        XCTAssertEqual(Set(records.map(\.status)), [.sent])
+    }
+
+    func testWhatWasNotSentLeavesNoRow() {
+        record([AppSignMove(destination: .identity(identity), credits: 2_000)])
+        AppSignHistory.settle(transactionId: transactionId, as: .signed, dao: dao)
+        XCTAssertEqual(records.count, 0)
+        record([AppSignMove(destination: .shielded, credits: 1), AppSignMove(destination: .registeredPayout, credits: 1)])
+        XCTAssertEqual(records.count, 0, "no recipient to name")
+    }
+
+    /// An own transfer is one row: its arrival is not a payment from someone.
+    func testAnOwnTransferHidesItsArrival() throws {
+        record([AppSignMove(destination: .platformAddress(platformAddress), credits: 2_000)], isOwn: true)
+        XCTAssertEqual(
+            item(try XCTUnwrap(records.first)).title,
+            String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds"))
+        func payment(_ id: Int64, _ duffs: Int64, _ seconds: TimeInterval) -> PlatformAddressActivityItem {
+            PlatformAddressActivityItem(record: PlatformAddressActivityRecord(
+                id: id, walletId: walletId, networkRaw: 1, address: platformAddress.uppercased(), amountDuffs: duffs,
+                balanceAfterDuffs: 9, observedAt: sentAt.addingTimeInterval(seconds)))
+        }
+        let payments = [payment(1, 2, -5), payment(2, 2, 5), payment(3, 2, 6), payment(4, 3, 7)]
+        XCTAssertEqual(AppSignArrivals.withoutOwnSends(payments, records).map(\.recordId), [1, 3, 4])
+        XCTAssertEqual(AppSignArrivals.withoutOwnSends(payments, []).count, 4)
+    }
+
+    func testAPayoutIsNoMoreThanWasWithdrawn() {
+        let send = CreditSend(source: .identity, destinationKind: .core, destination: "yP8", amountCredits: 50_000_000)
+        XCTAssertTrue(AppSignArrivals.isPayout(addresses: ["yP8"], duffs: 22_640, of: send))
+        XCTAssertFalse(AppSignArrivals.isPayout(addresses: ["yP8"], duffs: 50_001, of: send))
+        XCTAssertFalse(AppSignArrivals.isPayout(addresses: ["yXd"], duffs: 22_640, of: send))
+    }
+
+    func testACoreTopUpIsRememberedForItsWallet() throws {
+        let suite = "AppSignCoreTopUps"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        AppSignCoreTopUps(defaults: defaults).insert(transactionId, walletIdHex: "aa")
+        let reopened = AppSignCoreTopUps(defaults: defaults)
+        XCTAssertTrue(reopened.contains(transactionId, walletIdHex: "aa"))
+        XCTAssertFalse(reopened.contains(transactionId, walletIdHex: "bb"))
+        reopened.clearForWallet(walletIdHex: "aa")
+        XCTAssertFalse(AppSignCoreTopUps(defaults: defaults).contains(transactionId, walletIdHex: "aa"))
+    }
+
+    func testAWipeRemovesTheRows() throws {
+        record([AppSignMove(destination: .identity(identity), credits: 2_000)])
+        XCTAssertTrue(SwiftDashSDKWalletWiper.eraseCreditSendHistory(dao))
+        XCTAssertEqual(records.count, 0)
+    }
+}

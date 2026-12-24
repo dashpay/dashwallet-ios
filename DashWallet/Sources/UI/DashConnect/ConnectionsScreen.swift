@@ -199,6 +199,9 @@ struct ConnectionsScreen: View {
         } else if !viewModel.hasConnectionsOrHistory {
             title
             ConnectionsEmptyState(kind: .noApps(onScanQR: showScanner))
+            signingNote
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -208,6 +211,7 @@ struct ConnectionsScreen: View {
                         selection: $viewModel.selectedTab,
                         label: Self.tabName)
                     tabContent
+                    signingNote
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -245,6 +249,17 @@ struct ConnectionsScreen: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, 20)
+    }
+
+    /// `dashpay://sign` requests leave nothing on this page.
+    private var signingNote: some View {
+        Text(String(
+            localized: "Signing requests never give an app lasting access.",
+            comment: "DashConnect: a help line on the Connections page"))
+            .dashFont(.footnote)
+            .foregroundColor(Color.dash.tertiaryText)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 
     private static func emptyTabText(_ tab: ConnectionsTab) -> String {
@@ -373,6 +388,8 @@ struct ConnectionsScreen: View {
                 viewModel.onQRScanned(value)
             }
         }
+        // This page tells the codes apart itself, above.
+        scanner.readsDashConnectCodes = false
         vc?.present(scanner, animated: true)
     }
 

@@ -72,11 +72,11 @@ final class AppSignHostingController: UIHostingController<AppSignSheet>, UIAdapt
         }
     }
 
-    /// Refuses another request while this one is being decided or signed.
-    /// False when this one may be closed for it.
+    /// Says on the sheet that another request is not taken while it is open.
+    /// False when it is closing already.
     func refusesAnotherRequest() -> Bool {
-        guard !viewModel.mayBeReplaced else { return false }
-        viewModel.note = ConnectionsViewModel.anotherRequestArrivedText
+        guard !isBeingDismissed else { return false }
+        viewModel.refuseAnotherRequest()
         return true
     }
 

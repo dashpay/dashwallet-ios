@@ -33,10 +33,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, assign) BOOL locksBalance;
 
-/// Whether this screen's scanner opens the Connections screen with a scanned
-/// DashConnect code. NO here; Home says YES, so the lock screen and the Send
-/// scanners keep treating these codes as not-a-payment.
-@property (readonly, nonatomic) BOOL readsDashConnectCodes;
 
 /// Told when a payment of the payment processor goes out (YES: the user
 /// confirmed it) and when it is known to have sent nothing (NO: cancelled, or

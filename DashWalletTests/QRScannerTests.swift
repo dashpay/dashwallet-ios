@@ -44,7 +44,7 @@ final class QRScannerTests: XCTestCase {
     }
 
     private func makeScanner(_ mode: QRScannerMode,
-                             readsDashConnect: Bool = false,
+                             readsDashConnect: Bool = true,
                              locked: @escaping @MainActor () -> Bool = { false },
                              hasIdentity: @escaping @MainActor () -> Bool = { true },
                              invitation: @escaping @MainActor (URL) -> QRScanResultRouter.InvitationCheck = { _ in .valid })
@@ -203,58 +203,41 @@ final class QRScannerTests: XCTestCase {
 
     private static let dashConnectCodes = ["dash-key:example", "dash-st:example", "dashpay://connect?example", AppSignVector.uri]
 
-    func testHomeScannerHandsOverADashConnectCode() {
-        for code in Self.dashConnectCodes {
-            let (scanner, recorder) = makeScanner(.payment, readsDashConnect: true)
-            scanner.didDetectCodes([" \(code)\n"])
-            guard case .dashConnect(let uri) = recorder.results.first else {
-                return XCTFail("Home's scanner hands \(code) to the Connections screen")
+    /// Also behind the lock screen: `DashConnectInbox` waits for the unlock.
+    func testEveryScannerHandsOverADashConnectCode() {
+        for mode in [QRScannerMode.payment, .dashPayUser, .invitation, .addressInput(expectsDashAddress: true)] {
+            for code in Self.dashConnectCodes {
+                for isLocked in [false, true] {
+                    let (scanner, recorder) = makeScanner(mode, locked: { isLocked })
+                    scanner.didDetectCodes([" \(code)\n"])
+                    guard case .dashConnect(let uri) = recorder.results.first else {
+                        return XCTFail("the scanner hands \(code) over")
+                    }
+                    XCTAssertEqual(uri, code)
+                }
             }
-            XCTAssertEqual(uri, code)
         }
     }
 
-    func testOtherPaymentScannersCallADashConnectCodeNotDash() {
-        for code in Self.dashConnectCodes {
-            let (scanner, recorder) = makeScanner(.payment)
-            scanner.didDetectCodes([code])
-            XCTAssertTrue(recorder.results.isEmpty, code)
-            guard case .invalid(_, let message) = scanner.status else {
-                return XCTFail("\(code) is not a payment")
-            }
-            XCTAssertEqual(message, String(localized: "Not a Dash QR code", comment: ""), code)
-        }
-    }
-
-    func testHomeScannerRefusesADashConnectCodeWhileLocked() {
-        let (scanner, recorder) = makeScanner(.payment, readsDashConnect: true, locked: { true })
-        scanner.didDetectCodes([Self.dashConnectCodes[0]])
-        XCTAssertTrue(recorder.results.isEmpty)
-        XCTAssertTrue(isInvalid(scanner.status))
-    }
-
-    func testOnlyHomeScannerSaysAnUnknownDashpayCodeNeedsANewerApp() {
+    func testAScannerSaysAnUnknownDashpayCodeNeedsANewerApp() {
         let code = " dashpay://future?v=3\n"
-        let (home, homeRecorder) = makeScanner(.payment, readsDashConnect: true)
-        home.didDetectCodes([code])
-        guard case .needsNewerApp = homeRecorder.results.first else {
-            return XCTFail("Home's scanner offers the update")
+        let (scanner, recorder) = makeScanner(.payment)
+        scanner.didDetectCodes([code])
+        guard case .needsNewerApp = recorder.results.first else {
+            return XCTFail("the scanner offers the update")
         }
 
-        for (scanner, recorder) in [
-            makeScanner(.payment, readsDashConnect: true, locked: { true }), makeScanner(.payment),
-        ] {
-            scanner.didDetectCodes([code])
-            XCTAssertTrue(recorder.results.isEmpty)
-            XCTAssertTrue(isInvalid(scanner.status))
-        }
+        let (locked, lockedRecorder) = makeScanner(.payment, locked: { true })
+        locked.didDetectCodes([code])
+        XCTAssertTrue(lockedRecorder.results.isEmpty)
+        XCTAssertTrue(isInvalid(locked.status))
     }
 
     /// The Connections scanner is a form scanner: it returns the code whole, so
     /// the screen can tell a request to sign from the rest.
     func testFormScannerReturnsADashConnectCodeWhole() {
         for code in Self.dashConnectCodes + ["dashpay://future?v=3"] {
-            let (scanner, recorder) = makeScanner(.addressInput(expectsDashAddress: false))
+            let (scanner, recorder) = makeScanner(.addressInput(expectsDashAddress: false), readsDashConnect: false)
             scanner.didDetectCodes([code])
             guard case .text(let value) = recorder.results.first else {
                 return XCTFail("the Connections scanner returns \(code)")

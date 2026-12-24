@@ -13,6 +13,9 @@ final class AppSignService {
         case review(AppTransitionReview, AppSignContext, [UInt32: AppSignIdentityKey])
         /// Another identity of the wallet in the scope has to sign it.
         case otherIdentity(Data, AppSignScope)
+        /// The first identity has to sign it, and this wallet, which uses the
+        /// second, does not hold it.
+        case notInWallet(Data, active: Data)
         /// Signed before, in the scope; only its bytes may be sent, never new
         /// ones.
         case signedBefore(AppSignRecord, AppSignScope)
@@ -29,6 +32,10 @@ final class AppSignService {
         case notStored
         /// The key did not sign.
         case notSigned
+        /// The top-up did not reach the identity, with what the user is told.
+        case topUpFailed(String)
+        /// The top-up may have been sent.
+        case topUpUnconfirmed
         /// The user cancelled the PIN prompt.
         case cancelled
         case notAuthorized
@@ -109,7 +116,14 @@ final class AppSignService {
         try Self.requireNetwork(context.network, for: request)
         // Another wallet may have been opened in the meantime.
         if let answered = try answeredBefore(hash, scope: context.scope) { return answered }
-        let review = try await reviewed(request)
+        guard try await platform.isAvailable() else { throw Self.unsupported }
+        let review: AppTransitionReview
+        do {
+            review = try await reviewed(request)
+        } catch AppTransitionError.notHeld(let owner) {
+            guard let active = context.identityId else { throw Self.notHeld(owner) }
+            return .notInWallet(owner, active: active)
+        }
         guard review.transitionHash == hash else { throw Self.invalid }
         guard review.ownerId == context.identityId else { return .otherIdentity(review.ownerId, context.scope) }
         return .review(review, context, try await keysTurnedOff(by: review, scope: context.scope))
@@ -158,27 +172,55 @@ final class AppSignService {
         do {
             return try await platform.review(request.transition)
         } catch let error as AppTransitionError {
+            if case .notHeld = error { throw error }
             throw refusal(of: error)
         }
     }
 
+    /// What the identity is short of for a request with `effects`, and the
+    /// balances that can top it up; `nil` when it can pay, or when the wallet
+    /// cannot tell. Platform has the last word when the request is sent.
+    func funding(of effects: AppSignEffects, identity identityId: Data) async -> AppSignFunding? {
+        guard let spent = effects.spentCredits, let needed = effects.neededCredits,
+              let balance = try? await platform.balance(ofIdentity: identityId), needed > balance else { return nil }
+        let net = AppSignTopUp.netCredits(shortfall: needed - balance, estimatedFee: effects.estimatedFeeCredits)
+        return AppSignFunding(
+            shortfallCredits: needed - balance, topUpCredits: net, isCertain: spent > balance,
+            options: await platform.topUpOptions(netCredits: net))
+    }
+
     // MARK: - Approving
 
-    /// Signs what `review` showed, once the user has authenticated, and
-    /// sends it. The signed bytes are stored in between, and `onStored` is
-    /// called: from then on the result can be found without this call.
+    /// How the user approves a request: what authenticates it, and the top-up
+    /// that comes with it.
+    struct Approval: Equatable {
+        var authorization: AppSignAuthorization
+        var topUp: AppSignTopUp?
+        /// The identity got the top-up.
+        var onToppedUp: () -> Void = {}
+        /// The signed bytes are stored: from then on the result can be found
+        /// without the call that approved it.
+        var onStored: () -> Void = {}
+
+        static func == (left: Approval, right: Approval) -> Bool {
+            left.authorization == right.authorization && left.topUp == right.topUp
+        }
+    }
+
+    /// Signs what `review` showed, once the user has authenticated and the
+    /// identity has its top-up, stores the signed bytes and sends them.
     func approve(
-        _ request: AppSignUri, review: AppTransitionReview, context: AppSignContext, onStored: () -> Void = {}
+        _ request: AppSignUri, review: AppTransitionReview, context: AppSignContext, as approval: Approval
     ) async throws -> AppTransitionOutcome {
         let record = try await operationGate.run(for: context.walletIdHex) {
-            try await sign(request, review: review, context: context)
+            try await sign(request, review: review, context: context, as: approval)
         }
-        onStored()
+        approval.onStored()
         return await send(record, scope: context.scope)
     }
 
     private func sign(
-        _ request: AppSignUri, review: AppTransitionReview, context: AppSignContext
+        _ request: AppSignUri, review: AppTransitionReview, context: AppSignContext, as approval: Approval
     ) async throws -> AppSignRecord {
         // Two sheets, or a double tap: whoever came first signed it.
         if let record = try signedBefore(review.transitionHash, scope: context.scope) { return record }
@@ -186,7 +228,7 @@ final class AppSignService {
         try await requireUnchanged(context, for: request)
 
         do {
-            try await platform.authorize()
+            try await platform.authorize(approval.authorization)
         } catch {
             PlatformDashConnectDataSource.logAuthorizationFailure(error)
             throw DashConnectPlatformError.isUserCancel(error) ? Interruption.cancelled : Interruption.notAuthorized
@@ -196,6 +238,16 @@ final class AppSignService {
         // network or its identity.
         try await requireUnchanged(context, for: request)
         try requireValid(request)
+        if let topUp = approval.topUp {
+            switch await platform.topUp(identity: review.ownerId, with: topUp, scope: context.scope) {
+            case .toppedUp: approval.onToppedUp()
+            case .unconfirmed: throw Interruption.topUpUnconfirmed
+            case .failed(let message): throw Interruption.topUpFailed(message)
+            }
+            // A top-up can take minutes.
+            try await requireUnchanged(context, for: request)
+            try requireValid(request)
+        }
         let signed: SignedAppTransition
         do {
             signed = try await platform.sign(
@@ -266,6 +318,7 @@ final class AppSignService {
         guard marked.state != .confirmed, let bytes = marked.signedTransition else { return .confirmed }
 
         let (platform, store) = (platform, store)
+        platform.recordInHistory(bytes, transactionId: marked.transactionId, scope: scope)
         let isResend = mayHaveBeenSent
         let answer = Answer()
         // The answer is stored where it arrives, so one that comes after the
@@ -275,6 +328,12 @@ final class AppSignService {
                 .considering(mayHaveBeenSent: isResend)
             await MainActor.run {
                 store.settle(marked, by: outcome, scope: scope, in: launch)
+                // By the record, not this answer: an earlier or later send of
+                // the same bytes may have settled it.
+                let kept = store.record(of: marked.transitionHash, scope: scope)
+                if kept == nil || kept?.isSameSignature(as: marked) == true {
+                    platform.settleInHistory(transactionId: marked.transactionId, as: kept?.state ?? .signed)
+                }
                 answer.outcome = outcome
                 // The user is not kept waiting for it.
                 if outcome == .confirmed { Task { try? await platform.refresh(identity: record.identityId, scope: scope) } }
@@ -320,8 +379,16 @@ final class AppSignService {
 
     private static var invalid: AppConnect.Refusal {
         AppConnect.Refusal(.invalid, String(
-            localized: "This request is not valid, so nothing was signed. Ask the app for a new one. If that does not help, update the wallet.",
+            localized: "The wallet cannot read this request. Ask the app for a new one. If that does not help, update the wallet.",
             comment: "DashConnect sign: a request that breaks the format, or asks for a key or key limits that Dash Platform refuses"))
+    }
+
+    private static func notHeld(_ owner: Data) -> AppConnect.Refusal {
+        AppConnect.Refusal(.failed, String(
+            localized: "This request is for the identity \(owner.toBase58String()), which is not in this wallet.",
+            comment: "DashConnect sign: the placeholder is an identity id") + "\n\n" + String(
+            localized: "Open this request in the wallet that holds this identity.",
+            comment: "DashConnect sign: a request for an identity that is in none of this wallet's"))
     }
 
     static var unsupported: AppConnect.Refusal {
@@ -340,9 +407,7 @@ final class AppSignService {
         case .invalid:
             return Self.invalid
         case .notHeld(let owner):
-            return AppConnect.Refusal(.failed, String(
-                localized: "This request is for the identity \(owner.toBase58String()), which is not in this wallet.",
-                comment: "DashConnect sign: the placeholder is an identity id"))
+            return Self.notHeld(owner)
         case .noEligibleKey:
             return AppConnect.Refusal(.failed, String(
                 localized: "This wallet holds no key of your identity that may sign this request.",

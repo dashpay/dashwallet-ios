@@ -144,8 +144,13 @@ one-scan login possible, and with it DashConnect on mainnet once mainnet runs pr
   fields that have to be read before Approve. The SDK checks the transition, picks the key, signs and
   sends; the app stores the signed bytes before it sends them, so opening the same link again sends
   those or says it is done, and never signs twice. The return link reports `ok`, `pending`,
-  `declined`, `stale`, `unsupported`, `invalid` or `failed`
+  `declined`, `stale`, `unsupported`, `invalid` or `failed`. A High or Critical request says what can go
+  wrong and always takes the PIN; any other is authorized like a payment of what it spends. When the
+  identity's balance is too low, the same approval tops it up first, from a balance the user picks. What
+  the request moved is in the Home history. Every scanner of the wallet opens such a request
   ([ADR-0121](../../adr/0121-sign-an-apps-transition-through-the-sdk-and-store-it-before-sending.md)).
+  The keys it needs are added to the identity in the background when they are missing
+  ([ADR-0122](../../adr/0122-add-an-identitys-missing-keys-in-the-background.md)).
 
 ## Not in scope
 

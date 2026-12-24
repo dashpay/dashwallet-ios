@@ -243,7 +243,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                     return false
                 }
 
-                guard eraseInvitationsBeforeDestruction() else { return false }
+                guard eraseCreditSendHistory(), eraseInvitationsBeforeDestruction() else { return false }
 
                 try SwiftDashSDKKeyMigrator.removeLegacyMnemonicAccountsBeforeWipe(
                     matching: authorizedMnemonic)
@@ -264,7 +264,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 return false
             }
         } else {
-            guard eraseInvitationsBeforeDestruction() else { return false }
+            guard eraseCreditSendHistory(), eraseInvitationsBeforeDestruction() else { return false }
 
             if authorization.removesAllLegacyMnemonicAccounts {
                 do {
@@ -408,6 +408,22 @@ final class SwiftDashSDKWalletWiper: NSObject {
         let teardownMs = Int((CFAbsoluteTimeGetCurrent() - teardownStarted) * 1000)
         DWLogger.log("🧹 WIPE runtime teardown awaited \(teardownMs)ms")
         return true
+    }
+
+    /// History's record of every wallet's Platform and identity sends, before
+    /// anything else the wipe destroys. A delete that fails fails the wipe with
+    /// nothing destroyed, so it can be retried.
+    static func eraseCreditSendHistory(_ creditSends: CreditSendActivityDAO = .shared) -> Bool {
+        do {
+            try creditSends.deleteAll()
+            DWLogger.log("Wallet wipe: credit-send history erased")
+            return true
+        } catch {
+            DWLogger.log(
+                "Wallet wipe: credit-send history not erased; nothing destroyed, retry "
+                    + "error=\(AppLogMessage.errorSummary(error))")
+            return false
+        }
     }
 
     /// Erase every pending DashPay invitation (each holds a voucher key)
@@ -973,7 +989,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
         keepsWalletOnAnotherScope: Bool = false,
         leavesDashConnectToWipe: Bool = false,
         scope: String,
-        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore()
+        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore(),
+        creditSends: CreditSendActivityDAO = .shared
     ) throws {
         let deleteWallet = deleteWallet ?? { walletId in
             guard let manager = SwiftDashSDKHost.shared.manager else {
@@ -991,6 +1008,20 @@ final class SwiftDashSDKWalletWiper: NSObject {
             throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
         }
 #endif
+
+        // Also first, and fail-closed: History's record of the wallet's
+        // Platform and identity sends on this scope. Inside the full wipe
+        // (`leavesDashConnectToWipe`) the wipe erased every row already.
+        do {
+            try creditSends.delete(walletId: walletId, scope: scope)
+        } catch {
+            DWLogger.log(
+                "Wallet removal: credit-send history not erased scope=\(scope) "
+                    + "error=\(AppLogMessage.errorSummary(error))")
+            if !leavesDashConnectToWipe {
+                throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
+            }
+        }
 
         do {
             try deleteWallet(walletId)
@@ -1014,6 +1045,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
             RetiredCrowdNodeDefaults.removePerWalletKeys(forWalletIdHex: walletIdHex)
             CoinJoinWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
             ShieldedWithdrawalStore.shared.clearForWallet(walletIdHex: walletIdHex)
+            AppSignCoreTopUps.shared.clearForWallet(walletIdHex: walletIdHex)
             // The full wipe can continue after another scope's deletion fails.
             // Clear only this successfully deleted scope, regardless of order.
             // A failure does not fail the removal: the SDK deletion above has

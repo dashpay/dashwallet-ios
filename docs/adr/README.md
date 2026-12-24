@@ -85,6 +85,7 @@ where they disagree, ADR-0001 wins.
 | [0093](0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md) | Ask for the PIN on the confirmation's Send, for the whole debit | payments | Accepted | |
 | [0101](0101-redeem-ctx-link-gift-cards-in-a-restricted-in-app-web-view.md) | Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback | ui | Proposed | |
 | [0121](0121-sign-an-apps-transition-through-the-sdk-and-store-it-before-sending.md) | Sign an app's transition through the SDK, and store it before sending | platform | Proposed | |
+| [0122](0122-add-an-identitys-missing-keys-in-the-background.md) | Add an identity's missing keys in the background | keys | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

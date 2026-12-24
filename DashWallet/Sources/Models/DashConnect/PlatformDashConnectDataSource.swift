@@ -194,11 +194,16 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
 }
 
 extension DWIdentityAuthorizer {
-    /// The PIN prompt of a DashConnect write, with the errors its callers
-    /// tell a cancel by.
-    func authorizeForDashConnect() async throws {
+    /// The prompt of a DashConnect write, with the errors its callers tell a
+    /// cancel by. An approval counts as a payment under Advanced Security.
+    /// Without an `authorization` it asks as before any other write.
+    func authorizeForDashConnect(_ authorization: AppSignAuthorization? = nil) async throws {
         do {
-            try await authorize()
+            switch authorization {
+            case nil: try await authorize()
+            case .payment(let duffs): try await authorizeSpending(duffs: duffs)
+            case .pin: try await authorizeWithPin()
+            }
         } catch AuthError.cancelled {
             throw DashConnectPlatformError.authorizationCancelled
         } catch {
@@ -1081,7 +1086,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             },
             authorize: { [self] in
                 do {
-                    try await authorize()
+                    try await authorizeApproval()
                 } catch {
                     Self.logAuthorizationFailure(error)
                     throw error
@@ -1106,7 +1111,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
     /// current epoch, which throws when the read fails: the SDK's own
     /// refreshed number is not used, since a failed refresh leaves its
     /// starting value in place without an error.
-    private static func networkProtocolVersion(sdk: SDK, network: Network) async throws -> UInt32 {
+    static func networkProtocolVersion(sdk: SDK, network: Network) async throws -> UInt32 {
         let pin = await MainActor.run { SwiftDashSDKHost.platformVersion(for: network) }
         guard pin == 0 else { return pin }
         let epoch = try await sdk.getCurrentEpoch()
@@ -3428,7 +3433,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         var owners: OwnerReader { PlatformDashConnectDataSource.ownerReader(context: context) }
 
         func authorize() async throws {
-            try await source.authorize()
+            try await source.authorizer.authorizeForDashConnect()
         }
 
         func readIdentity() async throws -> AppConnect.IdentitySnapshot {
@@ -3738,8 +3743,9 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         }
     }
 
-    private func authorize() async throws {
-        try await authorizer.authorizeForDashConnect()
+    /// Approving a sign-in counts as a payment that spends nothing.
+    private func authorizeApproval() async throws {
+        try await authorizer.authorizeForDashConnect(.payment(duffs: 0))
     }
 
     /// The identity's keys and revision as Platform has them, both read from
