@@ -690,11 +690,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `releasingPending`: accounts whose spend just sent nothing for certain and no other spend marks; their pending
     /// hold is not kept by a non-pass read that no longer holds them (its row failed: a certain rejection holds
     /// nothing, AC-17).
+    ///
+    /// Returns whether it published an ending read: `endsHolds` with a read that found its wallet and did not fail.
+    @discardableResult
     func evaluateShieldedHolds(
         trigger: String, endsHolds: Bool = false, releasingPending: Set<UInt32> = [],
         reading: ShieldedHoldRead?? = nil
-    ) {
-        guard let fresh = reading ?? shieldedHoldReading(self) else { return }
+    ) -> Bool {
+        guard let fresh = reading ?? shieldedHoldReading(self) else { return false }
         let now = holdClock()
         let readScope = ShieldedBalanceController.Scope(walletId: fresh.scope.walletId, network: fresh.scope.network)
         let previous = shieldedHoldScope == readScope ? shieldedHolds.held : nil
@@ -729,6 +732,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         shieldedHoldScope = readScope
         let held = shieldedHoldFigures.publishing(read.held, passCount: shieldedReadPassCount)
         publishShieldedHolds(held: held)
+        return endsHolds && !fresh.readFailed
     }
 
     /// A read whose rows or notes could not be fetched: the holds published for the same wallet stay, and every
@@ -2699,8 +2703,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 self.shieldedPassRequest(self)
                 return
             }
-            self.evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true, reading: .some(holdReading))
-            self.shieldedHoldPass = pass
+            // Only a pass that published an ending read orders the passes: one with no read or a failed read ended
+            // nothing, and an older pass's evidence may still end the hold.
+            if self.evaluateShieldedHolds(trigger: "sync-pass", endsHolds: true, reading: .some(holdReading)) {
+                self.shieldedHoldPass = pass
+            }
         }
         Task { @MainActor in
             await self.identityShieldedSyncPassFinished(passCounted: true)
