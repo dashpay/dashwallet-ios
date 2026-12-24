@@ -240,7 +240,9 @@ final class PlatformAddressActivityDAO {
     /// the rows of a removed wallet, or a removal whose delete failed — and
     /// goes. A generated wallet is then marked as starting empty; an
     /// imported one may hold funds, so its baseline is whatever the first
-    /// finished sync pass finds.
+    /// finished sync pass finds. A second net under the removal's own
+    /// delete: a failure here is logged by `deleteAll` and the wallet,
+    /// already created, keeps what was stored.
     func startLedger(walletId: Data, networkRaw: Int64, isImported: Bool) {
         deleteAll(walletId: walletId)
         if !isImported {
@@ -422,6 +424,8 @@ final class PlatformAddressActivityDAO {
 @MainActor
 enum PlatformAddressActivityRecorder {
 
+    private static let logger = AppLogger(category: "platform-address-activity")
+
     /// Whether the wallet's Platform address sync has finished a pass since
     /// the wallet was added. The SDK saves the checkpoint together with the
     /// balances of the pass and deletes it with the wallet, so balances
@@ -430,8 +434,12 @@ enum PlatformAddressActivityRecorder {
     static func hasCompletedSyncPass(walletId: Data, container: ModelContainer) -> Bool {
         let descriptor = FetchDescriptor<PersistentPlatformAddressesSyncState>(
             predicate: #Predicate { $0.walletId == walletId })
-        guard let rows = try? container.mainContext.fetch(descriptor) else { return false }
-        return rows.contains { $0.syncHeight > 0 }
+        do {
+            return try container.mainContext.fetch(descriptor).contains { $0.syncHeight > 0 }
+        } catch {
+            logger.warning("sync-pass checkpoint read failed: \(AppLogMessage.errorSummary(error))")
+            return false
+        }
     }
 
     /// Suppression window for matching an increase to an own operation.
@@ -443,13 +451,14 @@ enum PlatformAddressActivityRecorder {
         addresses: [DerivedPlatformAddress],
         walletId: Data,
         network: Network,
-        container: ModelContainer
+        container: ModelContainer,
+        dao: PlatformAddressActivityDAO = .shared
     ) {
         observe(
             addresses: addresses, walletId: walletId,
             networkRaw: Int64(network.rawValue),
             afterCompletedSyncPass: hasCompletedSyncPass(walletId: walletId, container: container),
-            dao: .shared,
+            dao: dao,
             isOwnOperation: { address, deltaDuffs in
                 matchesOwnUnshield(
                     address: address, deltaDuffs: deltaDuffs,

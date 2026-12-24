@@ -313,6 +313,14 @@ final class SwiftDashSDKWalletWiper: NSObject {
             return false
         }
 
+        // Platform payments recorded for a wallet no deletion above named
+        // (its rows outlived it under an earlier version). Before the commit
+        // point for the same reason as the marker: a retry repeats it.
+        guard PlatformAddressActivityDAO.shared.deleteAll() else {
+            logger.error("Platform activity cleanup failed; preserving app state for retry")
+            return false
+        }
+
         // The SDK wallet deletion is now known to have succeeded for every
         // network. Clear every global app-owned store only at this commit
         // point, so a failed wipe preserves a coherent wallet,
@@ -993,6 +1001,21 @@ final class SwiftDashSDKWalletWiper: NSObject {
         }
 #endif
 
+        // Also first, for the same reason: the Platform payments recorded
+        // for the wallet and the balances they were measured from. Left
+        // behind, the rows would come back with the phrase, and nothing
+        // could retry the delete once the wallet is gone. If the SDK
+        // deletion below then fails, the wallet stays without them and its
+        // next finished sync pass is the new baseline. One wallet id covers
+        // every devnet scope it has rows in, so a store-only sweep of one
+        // scope leaves them to the deletion that removes the wallet itself.
+        if !keepsWalletOnAnotherScope {
+            guard platformActivity.deleteAll(walletId: walletId) else {
+                logger.error("the wallet's Platform activity could not be deleted; refusing the removal")
+                throw SwiftDashSDKWalletDeletionError.walletDeletionIncomplete
+            }
+        }
+
         do {
             try deleteWallet(walletId)
         } catch {
@@ -1054,15 +1077,6 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // wallet's settled identity-recovery context (a backstop that never
         // runs).
         GeneratedWalletIdentityMarker.clear(walletId: walletId)
-        // Nor the Platform payments recorded for it and the balances they
-        // were measured from: the rows would come back with the wallet, and
-        // its balance would be compared with one from before the removal.
-        // One wallet id covers every devnet scope it has rows in, so a
-        // store-only sweep of one scope leaves them to the deletion that
-        // removes the wallet itself.
-        if !keepsWalletOnAnotherScope {
-            platformActivity.deleteAll(walletId: walletId)
-        }
 #if DASHPAY
         // Nor its username registration reports (in-flight, completed, lost,
         // failed instant name) and form drafts, which would resurface under

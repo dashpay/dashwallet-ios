@@ -174,7 +174,26 @@ final class PlatformAddressActivityRestoreTests: XCTestCase {
         XCTAssertEqual(received(walletA), [700])
     }
 
-    func testShouldKeepTheLedgerWhenTheWalletCouldNotBeDeleted() {
+    /// The ledger goes first: when it cannot be deleted the wallet is left
+    /// as it was, for a retry.
+    func testShouldLeaveTheWalletWhenItsLedgerCouldNotBeDeleted() throws {
+        // No tables, so every delete fails.
+        let broken = PlatformAddressActivityDAO(connection: try Connection(.inMemory))
+        var walletDeleted = false
+
+        XCTAssertThrowsError(try SwiftDashSDKWalletWiper.deleteWalletFromSDK(
+            walletA,
+            deleteWallet: { _ in walletDeleted = true },
+            clearAppState: { _ in },
+            scope: "testnet",
+            platformActivity: broken))
+
+        XCTAssertFalse(walletDeleted)
+    }
+
+    /// A wallet whose deletion failed after its ledger went: no row comes
+    /// back, and the balance it still holds is not a payment.
+    func testShouldNotRecordTheStandingBalanceWhenTheWalletOutlivesItsLedger() {
         restore(walletA, holding: [address: standing])
         read(walletA, [address: standing + 700])
 
@@ -184,8 +203,10 @@ final class PlatformAddressActivityRestoreTests: XCTestCase {
             clearAppState: { _ in },
             scope: "testnet",
             platformActivity: dao))
+        read(walletA, [address: standing + 700])
 
-        XCTAssertEqual(received(walletA), [700])
+        XCTAssertEqual(received(walletA), [])
+        XCTAssertEqual(dao.baselineBalances(walletId: walletA, networkRaw: testnet), [address: standing + 700])
     }
 
     // MARK: - A fresh wallet
@@ -239,6 +260,32 @@ final class PlatformAddressActivityRestoreTests: XCTestCase {
         XCTAssertEqual(received(walletB), [])
         XCTAssertEqual(dao.baselineBalances(walletId: walletA, networkRaw: testnet), [:])
         XCTAssertEqual(dao.baselineBalances(walletId: walletB, networkRaw: testnet), [:])
+    }
+
+    // MARK: - The recorder as the sync coordinator calls it
+
+    func testShouldRecordThroughTheCoordinatorsEntryOnlyAfterTheWalletsCheckpoint() throws {
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        func coordinatorRead(_ balanceDuffs: Int64) {
+            PlatformAddressActivityRecorder.observe(
+                addresses: [DerivedPlatformAddress(
+                    address: address, accountIndex: 0, addressIndex: 0, isUsed: true,
+                    balance: UInt64(balanceDuffs) * PlatformAddressActivityUnitPolicy.creditsPerDuff)],
+                walletId: walletA, network: .testnet, container: container, dao: dao)
+        }
+
+        coordinatorRead(0)
+        XCTAssertEqual(dao.baselineBalances(walletId: walletA, networkRaw: testnet), [:])
+
+        container.mainContext.insert(PersistentPlatformAddressesSyncState(
+            walletId: walletA, network: .testnet, syncHeight: 1_234, syncTimestamp: 0, lastKnownRecentBlock: 0))
+        try container.mainContext.save()
+        coordinatorRead(standing)
+        XCTAssertEqual(received(walletA), [])
+        XCTAssertEqual(dao.baselineBalances(walletId: walletA, networkRaw: testnet), [address: standing])
+
+        coordinatorRead(standing + 2_500)
+        XCTAssertEqual(received(walletA), [2_500])
     }
 
     // MARK: - The finished-pass reading

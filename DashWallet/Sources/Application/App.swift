@@ -103,9 +103,6 @@ final class App {
     func cleanUp() {
         TransactionMetadataDAOImpl.shared.deleteAll()
         AddressUserInfoDAOImpl.shared.deleteAll()
-        // Payments received at Platform addresses, and the balances they
-        // were measured from, belong to the wallets being wiped.
-        PlatformAddressActivityDAO.shared.deleteAll()
     #if DASHPAY
         // Which of your masternodes voted on what is wallet-scoped history.
         VoteHistoryDAOImpl.shared.deleteAll()
