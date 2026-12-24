@@ -53,8 +53,15 @@ enum ShieldedHoldReason: Equatable {
     }
 }
 
+/// A holding row's identity within its wallet: the SDK's upsert key, which a status change (pending to confirmed)
+/// keeps. A row's timestamps do not tell rows apart or order them.
+struct ShieldedHoldRowKey: Hashable {
+    let accountIndex: UInt32
+    let entryId: Data
+}
+
 /// One held balance: its reason (pending wins), the start time of the oldest row holding it and of the newest one,
-/// and the credits its rows' own outputs still have to bring to this account once a sync finds them (change, and a
+/// the rows holding it (`rows`: empty for a hold no read saw a row for, a failed read's candidate), and the credits its rows' own outputs still have to bring to this account once a sync finds them (change, and a
 /// payment to this account); nil when that is not known (a paid address no account could answer for, a failed read,
 /// a spent note not seen spent yet, or no balance read since the newest row: `ShieldedHoldFigureBaseline`).
 struct ShieldedBalanceHold: Equatable {
@@ -62,16 +69,21 @@ struct ShieldedBalanceHold: Equatable {
     let since: Date
     let latest: Date
     let missingCredits: UInt64?
+    let rows: Set<ShieldedHoldRowKey>
 
-    init(reason: ShieldedHoldReason, since: Date, latest: Date? = nil, missingCredits: UInt64? = nil) {
+    init(
+        reason: ShieldedHoldReason, since: Date, latest: Date? = nil, missingCredits: UInt64? = nil,
+        rows: Set<ShieldedHoldRowKey> = []
+    ) {
         self.reason = reason
         self.since = since
         self.latest = latest ?? since
         self.missingCredits = missingCredits
+        self.rows = rows
     }
 
     func withMissingCredits(_ missing: UInt64?) -> ShieldedBalanceHold {
-        ShieldedBalanceHold(reason: reason, since: since, latest: latest, missingCredits: missing)
+        ShieldedBalanceHold(reason: reason, since: since, latest: latest, missingCredits: missing, rows: rows)
     }
 }
 
@@ -232,9 +244,10 @@ enum ShieldedBalanceHoldPredicate {
             for account in [row.accountIndex] + paidAccounts where !accounts.contains(account) {
                 accounts.append(account)
             }
+            let key = ShieldedHoldRowKey(accountIndex: row.accountIndex, entryId: row.entryId)
             for account in accounts {
                 let hold = ShieldedBalanceHold(
-                    reason: hold.reason, since: since, missingCredits: missing.map { $0[account] ?? 0 })
+                    reason: hold.reason, since: since, missingCredits: missing.map { $0[account] ?? 0 }, rows: [key])
                 held[account] = combined(held[account], hold)
             }
         }
@@ -276,7 +289,8 @@ enum ShieldedBalanceHoldPredicate {
     }
 
     /// Every hold of `previous` (the published read) and of `held` (a check that cannot end a hold), per account: a
-    /// hold `held` lacks stays as published. Both describe the same rows, so nothing is added: an account both hold
+    /// hold `held` lacks stays as published, and an account both hold is held by the rows of either. Both describe the
+    /// same transfers, so no figure is added: an account both hold
     /// keeps its published figure while its newest row is the same (notes found since are not in the balance read
     /// yet), and has none once a newer row holds it; an account only `held` holds has none (no read beside it yet).
     static func keeping(
@@ -292,14 +306,25 @@ enum ShieldedBalanceHoldPredicate {
                 old.reason == .pending || fresh.reason == .pending ? .pending : .awaitingScan
             kept[account] = ShieldedBalanceHold(
                 reason: reason, since: min(old.since, fresh.since), latest: max(old.latest, fresh.latest),
-                missingCredits: fresh.latest > old.latest ? nil : old.missingCredits)
+                missingCredits: fresh.latest > old.latest ? nil : old.missingCredits, rows: old.rows.union(fresh.rows))
         }
         return kept
     }
 
+    /// Whether `held` holds a pair (account, row) `previous` (the published read) did not: an account it did not hold,
+    /// or a row it did not know on one it held. No published read (`nil`: the first read of a wallet) counts as growth.
+    /// A row that only changed its status is the same row.
+    static func grows(_ previous: [UInt32: ShieldedBalanceHold]?, to held: [UInt32: ShieldedBalanceHold]) -> Bool {
+        guard let previous else { return true }
+        return held.contains { account, hold in
+            guard let old = previous[account] else { return true }
+            return !hold.rows.isSubset(of: old.rows)
+        }
+    }
+
     /// What a failed read holds: every hold `previous` had, without its figure (the read cannot tell it, nor whether
-    /// a newer transfer holds the account) and with its newest row unchanged (the figure's wait restarts only for a
-    /// row a read saw), and every other candidate as awaiting a scan since `now`. A failed read never ends a hold, and
+    /// a newer transfer holds the account) and with its rows and newest row unchanged (the figure's wait restarts only
+    /// for a row a read saw), and every other candidate as awaiting a scan since `now`, held by no known row. A failed read never ends a hold, and
     /// failed reads in a row give one state.
     static func heldAfterFailedRead(
         previous: [UInt32: ShieldedBalanceHold], candidates: [UInt32], now: Date
@@ -418,7 +443,7 @@ enum ShieldedBalanceHoldPredicate {
         }
         return ShieldedBalanceHold(
             reason: reason, since: min(old.since, new.since), latest: max(old.latest, new.latest),
-            missingCredits: missing)
+            missingCredits: missing, rows: old.rows.union(new.rows))
     }
 
     private static func chunks(_ data: Data) -> [Data] {
