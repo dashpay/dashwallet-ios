@@ -185,6 +185,110 @@ import XCTest
         }
     }
 
+    func testARefusalBeforeAnySpendCallProvesNothingWasSent() async {
+        for source in [IdentityTopUpViewModel.FundingSource.shielded, .platform, .transparent] {
+            host.wallet = ManagedPlatformWallet()
+            host.manager = NativeManager()
+            host.wallet!.managedIdentityIds = []
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: source)
+            XCTAssertTrue(model.failureSentNothing, "\(source)")
+        }
+        host.wallet = nil
+        let unready = IdentityTopUpViewModel()
+        _ = await unready.topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertNotNil(unready.errorMessage)
+        XCTAssertTrue(unready.failureSentNothing)
+    }
+
+    func testARefusedTopUpProvesNothingSentOnlyWhenRustClassedItSo() async {
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.unknown("refused", payment: .init(delivery: .notSent)), true),
+            (.unknown("lost", payment: .init(delivery: .maybeSent)), false),
+            (.walletOperation("unclassified"), false),
+        ]
+        for source in [IdentityTopUpViewModel.FundingSource.shielded, .platform] {
+            for (failure, sentNothing) in cases {
+                host.wallet = ManagedPlatformWallet()
+                host.manager = NativeManager()
+                host.wallet!.failure = failure
+                host.manager!.failure = failure
+                let model = IdentityTopUpViewModel()
+                _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: source)
+                XCTAssertEqual(host.manager!.poolTopUpCredits.count + host.wallet!.topUpCalls, 1)
+                XCTAssertEqual(model.failureSentNothing, sentNothing, "\(source) \(failure)")
+                XCTAssertEqual(model.canTopUp, sentNothing, "\(source) \(failure)")
+            }
+        }
+    }
+
+    func testTheRunnerSettlesATopUpWithItsExecutorsProof() async {
+        let runner = InternalTransferRunner()
+        let request = InternalTransferRequest(amountDuffsUnsigned: 100)
+        host.wallet!.managedIdentityIds = []
+        await runner.runTopUp(.init(identityId: Data([2]), source: .shielded), request)
+        host.wallet = ManagedPlatformWallet()
+        host.manager!.failure = PlatformWalletError.walletOperation("unclassified")
+        await runner.runTopUp(.init(identityId: Data([2]), source: .shielded), request)
+        XCTAssertEqual(runner.settlements, [true, false])
+    }
+
+    func testTheInputLimitPreCheckProvesNothingWasSent() async {
+        SwiftDashSDKTransactionSender.coins = (0..<101).map { _ in
+            .init(isFinal: true, valueDuffs: 1_000_000, isCombinable: true)
+        }
+        let model = IdentityTopUpViewModel()
+        _ = await model.topUp(identityId: Data([2]), amountDuffs: 99_000_000, source: .transparent)
+        XCTAssertNotNil(model.inputLimitCheck)
+        XCTAssertTrue(model.failureSentNothing)
+    }
+
+    func testAnInputLimitRefusalThatMayHaveSentOffersNoCombine() async {
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.assetLockTooManyInputs, false),
+            (.unknown("refused", payment: .init(delivery: .notSent)), true),
+        ]
+        for (refusal, combines) in cases {
+            host.wallet = ManagedPlatformWallet()
+            host.wallet!.fundingFailure = AssetLockInputLimit.TooManyInputsError(
+                check: .drain(inputBudget: 100), delivery: refusal.delivery)
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
+            XCTAssertEqual(model.inputLimitCheck != nil, combines, "\(refusal)")
+            XCTAssertEqual(model.failureSentNothing, combines, "\(refusal)")
+        }
+    }
+
+    /// The sheet never offers the same top-up again after a failure that may
+    /// have sent, from any source; a proven no-send leaves it open.
+    func testAFailureThatMayHaveSentClosesEverySource() async {
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.unknown("lost", payment: .init(delivery: .maybeSent)), false),
+            (.walletOperation("unclassified"), false),
+            (.unknown("refused", payment: .init(delivery: .notSent)), true),
+        ]
+        for (failure, open) in cases {
+            host.wallet = ManagedPlatformWallet()
+            host.wallet!.fundingFailure = failure
+            let model = IdentityTopUpViewModel()
+            _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
+            XCTAssertEqual(model.errorMessage == PossibleSendText.message, !open, "\(failure)")
+            XCTAssertEqual(model.mayHaveSent, !open, "\(failure)")
+            XCTAssertEqual(model.canTopUp, open, "\(failure)")
+        }
+    }
+
+    /// The input limit's advice to combine coins and try again only after a
+    /// proven no-send.
+    func testAnInputLimitRefusalThatMayHaveSentDoesNotAdviseTryingAgain() async {
+        host.wallet = ManagedPlatformWallet()
+        host.wallet!.fundingFailure = AssetLockInputLimit.TooManyInputsError(
+            check: .drain(inputBudget: 100), delivery: .maybeSent)
+        let model = IdentityTopUpViewModel()
+        _ = await model.topUp(identityId: Data([2]), amountDuffs: 100, source: .transparent)
+        XCTAssertEqual(model.errorMessage, PossibleSendText.message)
+    }
+
     func testThePlatformRouteSignsOnTheRunningNetwork() async {
         for network in [Network.mainnet, .testnet] {
             host.wallet = ManagedPlatformWallet()

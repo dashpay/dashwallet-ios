@@ -19,12 +19,8 @@ final class SendScreenViewController: DWBasePayViewController {
     /// Scan-routing prefill (`DWBasePayViewController`'s ObjC scan handler):
     /// a scanned bech32m Platform/Shielded destination opens this screen
     /// with the address (and BIP21 amount, when present) applied.
-    @objc func prefill(address: String, amountDuffs: UInt64) {
-        sendViewModel.addressText = address
-        if amountDuffs > 0 {
-            sendViewModel.unit = .dash
-            sendViewModel.amountText = amountDuffs.formattedDashAmountWithoutCurrencySymbol
-        }
+    @objc func prefill(address: String, amountDuffs: UInt64, requiresAmount: Bool) {
+        sendViewModel.prefill(address: address, amountDuffs: amountDuffs, requiresAmount: requiresAmount)
     }
 
     /// Scan-routing prefill from the payments landing, whose Send tab is a
@@ -132,13 +128,10 @@ final class SendScreenViewController: DWBasePayViewController {
     // MARK: - QR scan
 
     /// The base class routes a scanned payment straight into the payment
-    /// processor (its `DWQRScanModelDelegate` conformance is a private
-    /// class extension, so this can't be `override` — the matching selector
-    /// shadows it through ObjC dispatch). On this screen a scan fills the
-    /// form instead, so the destination-type detection and From picker
-    /// apply to scanned addresses exactly like typed/pasted ones.
-    @objc(qrScanModel:didScanPaymentInput:)
-    func qrScanModel(_ viewModel: DWQRScanModel, didScanPaymentInput paymentInput: DWPaymentInput) {
+    /// processor. On this screen a scan fills the form instead, so the
+    /// destination-type detection and From picker apply to scanned
+    /// addresses exactly like typed/pasted ones.
+    override func didScanPaymentInput(_ paymentInput: DWPaymentInput) {
         dismiss(animated: true) { [weak self] in
             guard let self else { return }
             // A BIP70 request has no address to put in the field — filling the
@@ -221,11 +214,25 @@ extension DWBasePayViewController {
     /// source a contact payment can have).
     func pushExternalSendAmount(viewModel: SendViewModel,
                                 onSendCompleted: @escaping () -> Void) {
+        // A new send: a model kept by the host (the Payments tab's Send form)
+        // may still hold the hand-off of the one it finished.
+        viewModel.endSendHandOff()
         let screen = ExternalSendAmountScreen(
             viewModel: viewModel,
             onBack: { [weak self] in self?.navigationController?.popViewController(animated: true) },
             onContinueCore: { [weak self] address, amountDuffs in
-                self?.continueCore(address: address, amountDuffs: amountDuffs)
+                guard let self else { return }
+                // The processor signs and broadcasts over this step: from its
+                // confirm until it is known to have sent nothing, the amount is
+                // not judged against the balance that payment spends.
+                self.paymentSendingDidChange = { [weak viewModel] sending in
+                    if sending {
+                        viewModel?.sendWasHandedOff()
+                    } else {
+                        viewModel?.endSendHandOff()
+                    }
+                }
+                self.continueCore(address: address, amountDuffs: amountDuffs)
             },
             onContinueContact: { [weak self] in
                 // Not through `self?`: the review's Send committed the

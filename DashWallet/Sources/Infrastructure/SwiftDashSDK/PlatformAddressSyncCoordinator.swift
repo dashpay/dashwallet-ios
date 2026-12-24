@@ -848,10 +848,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// Reads both address types' balances again, so a spend chooses its
-    /// account from the rows as they are now.
+    /// account from the rows as they are now. Every spend helper reads them
+    /// before its SDK call, so a failed read is a `SendError`: the
+    /// coordinator counts every `SendError` as proof that nothing was sent.
     private func refreshOwnFunds(container: ModelContainer, walletId: Data, network: Network) throws {
-        guard let snapshot = try PlatformBalanceReader.read(
-            container: container, walletId: walletId, network: network) else {
+        let read: PlatformBalanceReader.Snapshot?
+        do {
+            read = try PlatformBalanceReader.read(container: container, walletId: walletId, network: network)
+        } catch {
+            DWLogger.log("Platform address read failed before a spend (\(type(of: error)))")
+            throw SendError.addressesUnreadable
+        }
+        guard let snapshot = read else {
             classicalFunds = []
             postQuantumFunds = []
             return
@@ -2333,12 +2341,25 @@ extension PlatformAddressSyncCoordinator {
     public enum SendError: LocalizedError {
         case coordinatorNotReady
         case noFundedAddress
+        case addressesUnreadable
         case invalidDestination
         case p2shNotSupported
         case noPlatformReceiveAddress
         case invalidAmount
         case mnemonicUnavailable
         case keyDecodeFailed(String)
+
+        /// Whether the helper throws this case before its SDK call, so it
+        /// proves the payment sent nothing. Decided per case: a new case
+        /// thrown after the SDK call must answer `false` here.
+        public var isRaisedBeforeItsSDKCall: Bool {
+            switch self {
+            case .coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
+                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount, .mnemonicUnavailable,
+                 .keyDecodeFailed:
+                return true
+            }
+        }
 
         public var errorDescription: String? {
             switch self {
@@ -2350,6 +2371,10 @@ extension PlatformAddressSyncCoordinator {
                 return String(
                     localized: "No funded Platform address has enough balance to cover this amount plus fees.",
                     comment: "")
+            case .addressesUnreadable:
+                return String(
+                    localized: "Your Platform addresses could not be read. Try again.",
+                    comment: "A Platform send stopped before it started: the wallet's addresses could not be read")
             case .invalidDestination:
                 return String(
                     localized: "Destination address is not a valid Platform bech32m address.",
