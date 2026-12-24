@@ -973,7 +973,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
         keepsWalletOnAnotherScope: Bool = false,
         leavesDashConnectToWipe: Bool = false,
         scope: String,
-        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore()
+        drainStore: CoreShieldedDrainFileStore = CoreShieldedDrainFileStore(),
+        platformActivity: PlatformAddressActivityDAO = .shared
     ) throws {
         let deleteWallet = deleteWallet ?? { walletId in
             guard let manager = SwiftDashSDKHost.shared.manager else {
@@ -1053,6 +1054,15 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // wallet's settled identity-recovery context (a backstop that never
         // runs).
         GeneratedWalletIdentityMarker.clear(walletId: walletId)
+        // Nor the Platform payments recorded for it and the balances they
+        // were measured from: the rows would come back with the wallet, and
+        // its balance would be compared with one from before the removal.
+        // One wallet id covers every devnet scope it has rows in, so a
+        // store-only sweep of one scope leaves them to the deletion that
+        // removes the wallet itself.
+        if !keepsWalletOnAnotherScope {
+            platformActivity.deleteAll(walletId: walletId)
+        }
 #if DASHPAY
         // Nor its username registration reports (in-flight, completed, lost,
         // failed instant name) and form drafts, which would resurface under
