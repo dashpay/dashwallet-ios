@@ -30,9 +30,11 @@ final class MerchantFiltersRowsTests: XCTestCase {
     func testTestnetRowsAreCtxPiggyCardsThenCardsRelayAllChecked() {
         let rows = makeViewModel().providerRows
         XCTAssertEqual(rows.map(\.option), [.ctx, .piggyCards, .cardsRelay])
-        XCTAssertEqual(rows.map(\.title), ["CTX gift cards", "Piggy Cards gift cards", "CardsRelay gift cards"])
-        // The filter row's 30x30 icon slot gets the small icon, as PiggyCards', not the wide wordmark.
-        XCTAssertEqual(rows.map(\.iconName), ["ctx.logo", "piggycards.logo.small", "cardsrelay.logo.small"])
+        XCTAssertEqual(rows.map(\.title), ["CTX", "Piggy Cards", "CardsRelay"])
+        // Every provider row says what it sells under its name (MO-1183 design).
+        XCTAssertEqual(rows.map(\.subtitle), ["Gift card", "Gift card", "Gift card"])
+        // The filter row's 30x30 icon slot gets the provider's card icon from the design.
+        XCTAssertEqual(rows.map(\.iconName), ["filters.card.ctx", "filters.card.piggycards", "filters.card.cardsrelay"])
         XCTAssertEqual(rows.map(\.isChecked), [true, true, true])
     }
 

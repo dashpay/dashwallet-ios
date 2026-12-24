@@ -124,6 +124,7 @@ struct MerchantFiltersView: View {
                             ForEach(viewModel.providerRows, id: \.option) { row in
                                 RadioButtonRow(
                                     title: row.title,
+                                    subtitle: row.subtitle,
                                     icon: .custom(row.iconName),
                                     isSelected: row.isChecked,
                                     style: .checkbox

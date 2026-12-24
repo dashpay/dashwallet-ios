@@ -61,6 +61,7 @@ class MerchantFiltersViewModel: ObservableObject {
     struct ProviderRow: Equatable {
         let option: PointOfUseListFilters.SpendingOptions
         let title: String
+        let subtitle: String
         let iconName: String
         let isChecked: Bool
     }
@@ -72,23 +73,24 @@ class MerchantFiltersViewModel: ObservableObject {
         return providerOptions.compactMap { option in
             let title: String
             let iconName: String
+            let subtitle = String(localized: "Gift card", comment: "DashSpend")
             switch option {
             case .dash:
                 return nil
             case .ctx:
-                title = String(localized: "CTX gift cards", comment: "Explore Dash: Filters")
-                iconName = "ctx.logo"
+                title = String(localized: "CTX", comment: "Explore Dash: Filters")
+                iconName = "filters.card.ctx"
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
                 guard isPiggyCardsAvailable else { return nil }
-                title = String(localized: "Piggy Cards gift cards", comment: "Explore Dash: Filters")
-                iconName = "piggycards.logo.small"
+                title = String(localized: "Piggy Cards", comment: "Explore Dash: Filters")
+                iconName = "filters.card.piggycards"
             #endif
             case .cardsRelay:
-                title = String(localized: "CardsRelay gift cards", comment: "Explore Dash: Filters")
-                iconName = "cardsrelay.logo.small"
+                title = String(localized: "CardsRelay", comment: "Explore Dash: Filters")
+                iconName = "filters.card.cardsrelay"
             }
-            return ProviderRow(option: option, title: title, iconName: iconName,
+            return ProviderRow(option: option, title: title, subtitle: subtitle, iconName: iconName,
                                isChecked: checkedProviders.contains(option))
         }
     }

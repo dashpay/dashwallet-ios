@@ -107519,11 +107519,11 @@
         }
       }
     },
+    "CardsRelay" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "CardsRelay gift card" : {
       "comment" : "Explore Dash/Filters"
-    },
-    "CardsRelay gift cards" : {
-      "comment" : "Explore Dash: Filters"
     },
     "Cashier instructions" : {
       "comment" : "DashSpend",
@@ -161516,6 +161516,9 @@
         }
       }
     },
+    "CTX" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "CTX gift card" : {
       "comment" : "Explore Dash/Filters",
       "localizations" : {
@@ -161781,6 +161784,7 @@
     },
     "CTX gift cards" : {
       "comment" : "Explore Dash: Filters",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -383502,8 +383506,12 @@
         }
       }
     },
+    "Piggy Cards" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "Piggy Cards gift cards" : {
       "comment" : "Explore Dash: Filters",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
