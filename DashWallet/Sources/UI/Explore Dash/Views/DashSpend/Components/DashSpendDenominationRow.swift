@@ -24,6 +24,9 @@ struct DashSpendDenominationRow: View {
     @Binding var count: Int
     var inventoryLimit: Int? = nil
 
+    /// The icons differ in shape (square, 2:1, wide); one width keeps every provider's amounts in the same column.
+    private static let iconWidth: CGFloat = 52
+
     private let fiatFormatter: NumberFormatter = {
         let formatter = NumberFormatter.fiatFormatter(currencyCode: kDefaultCurrencyCode)
         formatter.minimumFractionDigits = 0
@@ -34,6 +37,8 @@ struct DashSpendDenominationRow: View {
         HStack {
             HStack(spacing: 12) {
                 Icon(name: .custom(iconName, maxHeight: 26))
+                    .frame(width: Self.iconWidth, alignment: .leading)
+                    .accessibilityHidden(true)
 
                 Text(fiatFormatter.string(from: NSDecimalNumber(decimal: denomination)) ?? "")
                     .font(.headline)
@@ -47,16 +52,26 @@ struct DashSpendDenominationRow: View {
     }
 }
 
-#Preview {
+private func denominationRowPreview(_ rows: [(Decimal, String)]) -> some View {
     VStack(spacing: 10) {
-        DashSpendDenominationRowPreview(denomination: 5, iconName: "icon-gift_card-piggy_cards")
-        DashSpendDenominationRowPreview(denomination: 25, iconName: "ctx.logo")
-        DashSpendDenominationRowPreview(denomination: 100, iconName: "cardsrelay.logo.small")
+        ForEach(rows, id: \.0) { DashSpendDenominationRowPreview(denomination: $0.0, iconName: $0.1) }
     }
     .padding(20)
     .background(Color.dash.secondaryBackground)
     .cornerRadius(20)
     .padding(20)
+}
+
+#Preview("CardsRelay") {
+    denominationRowPreview([(10, "cardsrelay.logo.small"), (25, "cardsrelay.logo.small"), (100, "cardsrelay.logo.small")])
+}
+
+#Preview("CTX") {
+    denominationRowPreview([(10, "ctx.logo"), (25, "ctx.logo"), (100, "ctx.logo")])
+}
+
+#Preview("PiggyCards") {
+    denominationRowPreview([(10, "icon-gift_card-piggy_cards"), (25, "icon-gift_card-piggy_cards"), (100, "icon-gift_card-piggy_cards")])
 }
 
 private struct DashSpendDenominationRowPreview: View {
