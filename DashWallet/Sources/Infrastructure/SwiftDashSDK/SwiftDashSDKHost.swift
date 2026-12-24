@@ -1198,6 +1198,12 @@ final class SwiftDashSDKHost {
             } else {
                 GeneratedWalletIdentityMarker.mark(walletId: walletId)
             }
+            // Every devnet shares one wallet id, and a wallet is created on
+            // each devnet it is taken to: its ledger there is left as it is.
+            if network != .devnet {
+                PlatformAddressActivityDAO.shared.startLedger(
+                    walletId: walletId, networkRaw: Int64(network.rawValue), isImported: isImported)
+            }
             return created
         } catch MnemonicFirstWalletCreationError.mnemonicRoundTripMismatch {
             Self.logger.error("🪺 HOST :: mnemonic persistence round-trip mismatch")

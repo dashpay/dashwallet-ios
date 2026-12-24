@@ -31,6 +31,12 @@
 //  - Rows are stamped with the OBSERVATION time (no block attribution
 //    is available), so history begins at install time and a payment
 //    that lands while the app is closed is recorded at next launch.
+//  - The ledger lives as long as the wallet does on this device. Removing
+//    the wallet deletes its rows and baseline, and so does importing its
+//    phrase again; a restored wallet's history begins at the restore.
+//  - Balances are compared only once the wallet's Platform sync has
+//    finished a pass. Before that a restored wallet reads zero, and the
+//    balance it already had would look like a payment.
 //  - Increases caused by the wallet's own internal moves are
 //    suppressed so they don't double-show next to their existing
 //    history rows (shielded-unshield row / core top-up row). The
@@ -207,10 +213,82 @@ struct NormalizePlatformAddressActivityUnits: Migration {
 final class PlatformAddressActivityDAO {
     static let shared = PlatformAddressActivityDAO()
 
-    private var db: Connection { DatabaseConnection.shared.db }
+    private static let logger = AppLogger(category: "platform-address-activity")
+
+    /// Not an address: the baseline row under it says the wallet was
+    /// generated on this device, so every address of it started at zero.
+    static let startsEmptyMarkerAddress = ""
+
+    private let connection: Connection?
+    private var db: Connection { connection ?? DatabaseConnection.shared.db }
+
+    /// `connection` is for tests; the app's own database otherwise.
+    init(connection: Connection? = nil) {
+        self.connection = connection
+    }
+
+    /// Records that the wallet holds nothing yet, so its first comparison
+    /// is against zero and the first payment is recorded as received.
+    func markStartsEmpty(walletId: Data, networkRaw: Int64) {
+        upsertBaseline(
+            walletId: walletId, networkRaw: networkRaw,
+            address: Self.startsEmptyMarkerAddress, balanceDuffs: 0)
+    }
+
+    /// Starts the ledger of a wallet just added to this device. Whatever
+    /// is stored under its id is from an earlier stay — a version that kept
+    /// the rows of a removed wallet, or a removal whose delete failed — and
+    /// goes. A generated wallet is then marked as starting empty; an
+    /// imported one may hold funds, so its baseline is whatever the first
+    /// finished sync pass finds. A second net under the removal's own
+    /// delete: a failure here is logged by `deleteAll` and the wallet,
+    /// already created, keeps what was stored.
+    func startLedger(walletId: Data, networkRaw: Int64, isImported: Bool) {
+        deleteAll(walletId: walletId)
+        if !isImported {
+            markStartsEmpty(walletId: walletId, networkRaw: networkRaw)
+        }
+    }
+
+    /// Deletes the wallet's received rows and baseline. Wallet ids are
+    /// network-scoped, so this is one wallet on one network; every devnet
+    /// shares an id, and the callers leave a wallet that still has rows on
+    /// another devnet alone.
+    @discardableResult
+    func deleteAll(walletId: Data) -> Bool {
+        typealias S = PlatformAddressActivitySchema
+        do {
+            try db.transaction {
+                try db.run(S.activity.filter(S.colWalletId == walletId).delete())
+                try db.run(S.baseline.filter(S.colWalletId == walletId).delete())
+            }
+            return true
+        } catch {
+            Self.logger.error("deleting a wallet's Platform activity failed: \(AppLogMessage.errorSummary(error))")
+            return false
+        }
+    }
+
+    /// Deletes every wallet's received rows and baselines.
+    @discardableResult
+    func deleteAll() -> Bool {
+        typealias S = PlatformAddressActivitySchema
+        do {
+            try db.transaction {
+                try db.run(S.activity.delete())
+                try db.run(S.baseline.delete())
+            }
+            return true
+        } catch {
+            Self.logger.error("deleting all Platform activity failed: \(AppLogMessage.errorSummary(error))")
+            return false
+        }
+    }
 
     /// Baseline balances (duffs) per address for the wallet+network.
     /// Empty means "never observed" — the recorder then seeds silently.
+    /// A wallet generated on this device also has a row under
+    /// `startsEmptyMarkerAddress`.
     func baselineBalances(walletId: Data, networkRaw: Int64) -> [String: Int64] {
         typealias S = PlatformAddressActivitySchema
         var result: [String: Int64] = [:]
@@ -346,6 +424,24 @@ final class PlatformAddressActivityDAO {
 @MainActor
 enum PlatformAddressActivityRecorder {
 
+    private static let logger = AppLogger(category: "platform-address-activity")
+
+    /// Whether the wallet's Platform address sync has finished a pass since
+    /// the wallet was added. The SDK saves the checkpoint together with the
+    /// balances of the pass and deletes it with the wallet, so balances
+    /// read through the same context are the pass's own. Before the first
+    /// pass a restored wallet's addresses read zero.
+    static func hasCompletedSyncPass(walletId: Data, container: ModelContainer) -> Bool {
+        let descriptor = FetchDescriptor<PersistentPlatformAddressesSyncState>(
+            predicate: #Predicate { $0.walletId == walletId })
+        do {
+            return try container.mainContext.fetch(descriptor).contains { $0.syncHeight > 0 }
+        } catch {
+            logger.warning("sync-pass checkpoint read failed: \(AppLogMessage.errorSummary(error))")
+            return false
+        }
+    }
+
     /// Suppression window for matching an increase to an own operation.
     /// Wide on purpose: an own unshield's credit may only be OBSERVED
     /// many minutes after the operation (next full rescan).
@@ -355,11 +451,36 @@ enum PlatformAddressActivityRecorder {
         addresses: [DerivedPlatformAddress],
         walletId: Data,
         network: Network,
-        container: ModelContainer
+        container: ModelContainer,
+        dao: PlatformAddressActivityDAO = .shared
     ) {
-        guard !addresses.isEmpty else { return }
-        let networkRaw = Int64(network.rawValue)
-        let dao = PlatformAddressActivityDAO.shared
+        observe(
+            addresses: addresses, walletId: walletId,
+            networkRaw: Int64(network.rawValue),
+            afterCompletedSyncPass: hasCompletedSyncPass(walletId: walletId, container: container),
+            dao: dao,
+            isOwnOperation: { address, deltaDuffs in
+                matchesOwnUnshield(
+                    address: address, deltaDuffs: deltaDuffs,
+                    walletId: walletId, network: network, container: container)
+                    || matchesOwnAssetLockTopUp(
+                        address: address, deltaDuffs: deltaDuffs,
+                        walletId: walletId, container: container)
+            })
+    }
+
+    /// The comparison itself, with the SwiftData reads passed in.
+    /// `afterCompletedSyncPass` false leaves the ledger untouched: nothing
+    /// is seeded, lowered or recorded from balances no pass has confirmed.
+    static func observe(
+        addresses: [DerivedPlatformAddress],
+        walletId: Data,
+        networkRaw: Int64,
+        afterCompletedSyncPass: Bool,
+        dao: PlatformAddressActivityDAO,
+        isOwnOperation: (_ address: String, _ deltaDuffs: Int64) -> Bool
+    ) {
+        guard afterCompletedSyncPass, !addresses.isEmpty else { return }
         let baseline = dao.baselineBalances(walletId: walletId, networkRaw: networkRaw)
 
         // First observation of this wallet+network: seed the baseline
@@ -405,12 +526,7 @@ enum PlatformAddressActivityRecorder {
         var recorded = false
         for increase in increases {
             let internallyExplained = shuffleOnly
-                || matchesOwnUnshield(
-                    address: increase.address, deltaDuffs: increase.delta,
-                    walletId: walletId, network: network, container: container)
-                || matchesOwnAssetLockTopUp(
-                    address: increase.address, deltaDuffs: increase.delta,
-                    walletId: walletId, container: container)
+                || isOwnOperation(increase.address, increase.delta)
             if !internallyExplained {
                 dao.insertActivity(
                     walletId: walletId, networkRaw: networkRaw,
