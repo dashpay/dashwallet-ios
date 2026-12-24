@@ -919,6 +919,28 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the pass's evidence held the rejected row")
     }
 
+    // The pass completes before the rejection's own read of the balance: its evidence, read before the rejection,
+    // publishes no hold from the rejected row (the mark still holds the account until that read).
+    func testARejectionOvertakesAPassThatCompletesBeforeTheRejectionsRead() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        try insertHeldPayment(status: 0)
+        let pass = await startPass(coordinator)
+
+        let rows = try context.fetch(FetchDescriptor<PersistentShieldedActivity>())
+        rows.forEach { $0.status = 2 }
+        try context.save()
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { self.heldReads.count == pass + 2 }
+        await finishPass(pass)
+        XCTAssertNil(coordinator.shieldedHolds.held[0], "the rejected row holds nothing")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the mark holds until the rejection's read")
+
+        releaseRead(pass + 1, with: 4_000)
+        await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
     // An older pass completing after a newer one ended the hold publishes nothing from its older evidence.
     func testAnOlderPassCompletingAfterANewerOneThatEndedTheHoldPublishesNothing() async throws {
         let coordinator = await readCoordinator()
