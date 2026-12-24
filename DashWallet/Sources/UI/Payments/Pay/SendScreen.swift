@@ -832,8 +832,9 @@ struct ExternalSendAmountScreen: View {
     private var keypadBinding: Binding<String> {
         Binding(
             get: { viewModel.amountText == "0" ? "" : viewModel.amountText },
-            set: { newValue in
-                if newValue.isEmpty {
+            set: { typed in
+                let newValue = InternalTransferViewModel.keypadText(typed)
+                if typed.isEmpty {
                     viewModel.amountText = "0"
                 // Shorter text always passes: a unit switch can leave more decimals than
                 // the new unit allows, and refusing backspace would lock the field.

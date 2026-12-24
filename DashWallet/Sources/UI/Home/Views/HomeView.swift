@@ -651,6 +651,10 @@ struct HomeViewContent<Content: View>: View {
             viewModel.joinDashPayState = state
             viewModel.checkJoinDashPay()
         }
+        // A restored wallet's username arrives after the row was first decided.
+        .onChange(of: currentUsername) { _ in
+            viewModel.checkJoinDashPay()
+        }
         #endif
         #if DASHPAY
         .onReceive(NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated)) { _ in

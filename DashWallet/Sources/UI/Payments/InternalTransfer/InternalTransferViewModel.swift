@@ -3075,6 +3075,12 @@ final class InternalTransferViewModel: ObservableObject {
         return formatter.string(from: rounded) ?? "\(value)"
     }
 
+    /// Keypad text with its leading zero: the keypad edits a field that reads
+    /// "0" as empty, so a separator typed first arrives without a digit.
+    static func keypadText(_ typed: String) -> String {
+        typed.hasPrefix(".") || typed.hasPrefix(",") ? "0" + typed : typed
+    }
+
     /// Whether keypad text stays within what `unit` can express: 8 decimals
     /// for DASH (one duff), 2 for fiat. A ninth DASH decimal is below a duff,
     /// so the amount would read as zero duffs — Continue disabled with no
