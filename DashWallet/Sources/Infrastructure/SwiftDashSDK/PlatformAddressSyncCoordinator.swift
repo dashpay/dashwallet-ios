@@ -524,6 +524,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // Its own pending row was the only spend on the account: a failed row holds nothing.
         if !shieldedSpendMarks.values.contains(where: { $0.scope == mark.scope && $0.account == mark.account }) {
             releasingPending = [mark.account]
+            // Evidence a pass read before this rejection may hold the rejected row even when no published read did:
+            // that pass ends no hold from it (AC-17).
+            shieldedHoldGrowth &+= 1
         }
         // Published whether or not the read below finds a wallet to read.
         publishShieldedHolds(held: shieldedHolds.held)
@@ -666,7 +669,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// Counts the evaluations other than a pass's ending read (a pass whose hold read failed counts here too) that
     /// changed the held set the published read had
     /// (`ShieldedBalanceHoldPredicate.changes`): a new account held, another row on one already held, whatever its
-    /// timestamp, or a hold released (a spend that sent nothing for certain, AC-17). A pass's evidence read before such
+    /// timestamp, or a hold released (a spend that sent nothing for certain, AC-17). Such a rejection also counts when no
+    /// published read held its row (`releaseSentNothing`). A pass's evidence read before such
     /// a change may lack a newer row or still hold the released one, so the pass ends no hold from it and publishes
     /// none of it. A re-publish of the same set (a check before the PIN, a spend's start, a restore, a scope refresh)
     /// and a row that only changed its status are not a change.
