@@ -391,6 +391,8 @@ private struct RemoveWalletSheet: View {
 
     @State private var phrase: String = ""
     @State private var showMismatch = false
+    @State private var scrollPosition = ScrollPosition()
+    @FocusState private var isPhraseFocused: Bool
 
     var body: some View {
         DashUIKit.BottomSheet(
@@ -400,45 +402,58 @@ private struct RemoveWalletSheet: View {
         ) {
             ZStack {
                 Color.dash.primaryBackground.ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text(String(localized: "Remove \"\(row.displayName)\"", comment: "Wallets"))
-                            .font(.title2).fontWeight(.bold)
-                            .foregroundColor(.dash.primaryText)
+                // The button is below the scrolling text, not over it: the
+                // keyboard moves it up and the text above gets shorter.
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Text(String(localized: "Remove \"\(row.displayName)\"", comment: "Wallets"))
+                                .font(.title2).fontWeight(.bold)
+                                .foregroundColor(.dash.primaryText)
 
-                        Text(String(
-                            localized: "This removes this wallet from this device on every network where it is stored, including its private keys and synced data. Other wallets are not affected. Your funds are NOT deleted — they remain on the Dash network and can only be recovered with this wallet's recovery phrase. If you have not backed up the phrase, you will lose access to these funds.",
-                            comment: "Wallets"))
-                            .font(.subheadline)
-                            .foregroundColor(.dash.secondaryText)
-
-                        Text(String(
-                            localized: "Type this wallet's recovery phrase to confirm.",
-                            comment: "Wallets"))
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.dash.primaryText)
-
-                        TextEditor(text: $phrase)
-                            .frame(minHeight: 100)
-                            .padding(8)
-                            .background(Color.dash.secondaryBackground)
-                            .cornerRadius(10)
-                            .autocorrectionDisabled(true)
-                            .textInputAutocapitalization(.never)
-
-                        if showMismatch {
                             Text(String(
-                                localized: "That is not this wallet's recovery phrase.",
+                                localized: "This removes this wallet from this device on every network where it is stored, including its private keys and synced data. Other wallets are not affected. Your funds are NOT deleted — they remain on the Dash network and can only be recovered with this wallet's recovery phrase. If you have not backed up the phrase, you will lose access to these funds.",
                                 comment: "Wallets"))
-                                .font(.footnote)
-                                .foregroundColor(.dash.red)
+                                .font(.subheadline)
+                                .foregroundColor(.dash.secondaryText)
+
+                            Text(String(
+                                localized: "Type this wallet's recovery phrase to confirm.",
+                                comment: "Wallets"))
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(.dash.primaryText)
+
+                            TextEditor(text: $phrase)
+                                .frame(minHeight: 100)
+                                .padding(8)
+                                .background(Color.dash.secondaryBackground)
+                                .cornerRadius(10)
+                                .autocorrectionDisabled(true)
+                                .textInputAutocapitalization(.never)
+                                .focused($isPhraseFocused)
+
+                            if showMismatch {
+                                Text(String(
+                                    localized: "That is not this wallet's recovery phrase.",
+                                    comment: "Wallets"))
+                                    .font(.footnote)
+                                    .foregroundColor(.dash.red)
+                            }
                         }
+                        .padding(20)
                     }
-                    .padding(20)
+                    .scrollPosition($scrollPosition)
+                    // The phrase field is last. While it is edited, the end
+                    // comes into view when the keyboard opens or the phrase
+                    // grows by a line.
+                    .onScrollGeometryChange(for: CGFloat.self) {
+                        $0.contentSize.height - $0.containerSize.height
+                    } action: { old, new in
+                        guard isPhraseFocused, new > old else { return }
+                        withAnimation { scrollPosition.scrollTo(edge: .bottom) }
+                    }
+                    removeButton
                 }
-                // Below the scrolling text, so the keyboard for the phrase
-                // moves the button up instead of covering it.
-                .safeAreaInset(edge: .bottom) { removeButton }
             }
         }
     }
