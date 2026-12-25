@@ -184,7 +184,9 @@ class TxDetailModel: NSObject {
                 fee: sent.fee,
                 contextRaw: 0, // mempool — just broadcast
                 date: sent.date,
-                externalSentAddresses: sent.address.map { [$0] } ?? [])
+                externalSentAddresses: sent.address.map { [$0] } ?? [],
+                // Only the active wallet can send, and this screen opens right after.
+                sendingWalletId: WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind))
         }
         // Last resort — in practice unreachable: every synced tx has a row and
         // every fresh send has a registry entry. Render the txid honestly; the
@@ -275,13 +277,10 @@ class TxDetailModel: NSObject {
         }
 
         txTaxCategory = nextTaxCategory(after: txTaxCategory)
-        let txHash = transaction.txHashData
-
-        var txUserInfo = transaction.userInfo ?? TransactionMetadata(txHash: txHash, taxCategory: txTaxCategory)
-        txUserInfo.taxCategory = txTaxCategory
 
         // TODO: Move it to Domain layer
-        TransactionMetadataDAOImpl.shared.update(dto: txUserInfo)
+        TransactionMetadataDAOImpl.shared.update(dto: TransactionMetadata(
+            txHash: transaction.txHashData, walletId: transaction.metadataWalletId, taxCategory: txTaxCategory))
     }
 
     /// The category a tap on the Tax Category row moves to. Regular

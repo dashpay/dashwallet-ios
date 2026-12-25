@@ -25,12 +25,13 @@ final class Tx: NSObject {
     private var txUserInfos: TransactionMetadataDAO = TransactionMetadataDAOImpl.shared
 
     func updateRateIfNeeded(for transaction: Transaction) {
-        updateRateIfNeeded(txHashData: transaction.txHashData, date: transaction.date)
+        updateRateIfNeeded(
+            txHashData: transaction.txHashData, walletId: transaction.metadataWalletId, date: transaction.date)
     }
 
     /// Stamps the current rate on a transaction by its wire-order txid — for a
     /// send at broadcast, before Home lists it.
-    func updateRateIfNeeded(txHashData: Data, date: Date) {
+    func updateRateIfNeeded(txHashData: Data, walletId: Data?, date: Date) {
         guard let activationDate = DWGlobalOptions.sharedInstance().dateHistoricalRatesActivated,
               date > activationDate else {
             return
@@ -43,27 +44,16 @@ final class Tx: NSObject {
         let maximumFractionDigits = decimalRate.fractionDigits
         let rate = (decimalRate*pow(10, maximumFractionDigits) as NSDecimalNumber).intValue
 
-        guard let userInfo = txUserInfos.get(by: txHashData) else {
-            // Stamp the rate only — the tax category stays .unknown
-            // (unclassified) so readers keep deriving the live default.
-            // Persisting the default here would freeze it before
-            // internal-transfer detection settles (restore-scan asset-lock
-            // reconstruction lags first observation).
-            set(rate: rate, currency: App.fiatCurrency, maximumFractionDigits: maximumFractionDigits,
-                for: TransactionMetadata(txHash: txHashData))
-            return
-        }
+        guard txUserInfos.get(by: txHashData, walletId: walletId)?.rate == nil else { return }
 
-        guard userInfo.rate != nil else {
-            set(rate: rate, currency: App.fiatCurrency, maximumFractionDigits: maximumFractionDigits, for: userInfo)
-            return
-        }
-    }
-
-    private func set(rate: Int, currency: String, maximumFractionDigits: Int, for userInfo: TransactionMetadata) {
-        var userInfo = userInfo
-        userInfo.update(rate: rate, currency: currency, maximumFractionDigits: maximumFractionDigits)
-        txUserInfos.update(dto: userInfo)
+        // Stamp the rate only — the tax category stays .unknown
+        // (unclassified) so readers keep deriving the live default.
+        // Persisting the default here would freeze it before
+        // internal-transfer detection settles (restore-scan asset-lock
+        // reconstruction lags first observation).
+        var stamp = TransactionMetadata(txHash: txHashData, walletId: walletId)
+        stamp.update(rate: rate, currency: App.fiatCurrency, maximumFractionDigits: maximumFractionDigits)
+        txUserInfos.update(dto: stamp)
     }
 
     @objc

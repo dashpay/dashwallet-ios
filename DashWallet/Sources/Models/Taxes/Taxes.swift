@@ -69,7 +69,7 @@ class Taxes: NSObject {
         // stamping and rows persisted before the direction default existed
         // both leave it .unknown), so it must not shadow the live
         // transaction-derived default.
-        if let stored = txUserInfos.get(by: tx.txHashData)?.taxCategory, stored != .unknown {
+        if let stored = txUserInfos.get(by: tx.txHashData, walletId: tx.metadataWalletId)?.taxCategory, stored != .unknown {
             return stored
         }
 

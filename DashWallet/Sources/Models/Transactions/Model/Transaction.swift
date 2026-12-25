@@ -139,6 +139,12 @@ class Transaction: TransactionDataItem, Identifiable {
 
     private let snapshot: SDKSnapshot
     var snapshotWalletId: Data? { snapshot.walletId }
+    /// The wallet a synthetic row of a just-broadcast send went out from. Kept
+    /// apart from `snapshotWalletId`, which says whose accounting a row shows.
+    private var sendingWalletId: Data?
+    /// The wallet whose metadata (tax category, rate) belongs to this row; nil
+    /// for a demo row.
+    var metadataWalletId: Data? { snapshotWalletId ?? sendingWalletId }
     /// Available even before accounting establishes the direction.
     var ownedOutputAddresses: [String] { snapshot.outputAddresses }
 
@@ -553,7 +559,7 @@ class Transaction: TransactionDataItem, Identifiable {
 
     private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available", comment: "");
 
-    lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData)
+    lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData, walletId: metadataWalletId)
 
     var transactionType: `Type` { _transactionType }
     private lazy var _transactionType: `Type` = {
@@ -726,9 +732,11 @@ class Transaction: TransactionDataItem, Identifiable {
     ///   - directionRaw: FFI direction encoding (0=incoming, 1=outgoing,
     ///     2=internal, 3=coinjoin).
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
+    ///   - sendingWalletId: the wallet a just-broadcast send went out from.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
-         externalSentAddresses: [String] = []) {
+         externalSentAddresses: [String] = [], sendingWalletId: Data? = nil) {
+        self.sendingWalletId = sendingWalletId
         self.snapshot = SDKSnapshot(
             syntheticTxid: txid,
             direction: directionRaw,

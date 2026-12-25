@@ -34,32 +34,60 @@ enum TransactionMetadataChange {
 
 protocol TransactionMetadataDAO {
     func create(dto: TransactionMetadata)
-    func get(by hash: Data, ignoreCache: Bool) -> TransactionMetadata?
+    /// What `walletId` knows about a transaction: its own row, else the one
+    /// written before wallets were told apart. nil reads only the latter.
+    func get(by hash: Data, walletId: Data?, ignoreCache: Bool) -> TransactionMetadata?
+    /// Writes the fields `dto` sets to the row of `dto.walletId`.
     func update(dto: TransactionMetadata)
     func delete(dto: TransactionMetadata)
     func deleteAll()
 }
 
 extension TransactionMetadataDAO {
-    func get(by hash: Data) -> TransactionMetadata? {
-        return get(by: hash, ignoreCache: false)
+    func get(by hash: Data, walletId: Data?) -> TransactionMetadata? {
+        return get(by: hash, walletId: walletId, ignoreCache: false)
     }
 }
 
 // MARK: - TransactionMetadataDAOImpl
 
 class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableObject {
-    private var db: Connection { DatabaseConnection.shared.db }
-    private var cache: [Data: TransactionMetadata] = [:]
+    private let connection: Connection?
+    private var db: Connection { connection ?? DatabaseConnection.shared.db }
+    /// By transaction, then by the wallet that asked (empty for none). A wallet
+    /// without a row of its own holds the shared one here.
+    private var cache: [Data: [Data: TransactionMetadata]] = [:]
 
     private let queue = DispatchQueue(label: "org.dash.infrastructure.queue.transaction-metadata-dao", attributes: .concurrent)
     
     @Published private(set) var lastChange: TransactionMetadataChange?
-    
+
+    /// `connection` is for tests; the app's own database otherwise.
+    init(connection: Connection? = nil) {
+        self.connection = connection
+    }
+
+    /// Drops what the cache holds for a row that changed. The shared row can be
+    /// cached under any wallet.
+    private func forget(_ dto: TransactionMetadata) {
+        if let walletId = dto.walletId {
+            cache[dto.txHash]?[walletId] = nil
+        } else {
+            cache[dto.txHash] = nil
+        }
+    }
+
+    private static func row(of dto: TransactionMetadata) -> Table {
+        TransactionMetadata.table.filter(
+            TransactionMetadata.txHashColumn == dto.txHash
+                && TransactionMetadata.walletIdColumn == (dto.walletId ?? Data()))
+    }
+
     func create(dto: TransactionMetadata) {
         do {
             let transactionMetadata = TransactionMetadata.table.insert(or: .replace,
                                                      TransactionMetadata.txHashColumn <- dto.txHash,
+                                                     TransactionMetadata.walletIdColumn <- (dto.walletId ?? Data()),
                                                      TransactionMetadata.txCategoryColumn <- dto.taxCategory.rawValue,
                                                      TransactionMetadata.txRateColumn <- dto.rate,
                                                      TransactionMetadata.txRateCurrencyCodeColumn <- dto.rateCurrency,
@@ -75,7 +103,8 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         }
 
         queue.async(flags: .barrier) { [weak self] in
-            self?.cache[dto.txHash] = dto
+            self?.forget(dto)
+            self?.cache[dto.txHash, default: [:]][dto.walletId ?? Data()] = dto
             
             DispatchQueue.main.async {
                 self?.lastChange = .created(dto)
@@ -84,73 +113,59 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
     }
 
     func all() -> [TransactionMetadata] {
-        let txUserInfos = TransactionMetadata.table
-
-        var userInfos: [TransactionMetadata] = []
-
-        do {
-            for txInfo in try Array(db.prepareRowIterator(txUserInfos)) {
-                let userInfo = TransactionMetadata(row: txInfo)
-                userInfos.append(userInfo)
-            }
-        } catch {
-            logger.error("TransactionMetadataDAO: all failed: \(error)")
-        }
-
-        return userInfos
+        rows(of: TransactionMetadata.table, operation: "all")
     }
 
-    func get(by hash: Data, ignoreCache: Bool = false) -> TransactionMetadata? {
-        if !ignoreCache, let cached = cachedValue(by: hash) {
+    /// Every wallet's row of one transaction, for what does not depend on the
+    /// wallet, such as a merchant's icon.
+    func rows(by hash: Data) -> [TransactionMetadata] {
+        rows(of: TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == hash), operation: "rows")
+    }
+
+    func getCustomIcons() -> [TransactionMetadata] {
+        rows(of: TransactionMetadata.table.filter(TransactionMetadata.customIconId != nil), operation: "getCustomIcons")
+    }
+
+    private func rows(of query: Table, operation: String) -> [TransactionMetadata] {
+        do {
+            return try Array(db.prepareRowIterator(query)).map(TransactionMetadata.init(row:))
+        } catch {
+            logger.error("TransactionMetadataDAO: \(operation, privacy: .public) failed: \(error)")
+            return []
+        }
+    }
+
+    func get(by hash: Data, walletId: Data?, ignoreCache: Bool = false) -> TransactionMetadata? {
+        let wallet = walletId ?? Data()
+        if !ignoreCache, let cached = queue.sync(execute: { cache[hash]?[wallet] }) {
             return cached
         }
 
-        let txUserInfo = TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == hash)
-
-        do {
-            for txInfo in try Array(db.prepareRowIterator(txUserInfo)) {
-                let userInfo = TransactionMetadata(row: txInfo)
-                queue.async(flags: .barrier) { [weak self] in
-                    self?.cache[hash] = userInfo
-                }
-                return userInfo
-            }
-        } catch {
-            logger.error("TransactionMetadataDAO: get failed: \(error)")
+        // The wallet's own row sorts before the shared one, whose id is empty.
+        let query = TransactionMetadata.table
+            .filter(TransactionMetadata.txHashColumn == hash
+                && [wallet, Data()].contains(TransactionMetadata.walletIdColumn))
+            .order(TransactionMetadata.walletIdColumn.desc)
+            .limit(1)
+        guard let userInfo = rows(of: query, operation: "get").first else { return nil }
+        queue.async(flags: .barrier) { [weak self] in
+            self?.cache[hash, default: [:]][wallet] = userInfo
         }
-
-        return nil
-    }
-    
-    func getCustomIcons() -> [TransactionMetadata] {
-        let customIconsQuery = TransactionMetadata.table.filter(TransactionMetadata.customIconId != nil)
-        var userInfos: [TransactionMetadata] = []
-
-        do {
-            for txInfo in try Array(db.prepareRowIterator(customIconsQuery)) {
-                let userInfo = TransactionMetadata(row: txInfo)
-                userInfos.append(userInfo)
-            }
-        } catch {
-            logger.error("TransactionMetadataDAO: getCustomIcons failed: \(error)")
-        }
-
-        return userInfos
-    }
-
-    private func cachedValue(by key: Data) -> TransactionMetadata? {
-        var v: TransactionMetadata?
-
-        queue.sync {
-            v = cache[key]
-        }
-
-        return v
+        return userInfo
     }
 
     func update(dto: TransactionMetadata) {
-        guard let existingDto = get(by: dto.txHash) else {
+        guard let existingDto = get(by: dto.txHash, walletId: dto.walletId) else {
             create(dto: dto)
+            return
+        }
+
+        // The wallet's first write: its own row starts as a copy of the shared
+        // one, which stays as it is for the other wallets.
+        guard existingDto.walletId == dto.walletId else {
+            var own = existingDto.merging(dto)
+            own.walletId = dto.walletId
+            create(dto: own)
             return
         }
         
@@ -190,11 +205,13 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
             }
             
             if !setters.isEmpty {
-                let txUserInfo = TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == dto.txHash)
-                try db.run(txUserInfo.update(setters))
+                try db.run(Self.row(of: dto).update(setters))
+                queue.async(flags: .barrier) { [weak self] in
+                    self?.forget(dto)
+                }
                 
                 // Update cache
-                if let updated = get(by: dto.txHash, ignoreCache: true) {
+                if let updated = get(by: dto.txHash, walletId: dto.walletId, ignoreCache: true) {
                     DispatchQueue.main.async { [weak self] in
                         self?.lastChange = .updated(updated, previousMetadata: existingDto)
                     }
@@ -205,13 +222,13 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         }
     }
 
+    /// Deletes the row of `dto.walletId` only.
     func delete(dto: TransactionMetadata) {
         do {
-            let txUserInfo = TransactionMetadata.table.filter(TransactionMetadata.txHashColumn == dto.txHash)
-            try db.run(txUserInfo.delete())
+            try db.run(Self.row(of: dto).delete())
             
             queue.async(flags: .barrier) { [weak self] in
-                self?.cache[dto.txHash] = nil
+                self?.forget(dto)
                 
                 // Publish the deleted metadata event
                 DispatchQueue.main.async {
@@ -220,6 +237,19 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
             }
         } catch {
             logger.error("TransactionMetadataDAO: delete failed: \(error)")
+        }
+    }
+
+    /// Deletes a removed wallet's rows. Nothing is published: its transactions
+    /// leave the screen with the wallet.
+    func deleteAll(walletId: Data) {
+        do {
+            try db.run(TransactionMetadata.table.filter(TransactionMetadata.walletIdColumn == walletId).delete())
+            queue.async(flags: .barrier) { [weak self] in
+                self?.cache = [:]
+            }
+        } catch {
+            logger.error("TransactionMetadataDAO: deleting a wallet's rows failed: \(error)")
         }
     }
 
@@ -240,11 +270,4 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
     }
 
     static let shared = TransactionMetadataDAOImpl()
-}
-
-extension TransactionMetadataDAOImpl {
-    func dictionaryOfAllItems() -> [Data: TransactionMetadata] {
-        _ = all()
-        return cache
-    }
 }

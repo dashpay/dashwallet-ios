@@ -64,6 +64,8 @@ extension SendCoinsService: GiftCardPaying {}
 struct GiftCardPurchaseRecord: Equatable {
     /// Wire-order txid (`Transaction.txHashData` convention): the key of every row written.
     let txidWire: Data
+    /// The wallet that paid.
+    let walletId: Data?
     let provider: GiftCardProvider
     let merchantName: String
     let merchantUrl: String?
@@ -81,7 +83,7 @@ protocol GiftCardPurchaseRecording {
 
 /// Sets the merchant icon a purchase's transaction shows.
 protocol GiftCardIconUpdating {
-    func updateIcon(txId: Data, iconUrl: String)
+    func updateIcon(txId: Data, walletId: Data?, iconUrl: String)
 }
 
 extension CustomIconMetadataProvider: GiftCardIconUpdating {}
@@ -107,7 +109,7 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
     }
 
     func record(_ purchase: GiftCardPurchaseRecord) {
-        var txMetadata = TransactionMetadata(txHash: purchase.txidWire)
+        var txMetadata = TransactionMetadata(txHash: purchase.txidWire, walletId: purchase.walletId)
         txMetadata.taxCategory = TxMetadataTaxCategory.expense
         switch purchase.provider {
         case .ctx:
@@ -119,7 +121,8 @@ final class GiftCardPurchaseStore: GiftCardPurchaseRecording {
         }
         txMetadataDao.update(dto: txMetadata)
 
-        customIconProvider.updateIcon(txId: purchase.txidWire, iconUrl: purchase.merchantIconUrl)
+        customIconProvider.updateIcon(
+            txId: purchase.txidWire, walletId: purchase.walletId, iconUrl: purchase.merchantIconUrl)
 
         DWLogger.log("Gift card saved - txId: \(purchase.txidWire.hexEncodedString())")
         let giftCard = GiftCard(

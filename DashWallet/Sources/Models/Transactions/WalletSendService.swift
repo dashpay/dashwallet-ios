@@ -739,6 +739,8 @@ final class WalletSendService: NSObject {
         /// Amount plus fee: what leaves the wallet.
         let total: UInt64
         fileprivate let wallet: ManagedPlatformWallet
+        /// The wallet that signed it, and that pays.
+        var walletId: Data { wallet.walletId }
         /// The DashPay identity that signed it.
         fileprivate let senderIdentityId: Data
         /// The network selected when it was signed.

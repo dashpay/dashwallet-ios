@@ -63,16 +63,11 @@ enum TaxReportGenerator {
 
         DispatchQueue.global(qos: .default).async {
             let transactions = transactions
-            let userInfosArray = TransactionMetadataDAOImpl().all()
-            let userInfos = userInfosArray.reduce(into: [Data: TransactionMetadata]()) { partialResult, dto in
-                partialResult[dto.txHash] = dto
-            }
 
             let csv = CSVBuilder<ReportColumns, Transaction>()
                 .set(columns: ReportColumns.allCases)
                 .build(from: transactions) { column, tx in
-                    let userInfo = userInfos[tx.txHashData]
-                    return value(for: column, transaction: tx, andUserInfo: userInfo)
+                    value(for: column, transaction: tx)
                 }
 
             guard let documentsDir = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first else {
@@ -121,7 +116,7 @@ enum TaxReportGenerator {
         return fileName
     }
 
-    private static func value(for column: ReportColumns, transaction: Transaction, andUserInfo userInfo: TransactionMetadata?) -> String {
+    private static func value(for column: ReportColumns, transaction: Transaction) -> String {
         let transactionDirection = transaction.direction
         let isOutcoming = transactionDirection == .sent
 
@@ -132,13 +127,7 @@ enum TaxReportGenerator {
         case .dateAndTime:
             return DWDateFormatter.sharedInstance.iso8601String(from: transaction.date)
         case .txType:
-            // Same rule as Taxes.taxCategory(for:): a stored .unknown means
-            // the row was never classified, so it must not shadow the
-            // transaction-derived default.
-            if let stored = userInfo?.taxCategory, stored != .unknown {
-                return stored.stringValue
-            }
-            return transaction.defaultTaxCategoryString()
+            return Taxes.shared.taxCategory(for: transaction).stringValue
         case .sentQuantity:
             let fee = transactionDirection == .sent ? transaction.feeUsed : 0
             guard transaction.dashAmount != UInt64.max else { return "" }

@@ -63,6 +63,9 @@ extension TxMetadataTaxCategory {
 
 struct TransactionMetadata {
     var txHash: Data
+    /// The wallet the row belongs to. nil for a row written before wallets were
+    /// told apart: it serves every wallet that has no row of its own.
+    var walletId: Data?
     var taxCategory: TxMetadataTaxCategory = .unknown
     
     var rate: Int?
@@ -74,17 +77,16 @@ struct TransactionMetadata {
     var service: String?
     var customIconId: Data?
     
-    init(txHash: Data) {
+    init(txHash: Data, walletId: Data?, taxCategory: TxMetadataTaxCategory = .unknown) {
         self.txHash = txHash
-    }
-
-    init(txHash: Data, taxCategory: TxMetadataTaxCategory) {
-        self.txHash = txHash
+        self.walletId = walletId
         self.taxCategory = taxCategory
     }
 
     init(row: Row) {
         txHash = row[TransactionMetadata.txHashColumn]
+        let storedWalletId = row[TransactionMetadata.walletIdColumn]
+        walletId = storedWalletId.isEmpty ? nil : storedWalletId
         taxCategory = TxMetadataTaxCategory(rawValue: row[TransactionMetadata.txCategoryColumn]) ?? .unknown
         rate = row[TransactionMetadata.txRateColumn]
         rateCurrency = row[TransactionMetadata.txRateCurrencyCodeColumn]
@@ -99,6 +101,21 @@ struct TransactionMetadata {
         self.rate = rate
         rateCurrency = currency
         rateMaximumFractionDigits = maximumFractionDigits
+    }
+
+    /// This row with the fields `newer` sets. One it leaves out (nil, or an
+    /// `.unknown` category) keeps its value here.
+    func merging(_ newer: TransactionMetadata) -> TransactionMetadata {
+        var merged = self
+        if newer.taxCategory != .unknown { merged.taxCategory = newer.taxCategory }
+        merged.rate = newer.rate ?? rate
+        merged.rateCurrency = newer.rateCurrency ?? rateCurrency
+        merged.rateMaximumFractionDigits = newer.rateMaximumFractionDigits ?? rateMaximumFractionDigits
+        merged.timestamp = newer.timestamp ?? timestamp
+        merged.memo = newer.memo ?? memo
+        merged.service = newer.service ?? service
+        merged.customIconId = newer.customIconId ?? customIconId
+        return merged
     }
 }
 
@@ -132,6 +149,8 @@ extension TransactionMetadata {
     static var table: Table { Table("tx_userinfo") }
     static var txCategoryColumn: SQLite.Expression<Int> { Expression<Int>("taxCategory") }
     static var txHashColumn: SQLite.Expression<Data> { Expression<Data>("txHash") }
+    /// Empty for a row without a wallet (`walletId` nil).
+    static var walletIdColumn: SQLite.Expression<Data> { Expression<Data>("walletId") }
     static var txRateColumn: SQLite.Expression<Int?> { .init("rate") }
     static var txRateCurrencyCodeColumn: SQLite.Expression<String?> { .init("rateCurrencyCode") }
     static var txRateMaximumFractionDigitsColumn: SQLite.Expression<Int?> { .init("rateMaximumFractionDigits") }

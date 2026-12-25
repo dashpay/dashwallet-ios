@@ -474,7 +474,7 @@ final class CoinbaseTransactionMetadataTagger {
 
     func track(receivedTransfer transaction: CoinbaseTransaction, walletId: Data) {
         if let walletTxHash = Self.walletTxHashData(from: transaction.network?.hash) {
-            markCoinbaseTransaction(txHash: walletTxHash)
+            markCoinbaseTransaction(txHash: walletTxHash, walletId: walletId)
             return
         }
 
@@ -515,8 +515,10 @@ final class CoinbaseTransactionMetadataTagger {
 
     // txidWire follows the `Transaction.txHashData` convention (wire-order txid),
     // which is exactly what markCoinbaseTransaction keys on.
+    // Called when the send ends, and only the active wallet can send.
     func track(sentTransactionTxidWire txidWire: Data) {
-        markCoinbaseTransaction(txHash: txidWire)
+        markCoinbaseTransaction(
+            txHash: txidWire, walletId: WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind))
     }
 
     private func resolvePendingReceiveTransfers() {
@@ -541,13 +543,13 @@ final class CoinbaseTransactionMetadataTagger {
             pendingTransfers: pendingReceiveTransfers,
             against: snapshot)
         for txHash in resolution.matchedTxHashes {
-            markCoinbaseTransaction(txHash: txHash)
+            markCoinbaseTransaction(txHash: txHash, walletId: snapshot.walletId)
         }
         pendingReceiveTransfers = resolution.unresolved
     }
 
-    private func markCoinbaseTransaction(txHash: Data) {
-        var metadata = metadataDao.get(by: txHash) ?? TransactionMetadata(txHash: txHash)
+    private func markCoinbaseTransaction(txHash: Data, walletId: Data?) {
+        var metadata = TransactionMetadata(txHash: txHash, walletId: walletId)
         metadata.service = ServiceName.coinbase.rawValue
         metadataDao.update(dto: metadata)
     }
