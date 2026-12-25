@@ -569,15 +569,43 @@ final class IdentityTopUpViewModel: ObservableObject {
     /// actual fee is metered at execution; this is the display estimate.
     static let observedTopUpTransitionFeeCredits: UInt64 = 41_500_000
 
-    /// Display fee estimate (credits) for a route: the pool's flat fee for a
-    /// Shielded top-up, the observed top-up transition fee for the others.
-    /// The transparent route also pays a small Core miner fee on top.
-    /// `nil` when the pool's estimate is unavailable — callers show "no
-    /// number", never a zero fee for an unknown one.
-    static func estimatedFeeCredits(source: FundingSource) -> UInt64? {
-        guard source == .shielded else { return observedTopUpTransitionFeeCredits }
-        return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
-            kind: .identityTopUpFromPool, numActions: 2)
+    /// The Shielded top-up on screen, priced on the wallet's notes: its fee
+    /// and total are exact, and the top-up runs its plan. `nil` until priced.
+    @Published private(set) var shieldedQuote: ShieldedSpendQuote?
+    /// Why the Shielded top-up on screen could not be priced.
+    @Published private(set) var shieldedQuoteFailure: String?
+    /// The latest pricing; an earlier one that ends later is dropped.
+    private var pricingId = 0
+
+    /// Prices a Shielded top-up; a test replaces it.
+    var makeShieldedQuote: @MainActor (UInt64) async throws -> ShieldedSpendQuote = {
+        try await ShieldedSpendQuote.current(purpose: .identityTopUp, recipientCredits: $0)
+    }
+
+    /// Prices a Shielded top-up of `amountDuffs`; `nil` clears the figures, as
+    /// another source is picked or no amount is entered.
+    func priceShieldedTopUp(amountDuffs: UInt64?) async {
+        pricingId += 1
+        let id = pricingId
+        shieldedQuote = nil
+        shieldedQuoteFailure = nil
+        guard let amountDuffs else { return }
+        do {
+            let quote = try await makeShieldedQuote(amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+            guard id == pricingId else { return }
+            shieldedQuote = quote
+        } catch {
+            guard id == pricingId, !Task.isCancelled else { return }
+            shieldedQuoteFailure = ShieldedSpendQuote.pricingFailureText(error, purpose: .identityTopUp)
+        }
+    }
+
+    /// Whether the Top Up button may start this top-up. One from Shielded
+    /// needs the exact fee of this very amount on screen.
+    func canStart(amountDuffs: UInt64?, source: FundingSource) -> Bool {
+        guard canTopUp, let amountDuffs else { return false }
+        guard source == .shielded else { return true }
+        return shieldedQuote?.recipientCredits == amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
     }
 
     /// Whether a top-up may start, from any source: never after one that may
@@ -589,7 +617,13 @@ final class IdentityTopUpViewModel: ObservableObject {
     /// A completed top-up posts `IdentityTopUpDidComplete` with the balance it
     /// returned, so Receive raises no Receipt for the wallet's own top-up; while
     /// it runs it is in `IdentityTopUpsInFlight`.
-    func topUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
+    ///
+    /// `shieldedQuote`: what the confirmation of a Shielded top-up showed. It
+    /// is priced again before the PIN and after it, and the top-up is refused
+    /// when its total changed. `nil` fails a Shielded top-up closed.
+    func topUp(
+        identityId: Data, amountDuffs: UInt64, source: FundingSource, shieldedQuote: ShieldedSpendQuote?
+    ) async -> UInt64? {
         let wallet = SwiftDashSDKHost.shared.wallet
         let network = SwiftDashSDKHost.shared.runningNetwork
         var key: IdentityTopUpsInFlight.Key?
@@ -598,7 +632,8 @@ final class IdentityTopUpViewModel: ObservableObject {
         }
         if let key { IdentityTopUpsInFlight.shared.begin(key) }
         defer { if let key { IdentityTopUpsInFlight.shared.end(key) } }
-        let balanceAfter = await executeTopUp(identityId: identityId, amountDuffs: amountDuffs, source: source)
+        let balanceAfter = await executeTopUp(
+            identityId: identityId, amountDuffs: amountDuffs, source: source, shieldedQuote: shieldedQuote)
         if let wallet, let network {
             IdentityTopUpDidComplete.announce(
                 balanceAfter: balanceAfter,
@@ -610,7 +645,9 @@ final class IdentityTopUpViewModel: ObservableObject {
         return balanceAfter
     }
 
-    private func executeTopUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
+    private func executeTopUp(
+        identityId: Data, amountDuffs: UInt64, source: FundingSource, shieldedQuote: ShieldedSpendQuote?
+    ) async -> UInt64? {
         guard canTopUp else { return nil }
         failureSentNothing = false
         spendCalled = false
@@ -630,6 +667,16 @@ final class IdentityTopUpViewModel: ObservableObject {
             inputLimitCheck = inputCheck
             failureSentNothing = true
             return nil
+        }
+        // The same for a Shielded top-up whose figures are no longer true.
+        if source == .shielded {
+            do {
+                _ = try await currentShieldedQuote(shieldedQuote, amountDuffs: amountDuffs, wallet: wallet)
+            } catch {
+                noteFailure(error, source: source, sentNothing: true)
+                errorMessage = PossibleSendText.failure(error.localizedDescription, sentNothing: true)
+                return nil
+            }
         }
         do {
             try await authorizer.authorize()
@@ -660,6 +707,7 @@ final class IdentityTopUpViewModel: ObservableObject {
                 return try await topUpFromShielded(
                     identityId: identityId,
                     amountDuffs: amountDuffs,
+                    quote: shieldedQuote,
                     wallet: wallet)
             }
         } catch where Self.isOutcomeUnknown(error) {
@@ -670,6 +718,12 @@ final class IdentityTopUpViewModel: ObservableObject {
         } catch let error as TopUpError {
             noteFailure(error, source: source)
             errorMessage = PossibleSendText.failure(error.localizedDescription, sentNothing: failureSentNothing)
+            return nil
+        } catch let error as ShieldedTransferCoordinator.CoordinatorError {
+            // A Shielded top-up refused before the SDK reserved or sent
+            // anything (`currentShieldedQuote`, `shieldedPlanChanged`).
+            noteFailure(error, source: source, sentNothing: true)
+            errorMessage = PossibleSendText.failure(error.localizedDescription, sentNothing: true)
             return nil
         } catch let error as PlatformPaymentIdentityFundingPolicy.PlanningError {
             // `shortfall` names one only behind a refusal the SDK classed as not sent.
@@ -762,6 +816,7 @@ final class IdentityTopUpViewModel: ObservableObject {
     private func topUpFromShielded(
         identityId: Data,
         amountDuffs: UInt64,
+        quote: ShieldedSpendQuote?,
         wallet: ManagedPlatformWallet
     ) async throws -> UInt64 {
         guard let manager = SwiftDashSDKHost.shared.manager else {
@@ -771,15 +826,15 @@ final class IdentityTopUpViewModel: ObservableObject {
         guard let balanceBefore = try? wallet.managedIdentity(identityId: identityId).getBalance() else {
             throw TopUpError.walletChanged
         }
+        let current = try await currentShieldedQuote(quote, amountDuffs: amountDuffs, wallet: wallet)
         // A failure can have spent or reserved notes too.
         defer { PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager) }
         spendCalled = true
-        try await manager.shieldedIdentityTopUpFromPool(
-            walletId: wallet.walletId,
-            resolver: MnemonicResolver(),
-            account: 0,
-            identityId: identityId,
-            amount: credits)
+        do {
+            try await ShieldedPoolSpend.run(on: manager, quote: current, recipient: .identity(id: identityId))
+        } catch PlatformWalletError.shieldedPlanChanged {
+            throw await current.refusalAfterPlanChange(on: manager)
+        }
         // The call returns no balance: the SDK writes the proven one to the
         // identity, and leaves it alone when the proof did not name it. The
         // balance is then read from Platform.
@@ -792,6 +847,21 @@ final class IdentityTopUpViewModel: ObservableObject {
         // Neither showed it yet, but the top-up did land: the expected
         // balance stands until the next refresh.
         return balanceBefore + credits
+    }
+
+    /// The confirmed quote priced again now; throws when it is not for this
+    /// top-up or its total changed. Sends nothing.
+    private func currentShieldedQuote(
+        _ quote: ShieldedSpendQuote?, amountDuffs: UInt64, wallet: ManagedPlatformWallet
+    ) async throws -> ShieldedSpendQuote {
+        guard let manager = SwiftDashSDKHost.shared.manager else {
+            throw ShieldedTransferCoordinator.CoordinatorError.noManager
+        }
+        let confirmed = try ShieldedPoolSpend.confirmed(
+            quote, walletId: wallet.walletId,
+            recipientCredits: amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        ) { $0 == .identityTopUp }
+        return try await ShieldedPoolSpend.renewed(confirmed, on: manager)
     }
 
     /// Refuses a top-up whose wallet is no longer the active one or does not
@@ -818,6 +888,8 @@ struct IdentityTopUpSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = IdentityTopUpViewModel()
+    /// A Shielded top-up is priced again when this balance changes.
+    @ObservedObject private var balances = PlatformAddressSyncCoordinator.shared
     /// nil = the Custom chip is selected and `customText` carries the amount.
     @State private var selectedPresetDuffs: UInt64? = IdentityTopUpViewModel.presetsDuffs[0]
     @State private var customText = ""
@@ -944,17 +1016,34 @@ struct IdentityTopUpSheet: View {
                     .padding(.top, 10)
                 }
 
-                HStack {
-                    Text(String(localized: "Estimated fees", comment: "Identity top-up sheet — fee estimate line"))
-                        .font(.system(size: 13))
-                        .foregroundColor(.dash.secondaryText)
-                    Spacer()
-                    Text(estimatedFeeText)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.dash.primaryText)
+                VStack(spacing: 6) {
+                    if source == .shielded {
+                        // Exact: the top-up runs the plan these come from.
+                        let cost = TransferCost.shieldedPool(viewModel.shieldedQuote)
+                        costRow(
+                            String(localized: "Network fee", comment: "Payment confirmation"),
+                            cost.feeText ?? TransferConfirmSummary.unavailable)
+                        costRow(
+                            String(localized: "Total", comment: ""),
+                            cost.totalText ?? TransferConfirmSummary.unavailable)
+                    } else {
+                        costRow(
+                            String(localized: "Estimated fees", comment: "Identity top-up sheet — fee estimate line"),
+                            estimatedFeeText)
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 14)
+
+                if source == .shielded, let failure = viewModel.shieldedQuoteFailure {
+                    Text(failure)
+                        .scaledSystemFont(size: 12, relativeTo: .caption)
+                        .foregroundColor(.orange)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+                }
 
                 Text(String(localized: "From Core, fees are taken from the amount. From Shielded and Platform, they are added on top.", comment: "Identity top-up sheet — fee note"))
                     .font(.system(size: 12))
@@ -981,8 +1070,8 @@ struct IdentityTopUpSheet: View {
                             .cornerRadius(12)
                     }
                 }
-                .disabled(!viewModel.canTopUp || effectiveDuffs == nil)
-                .opacity(!viewModel.canTopUp || effectiveDuffs == nil ? 0.55 : 1)
+                .disabled(!viewModel.canStart(amountDuffs: effectiveDuffs, source: source))
+                .opacity(viewModel.canStart(amountDuffs: effectiveDuffs, source: source) ? 1 : 0.55)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
@@ -1026,6 +1115,34 @@ struct IdentityTopUpSheet: View {
             Text(viewModel.errorMessage ?? "")
         }
         .coreCoinConsolidationSheet(check: $viewModel.inputLimitCheck)
+        .task(id: ShieldedPricing(amountDuffs: shieldedDuffs, balance: balances.shieldedBalanceState)) {
+            // The running top-up keeps the figures it was confirmed with.
+            guard !viewModel.isProcessing else { return }
+            await viewModel.priceShieldedTopUp(amountDuffs: shieldedDuffs)
+        }
+    }
+
+    /// What the figures of a Shielded top-up depend on.
+    private struct ShieldedPricing: Equatable {
+        let amountDuffs: UInt64?
+        let balance: ShieldedBalanceState
+    }
+
+    /// The amount to price from the shielded pool; `nil` for another source.
+    private var shieldedDuffs: UInt64? {
+        source == .shielded ? effectiveDuffs : nil
+    }
+
+    private func costRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(.dash.secondaryText)
+            Spacer()
+            Text(value)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.dash.primaryText)
+        }
     }
 
     /// Shared chip chrome for the preset and Custom amount buttons.
@@ -1067,23 +1184,25 @@ struct IdentityTopUpSheet: View {
     }
 
     private var estimatedFeeText: String {
-        guard let credits = IdentityTopUpViewModel.estimatedFeeCredits(source: source) else {
-            // The pool's estimate is unavailable: show no number.
-            return "—"
-        }
-        let duffs = credits / 1000
+        let duffs = IdentityTopUpViewModel.observedTopUpTransitionFeeCredits / 1000
         return String(localized: "~\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))", comment: "DashPay: estimated network fee — DASH amount, then its local-currency equivalent")
     }
 
     private func confirm() {
         guard let amountDuffs = effectiveDuffs else { return }
+        let source = source
+        let quote = source == .shielded ? viewModel.shieldedQuote : nil
         Task {
             if let newBalance = await viewModel.topUp(
                 identityId: identityId,
                 amountDuffs: amountDuffs,
-                source: source) {
+                source: source,
+                shieldedQuote: quote) {
                 onToppedUp(newBalance)
                 dismiss()
+            } else if !viewModel.mayHaveSent {
+                // The figures may be the reason: show the current ones.
+                await viewModel.priceShieldedTopUp(amountDuffs: shieldedDuffs)
             }
         }
     }

@@ -310,7 +310,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
     func testAnUnshieldToSomeoneElseIsRefusedBeforeThePin() async {
         var pins = 0
         let coordinator = coordinator(version: 16) { pins += 1 }
-        await coordinator.performUnshield(amountCredits: 1_000, toPlatformAddress: classical)
+        await coordinator.performUnshield(amountCredits: 1_000, quote: nil, toPlatformAddress: classical)
         XCTAssertEqual(pins, 0)
         XCTAssertEqual(coordinator.phase, .failed(Refusal.retired.localizedDescription))
     }
@@ -321,7 +321,7 @@ final class PlatformRecipientPolicyTests: XCTestCase {
         let coordinator = ShieldedTransferCoordinator(
             authorize: { throw DWIdentityAuthorizer.AuthError.cancelled },
             verifiedProtocolVersion: { reads += 1; return 16 })
-        await coordinator.performUnshield(amountCredits: 1_000)
+        await coordinator.performUnshield(amountCredits: 1_000, quote: nil)
         XCTAssertEqual(reads, 0)
         XCTAssertNotEqual(coordinator.phase, .failed(Refusal.retired.localizedDescription))
     }

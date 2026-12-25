@@ -189,24 +189,4 @@ final class PlatformShieldSpendTests: XCTestCase {
         guard case ShieldedTransferCoordinator.CoordinatorError.platformFeeUnavailable? = coordinator.lastFailure
         else { return XCTFail("not refused: \(String(describing: coordinator.lastFailure))") }
     }
-
-    private func summary(route: InternalTransferRoute) -> TransferConfirmSummary {
-        TransferConfirmSummary(
-            route: route, identityTopUp: nil, identityWithdrawal: nil, dashDuffs: 5_000_000,
-            networkFeeCredits: 337_231_750, totalDuffs: 5_337_232)
-    }
-
-    func testShouldShowTheFeeAndTheTotalOfAShieldAsLimits() {
-        let shield = summary(route: .platformToShielded)
-        XCTAssertEqual(
-            shield.total, InternalTransferSummaryFigures.upTo(Int64(5_337_232).formattedDashAmount))
-        XCTAssertFalse(shield.networkFee.hasPrefix("~"), shield.networkFee)
-        XCTAssertNotEqual(shield.networkFee, TransferConfirmSummary.unavailable)
-    }
-
-    func testShouldKeepAnEstimateOnTheOtherRoutes() {
-        let unshield = summary(route: .shieldedToPlatform)
-        XCTAssertEqual(unshield.total, Int64(5_337_232).formattedDashAmount)
-        XCTAssertTrue(unshield.networkFee.hasPrefix("~"), unshield.networkFee)
-    }
 }

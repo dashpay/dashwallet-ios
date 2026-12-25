@@ -719969,6 +719969,9 @@
         }
       }
     },
+    "Your Shielded balance changed. Nothing was sent. Review the transfer and confirm it again." : {
+      "comment" : "Spend from Shielded: the notes changed after the confirmation"
+    },
     "Your shielded balance holds %@ of the %@ Dash a private registration needs. Add %@ Dash more, then let it rest a few hours." : {
       "comment" : "Usernames",
       "localizations" : {

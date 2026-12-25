@@ -75,7 +75,8 @@ struct ShieldedActivityItem: Identifiable {
     let status: Status
     /// Principal in duffs (the store keeps credits; 1000 credits = 1 duff).
     let amountDuffs: UInt64
-    /// Exact fee in duffs, when the entry recorded one.
+    /// The fee the entry recorded, if any, rounded up to a whole duff as the
+    /// confirmation shows it.
     let feeDuffs: UInt64?
     let blockHeight: UInt64?
     /// Sort/grouping key. `Date.distantPast` when `hasKnownDate == false`
@@ -146,7 +147,7 @@ struct ShieldedActivityItem: Identifiable {
         direction = Direction(rawValue: row.direction) ?? .selfTransfer
         status = awaitingReceipt ? .pending : storedStatus
         amountDuffs = (amountCreditsOverride ?? row.amount) / 1000
-        feeDuffs = row.hasFee ? row.fee / 1000 : nil
+        feeDuffs = row.hasFee ? PlatformWithdrawalAmountPolicy.minimumDuffs(row.fee) : nil
         // A row that keeps a note position was found by a sync: its height only
         // bounds the payment's block from above, so it is not shown as one.
         blockHeight = row.hasBlockHeight && !row.hasMinNotePosition ? row.blockHeight : nil
