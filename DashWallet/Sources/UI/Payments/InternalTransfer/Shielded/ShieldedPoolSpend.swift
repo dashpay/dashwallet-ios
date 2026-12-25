@@ -249,4 +249,31 @@ enum ShieldedPoolSpend {
                 identityId: id, amount: plan.amount, plan: plan)
         }
     }
+
+    /// Tops up an identity with a priced spend and returns its balance after
+    /// it. Throws the new figures, with nothing sent, when the notes changed.
+    static func topUpIdentity(
+        _ identityId: Data, on manager: PlatformWalletManager, quote: ShieldedSpendQuote,
+        wallet: ManagedPlatformWallet, balanceBefore: UInt64
+    ) async throws -> UInt64 {
+        // A failure can have spent or reserved notes too.
+        defer { PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager) }
+        do {
+            try await run(on: manager, quote: quote, recipient: .identity(id: identityId))
+        } catch PlatformWalletError.shieldedPlanChanged {
+            throw await quote.refusalAfterPlanChange(on: manager)
+        }
+        // The call returns no balance: the SDK writes the proven one to the
+        // identity, and leaves it alone when the proof did not name it. The
+        // balance is then read from Platform.
+        if let proven = try? wallet.managedIdentity(identityId: identityId).getBalance(), proven != balanceBefore {
+            return proven
+        }
+        if let read = try? await wallet.refreshIdentityBalance(identityId: identityId), read != balanceBefore {
+            return read
+        }
+        // Neither showed it yet, but the top-up did land: the expected
+        // balance stands until the next refresh.
+        return balanceBefore + quote.recipientCredits
+    }
 }

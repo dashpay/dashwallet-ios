@@ -43,6 +43,10 @@ Send confirmation, and the two had drifted apart.
 - A spend from the pool takes the plan the user confirmed. Without one it is refused; no path falls back to an estimate.
 - The spend is planned again right before the PIN and right after it. Other notes for the same total are taken over,
   because the user confirmed the total. Another total refuses the spend, and the next confirmation shows the new figures.
+- The top-up of an existing identity before its username is registered confirms the amount, the fee and the total too,
+  but as limits: what the identity is short of is read again from Platform after the PIN and can have shrunk. A smaller
+  amount or fee is spent; a larger one is refused.
+- That top-up is refused, from any source, while an earlier one from the pool to the same identity has no known result.
 - `TransferCost` is the one place that turns a kind of spend into its fee, its total and their marks, for both screens:
   no mark for a figure that is charged, "Up to" for a limit the SDK holds the spend to, "~" for the app's estimate and
   "≈" for a drain of the whole balance.

@@ -168,6 +168,15 @@ struct CreateUsernameView: View {
         let source: DWIdentityFundingSource
     }
     @State private var showPlainTopUp = false
+    /// The priced top-up from Shielded, waiting on the user's answer. Kept
+    /// after dismissal, like `sourceQuestion`.
+    @State private var shieldedTopUpQuestion: ShieldedTopUpQuestion?
+    @State private var showShieldedTopUp = false
+
+    private struct ShieldedTopUpQuestion {
+        let price: CreateUsernameViewModel.ShieldedTopUpPrice
+        let temporaryUsername: String?
+    }
     /// An earlier Core top-up is unfinished: the warning is up, holding what
     /// to run if the user goes ahead anyway.
     @State private var unfinishedTopUpContinuation: UnfinishedTopUpContinuation?
@@ -464,6 +473,9 @@ struct CreateUsernameView: View {
             // shortfall, which moves without the readiness snapshot changing.
             syncFundingSourceToViableSource()
         }
+        .onChange(of: viewModel.shieldedTopUpCeilingDuffs) { _ in
+            syncFundingSourceToViableSource()
+        }
         .sheet(isPresented: $showVotingInfo) {
             DashUIKit.BottomSheet.selfSizing(
                 showBackButton: .constant(false),
@@ -636,7 +648,27 @@ struct CreateUsernameView: View {
                 afterAlertDismissal { performSubmit(agreedSource: topUp.source) }
             }
         } message: { topUp in
-            Text(String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(topUp.duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(topUp.source)) to your identity’s credits.", comment: "Usernames: plain name on an existing identity"))
+            Text(topUpMessage(duffs: topUp.duffs, source: topUp.source))
+        }
+        .alert(
+            String(localized: "Top up your identity", comment: "Usernames: plain name on an existing identity"),
+            isPresented: $showShieldedTopUp,
+            presenting: shieldedTopUpQuestion
+        ) { question in
+            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+                abandonSubmission()
+            }
+            Button(String(localized: "Confirm", comment: "")) {
+                viewModel.captureConfirmedTopUp(shownDuffs: question.price.duffs, isCompanionPass: false)
+                afterAlertDismissal {
+                    performSubmit(
+                        temporaryUsername: question.temporaryUsername, agreedSource: .shielded,
+                        confirmedShieldedTopUp: question.price)
+                }
+            }
+        } message: { question in
+            Text(topUpMessage(duffs: question.price.duffs, source: .shielded)
+                + "\n\n" + Self.shieldedCostMessage(question.price))
         }
         .alert(
             String(localized: "A top-up hasn't finished", comment: "Usernames: unfinished identity top-up"),
@@ -1338,6 +1370,11 @@ struct CreateUsernameView: View {
                 refuseSubmission(Self.noPayableSourceMessage)
                 return
             }
+            // Shielded has its own alert, with the fee; `performSubmit` shows it.
+            if source == .shielded {
+                performSubmit(agreedSource: source)
+                return
+            }
             pendingPlainTopUp = PlainTopUp(duffs: topUp, source: source)
             showPlainTopUp = true
             return
@@ -1352,6 +1389,43 @@ struct CreateUsernameView: View {
                 isCompanionPass: false)
         }
         performSubmit()
+    }
+
+    /// What the amount alerts say a top-up moves, and from which balance.
+    private func topUpMessage(duffs: UInt64, source: DWIdentityFundingSource) -> String {
+        String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(source)) to your identity’s credits.", comment: "Usernames: plain name on an existing identity")
+    }
+
+    /// The pool fee of a top-up from Shielded and what leaves the balance.
+    private static func shieldedCostMessage(_ price: CreateUsernameViewModel.ShieldedTopUpPrice) -> String {
+        let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(price.feeCredits)
+            .dashAmount.formattedDashAmountWithoutCurrencySymbol
+        let total = price.totalDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
+        return String(
+            localized: "The network fee is \(fee) DASH, so \(total) DASH leaves your Shielded balance.",
+            comment: "Usernames: top-up of an existing identity from Shielded; both placeholders are DASH amounts")
+    }
+
+    /// Prices the top-up from Shielded and asks to confirm it. The spinner
+    /// holds Continue off meanwhile.
+    private func askShieldedTopUp(temporaryUsername: String?, nameCount: UInt64) {
+        inProgress = true
+        Task {
+            let pricing = await viewModel.priceShieldedTopUp(nameCount: nameCount)
+            inProgress = false
+            // The screen left meanwhile, as in `afterAlertDismissal`.
+            guard isOnScreen else {
+                abandonSubmission()
+                return
+            }
+            switch pricing {
+            case .priced(let price):
+                shieldedTopUpQuestion = ShieldedTopUpQuestion(price: price, temporaryUsername: temporaryUsername)
+                showShieldedTopUp = true
+            case .refused(let message):
+                refuseSubmission(message)
+            }
+        }
     }
 
     /// A source as the privacy page names it.
@@ -1456,7 +1530,12 @@ struct CreateUsernameView: View {
     /// single write is the only synchronization needed.
     /// `agreedSource` is the source the user agreed to at the source question;
     /// nil until it was asked, or when it need not be.
-    private func performSubmit(temporaryUsername: String? = nil, agreedSource: DWIdentityFundingSource? = nil) {
+    /// `confirmedShieldedTopUp` is what the user confirmed at the Shielded
+    /// top-up alert; nil until it was shown.
+    private func performSubmit(
+        temporaryUsername: String? = nil, agreedSource: DWIdentityFundingSource? = nil,
+        confirmedShieldedTopUp: CreateUsernameViewModel.ShieldedTopUpPrice? = nil
+    ) {
         // Another registration is running (started from Identities or an
         // invitation): refuse before touching the bridge state it still reads
         // — the funding source, top-up ceiling and companion it was given.
@@ -1466,6 +1545,7 @@ struct CreateUsernameView: View {
         }
         let nameCount: UInt64 = temporaryUsername == nil ? 1 : 2
         viewModel.refreshCoreSpendable()
+        var agreedSource = agreedSource
         // Asked here, right before paying, so it names the source that pays.
         if agreedSource == nil,
            viewModel.fundingSourceNeedsConfirmation(nameCount: nameCount, sourcePickedByUser: didUserPickFundingSource) {
@@ -1475,9 +1555,13 @@ struct CreateUsernameView: View {
                 refuseSubmission(Self.noPayableSourceMessage)
                 return
             }
-            sourceQuestion = SourceQuestion(source: payable, temporaryUsername: temporaryUsername)
-            showSourceQuestion = true
-            return
+            // The alert with a Shielded top-up's price names the source itself.
+            guard viewModel.needsShieldedTopUp(source: payable, nameCount: nameCount) else {
+                sourceQuestion = SourceQuestion(source: payable, temporaryUsername: temporaryUsername)
+                showSourceQuestion = true
+                return
+            }
+            agreedSource = payable
         }
         let payingSource = payingSource(agreed: agreedSource)
         // Whatever chose it — the privacy page, the question, the amount
@@ -1485,26 +1569,24 @@ struct CreateUsernameView: View {
         // would fail after the PIN. A resumed Core lock is already paid.
         if !viewModel.isInvitationMode, viewModel.registrationRecovery != .pendingCoreAssetLock,
            !viewModel.canPay(from: payingSource, nameCount: nameCount) {
-            // Shielded picked and the identity needs a top-up: the balance may
-            // well hold enough — this flow has no Shielded top-up route. Say
-            // that, with the way out, in the coordinator's own words.
-            if payingSource == .shielded,
-               let neededDuffs = viewModel.existingIdentityTopUpDuffs(
-                   isContested: viewModel.isContestedCandidate, nameCount: nameCount),
-               neededDuffs > 0 {
-                refuseSubmission(DWIdentityRegistrationCoordinator.CoordinatorError
-                    .shieldedTopUpUnavailable(neededDuffs: neededDuffs).localizedDescription)
-            } else {
-                refuseSubmission(String(
-                    localized: "The chosen balance can't pay for this request. Check your balances and try again.",
-                    comment: "Usernames: confirm the funding source"))
-            }
+            refuseSubmission(String(
+                localized: "The chosen balance can't pay for this request. Check your balances and try again.",
+                comment: "Usernames: confirm the funding source"))
             return
         }
         if let excess = viewModel.fundingExceedingConfirmation(source: payingSource, nameCount: nameCount) {
             refuseSubmission(DWIdentityRegistrationCoordinator.CoordinatorError
                 .topUpExceedsConfirmed(neededDuffs: excess.neededDuffs, confirmedDuffs: excess.confirmedDuffs)
                 .localizedDescription)
+            return
+        }
+        if viewModel.hasPendingShieldedTopUp(nameCount: nameCount) {
+            refuseSubmission(DWIdentityRegistrationCoordinator.CoordinatorError
+                .shieldedTopUpPending.localizedDescription)
+            return
+        }
+        if confirmedShieldedTopUp == nil, viewModel.needsShieldedTopUp(source: payingSource, nameCount: nameCount) {
+            askShieldedTopUp(temporaryUsername: temporaryUsername, nameCount: nameCount)
             return
         }
         // The two-name top-up can need Core where the one-name one did not:
@@ -1527,6 +1609,7 @@ struct CreateUsernameView: View {
             // None confirmed means none allowed: the coordinator refuses a
             // top-up it was not given an amount for.
             DWIdentityRegistrationBridge.shared.authorizedTopUpDuffs = viewModel.takeConfirmedTopUpCeiling()
+            DWIdentityRegistrationBridge.shared.authorizedShieldedFeeCredits = confirmedShieldedTopUp?.feeCredits
         }
         // Every submission except an invitation claim reports its progress on
         // the More row and this screen steps aside straight after the PIN.
@@ -1867,12 +1950,6 @@ extension CreateUsernameViewModel.ShieldedCostBlocker {
 
         case .poolTooSmall(let current):
             return (CreateUsernameViewModel.shieldedPoolTooSmallMessage(current: current), .pending)
-
-        case .cannotTopUp(let topUpDuffs):
-            // The words the registration refuses with, so the row and the
-            // refusal point the same way.
-            let error = DWIdentityRegistrationCoordinator.CoordinatorError.shieldedTopUpUnavailable(neededDuffs: topUpDuffs)
-            return (error.errorDescription ?? "", .failed)
         }
     }
 }

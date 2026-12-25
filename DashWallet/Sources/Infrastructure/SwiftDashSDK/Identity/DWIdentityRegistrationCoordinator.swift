@@ -727,7 +727,12 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         case identityTopUp(Error)
         case identityBalanceUnavailable
         case insufficientCoreBalanceForTopUp(neededDuffs: UInt64, availableDuffs: UInt64)
-        case shieldedTopUpUnavailable(neededDuffs: UInt64)
+        /// A top-up from Shielded could not be priced; nothing was sent. The
+        /// text says why (`ShieldedSpendQuote.pricingFailureText`).
+        case shieldedTopUpNotPriced(String)
+        /// An earlier top-up of this identity from Shielded has no known
+        /// result yet, so another one could pay twice. Nothing was sent.
+        case shieldedTopUpPending
         case topUpExceedsConfirmed(neededDuffs: UInt64, confirmedDuffs: UInt64)
         /// The identity needs a top-up, but no amount was confirmed for it.
         case topUpNotConfirmed(neededDuffs: UInt64)
@@ -849,8 +854,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 return String(localized: "Couldn’t check your identity balance. Check your connection and try again.", comment: "DashPay: existing identity top-up before a username")
             case .insufficientCoreBalanceForTopUp(let neededDuffs, let availableDuffs):
                 return String(localized: "Your identity needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH more to register this name, but only \(availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH can be sent from your wallet. Add funds and try again.", comment: "DashPay: existing identity top-up before a username")
-            case .shieldedTopUpUnavailable(let neededDuffs):
-                return String(localized: "Your identity needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again.", comment: "DashPay: existing identity top-up before a username")
+            case .shieldedTopUpNotPriced(let reason):
+                return reason
+            case .shieldedTopUpPending:
+                return String(localized: "An earlier top-up of your identity from Shielded is still being confirmed. Nothing was sent now. Try again in a few minutes.", comment: "DashPay: existing identity top-up before a username")
             case .topUpNotConfirmed(let neededDuffs):
                 return String(localized: "Registering this name needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your wallet to top up your identity, and that amount was not confirmed. Nothing was sent. Try again to confirm it.", comment: "DashPay: existing identity top-up before a username")
             case .topUpExceedsConfirmed(let neededDuffs, let confirmedDuffs):
@@ -918,7 +925,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         verificationURL: URL? = nil,
         /// The most an existing identity's top-up may move without a new
         /// confirmation: what the confirmation sheet showed. nil = none shown.
-        authorizedTopUpDuffs: UInt64? = nil
+        authorizedTopUpDuffs: UInt64? = nil,
+        /// The pool fee confirmed for a top-up from Shielded, on top of
+        /// `authorizedTopUpDuffs`. nil = none shown, and none is spent.
+        authorizedShieldedFeeCredits: UInt64? = nil
     ) async throws -> Identifier {
         Self.logger.info("🪪 IDENT-COORD :: startCreateUsername contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(fundingSource.logLabel, privacy: .public) temporary=\(temporaryUsername == nil ? "none" : "set", privacy: .public)")
         // An overlapping start is rejected before it touches the attempt's
@@ -973,7 +983,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             resume: { identityId in
                 try await self.resumeUsernameRegistration(
                     identityId: identityId, username: username, temporaryUsername: temporaryUsername,
-                    topUpSource: fundingSource, authorizedTopUpDuffs: authorizedTopUpDuffs)
+                    topUpSource: fundingSource, authorizedTopUpDuffs: authorizedTopUpDuffs,
+                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits)
             },
             create: {
                 try await self.createIdentityAndUsername(
@@ -1684,7 +1695,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                  .shieldedBalanceImmature, .shieldedPoolTooSmall, .noShieldedFallbackAddress,
                  .missingInvitation, .alreadyInFlight, .invalidTemporaryUsername,
                  .contextChanged, .usernameUnavailable, .identityTopUp, .identityBalanceUnavailable,
-                 .insufficientCoreBalanceForTopUp, .shieldedTopUpUnavailable, .topUpExceedsConfirmed, .topUpNotConfirmed,
+                 .insufficientCoreBalanceForTopUp, .shieldedTopUpNotPriced, .shieldedTopUpPending,
+                 .topUpExceedsConfirmed, .topUpNotConfirmed,
                  .shieldedRegistrationCharged, .shieldedRegistrationNotClassified, .usernameAvailabilityUnknown,
                  .contestFundUnavailable:
                 failedAtPhase = .processingPayment
@@ -1715,6 +1727,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         temporaryUsername: String? = nil,
         topUpSource: DWIdentityFundingSource? = nil,
         authorizedTopUpDuffs: UInt64? = nil,
+        authorizedShieldedFeeCredits: UInt64? = nil,
         /// An invitation's identity: after the PIN it must still have no
         /// name and no request (names loaded), or nothing is registered.
         requiresUnnamed: Bool = false
@@ -1790,7 +1803,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             wallet: wallet, network: network, signer: KeychainSigner(modelContainer: container, network: network),
             newController: newController, contestFundCredits: contestFundCredits,
             topUp: topUpSource.map {
-                IdentityTopUpPlan(source: $0, modelContainer: container, authorizedDuffs: authorizedTopUpDuffs)
+                IdentityTopUpPlan(
+                    source: $0, modelContainer: container, authorizedDuffs: authorizedTopUpDuffs,
+                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits)
             })
     }
 
@@ -1873,6 +1888,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let modelContainer: ModelContainer
         /// The top-up the user confirmed; nil when no amount was shown.
         var authorizedDuffs: UInt64? = nil
+        /// The pool fee the user confirmed for a top-up from Shielded.
+        var authorizedShieldedFeeCredits: UInt64? = nil
     }
 
     private func finishUsernameRegistration(
@@ -1933,9 +1950,12 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     ///
     /// Sources: Core builds a new asset lock (`topUpIdentityWithFunding`),
     /// Platform spends the credits on the wallet's own Platform addresses of
-    /// both types, which the SDK selects (`topUpIdentityFromAccountAddresses`).
-    /// Shielded has no top-up route in this flow, so it fails here, before
-    /// anything is broadcast.
+    /// both types, which the SDK selects (`topUpIdentityFromAccountAddresses`),
+    /// and Shielded spends notes of the pool on a plan priced here
+    /// (`shieldedTopUpQuote`).
+    ///
+    /// The live balance does not show a Shielded top-up that was sent and has
+    /// no known result yet, so while the wallet holds one, no source tops up.
     private func fundExistingIdentityIfNeeded(
         identityId: Identifier, username: String, temporaryUsername: String?,
         plan: IdentityTopUpPlan, contestFundCredits: UInt64,
@@ -1964,6 +1984,11 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 CoordinatorError.topUpExceedsConfirmed(neededDuffs: topUpDuffs, confirmedDuffs: confirmedDuffs))
         case .proceed:
             break
+        }
+        guard !Self.hasPendingShieldedTopUp(
+            walletId: wallet.walletId, identityId: identityId, context: plan.modelContainer.mainContext)
+        else {
+            throw CoordinatorError.identityTopUp(CoordinatorError.shieldedTopUpPending)
         }
 
         // Re-emitting `.inFlight` is what makes the bridge re-read the step:
@@ -2020,7 +2045,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 PlatformAddressSyncCoordinator.shared.syncAfterIdentityFunding()
                 SwiftDashSDKWalletState.shared.refreshPlatformPaymentCredits()
             case .shielded:
-                throw CoordinatorError.shieldedTopUpUnavailable(neededDuffs: topUpDuffs)
+                try await topUpFromShielded(
+                    identityId: identityId, topUpDuffs: topUpDuffs, heldCredits: heldCredits,
+                    plan: plan, wallet: wallet, network: network)
             case .invitation:
                 // Callers never plan a voucher top-up; register on what is held.
                 break
@@ -2033,6 +2060,57 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         DWCurrentUserIdentityInfo.shared.refreshFromSDK()
         isFundingExistingIdentity = false
         newController.enterInFlight()
+    }
+
+    /// The top-up of `fundExistingIdentityIfNeeded` from the shielded pool.
+    private func topUpFromShielded(
+        identityId: Identifier, topUpDuffs: UInt64, heldCredits: UInt64,
+        plan: IdentityTopUpPlan, wallet: ManagedPlatformWallet, network: Network
+    ) async throws {
+        guard let manager = SwiftDashSDKHost.shared.manager else { throw CoordinatorError.noWallet }
+        let quote = try await Self.shieldedTopUpQuote(
+            on: manager, walletId: wallet.walletId, neededDuffs: topUpDuffs,
+            confirmedFeeCredits: plan.authorizedShieldedFeeCredits)
+        // Pricing reads the notes and can outlast a wallet switch.
+        try validateRegistrationContext(walletId: wallet.walletId, network: network)
+        let clearedRecord = shieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
+        do {
+            _ = try await IdentityTopUpDidComplete.announcing(
+                walletId: wallet.walletId, network: network, identityId: identityId,
+                suppliedCredits: quote.recipientCredits) {
+                self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
+                return try await ShieldedPoolSpend.topUpIdentity(
+                    identityId, on: manager, quote: quote, wallet: wallet, balanceBefore: heldCredits)
+            }
+        } catch {
+            restoreShieldedChargedFailureRecord(clearedRecord, after: error)
+            throw IdentityTopUpViewModel.isOutcomeUnknown(error) ? CoordinatorError.platformWriteUnconfirmed : error
+        }
+    }
+
+    /// Prices the top-up from the pool for what the identity needs now, which
+    /// can be less than the confirmed amount. Throws, with nothing sent, when
+    /// no fee was confirmed, the notes cannot pay it, or its fee is above the
+    /// confirmed one.
+    static func shieldedTopUpQuote(
+        on sdk: ShieldedPoolSpending, walletId: Data, neededDuffs: UInt64, confirmedFeeCredits: UInt64?
+    ) async throws -> ShieldedSpendQuote {
+        guard let confirmedFeeCredits else {
+            throw CoordinatorError.topUpNotConfirmed(neededDuffs: neededDuffs)
+        }
+        let quote: ShieldedSpendQuote
+        do {
+            quote = try await ShieldedSpendQuote.make(
+                on: sdk, walletId: walletId, purpose: .identityTopUp,
+                recipientCredits: neededDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        } catch {
+            throw CoordinatorError.shieldedTopUpNotPriced(
+                ShieldedSpendQuote.pricingFailureText(error, purpose: .identityTopUp))
+        }
+        guard quote.feeCredits <= confirmedFeeCredits else {
+            throw ShieldedTransferCoordinator.CoordinatorError.shieldedFeeChanged(quote)
+        }
+        return quote
     }
 
     /// Withdraws the step-2.9 bookmark of an attempt that never reached the
@@ -2678,14 +2756,16 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         _ username: String,
         fundingSource: DWIdentityFundingSource = .core,
         temporaryUsername: String? = nil,
-        authorizedTopUpDuffs: UInt64? = nil
+        authorizedTopUpDuffs: UInt64? = nil,
+        authorizedShieldedFeeCredits: UInt64? = nil
     ) async throws -> Identifier {
         Self.logger.info("🪪 IDENT-COORD :: retry contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(fundingSource.logLabel, privacy: .public)")
         return try await startCreateUsername(
             username,
             fundingSource: fundingSource,
             temporaryUsername: temporaryUsername,
-            authorizedTopUpDuffs: authorizedTopUpDuffs)
+            authorizedTopUpDuffs: authorizedTopUpDuffs,
+            authorizedShieldedFeeCredits: authorizedShieldedFeeCredits)
     }
 
     /// Clear terminal state. An active FFI operation cannot be cancelled, so
@@ -3397,6 +3477,20 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         }
     }
 
+    /// Whether a top-up of `identityId` from the shielded pool was sent and
+    /// its result is not known yet: the SDK keeps its activity row pending
+    /// until a shielded sync finds it executed or can rule it out. A store
+    /// that cannot be read rules nothing out.
+    static func hasPendingShieldedTopUp(walletId: Data, identityId: Data, context: ModelContext) -> Bool {
+        let pending = ShieldedActivityItem.Status.pending.rawValue
+        let descriptor = FetchDescriptor<PersistentShieldedActivity>(
+            predicate: #Predicate { $0.walletId == walletId && $0.status == pending })
+        guard let rows = try? context.fetch(descriptor) else { return true }
+        return rows.contains {
+            $0.kindTag == ShieldedActivityItem.Kind.identityTopUp.rawValue && $0.identityId == identityId
+        }
+    }
+
     /// Oldest unfinished IdentityRegistration lock for the pinned slot
     /// (`IdentityRegistrationLocks.unfinished`); nil also when the store
     /// cannot be read.
@@ -3768,7 +3862,15 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// before sending anything: nothing was paid, so the earlier failure still
     /// needs its explanation. Any other error leaves it cleared.
     func restoreShieldedChargedFailureRecord(_ cleared: ScopedChargedFailureRecord?, after error: Error) {
-        guard let cleared, (error as? PlatformWalletError)?.payment?.delivery == .notSent else { return }
+        let sentNothing: Bool
+        switch error {
+        case ShieldedTransferCoordinator.CoordinatorError.shieldedFeeChanged,
+             ShieldedTransferCoordinator.CoordinatorError.shieldedPlanChanged:
+            sentNothing = true
+        default:
+            sentNothing = (error as? PlatformWalletError)?.payment?.delivery == .notSent
+        }
+        guard let cleared, sentNothing else { return }
         collaborators.shieldedFailureStore.save(
             cleared.record, networkRawValue: cleared.networkRawValue, walletIdHex: cleared.walletIdHex)
     }

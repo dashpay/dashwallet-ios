@@ -26,7 +26,7 @@ private typealias Failure = ShieldedTransferCoordinator.CoordinatorError
 /// Prices every spend at `fee` on the notes named by `notes`, and records
 /// what was priced and which plan a spend ran.
 @MainActor
-private final class RecordingPool: ShieldedPoolSpending {
+final class RecordingPool: ShieldedPoolSpending {
     struct Priced: Equatable {
         let kind: ShieldedSpendKind
         let amount: ShieldedSpendAmount
