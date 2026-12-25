@@ -1,6 +1,20 @@
 import XCTest
 @testable import IdentityTopUpHarness
 
+private extension IdentityTopUpViewModel {
+    /// The app's order: a Shielded top-up is priced for its confirmation, then
+    /// run with the quote that showed. The other sources carry none.
+    func topUp(identityId: Data, amountDuffs: UInt64, source: FundingSource) async -> UInt64? {
+        let quote = source == .shielded ? await confirmedQuote(amountDuffs: amountDuffs) : nil
+        return await topUp(identityId: identityId, amountDuffs: amountDuffs, source: source, shieldedQuote: quote)
+    }
+}
+@MainActor private func confirmedQuote(amountDuffs: UInt64) async -> ShieldedSpendQuote? {
+    try? await .current(
+        purpose: .identityTopUp,
+        recipientCredits: amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+}
+
 @MainActor final class IdentityTopUpCompatibilityTests: XCTestCase {
     let host = SwiftDashSDKHost.shared
     let coordinator = PlatformAddressSyncCoordinator.shared
@@ -33,8 +47,42 @@ import XCTest
         XCTAssertEqual(balance, 90)
         XCTAssertNil(model.errorMessage)
         XCTAssertEqual(host.manager!.poolTopUpCredits, [100_000])
+        XCTAssertEqual(host.manager!.poolTopUpPlans, [ShieldedSpendPlan(amount: 100_000, fee: 10)])
         XCTAssertEqual(host.wallet!.topUpCalls, 0)
         XCTAssertEqual(coordinator.shieldedRefreshes, 1)
+    }
+
+    /// A Shielded top-up runs only at the total its confirmation showed: a fee
+    /// that changed before the PIN or while it was up sends nothing.
+    func testAShieldedTopUpWhoseTotalChangedSendsNothing() async {
+        for changesDuringThePrompt in [false, true] {
+            host.manager = NativeManager()
+            let quote = await confirmedQuote(amountDuffs: 100)
+            XCTAssertEqual(quote?.feeCredits, 10)
+            let model = IdentityTopUpViewModel()
+            let changeTheFee: () -> Void = { [host] in host.manager!.poolFeeCredits = 20 }
+            if changesDuringThePrompt { model.authorizer.whilePrompted = changeTheFee } else { changeTheFee() }
+            let balance = await model.topUp(
+                identityId: Data([2]), amountDuffs: 100, source: .shielded, shieldedQuote: quote)
+            XCTAssertNil(balance)
+            XCTAssertNotNil(model.errorMessage)
+            XCTAssertTrue(model.failureSentNothing)
+            XCTAssertTrue(model.canTopUp)
+            XCTAssertTrue(host.manager!.poolTopUpCredits.isEmpty)
+        }
+    }
+
+    func testAShieldedTopUpWithoutItsConfirmedQuoteSendsNothing() async {
+        let otherAmount = await confirmedQuote(amountDuffs: 99)
+        XCTAssertNotNil(otherAmount)
+        for quote in [nil, otherAmount] {
+            let model = IdentityTopUpViewModel()
+            let balance = await model.topUp(
+                identityId: Data([2]), amountDuffs: 100, source: .shielded, shieldedQuote: quote)
+            XCTAssertNil(balance)
+            XCTAssertTrue(model.failureSentNothing)
+        }
+        XCTAssertTrue(host.manager!.poolTopUpCredits.isEmpty)
     }
 
     func testShouldReadTheBalanceFromPlatformWhenTheSDKLeftTheIdentityBalanceAlone() async {
@@ -138,7 +186,8 @@ import XCTest
 
     func testRunnerDoesNotCarryUnknownOutcomeIntoNextAuthorizedRequest() async {
         let runner = InternalTransferRunner()
-        let request = InternalTransferRequest(amountDuffsUnsigned: 100)
+        let request = InternalTransferRequest(
+            amountDuffsUnsigned: 100, shieldedQuote: await confirmedQuote(amountDuffs: 100))
         host.manager!.failure = PlatformWalletError.shieldedSpendUnconfirmed("unknown")
         await runner.runTopUp(.init(identityId: Data([2]), source: .shielded), request)
         XCTAssertEqual(runner.phase, .submittedUnconfirmed)
@@ -224,7 +273,8 @@ import XCTest
 
     func testTheRunnerSettlesATopUpWithItsExecutorsProof() async {
         let runner = InternalTransferRunner()
-        let request = InternalTransferRequest(amountDuffsUnsigned: 100)
+        let request = InternalTransferRequest(
+            amountDuffsUnsigned: 100, shieldedQuote: await confirmedQuote(amountDuffs: 100))
         host.wallet!.managedIdentityIds = []
         await runner.runTopUp(.init(identityId: Data([2]), source: .shielded), request)
         host.wallet = ManagedPlatformWallet()

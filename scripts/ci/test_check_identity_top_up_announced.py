@@ -145,6 +145,56 @@ class IdentityTopUpAnnouncedGuardTest(unittest.TestCase):
         self.assertIn("Elsewhere.swift:2:", res.stdout)
         self.assertIn("Elsewhere.swift:5:", res.stdout)
 
+    POOL_SPEND = ("static func run(on sdk: Pool, recipient: Recipient) async throws {\n"
+                  "    switch recipient {\n"
+                  "    case .identity(let id): try await sdk.shieldedIdentityTopUpFromPool(identityId: id)\n"
+                  "    }\n"
+                  "}\n"
+                  "static func topUpIdentity(_ id: Data) async throws -> UInt64 {\n"
+                  "    try await run(on: manager, recipient: .identity(id: id))\n"
+                  "}\n")
+
+    def test_the_pool_spend_step_passes_when_its_user_announces(self):
+        self.write("DashWallet/Sources/ShieldedPoolSpend.swift", self.POOL_SPEND)
+        self.write("DashWallet/Sources/J.swift",
+                   "_ = try await IdentityTopUpDidComplete.announcing(walletId: w, network: n, identityId: id,\n"
+                   "    suppliedCredits: c) { try await ShieldedPoolSpend.topUpIdentity(id) }\n")
+        res = self.run_guard()
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+    def test_the_pool_spend_step_used_without_announcing_fails(self):
+        self.write("DashWallet/Sources/ShieldedPoolSpend.swift", self.POOL_SPEND)
+        self.write("DashWallet/Sources/K.swift",
+                   "_ = try await ShieldedPoolSpend.topUpIdentity(id)\n"
+                   "try await ShieldedPoolSpend.run(on: manager, recipient: .identity(id: id))\n"
+                   "let recipient: ShieldedPoolSpend.Recipient = .identity(\n"
+                   "    id: id)\n"
+                   "try await ShieldedPoolSpend.run(on: manager, recipient: .core(address: a))\n")
+        res = self.run_guard()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("K.swift:1: topUpIdentity outside", res.stdout)
+        self.assertIn("K.swift:2: .identity outside", res.stdout)
+        self.assertIn("K.swift:3: .identity outside", res.stdout)
+        self.assertEqual(res.stdout.count(" outside "), 3, res.stdout)
+
+    def test_the_pool_spend_exemption_is_one_call_per_step_in_its_own_file(self):
+        extra = ("static func other(_ id: Data) async throws {\n"
+                 "    try await sdk.shieldedIdentityTopUpFromPool(identityId: id)\n"
+                 "    try await topUpIdentity(id)\n"
+                 "}\n")
+        in_run = self.POOL_SPEND.replace(
+            "    switch recipient {\n", "    try await wallet.topUpIdentityWithFunding(identityId: id)\n    switch recipient {\n")
+        self.write("DashWallet/Sources/ShieldedPoolSpend.swift", in_run + extra)
+        self.write("DashWallet/Sources/Elsewhere.swift", self.POOL_SPEND)
+        res = self.run_guard()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("ShieldedPoolSpend.swift:2: topUpIdentityWithFunding outside", res.stdout)
+        self.assertIn("ShieldedPoolSpend.swift:11: shieldedIdentityTopUpFromPool outside", res.stdout)
+        self.assertIn("ShieldedPoolSpend.swift:12: topUpIdentity outside", res.stdout)
+        self.assertIn("Elsewhere.swift:3: shieldedIdentityTopUpFromPool outside", res.stdout)
+        self.assertIn("Elsewhere.swift:7: .identity outside", res.stdout)
+        self.assertEqual(res.stdout.count(" outside "), 5, res.stdout)
+
     def test_comments_and_strings_do_not_count(self):
         self.write("DashWallet/Sources/E.swift",
                    "// wallet.topUpIdentityWithFunding(identityId: id)\n"
