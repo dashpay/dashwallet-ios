@@ -101,6 +101,14 @@ struct SettingsScreen: View {
                         updateView()
                     }
                 }
+            } : nil,
+            // Debug builds only — see `WalletEnvironment.isLocalAvailable`.
+            onLocal: WalletEnvironment.isLocalAvailable ? {
+                Task {
+                    if await viewModel.switchToLocal() {
+                        updateView()
+                    }
+                }
             } : nil)
         .networkSwitchErrorAlert(message: $viewModel.networkSwitchErrorMessage)
         .sheet(isPresented: $viewModel.showAdvancedModeInfo) {
@@ -237,6 +245,10 @@ struct SettingsScreen: View {
             handleCSVExport()
         case .devnetSettings:
             showDevnetSettings()
+        #if DASH_LOCALNET
+        case .localNetworkSettings:
+            showLocalNetworkSettings()
+        #endif
         case .none:
             break
         }
@@ -267,9 +279,16 @@ struct SettingsScreen: View {
     }
 
     private func showDevnetSettings() {
-        let controller = DevnetSettingsHostingViewController(vc: vc)
+        let controller = NetworkSettingsHostingViewController { DevnetSettingsScreen(onBack: $0) }
         vc?.pushViewController(controller, animated: true)
     }
+
+    #if DASH_LOCALNET
+    private func showLocalNetworkSettings() {
+        let controller = NetworkSettingsHostingViewController { LocalNetworkSettingsScreen(onBack: $0) }
+        vc?.pushViewController(controller, animated: true)
+    }
+    #endif
     
     private func handleCSVExport() {
         Task {
