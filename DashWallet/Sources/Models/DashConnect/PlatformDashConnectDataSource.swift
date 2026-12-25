@@ -340,12 +340,23 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
 
     /// The DashConnect network matching the app's current network selection —
     /// what the default data source serves: the same network on every kind,
-    /// mainnet included.
+    /// mainnet included. The local network goes by the devnet code: the App
+    /// Connect protocol has no code of its own for it.
     static func currentEnvironmentNetwork() -> DashConnectNetwork {
         switch WalletEnvironment.networkKind {
         case .mainnet: return .mainnet
         case .testnet: return .testnet
-        case .devnet: return .devnet
+        case .devnet, .local: return .devnet
+        }
+    }
+
+    /// The network the SDK has to run on to serve `network`. The devnet code
+    /// also stands for the local network, so it is resolved by the selection.
+    static func runtimeNetwork(for network: DashConnectNetwork, isLocal: Bool = WalletEnvironment.isLocal) -> Network {
+        switch network {
+        case .mainnet: return .mainnet
+        case .testnet: return .testnet
+        case .devnet: return isLocal ? .regtest : .devnet
         }
     }
 
@@ -375,9 +386,9 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         Self.removeKeptSharedProfileKeys(from: defaults)
         self.activeWalletIdHex = activeWalletIdHex
         self.operationGate = operationGate
-        // Only a devnet's nodes are configurable.
+        // Only the nodes of a devnet and of the local network are configurable.
         let networkEndpoint = networkEndpoint
-            ?? (supportedNetwork == .devnet ? { DevnetConfiguration.quorumURL } : { nil })
+            ?? { Self.runtimeNetwork(for: supportedNetwork).configuredQuorumURL }
         self.networkEndpoint = networkEndpoint
         let active = Self.pinnedStores(
             walletIdHex: activeWalletIdHex(), store: self.store, intentStore: self.intentStore,
@@ -3866,12 +3877,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             Self.logger.error("🔗 DASHCONNECT :: context missing: runningNetwork")
             throw DashConnectPlatformError.noWallet
         }
-        let expectedRuntimeNetwork: Network
-        switch supportedNetwork {
-        case .mainnet: expectedRuntimeNetwork = .mainnet
-        case .testnet: expectedRuntimeNetwork = .testnet
-        case .devnet: expectedRuntimeNetwork = .devnet
-        }
+        let expectedRuntimeNetwork = Self.runtimeNetwork(for: supportedNetwork)
         guard network == expectedRuntimeNetwork else {
             Self.logger.error("🔗 DASHCONNECT :: wallet is on \(String(describing: network), privacy: .public), DashConnect here expects \(String(describing: expectedRuntimeNetwork), privacy: .public)")
             throw DashConnectPlatformError.unsupportedRuntimeNetwork(network)

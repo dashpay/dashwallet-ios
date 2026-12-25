@@ -63,8 +63,9 @@ final class CoinJoinRecovery: NSObject {
     // MARK: - Per-network UserDefaults keys
 
     private func networkTag(_ network: Network) -> String {
-        // Same "mainnet"/"testnet" strings as before; each configured devnet
-        // gets its own tag, since its wallets live on a different chain.
+        // Same "mainnet"/"testnet" strings as before; each configured devnet or
+        // local chain gets its own tag, since its wallets live on a different
+        // chain.
         network.persistenceScope
     }
     /// Terminal per-network flag: set once the first full wide-gap scan
@@ -170,15 +171,13 @@ final class CoinJoinRecovery: NSObject {
     /// persisted deep UTXOs are gone — a wallet wipe or a local-store reset:
     /// the flag is app-level (UserDefaults), not per-wallet, so without this a
     /// restored heavy-mixer wallet would skip the wide scan and understate its
-    /// balance. Clears every network and every devnet scope, because the next
+    /// balance. Clears every network and every scope, because the next
     /// restored wallet's network is unknown. Thread-safe.
     func resetRecoveryFlags() {
         lock.lock(); defer { lock.unlock() }
-        defaults.removeObject(forKey: recoveredKey(.mainnet))
-        defaults.removeObject(forKey: recoveredKey(.testnet))
-        defaults.removeObject(forKey: recoveredKey(.devnet))
-        // Flags written on devnets other than the one configured now.
-        for scope in DevnetConfiguration.persistedDevnetScopes() {
+        for network in Network.allCases { defaults.removeObject(forKey: recoveredKey(network)) }
+        // Flags written on chains other than the ones configured now.
+        for scope in Network.developmentNetworks.flatMap({ $0.persistedScopes() }) {
             defaults.removeObject(forKey: recoveredKey(tag: scope))
         }
         Self.logger.info(
@@ -207,10 +206,10 @@ final class CoinJoinRecovery: NSObject {
     func resetForWipe() {
         resetRecoveryFlags()
         lock.lock(); defer { lock.unlock() }
-        defaults.removeObject(forKey: sweepPromptDismissedBalanceKey(.mainnet))
-        defaults.removeObject(forKey: sweepPromptDismissedBalanceKey(.testnet))
-        defaults.removeObject(forKey: sweepPromptDismissedBalanceKey(.devnet))
-        for scope in DevnetConfiguration.persistedDevnetScopes() {
+        for network in Network.allCases {
+            defaults.removeObject(forKey: sweepPromptDismissedBalanceKey(network))
+        }
+        for scope in Network.developmentNetworks.flatMap({ $0.persistedScopes() }) {
             defaults.removeObject(forKey: sweepPromptDismissedBalanceKey(tag: scope))
         }
         Self.logger.info(

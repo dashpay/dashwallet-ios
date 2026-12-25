@@ -102,15 +102,29 @@ enum DevnetConfiguration {
     /// clearing the field is how the user deliberately unconfigures devnet,
     /// and `isConfigured` reports that.
     static func devnetNameValidationError(_ name: String) -> String? {
-        guard !name.isEmpty else { return nil }
-        if name.rangeOfCharacter(from: .whitespacesAndNewlines) != nil {
+        switch chainNameProblem(name) {
+        case .whitespace:
             return String(
                 localized: "The devnet name cannot contain spaces.", comment: "Devnet")
-        }
-        if name.contains("/") {
+        case .slash:
             return String(
                 localized: "The devnet name cannot contain a slash.", comment: "Devnet")
+        case nil:
+            return nil
         }
+    }
+
+    enum ChainNameProblem {
+        case whitespace
+        case slash
+    }
+
+    /// Why `name` cannot name a chain, or nil when it can. Shared by the
+    /// devnet name and the local network's label: both end up in directory
+    /// names (`Network.persistenceScope`).
+    static func chainNameProblem(_ name: String) -> ChainNameProblem? {
+        if name.rangeOfCharacter(from: .whitespacesAndNewlines) != nil { return .whitespace }
+        if name.contains("/") { return .slash }
         return nil
     }
 
@@ -139,71 +153,98 @@ enum DevnetConfiguration {
     }
 }
 
-extension DevnetConfiguration {
-    /// Every devnet persistence scope this device holds state for, newest
-    /// configuration included even when nothing has been written under it yet.
-    ///
-    /// The configured name is only ever the CURRENT devnet. A device that has
-    /// been pointed at devnet A and then at devnet B holds two scoped stores,
-    /// and a deletion that walks only the current one leaves the other behind —
-    /// with its wallet and identity rows intact while the shared devnet-scoped
-    /// mnemonic is gone, so nothing can enumerate them afterwards.
-    ///
-    /// Discovered from the Platform store directory rather than from a
-    /// remembered list: the directories ARE the inventory, so a scope written
-    /// by an older build (or by a name since cleared) is still found.
-    /// Whether a Platform store directory name is a devnet persistence scope.
-    ///
-    /// Both shapes count: `devnet-<name>`, and the bare `devnet` scope. Naming
-    /// the store after the configured devnet is newer than devnet support
-    /// itself, so a device that ran devnet before it — or with no name
-    /// configured, which is still a supported unconfigured state — holds its
-    /// wallet and identity rows under the unsuffixed scope. Missing it leaves
-    /// behind exactly the records this enumeration exists to reach.
-    static func isDevnetScopeDirectory(_ name: String) -> Bool {
-        let base = SwiftDashSDK.Network.devnet.networkName
-        return name == base || name.hasPrefix("\(base)-")
+// MARK: - Networks that are more than one chain
+
+extension SwiftDashSDK.Network {
+    /// The networks a developer sets up: each is one `Network` value that
+    /// stands for many chains. They share a set of rules that mainnet and
+    /// testnet do not have: SPV peers come from a quorum list service, stores
+    /// are kept per chain (`persistenceScope`), one wallet id covers all the
+    /// chains, and the wallet is created from the phrase in use on first entry.
+    static let developmentNetworks: [SwiftDashSDK.Network] = [.devnet, .regtest]
+
+    var isDevelopmentNetwork: Bool { Self.developmentNetworks.contains(self) }
+
+    /// The configured chain of a development network: the devnet's name or the
+    /// local network's label. Nil on mainnet and testnet, and on a devnet with
+    /// no usable name.
+    var configuredChainName: String? {
+        switch self {
+        case .mainnet, .testnet: return nil
+        case .devnet: return DevnetConfiguration.devnetName
+        case .regtest: return LocalNetworkConfiguration.chainLabel
+        }
     }
 
-    static func persistedDevnetScopes() -> [String] {
+    /// The configured quorum list service of a development network, or nil
+    /// where the SDK uses the network's own.
+    var configuredQuorumURL: String? {
+        switch self {
+        case .mainnet, .testnet: return nil
+        case .devnet: return DevnetConfiguration.quorumURL
+        case .regtest: return LocalNetworkConfiguration.quorumURL
+        }
+    }
+
+    /// Directory (and process-cache) scope for this network's persisted
+    /// chain state: the Platform SwiftData store, the shielded commitment
+    /// tree, and the SPV data directory.
+    ///
+    /// Mainnet and testnet return `networkName` unchanged, so their existing
+    /// paths are byte-identical. A development network appends the configured
+    /// chain name, because it is not one chain: switching from devnet A to
+    /// devnet B would otherwise open A's wallet, identity, SPV and shielded
+    /// state against B's peers, where none of those records mean anything.
+    /// Each chain therefore gets its own directory, and moving between them is
+    /// just a different path rather than a reset.
+    ///
+    /// The name is safe to place in a path because `chainNameProblem` rejects
+    /// whitespace and `/`. An unconfigured devnet falls back to the bare
+    /// `networkName`; nothing can start on it, so the scope is never actually
+    /// opened.
+    var persistenceScope: String {
+        guard let configuredChainName else { return networkName }
+        return "\(networkName)-\(configuredChainName)"
+    }
+
+    /// Whether a Platform store directory belongs to this network.
+    ///
+    /// Both shapes count: `devnet-<name>`, and the bare `devnet`. Naming the
+    /// store after the configured chain is newer than devnet support itself,
+    /// so a device that ran devnet before it, or with no name configured,
+    /// holds its wallet and identity rows under the unsuffixed scope.
+    func ownsScopeDirectory(_ name: String) -> Bool {
+        name == networkName || (isDevelopmentNetwork && name.hasPrefix("\(networkName)-"))
+    }
+
+    /// Every scope of this network the device holds state for.
+    ///
+    /// The configured name is only ever the CURRENT chain. A device that has
+    /// been pointed at devnet A and then at devnet B holds two scoped stores,
+    /// and a deletion that walks only the current one leaves the other behind,
+    /// with its wallet and identity rows intact while the mnemonic they share
+    /// is gone, so nothing can enumerate them afterwards.
+    ///
+    /// Read from the Platform store directory rather than from a remembered
+    /// list: the directories ARE the inventory, so a scope written by an older
+    /// build (or by a name since cleared) is still found. The configured
+    /// devnet counts even with nothing written under it yet. A local chain
+    /// counts only once it has a store: most devices never ran one, and a wipe
+    /// must not open it there.
+    func persistedScopes() -> [String] {
         var scopes: Set<String> = []
-        if let current = devnetName {
-            scopes.insert("\(SwiftDashSDK.Network.devnet.networkName)-\(current)")
+        if self == .devnet, configuredChainName != nil {
+            scopes.insert(persistenceScope)
         }
         if let platform = (try? WalletLocalStoreRoots.inDocuments())?.platform {
             let contents = (try? FileManager.default.contentsOfDirectory(
                 at: platform,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles])) ?? []
-            for url in contents where isDevnetScopeDirectory(url.lastPathComponent) {
+            for url in contents where ownsScopeDirectory(url.lastPathComponent) {
                 scopes.insert(url.lastPathComponent)
             }
         }
         return scopes.sorted()
-    }
-}
-
-extension SwiftDashSDK.Network {
-    /// Directory (and process-cache) scope for this network's persisted
-    /// chain state: the Platform SwiftData store, the shielded commitment
-    /// tree, and the SPV data directory.
-    ///
-    /// Mainnet and testnet return `networkName` unchanged, so their existing
-    /// paths are byte-identical. Devnet appends the configured chain name,
-    /// because "devnet" is not one chain: switching from devnet A to devnet B
-    /// would otherwise open A's wallet, identity, SPV and shielded state
-    /// against B's peers, where none of those records mean anything. Each
-    /// devnet therefore gets its own directory, and moving between them is
-    /// just a different path rather than a reset.
-    ///
-    /// The name is safe to place in a path because `DevnetConfiguration`
-    /// rejects whitespace and `/` before it is ever stored. An unconfigured
-    /// devnet falls back to the bare `networkName` — nothing can start on it,
-    /// so the scope is never actually opened.
-    var persistenceScope: String {
-        guard self == .devnet, let name = DevnetConfiguration.devnetName else {
-            return networkName
-        }
-        return "\(networkName)-\(name)"
     }
 }

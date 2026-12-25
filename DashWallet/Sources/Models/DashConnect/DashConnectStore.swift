@@ -113,7 +113,7 @@ final class UserDefaultsDashConnectStore: DashConnectStore {
         walletIdHexProvider: @escaping () -> String? = {
             WalletEnvironment.activeWalletIdHex as String?
         },
-        devnetNameProvider: @escaping () -> String? = { DevnetConfiguration.devnetName },
+        devnetNameProvider: @escaping () -> String? = { UserDefaultsDashConnectStore.currentDevnetName },
         notificationCenter: NotificationCenter = .default
     ) {
         self.defaults = defaults
@@ -140,7 +140,8 @@ final class UserDefaultsDashConnectStore: DashConnectStore {
     ///
     /// On devnet the segment also names the configured devnet: every devnet
     /// shares the network code, and the same wallet on devnet B would otherwise
-    /// load the connections it approved on devnet A. An unnamed devnet has no
+    /// load the connections it approved on devnet A. The local network uses the
+    /// devnet code too and is named by its scope. An unnamed devnet has no
     /// scope, so nothing is stored or loaded for it.
     var storageKey: String? {
         guard let walletScope = walletIdHexProvider()?
@@ -168,6 +169,10 @@ final class UserDefaultsDashConnectStore: DashConnectStore {
             devnetNameProvider: { devnetName },
             notificationCenter: notificationCenter
         )
+    }
+
+    static var currentDevnetName: String? {
+        WalletEnvironment.isLocal ? WalletEnvironment.network?.persistenceScope : DevnetConfiguration.devnetName
     }
 
     private var networkScope: String? {

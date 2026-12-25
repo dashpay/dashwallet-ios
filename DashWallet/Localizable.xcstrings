@@ -292985,6 +292985,12 @@
         }
       }
     },
+    "Local" : {
+      "comment" : "Wallet network"
+    },
+    "LOCAL" : {
+      "comment" : "Badge on the home balance while the wallet runs on the developer's local network"
+    },
     "Local Currency" : {
       "comment" : "Settings\nTranslate it as short as possible! (24 symbols max)",
       "localizations" : {
@@ -293247,6 +293253,9 @@
           }
         }
       }
+    },
+    "Local network settings changed while the runtime was starting" : {
+      "comment" : "Wallet setup error"
     },
     "Local requested amount: %@" : {
       "localizations" : {
@@ -333857,6 +333866,9 @@
           }
         }
       }
+    },
+    "No local network nodes could be discovered from %@/masternodes. Start the local network or check its address." : {
+      "comment" : "Core sync (SPV) error: the address of the developer's local network"
     },
     "No locations found." : {
       "comment" : "Explore Dash",
@@ -431574,6 +431586,7 @@
     },
     "Regtest" : {
       "comment" : "Wallet network",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

@@ -43,6 +43,6 @@ final class WalletSetupErrorTextTests: XCTestCase {
         XCTAssertEqual(WalletEnvironment.displayName(of: Network.mainnet), "Mainnet")
         XCTAssertEqual(WalletEnvironment.displayName(of: Network.testnet), "Testnet")
         XCTAssertEqual(WalletEnvironment.displayName(of: Network.devnet), "Devnet")
-        XCTAssertEqual(WalletEnvironment.displayName(of: Network.regtest), "Regtest")
+        XCTAssertEqual(WalletEnvironment.displayName(of: Network.regtest), "Local")
     }
 }

@@ -122,18 +122,9 @@ final class KeychainWalletRecoveryCoordinator: NSObject {
         }
 
         Task { @MainActor in
-            let kind: WalletEnvironment.NetworkKind
-            switch network {
-            case .mainnet: kind = .mainnet
-            case .testnet: kind = .testnet
-            case .devnet: kind = .devnet
-            case .regtest:
-                // No regtest wallet can be stored; keep the current network.
-                completion(true)
-                return
-            }
+            let kind = WalletEnvironment.networkKind(for: network)
             if !WalletEnvironment.switchToNetwork(kind) {
-                // Reachable in a shipping build holding devnet-only material:
+                // Reachable in a shipping build holding only devnet or local material:
                 // the switch is refused, so "Keep Wallets" keeps the material
                 // on the device but lands the user on onboarding rather than
                 // that wallet. Nothing here can improve on that — the build has

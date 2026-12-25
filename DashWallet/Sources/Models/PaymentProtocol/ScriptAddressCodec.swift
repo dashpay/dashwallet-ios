@@ -35,24 +35,26 @@ enum PaymentNetwork {
     /// version bytes below fold devnet back onto testnet's, so address and
     /// script handling are unchanged; only equality separates them.
     case devnet
+    /// A local regtest chain. Its own case for the same reason as `.devnet`.
+    case regtest
 }
 
 extension PaymentNetwork {
     /// P2PKH / pubkey-hash address version byte (`DASH_PUBKEY_ADDRESS{,_TEST}`).
-    /// Devnet shares testnet's.
+    /// Devnet and regtest share testnet's.
     var pubkeyHashVersion: UInt8 {
         switch self {
         case .mainnet: return 76
-        case .testnet, .devnet: return 140
+        case .testnet, .devnet, .regtest: return 140
         }
     }
 
     /// P2SH / script-hash address version byte (`DASH_SCRIPT_ADDRESS{,_TEST}`).
-    /// Devnet shares testnet's.
+    /// Devnet and regtest share testnet's.
     var scriptHashVersion: UInt8 {
         switch self {
         case .mainnet: return 16
-        case .testnet, .devnet: return 19
+        case .testnet, .devnet, .regtest: return 19
         }
     }
 }

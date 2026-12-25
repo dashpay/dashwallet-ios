@@ -379,23 +379,23 @@ final class PaymentProtocolTests: XCTestCase {
     private func sdkNetwork(_ network: PaymentNetwork) -> SwiftDashSDK.Network {
         switch network {
         case .mainnet: return .mainnet
-        // The SDK validates devnet addresses with testnet's version bytes.
-        case .testnet, .devnet: return .testnet
+        // The SDK validates devnet and regtest addresses with testnet's version bytes.
+        case .testnet, .devnet, .regtest: return .testnet
         }
     }
 
-    /// Devnet is a distinct payment network but not a distinct address
-    /// format. The codec must keep producing testnet's bytes for it, or every
-    /// devnet address the app shows and parses changes shape.
-    func testDevnetSharesTestnetAddressVersionBytes() {
-        for script in [p2pkhScript, p2shScript] {
-            XCTAssertEqual(ScriptAddressCodec.address(forScript: script, network: .devnet),
-                           ScriptAddressCodec.address(forScript: script, network: .testnet))
+    /// Devnet and regtest are distinct payment networks but not distinct
+    /// address formats. The codec must keep producing testnet's bytes for
+    /// them, or every address the app shows and parses there changes shape.
+    func testDevnetAndRegtestShareTestnetAddressVersionBytes() {
+        for network in [PaymentNetwork.devnet, .regtest] {
+            for script in [p2pkhScript, p2shScript] {
+                XCTAssertEqual(ScriptAddressCodec.address(forScript: script, network: network),
+                               ScriptAddressCodec.address(forScript: script, network: .testnet))
+            }
+            XCTAssertEqual(network.pubkeyHashVersion, PaymentNetwork.testnet.pubkeyHashVersion)
+            XCTAssertEqual(network.scriptHashVersion, PaymentNetwork.testnet.scriptHashVersion)
         }
-        XCTAssertEqual(PaymentNetwork.devnet.pubkeyHashVersion,
-                       PaymentNetwork.testnet.pubkeyHashVersion)
-        XCTAssertEqual(PaymentNetwork.devnet.scriptHashVersion,
-                       PaymentNetwork.testnet.scriptHashVersion)
     }
 
     /// BIP70 has no devnet token, so no declared network string may resolve to
@@ -839,6 +839,16 @@ final class BIP70PaymentServiceTests: XCTestCase {
         let svc = service(FakeTransport(unsigned(network: "test")), w)
         await assertThrowsBIP70(
             try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .devnet),
+            .networkMismatch(requested: "test"))
+        XCTAssertTrue(w.calls.isEmpty)
+    }
+
+    /// The local network shares testnet's version bytes too.
+    func testPrepareRejectsTestnetRequestWhileOnTheLocalNetwork() async {
+        let w = FakeWallet()
+        let svc = service(FakeTransport(unsigned(network: "test")), w)
+        await assertThrowsBIP70(
+            try await svc.prepareForConfirmation(from: url, scheme: "dash", network: .regtest),
             .networkMismatch(requested: "test"))
         XCTAssertTrue(w.calls.isEmpty)
     }
