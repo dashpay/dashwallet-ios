@@ -287,6 +287,18 @@ final class TransferCostTests: XCTestCase {
         XCTAssertNotEqual(summary.networkFee, TransferConfirmSummary.unavailable)
     }
 
+    /// A fee that is not a whole number of duffs reads the same afterwards.
+    func testTheTransactionDetailsShowTheFeeAsTheConfirmationDid() {
+        for (fee, duffs): (UInt64, UInt64) in [(120_222_800, 120_223), (114_140_000, 114_140)] {
+            let row = PersistentShieldedActivity(
+                walletId: Data(repeating: 1, count: 32), accountIndex: 0, entryId: Data([1]), kindTag: 4, direction: 1,
+                status: 1, amount: 1_000_000_000, fee: fee, hasFee: true, blockHeight: 0, hasBlockHeight: false,
+                createdAtMs: 1, identityId: Data(), counterparty: Data(), memo: Data(), noteCmxs: Data(),
+                spentNullifiers: Data())
+            XCTAssertEqual(ShieldedActivityItem(row: row).feeDuffs, duffs)
+        }
+    }
+
     func testEveryInternalSpendFromShieldedIsPricedByItsPlan() async throws {
         let models: [(InternalTransferViewModel, ShieldedSpendQuote.Purpose)] = [
             (.makeForPreview(source: .shielded, target: .platform, amountText: "0.05"), .unshield),
