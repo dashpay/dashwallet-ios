@@ -1334,7 +1334,7 @@ final class SendViewModel: ObservableObject {
             // The rate at send time, so the details shown next carry the
             // payment's fiat value; Home would stamp it only once it lists
             // the row.
-            Tx.shared.updateRateIfNeeded(txHashData: txid, date: Date())
+            Tx.shared.updateRateIfNeeded(txHashData: txid, walletId: prepared.walletId, date: Date())
             return txid
         } catch is WalletSendService.ContactPaymentWithdrawn {
             // The unavailable-contact, unknown-outcome and sync messages say why.

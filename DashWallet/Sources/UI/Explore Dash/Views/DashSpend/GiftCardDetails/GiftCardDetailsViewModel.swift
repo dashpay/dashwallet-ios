@@ -827,7 +827,7 @@ class GiftCardDetailsViewModel: ObservableObject {
 
     private func loadExistingMetadata() {
         Task {
-            if let metadata = txMetadataDAO.get(by: txId) {
+            if let metadata = txMetadataDAO.rows(by: txId).first(where: { $0.customIconId != nil }) {
                 await self.loadIcon(metadata: metadata)
             }
         }

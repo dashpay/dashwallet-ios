@@ -88,6 +88,7 @@ where they disagree, ADR-0001 wins.
 | [0102](0102-judge-a-platform-recipients-address-type-by-the-proved-protocol-version.md) | Judge a Platform recipient's address type by the proved protocol version | payments | Proposed | |
 | [0103](0103-spend-from-own-post-quantum-platform-addresses-before-showing-them.md) | Spend from the wallet's own post-quantum Platform addresses before showing them | payments | Proposed | |
 | [0104](0104-price-a-spend-from-the-shielded-pool-with-its-plan-before-the-confirmation.md) | Price a spend from the shielded pool with its plan before the confirmation | payments | Proposed | |
+| [0105](0105-keep-transaction-metadata-per-wallet.md) | Keep a transaction's metadata per wallet | storage | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

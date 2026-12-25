@@ -120,14 +120,14 @@ private final class StubPurchaseRecorder: GiftCardPurchaseRecording {
 /// The stores the production purchase recorder writes to, kept in memory.
 private final class StubTransactionMetadataDAO: TransactionMetadataDAO {
     func create(dto: TransactionMetadata) {}
-    func get(by hash: Data, ignoreCache: Bool) -> TransactionMetadata? { nil }
+    func get(by hash: Data, walletId: Data?, ignoreCache: Bool) -> TransactionMetadata? { nil }
     func update(dto: TransactionMetadata) {}
     func delete(dto: TransactionMetadata) {}
     func deleteAll() {}
 }
 
 private final class StubIconUpdater: GiftCardIconUpdating {
-    func updateIcon(txId: Data, iconUrl: String) {}
+    func updateIcon(txId: Data, walletId: Data?, iconUrl: String) {}
 }
 
 /// `create` runs off the main actor, so the rows it keeps are read under a lock.
@@ -200,7 +200,8 @@ final class DashSpendPurchaseTests: XCTestCase {
     private func viewModelOnTheStubs(provider: GiftCardProvider) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
-            ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
+            ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder,
+            payingWalletId: { Self.payingWalletId })
         let viewModel = DashSpendPayViewModel(
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
@@ -310,7 +311,7 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertEqual(payments.urlPayments.map(\.awaitAcceptance), [false])
         XCTAssertTrue(payments.addressPayments.isEmpty)
         XCTAssertEqual(recorder.records, [GiftCardPurchaseRecord(
-            txidWire: StubPayments.txidWire, provider: .ctx, merchantName: "Test Merchant", merchantUrl: nil,
+            txidWire: StubPayments.txidWire, walletId: Self.payingWalletId, provider: .ctx, merchantName: "Test Merchant", merchantUrl: nil,
             merchantIconUrl: "", price: 25, note: StubCTXRepository.orderId)])
         XCTAssertNil(viewModel.purchaseSheet)
         XCTAssertFalse(viewModel.isProcessingPayment)
@@ -455,7 +456,7 @@ final class DashSpendPurchaseTests: XCTestCase {
             defer { DDLog.remove(capture) }
 
             store.record(GiftCardPurchaseRecord(
-                txidWire: StubPayments.txidWire, provider: provider, merchantName: "Test Merchant", merchantUrl: nil,
+                txidWire: StubPayments.txidWire, walletId: Self.payingWalletId, provider: provider, merchantName: "Test Merchant", merchantUrl: nil,
                 merchantIconUrl: "", price: price, note: note))
             let deadline = Date().addingTimeInterval(Self.patience)
             while giftCards.created.isEmpty, Date() < deadline { await Task.yield() }
@@ -489,6 +490,7 @@ final class DashSpendPurchaseTests: XCTestCase {
     // MARK: CTX, outcome unknown
 
     private static let unknownTxid = Data(repeating: 0xC3, count: 32)
+    private static let payingWalletId = Data(repeating: 0x51, count: 32)
 
     /// Runs a purchase at the confirmed price whose payment ends with `failure`, and returns
     /// the error the purchase ended with.
@@ -523,7 +525,7 @@ final class DashSpendPurchaseTests: XCTestCase {
         }
         XCTAssertEqual(txid, Self.unknownTxid)
         XCTAssertEqual(recorder.records, [GiftCardPurchaseRecord(
-            txidWire: Self.unknownTxid, provider: .ctx, merchantName: "Test Merchant", merchantUrl: nil,
+            txidWire: Self.unknownTxid, walletId: Self.payingWalletId, provider: .ctx, merchantName: "Test Merchant", merchantUrl: nil,
             merchantIconUrl: "", price: 25, note: StubCTXRepository.orderId)])
     }
 
