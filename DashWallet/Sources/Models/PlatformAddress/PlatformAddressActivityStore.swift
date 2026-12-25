@@ -39,10 +39,11 @@
 //    balance it already had would look like a payment.
 //  - Increases caused by the wallet's own internal moves are
 //    suppressed so they don't double-show next to their existing
-//    history rows (shielded-unshield row / core top-up row). The
-//    unshield match is exact (destination address + net amount); the
-//    asset-lock top-up match is by recipient address hash. Anything
-//    not attributable to an own operation records as received.
+//    history rows (shielded-unshield row / core top-up row). An
+//    unshield is matched by destination address and amount; a Core →
+//    Platform top-up by the credits the app recorded before it started
+//    the payment (`OwnPlatformCredit`). Anything not attributable to an
+//    own operation records as received.
 //
 
 import Foundation
@@ -124,6 +125,31 @@ struct PlatformAddressActivityUnitPolicy {
     }
 }
 
+/// What one of the wallet's own payments is about to add to an own Platform
+/// address. Recorded before the payment starts, so the pass that finds the
+/// credits does not take them for a payment received.
+struct OwnPlatformCredit: Equatable {
+    /// The address as `DerivedPlatformAddress.address` writes it.
+    let address: String
+    /// The most the payment adds to it, in duffs.
+    let maxDuffs: Int64
+
+    /// The credits of a Core → Platform top-up: one own address receives the
+    /// amount, another one what is left of the lock after the fee.
+    /// `lockValueDuffs` nil, when the lock's value is not known, leaves the
+    /// second one out.
+    static func coreTopUp(
+        recipient: String, remainder: String, recipientAmountDuffs: UInt64, lockValueDuffs: UInt64?
+    ) -> [OwnPlatformCredit] {
+        var credits = [OwnPlatformCredit(address: recipient, maxDuffs: Int64(clamping: recipientAmountDuffs))]
+        if let lockValueDuffs, lockValueDuffs > recipientAmountDuffs {
+            credits.append(OwnPlatformCredit(
+                address: remainder, maxDuffs: Int64(clamping: lockValueDuffs - recipientAmountDuffs)))
+        }
+        return credits
+    }
+}
+
 // MARK: - Record
 
 struct PlatformAddressActivityRecord: Identifiable {
@@ -146,6 +172,9 @@ enum PlatformAddressActivitySchema {
     static let baseline = Table("platform_address_baseline")
     /// Observed incoming payments (append-only).
     static let activity = Table("platform_address_activity")
+    /// Credits the wallet's own payments are about to bring
+    /// (`OwnPlatformCredit`), kept for `PlatformAddressActivityRecorder.ownOperationWindow`.
+    static let ownCredit = Table("platform_own_credit")
 
     static let colId = SQLite.Expression<Int64>("id")
     static let colWalletId = SQLite.Expression<Data>("wallet_id")
@@ -156,6 +185,8 @@ enum PlatformAddressActivitySchema {
     static let colBalanceAfter = SQLite.Expression<Int64>("balance_after")
     static let colObservedAt = SQLite.Expression<Double>("observed_at")
     static let colUpdatedAt = SQLite.Expression<Double>("updated_at")
+    static let colMaxAmount = SQLite.Expression<Int64>("max_amount")
+    static let colCreatedAt = SQLite.Expression<Double>("created_at")
 }
 
 struct AddPlatformAddressActivityTables: Migration {
@@ -208,6 +239,25 @@ struct NormalizePlatformAddressActivityUnits: Migration {
     }
 }
 
+/// Adds the table of the credits the wallet's own payments are about to
+/// bring. The baseline and the received rows are not touched.
+struct AddOwnPlatformCreditTable: Migration {
+    var version: Int64 = 20261225140000
+
+    func migrateDatabase(_ db: Connection) throws {
+        typealias S = PlatformAddressActivitySchema
+        try db.run(S.ownCredit.create(ifNotExists: true) { t in
+            t.column(S.colId, primaryKey: .autoincrement)
+            t.column(S.colWalletId)
+            t.column(S.colNetwork)
+            t.column(S.colAddress)
+            t.column(S.colMaxAmount)
+            t.column(S.colCreatedAt)
+        })
+        try db.run(S.ownCredit.createIndex(S.colWalletId, S.colNetwork, S.colAddress, ifNotExists: true))
+    }
+}
+
 // MARK: - DAO
 
 final class PlatformAddressActivityDAO {
@@ -250,7 +300,7 @@ final class PlatformAddressActivityDAO {
         }
     }
 
-    /// Deletes the wallet's received rows and baseline. Wallet ids are
+    /// Deletes the wallet's received rows, baseline and expected own credits. Wallet ids are
     /// network-scoped, so this is one wallet on one network; every devnet
     /// shares an id, and the callers leave a wallet that still has rows on
     /// another devnet alone.
@@ -261,6 +311,7 @@ final class PlatformAddressActivityDAO {
             try db.transaction {
                 try db.run(S.activity.filter(S.colWalletId == walletId).delete())
                 try db.run(S.baseline.filter(S.colWalletId == walletId).delete())
+                try db.run(S.ownCredit.filter(S.colWalletId == walletId).delete())
             }
             return true
         } catch {
@@ -269,7 +320,7 @@ final class PlatformAddressActivityDAO {
         }
     }
 
-    /// Deletes every wallet's received rows and baselines.
+    /// Deletes every wallet's received rows, baselines and expected own credits.
     @discardableResult
     func deleteAll() -> Bool {
         typealias S = PlatformAddressActivitySchema
@@ -277,6 +328,7 @@ final class PlatformAddressActivityDAO {
             try db.transaction {
                 try db.run(S.activity.delete())
                 try db.run(S.baseline.delete())
+                try db.run(S.ownCredit.delete())
             }
             return true
         } catch {
@@ -328,6 +380,82 @@ final class PlatformAddressActivityDAO {
             S.colAmount <- amountDuffs,
             S.colBalanceAfter <- balanceAfterDuffs,
             S.colObservedAt <- Date().timeIntervalSince1970))
+    }
+
+    // MARK: Own credits
+
+    /// Runs `payment`, an own payment into the wallet's own Platform
+    /// addresses, with its credits recorded first: a sync pass can find them
+    /// while the call still runs, or after a relaunch. They are dropped only
+    /// when the payment failed and proved it sent nothing; any other failure
+    /// may still bring them.
+    func expecting<Result>(
+        _ credits: [OwnPlatformCredit], walletId: Data, networkRaw: Int64,
+        _ payment: () async throws -> Result
+    ) async throws -> Result {
+        let ids = recordOwnCredits(credits, walletId: walletId, networkRaw: networkRaw)
+        do {
+            return try await payment()
+        } catch {
+            if SpendFailureProof.sentNothing(error, afterSpendCall: true) {
+                dropOwnCredits(ids)
+            }
+            throw error
+        }
+    }
+
+    /// Records the credits and drops the ones too old to match. A failure is
+    /// logged and does not stop the payment: its credits then show as received.
+    @discardableResult
+    func recordOwnCredits(
+        _ credits: [OwnPlatformCredit], walletId: Data, networkRaw: Int64, at date: Date = Date()
+    ) -> [Int64] {
+        typealias S = PlatformAddressActivitySchema
+        do {
+            let cutoff = date.addingTimeInterval(-PlatformAddressActivityRecorder.ownOperationWindow)
+            try db.run(S.ownCredit.filter(S.colCreatedAt < cutoff.timeIntervalSince1970).delete())
+            return try credits.map {
+                try db.run(S.ownCredit.insert(
+                    S.colWalletId <- walletId,
+                    S.colNetwork <- networkRaw,
+                    S.colAddress <- $0.address,
+                    S.colMaxAmount <- $0.maxDuffs,
+                    S.colCreatedAt <- date.timeIntervalSince1970))
+            }
+        } catch {
+            Self.logger.error("recording own Platform credits failed: \(AppLogMessage.errorSummary(error))")
+            return []
+        }
+    }
+
+    private func dropOwnCredits(_ ids: [Int64]) {
+        typealias S = PlatformAddressActivitySchema
+        do {
+            try db.run(S.ownCredit.filter(ids.contains(S.colId)).delete())
+        } catch {
+            Self.logger.error("dropping own Platform credits failed: \(AppLogMessage.errorSummary(error))")
+        }
+    }
+
+    /// The most the wallet's own payments started since `date` add to
+    /// `address`, in duffs; 0 when there are none.
+    func ownCreditDuffs(walletId: Data, networkRaw: Int64, address: String, since date: Date) -> Int64 {
+        typealias S = PlatformAddressActivitySchema
+        let query = S.ownCredit
+            .filter(
+                S.colWalletId == walletId &&
+                    S.colNetwork == networkRaw &&
+                    S.colAddress == address &&
+                    S.colCreatedAt >= date.timeIntervalSince1970)
+        do {
+            return try db.prepare(query).reduce(0) { total, row in
+                let sum = total.addingReportingOverflow(row[S.colMaxAmount])
+                return sum.overflow ? .max : sum.partialValue
+            }
+        } catch {
+            Self.logger.error("reading own Platform credits failed: \(AppLogMessage.errorSummary(error))")
+            return 0
+        }
     }
 
     /// Stable append-only position for an attended receive-session snapshot.
@@ -445,7 +573,7 @@ enum PlatformAddressActivityRecorder {
     /// Suppression window for matching an increase to an own operation.
     /// Wide on purpose: an own unshield's credit may only be OBSERVED
     /// many minutes after the operation (next full rescan).
-    private static let ownOperationWindow: TimeInterval = 6 * 60 * 60
+    nonisolated static let ownOperationWindow: TimeInterval = 6 * 60 * 60
 
     static func observe(
         addresses: [DerivedPlatformAddress],
@@ -463,13 +591,13 @@ enum PlatformAddressActivityRecorder {
                 matchesOwnUnshield(
                     address: address, deltaDuffs: deltaDuffs,
                     walletId: walletId, network: network, container: container)
-                    || matchesOwnAssetLockTopUp(
-                        address: address, deltaDuffs: deltaDuffs,
-                        walletId: walletId, container: container)
             })
     }
 
-    /// The comparison itself, with the SwiftData reads passed in.
+    /// The comparison itself, with the SwiftData reads passed in. An increase
+    /// is the wallet's own when `isOwnOperation` says so or the credits its
+    /// own payments recorded for the address (`OwnPlatformCredit`) cover it:
+    /// all of it, so that a larger payment from someone else is not hidden.
     /// `afterCompletedSyncPass` false leaves the ledger untouched: nothing
     /// is seeded, lowered or recorded from balances no pass has confirmed.
     static func observe(
@@ -478,6 +606,7 @@ enum PlatformAddressActivityRecorder {
         networkRaw: Int64,
         afterCompletedSyncPass: Bool,
         dao: PlatformAddressActivityDAO,
+        now: Date = Date(),
         isOwnOperation: (_ address: String, _ deltaDuffs: Int64) -> Bool
     ) {
         guard afterCompletedSyncPass, !addresses.isEmpty else { return }
@@ -526,6 +655,9 @@ enum PlatformAddressActivityRecorder {
         var recorded = false
         for increase in increases {
             let internallyExplained = shuffleOnly
+                || increase.delta <= dao.ownCreditDuffs(
+                    walletId: walletId, networkRaw: networkRaw, address: increase.address,
+                    since: now.addingTimeInterval(-ownOperationWindow))
                 || isOwnOperation(increase.address, increase.delta)
             if !internallyExplained {
                 dao.insertActivity(
@@ -582,32 +714,5 @@ enum PlatformAddressActivityRecorder {
             }
         }
         return false
-    }
-
-    /// Match against an own Transparent → Platform top-up: the asset
-    /// lock stores the recipient's 20-byte platform address hash, so the
-    /// address match is exact; the credited amount is the lock value
-    /// minus a small conversion fee, so the delta only has to fit under
-    /// the lock value.
-    private static func matchesOwnAssetLockTopUp(
-        address: String,
-        deltaDuffs: Int64,
-        walletId: Data,
-        container: ModelContainer
-    ) -> Bool {
-        guard let storageBytes = AddressTransformer.parseAddress(address),
-              storageBytes.count == 21 else { return false }
-        let addressHash = storageBytes.dropFirst()
-        let cutoff = Date().addingTimeInterval(-ownOperationWindow)
-        let topUpType = 4 // AssetLockAddressTopUp
-        let descriptor = FetchDescriptor<PersistentAssetLock>(
-            predicate: #Predicate {
-                $0.walletId == walletId && $0.fundingTypeRaw == topUpType && $0.updatedAt >= cutoff
-            })
-        guard let rows = try? container.mainContext.fetch(descriptor) else { return false }
-        return rows.contains { lock in
-            lock.recipientPlatformAddressHash == Data(addressHash)
-                && deltaDuffs <= lock.amountDuffs
-        }
     }
 }
