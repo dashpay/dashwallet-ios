@@ -282,6 +282,7 @@ struct PaymentsReceiveContent: View {
                                 isEnabled: hasAddress,
                                 size: .medium,
                                 style: .tintedGray,
+                                accessibilityLabel: String(localized: "Copy address", comment: "Accessibility: copies the receive address"),
                                 action: onCopyAddress
                             )
                         }

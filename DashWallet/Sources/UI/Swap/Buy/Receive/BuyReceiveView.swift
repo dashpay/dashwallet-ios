@@ -101,7 +101,8 @@ struct BuyReceiveView: View {
             copyableDetailRow(
                 title: String(localized: "URI", comment: "Dash DEX"),
                 displayValue: addressDisplayValue,
-                copyValue: viewModel.copyText
+                copyValue: viewModel.copyText,
+                copyLabel: String(localized: "Copy address", comment: "Accessibility: copies the receive address")
             )
 
             if let memo = viewModel.memoText {
@@ -110,6 +111,7 @@ struct BuyReceiveView: View {
                     title: String(localized: "Memo / Tag", comment: "Dash DEX"),
                     displayValue: memo,
                     copyValue: memo,
+                    copyLabel: String(localized: "Copy memo", comment: "Dash DEX, accessibility: copies the memo the transfer must include"),
                     helper: String(localized: "Your transfer must include this memo. Funds sent without it cannot be matched to your swap and will be lost.", comment: "Dash DEX / dex_receive_memo_warning"),
                     helperColor: Color.dash.orange
                 )
@@ -144,6 +146,7 @@ struct BuyReceiveView: View {
         title: String,
         displayValue: String,
         copyValue: String,
+        copyLabel: String,
         helper: String? = nil,
         helperColor: Color = Color.dash.tertiaryText
     ) -> some View {
@@ -172,6 +175,7 @@ struct BuyReceiveView: View {
                 leadingIcon: DashIcon.Icons.copyOutline.source,
                 isEnabled: !copyValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, size: .medium,
                 style: .tintedGray,
+                accessibilityLabel: copyLabel,
                 action: {
                     guard !copyValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                     onCopy(copyValue)
