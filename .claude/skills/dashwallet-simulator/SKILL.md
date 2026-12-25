@@ -134,7 +134,7 @@ These have not been tried, so treat them as open:
 - the simulator tool's own `build` action with this workspace (`xcodebuild` was used);
 - an app built with placeholder plists, driven by hand;
 - the in-app faucet when it is rate limited (the code copies the address and opens the web faucet);
-- a public Devnet in the wallet, and any protocol 16 behaviour in the wallet;
+- a public Devnet in the wallet;
 - "Recover Wallet" on an install that never had a wallet (seen only after a wipe);
 - Touch ID and Face ID (always skipped), mainnet flows, and the `dashwallet` scheme;
 - the coordinates above on any device other than iPhone 17 with iOS 27.2.
