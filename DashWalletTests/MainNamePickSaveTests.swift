@@ -165,6 +165,23 @@ final class MainNamePickSaveTests: XCTestCase {
         XCTAssertNil(adopt([], lastShown: "Bob"), "no longer owned")
     }
 
+    /// More → Wallets names a wallet by the picked name, not by the one the
+    /// SDK keeps for display.
+    func testTheWalletsScreenShowsThePickedName() throws {
+        let container = try makeContainer()
+        let identity = try addRecovered(to: container, ownedLabels: ["Alice", "Bob"])
+        let wallet = try XCTUnwrap(identity.wallet)
+        XCTAssertNil(WalletsViewModel.username(for: wallet))
+        identity.dpnsName = "Alice"
+        XCTAssertEqual(WalletsViewModel.username(for: wallet), "Alice", "nothing picked")
+
+        identity.mainDpnsName = "Bob"
+        XCTAssertEqual(WalletsViewModel.username(for: wallet), "Bob")
+
+        try XCTUnwrap(identity.dpnsNames.first { $0.label == "Bob" }).isOwned = false
+        XCTAssertEqual(WalletsViewModel.username(for: wallet), "Alice", "the picked name was sold")
+    }
+
     func testAPendingPickCountsAsAMainName() throws {
         let container = try makeContainer()
         _ = try addRecovered(to: container, ownedLabels: ["Alice"])
