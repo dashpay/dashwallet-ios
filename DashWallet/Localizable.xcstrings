@@ -140636,7 +140636,7 @@
       }
     },
     "Copy address" : {
-      "comment" : "Accessibility: copies the receive address"
+      "comment" : "Accessibility: copies the address shown next to the button\nAccessibility: copies the receive address"
     },
     "Copy challenge code" : {
       "comment" : "DashSpend"
@@ -244255,6 +244255,9 @@
           }
         }
       }
+    },
+    "Highest Used (Post-Quantum)" : {
+      "comment" : "Wallet accounts"
     },
     "History" : {
       "localizations" : {
@@ -387607,6 +387610,7 @@
     },
     "Platform Addresses" : {
       "comment" : "Wallet accounts",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -399953,6 +399957,9 @@
           }
         }
       }
+    },
+    "Post-Quantum Addresses (%lld)" : {
+      "comment" : "Title of a list of the wallet's own post-quantum Platform addresses, with their count"
     },
     "Powered by" : {
       "comment" : "DashSpend",

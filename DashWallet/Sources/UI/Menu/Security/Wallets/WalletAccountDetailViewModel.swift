@@ -31,22 +31,57 @@ import SwiftDashSDK
 
 /// One address of an account's pool, as rendered by the detail screen.
 struct AccountAddressItem: Identifiable, Equatable {
-    /// Base58check (core pools) or bech32m (DIP-17 platform pool).
-    let address: String
+    let id: String
+    /// Base58check (core pools) or bech32m (Platform pools). Nil for a
+    /// post-quantum address whose text the wallet has not given: the store
+    /// holds its hash only.
+    let address: String?
     let index: UInt32
     let isUsed: Bool
-    /// Duffs for core addresses; credits for platform addresses.
-    let balance: UInt64
+    /// Duffs for core addresses; credits for platform addresses. Nil while no
+    /// proof has spoken for a post-quantum address: not known, not zero.
+    let balance: UInt64?
 
-    var id: String { address }
+    init(address: String, index: UInt32, isUsed: Bool, balance: UInt64) {
+        id = address
+        self.address = address
+        self.index = index
+        self.isUsed = isUsed
+        self.balance = balance
+    }
+
+    init(postQuantum row: PersistentPlatformP2pqkhAddress, address: String?) {
+        id = "post-quantum-\(row.keyType)-\(row.addressIndex)"
+        self.address = address
+        index = row.addressIndex
+        isUsed = row.isUsed
+        balance = row.balance
+    }
 }
 
 /// One pool section ("External", "Internal", …) of the address list.
 struct AccountAddressSection: Identifiable, Equatable {
     let name: String
+    /// The card's title: the pool and how many addresses it has.
+    let title: String
     let items: [AccountAddressItem]
 
     var id: String { name }
+}
+
+/// Texts of the wallet's post-quantum addresses, shared by the screens that
+/// list them.
+enum PostQuantumAddressTexts {
+    static func sectionTitle(count: Int) -> String {
+        String(localized: "Post-Quantum Addresses (\(count))", comment: "Title of a list of the wallet's own post-quantum Platform addresses, with their count")
+    }
+
+    /// The bech32m text of every post-quantum address `wallet` holds, by
+    /// hash. Off the main actor: the read waits for the wallet's lock.
+    nonisolated static func byHash(of wallet: ManagedPlatformWallet) async throws -> [Data: String] {
+        let records = try wallet.platformAddressWallet().p2pqkhAddresses()
+        return Dictionary(records.map { ($0.address.hash, $0.address.bech32m) }, uniquingKeysWith: { first, _ in first })
+    }
 }
 
 /// Everything the detail screen shows for one account — a pure value
@@ -80,10 +115,14 @@ struct WalletAccountDetail: Equatable {
     let transactionCount: Int
     let txoCount: Int
 
-    /// Platform pool stats (PlatformPayment accounts).
+    /// Platform pool stats (PlatformPayment accounts), over both address
+    /// types.
     let platformAddressesTotal: Int
     let platformAddressesUsed: Int
+    /// Highest used index of the classical pool, and of the post-quantum one.
     let platformHighestUsed: UInt32?
+    let postQuantumHighestUsed: UInt32?
+    let hasPostQuantumAddresses: Bool
 
     /// Address lists grouped by pool, in stable display order.
     let addressSections: [AccountAddressSection]
@@ -103,13 +142,41 @@ final class WalletAccountDetailViewModel: ObservableObject {
 
     private let walletId: Data
     private let account: WalletAccountRow
+    /// The texts of the account's post-quantum addresses, by hash.
+    private var postQuantumTexts: [Data: String] = [:]
+    private var postQuantumTextsLoad: Task<Void, Never>?
+    private var versionObservation: AnyCancellable?
 
     init(walletId: Data, account: WalletAccountRow) {
         self.walletId = walletId
         self.account = account
+        versionObservation = WalletAccountsViewModel.verifiedVersionChanges { [weak self] in self?.reload() }
     }
 
     func reload() {
+        refreshDetail()
+        loadPostQuantumTextsIfDue()
+    }
+
+    /// Reads the texts the list lacks from the wallet, then shows them.
+    private func loadPostQuantumTextsIfDue() {
+        guard postQuantumTextsLoad == nil,
+              detail?.addressSections.contains(where: { $0.items.contains { $0.address == nil } }) == true,
+              let wallet = SwiftDashSDKHost.shared.manager?.wallet(for: walletId) else { return }
+        postQuantumTextsLoad = Task { [weak self] in
+            let texts = try? await PostQuantumAddressTexts.byHash(of: wallet)
+            guard let self else { return }
+            self.postQuantumTextsLoad = nil
+            guard let texts else {
+                Self.logger.warning("reload: post-quantum address texts could not be read")
+                return
+            }
+            self.postQuantumTexts = texts
+            self.refreshDetail()
+        }
+    }
+
+    private func refreshDetail() {
         guard let context = SwiftDashSDKHost.shared.modelContainer?.mainContext else {
             Self.logger.error("reload: no model container")
             detail = nil
@@ -150,19 +217,26 @@ final class WalletAccountDetailViewModel: ObservableObject {
             }
 
         // A balance that cannot be read in full is not shown in part.
-        guard let platformCredits = try? WalletAccountsViewModel.platformCredits(of: persisted, context: context) else {
+        do {
+            detail = try Self.project(
+                persisted, live: live, postQuantumTexts: postQuantumTexts,
+                verifiedVersion: WalletAccountsViewModel.verifiedVersion, context: context)
+        } catch {
             Self.logger.error("reload: platform credits fetch failed")
             detail = nil
-            return
         }
-        detail = Self.project(persisted, live: live, platformCredits: platformCredits)
     }
 
-    private static func project(
+    static func project(
         _ account: PersistentAccount,
         live: PlatformWalletManager.AccountBalance?,
-        platformCredits: UInt64
-    ) -> WalletAccountDetail {
+        postQuantumTexts: [Data: String],
+        verifiedVersion: UInt32?,
+        context: ModelContext
+    ) throws -> WalletAccountDetail {
+        let platformCredits = try WalletAccountsViewModel.platformCredits(of: account, context: context)
+        let postQuantum = try WalletAccountsViewModel.postQuantumAddresses(
+            of: account, verifiedVersion: verifiedVersion, context: context)
         let showsBalance = account.accountType == 0 || account.accountType == 1 || account.accountType == 14
         let isPlatformPayment = account.accountType == 14
 
@@ -189,18 +263,26 @@ final class WalletAccountDetailViewModel: ObservableObject {
             let items = account.platformAddresses
                 .sorted { $0.addressIndex < $1.addressIndex }
                 .map { AccountAddressItem(address: $0.address, index: $0.addressIndex, isUsed: $0.isUsed, balance: $0.balance) }
-            sections = items.isEmpty
-                ? []
-                : [AccountAddressSection(
-                    name: String(localized: "Platform Addresses", comment: "Wallet accounts"),
-                    items: items)]
+            sections = [
+                AccountAddressSection(
+                    name: "Platform",
+                    title: String(localized: "Platform Addresses (\(items.count))", comment: "Sync diagnostics - count of derived Platform addresses"),
+                    items: items),
+                AccountAddressSection(
+                    name: "Post-Quantum",
+                    title: PostQuantumAddressTexts.sectionTitle(count: postQuantum.count),
+                    items: postQuantum.map { AccountAddressItem(postQuantum: $0, address: postQuantumTexts[$0.addressHash]) }),
+            ].filter { !$0.items.isEmpty }
         } else {
             sections = [UInt8(0), 1, 2, 3].compactMap { tag in
                 guard let bucket = grouped[tag], !bucket.isEmpty else { return nil }
                 let items = bucket
                     .sorted { $0.addressIndex < $1.addressIndex }
                     .map { AccountAddressItem(address: $0.address, index: $0.addressIndex, isUsed: $0.isUsed, balance: $0.balance) }
-                return AccountAddressSection(name: bucket[0].poolTypeName, items: items)
+                return AccountAddressSection(
+                    name: bucket[0].poolTypeName,
+                    title: String(format: String(localized: "%@ Addresses (%d)", comment: "Wallet accounts — pool name + count"), bucket[0].poolTypeName, items.count),
+                    items: items)
             }
         }
 
@@ -222,9 +304,11 @@ final class WalletAccountDetailViewModel: ObservableObject {
             internalHighestUsed: account.internalHighestUsed >= 0 ? account.internalHighestUsed : nil,
             transactionCount: txids.count,
             txoCount: txoCount,
-            platformAddressesTotal: account.platformAddresses.count,
-            platformAddressesUsed: platformUsed.count,
+            platformAddressesTotal: account.platformAddresses.count + postQuantum.count,
+            platformAddressesUsed: platformUsed.count + postQuantum.filter { $0.isUsed }.count,
             platformHighestUsed: platformUsed.map { $0.addressIndex }.max(),
+            postQuantumHighestUsed: postQuantum.filter { $0.isUsed }.map { $0.addressIndex }.max(),
+            hasPostQuantumAddresses: !postQuantum.isEmpty,
             addressSections: sections,
             extendedPublicKeyHex: account.accountExtendedPubKeyBytes.map {
                 $0.map { String(format: "%02x", $0) }.joined()

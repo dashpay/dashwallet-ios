@@ -121,6 +121,14 @@ enum PlatformRecipientPolicy {
         ownFundingType(verifiedVersion: verifiedVersion) == .success(.postQuantum)
     }
 
+    /// The wallet's own post-quantum `addresses`, for a screen that lists what
+    /// the wallet has: none until the network is shown to credit them. The SDK
+    /// derives them on every network, and a payment to one is refused before
+    /// protocol 16.
+    static func listedPostQuantumAddresses<Address>(_ addresses: [Address], verifiedVersion: UInt32?) -> [Address] {
+        classicalOwnAddressRetired(verifiedVersion: verifiedVersion) ? addresses : []
+    }
+
     /// The addresses the Receive screen shows for the Platform balance.
     struct OwnReceiveAddresses: Equatable {
         /// The address to give to a payer; `nil` when there is none to give.
