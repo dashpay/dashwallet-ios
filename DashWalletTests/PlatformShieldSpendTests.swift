@@ -31,6 +31,7 @@ final class PlatformShieldSpendTests: XCTestCase {
         let recipient: Data?
         let amount: UInt64
         let memo: String?
+        let maxFeeCredits: UInt64?
     }
 
     private final class RecordingSDK: PlatformShielding {
@@ -39,49 +40,50 @@ final class PlatformShieldSpendTests: XCTestCase {
 
         func shieldedShieldWithP2pqkh(
             walletId: Data, shieldedAccount: UInt32, paymentAccount: UInt32,
-            amount: UInt64, addressSigner: KeychainSigner, storage: WalletStorage
+            amount: UInt64, maxFeeCredits: UInt64?, addressSigner: KeychainSigner, storage: WalletStorage
         ) async throws {
             calls.append(Call(
                 walletId: walletId, shieldedAccount: shieldedAccount, paymentAccount: paymentAccount,
-                recipient: nil, amount: amount, memo: nil))
+                recipient: nil, amount: amount, memo: nil, maxFeeCredits: maxFeeCredits))
             if let error { throw error }
         }
 
         func shieldedShieldToRecipientWithP2pqkh(
             walletId: Data, shieldedAccount: UInt32, paymentAccount: UInt32, recipientRaw43: Data,
-            amount: UInt64, memo: String?, addressSigner: KeychainSigner, storage: WalletStorage
+            amount: UInt64, memo: String?, maxFeeCredits: UInt64?,
+            addressSigner: KeychainSigner, storage: WalletStorage
         ) async throws {
             calls.append(Call(
                 walletId: walletId, shieldedAccount: shieldedAccount, paymentAccount: paymentAccount,
-                recipient: recipientRaw43, amount: amount, memo: memo))
+                recipient: recipientRaw43, amount: amount, memo: memo, maxFeeCredits: maxFeeCredits))
             if let error { throw error }
         }
     }
 
     private let walletId = Data(repeating: 7, count: 32)
 
-    private func run(on sdk: RecordingSDK, amountCredits: UInt64, recipientRaw43: Data?) async throws {
+    private func run(on sdk: RecordingSDK, amountCredits: UInt64, maxFeeCredits: UInt64 = 1, recipientRaw43: Data?) async throws {
         let container = try DashModelContainer.inMemoryWithoutCloudKit()
         try await PlatformShieldSpend.run(
-            on: sdk, walletId: walletId, amountCredits: amountCredits, recipientRaw43: recipientRaw43,
-            signer: KeychainSigner(modelContainer: container, network: .testnet))
+            on: sdk, walletId: walletId, amountCredits: amountCredits, maxFeeCredits: maxFeeCredits,
+            recipientRaw43: recipientRaw43, signer: KeychainSigner(modelContainer: container, network: .testnet))
     }
 
     func testShouldShieldIntoTheOwnPoolWithoutARecipient() async throws {
         let sdk = RecordingSDK()
-        try await run(on: sdk, amountCredits: 123_456_000, recipientRaw43: nil)
+        try await run(on: sdk, amountCredits: 123_456_000, maxFeeCredits: 337_231_750, recipientRaw43: nil)
         XCTAssertEqual(sdk.calls, [Call(
             walletId: walletId, shieldedAccount: 0, paymentAccount: 0,
-            recipient: nil, amount: 123_456_000, memo: nil)])
+            recipient: nil, amount: 123_456_000, memo: nil, maxFeeCredits: 337_231_750)])
     }
 
     func testShouldShieldToTheGivenRecipient() async throws {
         let sdk = RecordingSDK()
         let recipient = Data(repeating: 3, count: 43)
-        try await run(on: sdk, amountCredits: 5_000, recipientRaw43: recipient)
+        try await run(on: sdk, amountCredits: 5_000, maxFeeCredits: 284_311_750, recipientRaw43: recipient)
         XCTAssertEqual(sdk.calls, [Call(
             walletId: walletId, shieldedAccount: 0, paymentAccount: 0,
-            recipient: recipient, amount: 5_000, memo: nil)])
+            recipient: recipient, amount: 5_000, memo: nil, maxFeeCredits: 284_311_750)])
     }
 
     func testShouldPassTheSDKErrorOnAndCallItOnce() async {
@@ -92,6 +94,25 @@ final class PlatformShieldSpendTests: XCTestCase {
             XCTFail("the SDK's error was swallowed")
         } catch {
             XCTAssertEqual((error as? CocoaError)?.code, .userCancelled)
+        }
+        XCTAssertEqual(sdk.calls.count, 1)
+    }
+
+    func testShouldPassARefusalOverTheFeeLimitOnUnchanged() async {
+        let sdk = RecordingSDK()
+        sdk.error = PlatformWalletError.addressFeeAboveLimit(
+            feeCredits: 337_231_750, maxFeeCredits: 284_311_750,
+            payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        do {
+            try await run(on: sdk, amountCredits: 5_000, maxFeeCredits: 284_311_750, recipientRaw43: nil)
+            XCTFail("the SDK's refusal was swallowed")
+        } catch {
+            guard case PlatformWalletError.addressFeeAboveLimit(let feeCredits, let maxFeeCredits, _) = error else {
+                return XCTFail("changed on the way: \(error)")
+            }
+            XCTAssertEqual(feeCredits, 337_231_750)
+            XCTAssertEqual(maxFeeCredits, 284_311_750)
+            XCTAssertTrue(SpendFailureProof.sentNothing(error, afterSpendCall: true))
         }
         XCTAssertEqual(sdk.calls.count, 1)
     }

@@ -27,11 +27,12 @@ import SwiftDashSDK
 protocol PlatformShielding {
     func shieldedShieldWithP2pqkh(
         walletId: Data, shieldedAccount: UInt32, paymentAccount: UInt32,
-        amount: UInt64, addressSigner: KeychainSigner, storage: WalletStorage) async throws
+        amount: UInt64, maxFeeCredits: UInt64?, addressSigner: KeychainSigner, storage: WalletStorage) async throws
 
     func shieldedShieldToRecipientWithP2pqkh(
         walletId: Data, shieldedAccount: UInt32, paymentAccount: UInt32, recipientRaw43: Data,
-        amount: UInt64, memo: String?, addressSigner: KeychainSigner, storage: WalletStorage) async throws
+        amount: UInt64, memo: String?, maxFeeCredits: UInt64?,
+        addressSigner: KeychainSigner, storage: WalletStorage) async throws
 }
 
 extension PlatformWalletManager: PlatformShielding {}
@@ -41,6 +42,11 @@ extension PlatformWalletManager: PlatformShielding {}
 enum PlatformShieldSpend {
     /// Shields exactly `amountCredits`. `recipientRaw43` nil = the wallet's
     /// own pool; otherwise the raw 43-byte Orchard address the note goes to.
+    ///
+    /// `maxFeeCredits` is the most the shield may keep for its fee. The SDK
+    /// chooses the inputs when the shield runs; one that would keep more throws
+    /// `PlatformWalletError.addressFeeAboveLimit` before anything is signed or
+    /// sent.
     ///
     /// Pays from account 0, the only Platform payment account a wallet is
     /// created with (`createDefaultAccounts`).
@@ -53,6 +59,7 @@ enum PlatformShieldSpend {
         on sdk: PlatformShielding,
         walletId: Data,
         amountCredits: UInt64,
+        maxFeeCredits: UInt64,
         recipientRaw43: Data?,
         signer: KeychainSigner
     ) async throws {
@@ -60,11 +67,12 @@ enum PlatformShieldSpend {
             try await sdk.shieldedShieldToRecipientWithP2pqkh(
                 walletId: walletId, shieldedAccount: 0, paymentAccount: 0,
                 recipientRaw43: recipientRaw43, amount: amountCredits, memo: nil,
-                addressSigner: signer, storage: WalletStorage())
+                maxFeeCredits: maxFeeCredits, addressSigner: signer, storage: WalletStorage())
         } else {
             try await sdk.shieldedShieldWithP2pqkh(
                 walletId: walletId, shieldedAccount: 0, paymentAccount: 0,
-                amount: amountCredits, addressSigner: signer, storage: WalletStorage())
+                amount: amountCredits, maxFeeCredits: maxFeeCredits,
+                addressSigner: signer, storage: WalletStorage())
         }
     }
 }
