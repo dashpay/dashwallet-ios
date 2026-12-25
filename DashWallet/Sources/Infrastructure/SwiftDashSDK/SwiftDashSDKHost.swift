@@ -1372,8 +1372,8 @@ final class SwiftDashSDKHost {
         // The values of a devnet or the local network are read on both sides
         // of the SDK build's suspension: the quorum URL by SDK construction,
         // the chain name (through `persistenceScope`) by the store opened
-        // below. The devnet's writers go through
-        // `SwiftDashSDKWalletRuntime.applyDevnetConfiguration`, which runs on
+        // below. Their writers go through
+        // `SwiftDashSDKWalletRuntime.applyNetworkConfiguration`, which runs on
         // the same serial lifecycle queue as this start; the check after the
         // await is what keeps one runtime from ever pairing one chain's SDK
         // with another chain's store.

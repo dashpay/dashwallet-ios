@@ -30,6 +30,8 @@ private struct NetworkChoiceAlert: ViewModifier {
     /// Devnet is offered only by internal builds, so the caller passes `nil`
     /// where the network does not exist and the button is not drawn at all.
     let onDevnet: (() -> Void)?
+    /// The same for the local network, which only Debug builds have.
+    let onLocal: (() -> Void)?
 
     func body(content: Content) -> some View {
         content.alert(
@@ -40,6 +42,9 @@ private struct NetworkChoiceAlert: ViewModifier {
             Button(WalletEnvironment.displayName(of: WalletEnvironment.NetworkKind.testnet), action: onTestnet)
             if let onDevnet {
                 Button(WalletEnvironment.displayName(of: WalletEnvironment.NetworkKind.devnet), action: onDevnet)
+            }
+            if let onLocal {
+                Button(WalletEnvironment.displayName(of: WalletEnvironment.NetworkKind.local), action: onLocal)
             }
             Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
         }
@@ -129,13 +134,15 @@ extension View {
         isPresented: Binding<Bool>,
         onMainnet: @escaping () -> Void,
         onTestnet: @escaping () -> Void,
-        onDevnet: (() -> Void)? = nil
+        onDevnet: (() -> Void)? = nil,
+        onLocal: (() -> Void)? = nil
     ) -> some View {
         modifier(NetworkChoiceAlert(
             isPresented: isPresented,
             onMainnet: onMainnet,
             onTestnet: onTestnet,
-            onDevnet: onDevnet))
+            onDevnet: onDevnet,
+            onLocal: onLocal))
     }
 
     func networkSwitchErrorAlert(message: Binding<String?>) -> some View {
@@ -165,7 +172,8 @@ extension View {
         .networkChoiceAlert(isPresented: .constant(true), onMainnet: { }, onTestnet: { })
 }
 
-#Preview("Network choice with devnet") {
+#Preview("Network choice with devnet and local") {
     Text(verbatim: "Settings")
-        .networkChoiceAlert(isPresented: .constant(true), onMainnet: { }, onTestnet: { }, onDevnet: { })
+        .networkChoiceAlert(
+            isPresented: .constant(true), onMainnet: { }, onTestnet: { }, onDevnet: { }, onLocal: { })
 }

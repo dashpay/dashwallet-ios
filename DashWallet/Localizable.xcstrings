@@ -58880,6 +58880,9 @@
         }
       }
     },
+    "Address of the local network's quorum list service. The wallet reads the Core and Platform nodes from it. Leave it empty for the default." : {
+      "comment" : "Local network settings"
+    },
     "Address Pool" : {
       "comment" : "Wallet accounts",
       "localizations" : {
@@ -109277,6 +109280,9 @@
           }
         }
       }
+    },
+    "Chain label" : {
+      "comment" : "Local network settings"
     },
     "Chain Tip Height" : {
       "comment" : "Sync diagnostics",
@@ -194225,6 +194231,9 @@
         }
       }
     },
+    "Each label keeps its own wallet data. After the local network is reset, enter a new label: the old data does not match the new chain." : {
+      "comment" : "Local network settings"
+    },
     "Earlier" : {
       "comment" : "DashPay Notifications",
       "localizations" : {
@@ -200007,6 +200016,9 @@
           }
         }
       }
+    },
+    "Enter a web address, for example %@." : {
+      "comment" : "Local network settings"
     },
     "Enter address" : {
       "comment" : "Dash DEX",
@@ -293254,6 +293266,9 @@
         }
       }
     },
+    "Local Network Settings" : {
+      "comment" : "Local network settings"
+    },
     "Local network settings changed while the runtime was starting" : {
       "comment" : "Wallet setup error"
     },
@@ -336236,6 +336251,9 @@
         }
       }
     },
+    "No nodes answered at %@. Start the local network or check the address." : {
+      "comment" : "Local network settings"
+    },
     "No notifications match your search" : {
       "comment" : "DashPay Notifications",
       "localizations" : {
@@ -345966,6 +345984,9 @@
           }
         }
       }
+    },
+    "Nodes of the local network" : {
+      "comment" : "Local network settings"
     },
     "Nodes, epoch day %d, %@ blocks proposed this epoch" : {
       "comment" : "Nodes shortcut accessibility",
@@ -414231,6 +414252,12 @@
         }
       }
     },
+    "Quorum list URL" : {
+      "comment" : "Local network settings"
+    },
+    "Quorum list URL and chain label" : {
+      "comment" : "Local network settings"
+    },
     "Quorum URL" : {
       "comment" : "Devnet",
       "localizations" : {
@@ -454092,6 +454119,12 @@
           }
         }
       }
+    },
+    "Saved. The values apply when you switch to Local." : {
+      "comment" : "Local network settings"
+    },
+    "Saved. The wallet is reconnecting to the local network with the new settings." : {
+      "comment" : "Local network settings"
     },
     "Scan Dash QR" : {
       "comment" : "Payments",
@@ -526307,6 +526340,12 @@
           }
         }
       }
+    },
+    "The chain label cannot contain a slash." : {
+      "comment" : "Local network settings"
+    },
+    "The chain label cannot contain spaces." : {
+      "comment" : "Local network settings"
     },
     "The chosen balance can't pay for this request. Check your balances and try again." : {
       "comment" : "Usernames: confirm the funding source",

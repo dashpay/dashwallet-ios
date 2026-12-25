@@ -75,23 +75,47 @@ enum LocalNetworkConfiguration {
         return trimmed
     }
 
+    /// Whether `value` is a web address with a host. The peer discovery can
+    /// ask nothing else.
+    static func isUsableQuorumURL(_ value: String) -> Bool {
+        guard let components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host else { return false }
+        return ["http", "https"].contains(scheme) && !host.isEmpty
+    }
+
+    static func setQuorumURL(_ value: String) {
+        store(quorumURL(stored: value), default: defaultQuorumURL, forKey: quorumURLKey)
+    }
+
+    static func setChainLabel(_ value: String) {
+        store(chainLabel(stored: value), default: defaultChainLabel, forKey: chainLabelKey)
+    }
+
+    /// The default is stored as no value at all, so a build with another
+    /// default uses its own.
+    private static func store(_ value: String, default defaultValue: String, forKey key: String) {
+        UserDefaults.standard.set(value == defaultValue ? nil : value, forKey: key)
+    }
+
     /// Read by `SDK.init` inside SwiftDashSDK for regtest; do not rename.
     static let dapiAddressesKey = "platformDAPIAddresses"
 
     /// The DAPI address list of `masternodes`, in the form the SDK reads, or
     /// nil when there are none.
+    static func dapiAddressList(of masternodes: [(spvPeer: String, dapiUrl: String)]) -> String? {
+        masternodes.isEmpty ? nil : masternodes.map { dapiAddress($0.dapiUrl) }.joined(separator: ",")
+    }
+
+    /// The address a local node's DAPI is reached at.
     ///
     /// `SDK.discoverActiveMasternodes` writes every address as `https`. A
     /// local gateway answers plain `http` on the same port, while its `https`
     /// certificate is self-signed and the SDK refuses it.
-    static func dapiAddressList(of masternodes: [(spvPeer: String, dapiUrl: String)]) -> String? {
+    static func dapiAddress(_ discoveredURL: String) -> String {
         let secure = "https://"
-        let urls = masternodes.map { masternode in
-            masternode.dapiUrl.hasPrefix(secure)
-                ? "http://" + masternode.dapiUrl.dropFirst(secure.count)
-                : masternode.dapiUrl
-        }
-        return urls.isEmpty ? nil : urls.joined(separator: ",")
+        guard discoveredURL.hasPrefix(secure) else { return discoveredURL }
+        return "http://" + discoveredURL.dropFirst(secure.count)
     }
 
     /// Point the next regtest SDK build at the masternodes the quorum list

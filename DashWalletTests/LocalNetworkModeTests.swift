@@ -191,6 +191,26 @@ final class LocalNetworkModeTests: XCTestCase {
         XCTAssertEqual(Network.devnet.persistenceScope, "devnet-moutai")
     }
 
+    /// The ledger tells its rows apart by wallet id and this number, and all
+    /// local chains have one wallet id.
+    func testEachChainLabelHasItsOwnReceivedPayments() {
+        setDefault(nil, forKey: LocalNetworkConfiguration.chainLabelKey)
+        XCTAssertEqual(Network.regtest.platformLedgerKey, 3)
+
+        setDefault("second", forKey: LocalNetworkConfiguration.chainLabelKey)
+        let second = Network.regtest.platformLedgerKey
+        setDefault("third", forKey: LocalNetworkConfiguration.chainLabelKey)
+        let third = Network.regtest.platformLedgerKey
+
+        XCTAssertEqual(Set([0, 1, 2, 3, second, third]).count, 6)
+        // Stored rows are found by it, so it must not change between builds.
+        XCTAssertEqual(second, 738_614_107_651)
+        // The other networks keep the number their rows are stored under.
+        XCTAssertEqual(Network.mainnet.platformLedgerKey, 0)
+        XCTAssertEqual(Network.testnet.platformLedgerKey, 1)
+        XCTAssertEqual(Network.devnet.platformLedgerKey, 2)
+    }
+
     /// A wipe asks for these to decide what to open.
     func testAChainLabelWithoutAStoreIsNotAScopeToWipe() {
         setDefault("never-used-\(UUID().uuidString)", forKey: LocalNetworkConfiguration.chainLabelKey)

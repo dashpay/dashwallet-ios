@@ -456,7 +456,7 @@ enum PlatformAddressActivityRecorder {
     ) {
         observe(
             addresses: addresses, walletId: walletId,
-            networkRaw: Int64(network.rawValue),
+            networkRaw: network.platformLedgerKey,
             afterCompletedSyncPass: hasCompletedSyncPass(walletId: walletId, container: container),
             dao: dao,
             isOwnOperation: { address, deltaDuffs in

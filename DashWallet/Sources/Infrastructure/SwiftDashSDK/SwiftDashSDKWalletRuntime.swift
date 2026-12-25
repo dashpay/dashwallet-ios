@@ -537,35 +537,42 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         dispatchOnPipeline { shared.enqueueFullReset(lastError: nil, forWipe: false) }
     }
 
-    /// Apply a devnet configuration change as one lifecycle operation.
+    /// Apply a configuration change of `kind` (devnet or the local network) as
+    /// one lifecycle operation.
     ///
-    /// A start reads the devnet values at several points — SDK construction
+    /// A start reads the configured values at several points — SDK construction
     /// (quorum URL), the Platform/SPV/shielded store directories
-    /// (`Network.persistenceScope`, from the devnet name) and SPV peer
-    /// discovery — with suspensions in between. Writing them from Devnet
-    /// Settings while a start was suspended let one start mix two devnets'
-    /// values. Here `apply` runs on the serial lifecycle queue, after every op
-    /// already queued has finished; when `restartIfRunningOnDevnet` is set and
-    /// the wallet runs on devnet, it runs between a full teardown and the
-    /// rebuild, so each start sees one configuration. Returns once the whole
-    /// operation, rebuild included, has run.
+    /// (`Network.persistenceScope`, from the chain name) and SPV peer
+    /// discovery — with suspensions in between. Writing them from the settings
+    /// page while a start was suspended let one start mix two chains' values.
+    /// Here `apply` runs on the serial lifecycle queue, after every op already
+    /// queued has finished; when `isChange` says so and the wallet runs on
+    /// `kind`, it runs between a full teardown and the rebuild, so each start
+    /// sees one configuration. Returns once the whole operation, rebuild
+    /// included, has run.
+    ///
+    /// `isChange` compares the new values with the stored ones. It is asked on
+    /// the queue too: an earlier save still queued at the tap can store other
+    /// values than the page showed, and a write without a restart would then
+    /// leave the runtime on another chain's stores.
     @MainActor
-    static func applyDevnetConfiguration(
-        restartIfRunningOnDevnet: Bool,
+    static func applyNetworkConfiguration(
+        of kind: WalletEnvironment.NetworkKind,
+        restartIfRunning isChange: @escaping @MainActor () -> Bool,
         _ apply: @escaping @MainActor () -> Void
     ) async {
         await shared.enqueueAwaitable {
-            let restart = restartIfRunningOnDevnet && WalletEnvironment.isDevnet
+            let restart = WalletEnvironment.networkKind == kind && isChange()
             if restart {
                 await shared.fullReset(lastError: nil, forWipe: false)
                 // A changed chain is a wallet-context transition, not a
                 // restart of the same one. The identity mirror is keyed by
-                // `Network`, which is `.devnet` for every devnet, so its
-                // cached snapshot cannot tell A from B: after registering a
-                // username on A, a fresh B — where that identity does not
-                // exist — would keep presenting A's identity, username and
-                // registration state. Cleared between the teardown and the
-                // rebuild, so nothing reads A's snapshot while B binds.
+                // `Network`, which is one value for every devnet and one for
+                // every local chain, so its cached snapshot cannot tell A from
+                // B: after registering a username on A, a fresh B — where that
+                // identity does not exist — would keep presenting A's identity,
+                // username and registration state. Cleared between the teardown
+                // and the rebuild, so nothing reads A's snapshot while B binds.
                 DWCurrentUserIdentityInfo.shared.resetForWalletRemoval()
             }
             apply()
@@ -573,11 +580,11 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                 await shared.refresh(trigger: .startIfReady)
                 // Published once the destination wallet is bound (or the start
                 // failed and none is). `refresh` publishes only for the
-                // material/network/rows triggers, and a devnet→devnet restart
-                // is none of them — without this, consumers that cache per
-                // active wallet (contacts, home, the identity banner) keep the
-                // snapshot they loaded on A.
-                shared.publishActiveWalletDidChange(reason: "devnet-chain-changed")
+                // material/network/rows triggers, and a restart on the same
+                // network is none of them — without this, consumers that cache
+                // per active wallet (contacts, home, the identity banner) keep
+                // the snapshot they loaded on A.
+                shared.publishActiveWalletDidChange(reason: "\(kind)-chain-changed")
             }
         }.value
     }

@@ -17,9 +17,7 @@
 //  limitations under the License.
 //
 
-import DashUIKit
 import SwiftUI
-import UIKit
 
 // MARK: - DevnetSettingsViewModel
 
@@ -100,11 +98,15 @@ final class DevnetSettingsViewModel: ObservableObject {
         // deleted — switching back finds the earlier chain's state where it was.
         isApplying = true
         Task { [weak self] in
-            await SwiftDashSDKWalletRuntime.applyDevnetConfiguration(
+            await SwiftDashSDKWalletRuntime.applyNetworkConfiguration(
+                of: .devnet,
                 // Any changed coordinate restarts a running devnet, clearing
                 // included: an incomplete configuration then stays stopped
                 // instead of the wallet running on the previous devnet.
-                restartIfRunningOnDevnet: networkValuesChanged
+                restartIfRunning: {
+                    newQuorumURL != (DevnetConfiguration.quorumURL ?? "")
+                        || trimmedName != (DevnetConfiguration.devnetName ?? "")
+                }
             ) {
                 DevnetConfiguration.setQuorumURL(newQuorumURL)
                 DevnetConfiguration.setDevnetName(trimmedName)
@@ -125,139 +127,32 @@ struct DevnetSettingsScreen: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DashUIKit.NavigationBar(leading: {
-                DashUIKit.NavigationBarElement.back.button {
-                    onBack()
-                }
-            })
+        NetworkSettingsPage(
+            title: String(localized: "Devnet Settings", comment: "Devnet"),
+            onBack: onBack
+        ) {
+            NetworkSettingsField(
+                title: String(localized: "Quorum URL", comment: "Devnet"),
+                placeholder: "https://quorums.<devnet>.networks.dash.org",
+                text: $viewModel.quorumURL,
+                keyboard: .URL,
+                helper: String(
+                    localized: "Base URL of the devnet's quorum-list server. SPV peers and Platform (DAPI) nodes are both auto-discovered from {Quorum URL}/masternodes — no manual peer entry.",
+                    comment: "Devnet"))
 
-            TopIntro(title: String(localized: "Devnet Settings", comment: "Devnet"))
-                .padding(.leading, 20)
-                .padding(.trailing, 60)
-                .padding(.top, 10)
-                .padding(.bottom, 20)
+            NetworkSettingsField(
+                title: String(localized: "Devnet Name", comment: "Devnet"),
+                placeholder: String(localized: "e.g. moutai (matches dashd -devnet=<name>)", comment: "Devnet"),
+                text: $viewModel.devnetName,
+                helper: String(
+                    localized: "The devnet chain name. It is embedded in the sync user agent (devnet.devnet-<name>) — devnet nodes reject connections without it. Each devnet keeps its own chain state, so naming a different one does not reinterpret this one's history.",
+                    comment: "Devnet"),
+                error: viewModel.devnetNameError)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    field(
-                        title: String(localized: "Quorum URL", comment: "Devnet"),
-                        placeholder: "https://quorums.<devnet>.networks.dash.org",
-                        text: $viewModel.quorumURL,
-                        keyboard: .URL,
-                        helper: String(
-                            localized: "Base URL of the devnet's quorum-list server. SPV peers and Platform (DAPI) nodes are both auto-discovered from {Quorum URL}/masternodes — no manual peer entry.",
-                            comment: "Devnet"))
-
-                    field(
-                        title: String(localized: "Devnet Name", comment: "Devnet"),
-                        placeholder: String(localized: "e.g. moutai (matches dashd -devnet=<name>)", comment: "Devnet"),
-                        text: $viewModel.devnetName,
-                        keyboard: .default,
-                        helper: String(
-                            localized: "The devnet chain name. It is embedded in the sync user agent (devnet.devnet-<name>) — devnet nodes reject connections without it. Each devnet keeps its own chain state, so naming a different one does not reinterpret this one's history.",
-                            comment: "Devnet"),
-                        error: viewModel.devnetNameError)
-
-                    DashButton(
-                        text: String(localized: "Save", comment: ""),
-                        style: .filled,
-                        size: .large
-                    ) {
-                        viewModel.save()
-                    }
-                    .disabled(viewModel.isApplying)
-                    .padding(.top, 4)
-
-                    if let status = viewModel.statusMessage {
-                        Text(status)
-                            .dashFont(.subhead)
-                            .foregroundColor(Color.dash.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(16)
-                .background(Color.dash.secondaryBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .shadow(color: Color.dash.shadow, radius: 20, x: 0, y: 5)
-                .padding(.horizontal, 20)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .background(Color.dash.primaryBackground)
-        .navigationBarHidden(true)
-    }
-
-    private func field(
-        title: String,
-        placeholder: String,
-        text: Binding<String>,
-        keyboard: UIKeyboardType,
-        helper: String,
-        error: String? = nil
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .dashFont(.subheadMedium)
-                .foregroundColor(Color.dash.primaryText)
-
-            TextField(placeholder, text: text)
-                .font(.system(.footnote, design: .monospaced))
-                .keyboardType(keyboard)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(10)
-                .background(Color.dash.primaryBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            if let error {
-                Text(error)
-                    .dashFont(.caption1)
-                    .foregroundColor(Color.dash.errorText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Text(helper)
-                .dashFont(.caption1)
-                .foregroundColor(Color.dash.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+            NetworkSettingsSaveSection(
+                isApplying: viewModel.isApplying,
+                status: viewModel.statusMessage,
+                onSave: { viewModel.save() })
         }
     }
-}
-
-// MARK: - Hosting controller
-
-/// UIKit bridge for the Settings navigation stack, mirroring the sibling
-/// hosting controllers in `SettingsScreen.swift`.
-final class DevnetSettingsHostingViewController: BaseViewController {
-    private weak var navController: UINavigationController?
-
-    init(vc: UINavigationController?) {
-        navController = vc
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-
-        view.backgroundColor = .dw_background()
-
-        let rootView = DevnetSettingsScreen(onBack: { [weak self] in
-            self?.navigationController?.popViewController(animated: true)
-        })
-        let hostingController = UIHostingController(rootView: rootView)
-        hostingController.view.backgroundColor = .clear
-        dw_embedChild(hostingController)
-    }
-}
-
-extension DevnetSettingsHostingViewController: NavigationBarDisplayable {
-    var isBackButtonHidden: Bool { true }
-    var isNavigationBarHidden: Bool { true }
 }
