@@ -89,4 +89,62 @@ final class MainNamePickSaveTests: XCTestCase {
         XCTAssertEqual(other.lastUpdated, stamp)
         XCTAssertEqual(UserDefaults.standard.string(forKey: pendingKey(otherIdentityId)), "Erin")
     }
+
+    // MARK: - A recovered identity
+
+    private let walletId = Data(repeating: 0xA1, count: 32)
+
+    private func addRecovered(
+        to container: ModelContainer, mainDpnsName: String? = nil, ownedLabels: [String]
+    ) throws -> PersistentIdentity {
+        let wallet = PersistentWallet(walletId: walletId, network: .testnet)
+        container.mainContext.insert(wallet)
+        let identity = try addIdentity(to: container, id: identityId, mainDpnsName: mainDpnsName)
+        identity.wallet = wallet
+        for label in ownedLabels {
+            container.mainContext.insert(PersistentDPNSName(identity: identity, label: label))
+        }
+        try container.mainContext.save()
+        return identity
+    }
+
+    private func pick(_ label: String, in container: ModelContainer) {
+        DWCurrentUserIdentityInfo.pickMainNameIfUnset(
+            label, identityId: identityId, walletId: walletId, container: container)
+    }
+
+    func testTheNameOfARecoveredIdentityBecomesItsMainName() throws {
+        let container = try makeContainer()
+        let identity = try addRecovered(to: container, ownedLabels: ["Alice"])
+        pick("Alice", in: container)
+        XCTAssertEqual(identity.mainDpnsName, "Alice")
+        XCTAssertNil(UserDefaults.standard.string(forKey: pendingKey(identityId)))
+    }
+
+    func testAPickAlreadyMadeStays() throws {
+        let container = try makeContainer()
+        let identity = try addRecovered(to: container, mainDpnsName: "Bob", ownedLabels: ["Alice", "Bob"])
+        pick("Alice", in: container)
+        XCTAssertEqual(identity.mainDpnsName, "Bob")
+        XCTAssertNil(UserDefaults.standard.string(forKey: pendingKey(identityId)))
+    }
+
+    func testAPickWaitingForThePersisterStays() throws {
+        let container = try makeContainer()
+        let identity = try addRecovered(to: container, ownedLabels: ["Alice"])
+        UserDefaults.standard.set("Carol", forKey: pendingKey(identityId))
+        pick("Alice", in: container)
+        XCTAssertNil(identity.mainDpnsName)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: pendingKey(identityId)), "Carol")
+    }
+
+    /// The name can be known before the store holds a row that proves the
+    /// identity owns it; the pick then waits for that row.
+    func testARecoveredNameWithoutAStoredRowWaits() throws {
+        let container = try makeContainer()
+        let identity = try addRecovered(to: container, ownedLabels: [])
+        pick("Alice", in: container)
+        XCTAssertNil(identity.mainDpnsName)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: pendingKey(identityId)), "Alice")
+    }
 }
