@@ -51,6 +51,14 @@ final class WalletProtocolCompatibilityController: ObservableObject {
         snapshot = nil
     }
 
+    /// Asks again while no answer of this network is verified. Called when
+    /// Platform is known to respond, so a query that failed at an offline
+    /// start does not leave the version unknown until the next foreground.
+    func refreshIfUnknown() {
+        guard snapshot?.verifiedVersion == nil else { return }
+        refresh()
+    }
+
     @discardableResult
     func refresh() -> Task<Void, Never> {
         if let pending { return pending }

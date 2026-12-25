@@ -2067,6 +2067,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
             lastSyncTime = Date(timeIntervalSince1970: TimeInterval(event.syncUnixSeconds))
             syncCountSinceLaunch += 1
+            SwiftDashSDKHost.shared.protocolCompatibility.refreshIfUnknown()
 
             // Already on MainActor; avoid a queued read outliving this session.
             refreshDerivedAddresses()
