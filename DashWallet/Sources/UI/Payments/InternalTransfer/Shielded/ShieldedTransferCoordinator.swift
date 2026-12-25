@@ -1414,10 +1414,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// `maxFeeCredits` is the fee reserve the confirmation showed. A shield
     /// the SDK would now reserve more for is refused before `authorize`, and
     /// again after it: a Platform sync can change the inputs while the PIN
-    /// prompt is up (`raisedPlatformFeeCredits`). `nil` fails it closed.
-    ///
-    /// TODO(SwiftDashSDK): pass the limit to the shield calls, which select
-    /// their inputs once more and take no limit today.
+    /// prompt is up (`raisedPlatformFeeCredits`). The SDK selects its inputs
+    /// once more when the shield runs and holds them to the same limit. `nil`
+    /// fails it closed.
     func performShield(amountCredits: UInt64, maxFeeCredits: UInt64?, recipientRaw43: Data? = nil) async {
         guard beginTransfer() else { return }
         Self.logger.info("🛡️ SHIELD-TX :: shield route amount=\(amountCredits, privacy: .private) credits external=\(recipientRaw43 != nil)")
@@ -1459,6 +1458,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 on: env.manager,
                 walletId: env.walletId,
                 amountCredits: amountCredits,
+                maxFeeCredits: maxFeeCredits,
                 recipientRaw43: recipientRaw43,
                 signer: signer)
         } catch {

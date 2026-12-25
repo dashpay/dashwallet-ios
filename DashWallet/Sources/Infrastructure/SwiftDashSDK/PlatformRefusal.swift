@@ -148,10 +148,15 @@ enum PlatformRefusal: Equatable {
     /// wallet layer; `nil` for any other error. Only the error itself is
     /// examined: a caller holding a wrapped error unwraps it first.
     ///
+    /// An unconfirmed result is `nil` even when the SDK's error carries a code
+    /// (`shieldedSpendUnconfirmed`): that code is one node's word, and the
+    /// transition may still execute.
+    ///
     /// This is also the list of errors App Connect records as refused for
     /// good (ADR-0021), so an error type added here changes that too.
     static func consensusError(in error: Error) -> PlatformConsensusError? {
-        switch error {
+        guard !isUnconfirmedOutcome(error) else { return nil }
+        return switch error {
         case let error as SDKError: error.consensusError
         case let error as PlatformWalletError: error.consensusError
         default: nil
