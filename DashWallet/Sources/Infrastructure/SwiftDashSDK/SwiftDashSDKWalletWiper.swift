@@ -118,9 +118,13 @@ enum SwiftDashSDKStoredWalletNetworkResolver {
     }
 
     /// The networks a stored wallet id can be scoped to. key-wallet folds a
-    /// per-network discriminant into the id digest, so all three ids of one
+    /// per-network discriminant into the id digest, so all the ids of one
     /// seed are distinct.
-    static let storableNetworks: [Network] = [.mainnet, .testnet, .devnet]
+    ///
+    /// Not limited to the networks this build can select: a build without
+    /// devnet or the local network must still recognize material an internal
+    /// build stored, or it would refuse every wipe and recovery.
+    static let storableNetworks: [Network] = [.mainnet, .testnet, .devnet, .regtest]
 
     static func walletIds(for mnemonic: String) throws -> [Network: Data] {
         let mnemonic = Mnemonic.normalizePhrase(mnemonic)
@@ -345,13 +349,13 @@ final class SwiftDashSDKWalletWiper: NSObject {
 
         // Clear every network-scoped active-wallet registry entry only after
         // the network stores and the global SDK Keychain inventory are empty.
-        // Devnet included: its ids are network-scoped, so a surviving
-        // DW_ACTIVE_WALLET_ID_2 would point at deleted material.
-        WalletEnvironment.setActiveWalletId(nil, for: .mainnet)
-        WalletEnvironment.setActiveWalletId(nil, for: .testnet)
-        WalletEnvironment.setActiveWalletId(nil, for: .devnet)
-        // The wallet devnet was last entered from is gone too.
-        WalletEnvironment.devnetProvisioningSourceWalletId = nil
+        // Every network included: ids are network-scoped, so a surviving
+        // DW_ACTIVE_WALLET_ID_2 would point at deleted material. The wallet a
+        // devnet or the local network was last entered from is gone too.
+        for kind in WalletEnvironment.NetworkKind.allCases {
+            WalletEnvironment.setActiveWalletId(nil, for: kind)
+            WalletEnvironment.setProvisioningSourceWalletId(nil, for: kind)
+        }
 #if DASHPAY
         // The row reads its registration reports ahead of contest and
         // ownership state, so an old approval or "interrupted" would otherwise
@@ -453,7 +457,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
         walletIdsByNetwork: [Network: Set<Data>],
         mnemonics: [String]
     ) {
-        var walletIdsByNetwork: [Network: Set<Data>] = [.mainnet: [], .testnet: [], .devnet: []]
+        var walletIdsByNetwork: [Network: Set<Data>] = [:]
         var mnemonics: [String] = []
 
         for walletId in try storage.listWalletIdsWithMnemonic() {
@@ -497,7 +501,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
         ///
         /// The offline path reads them from the store it is bound to —
         /// `restorableWalletIds()`, the same network-scoped fetch the SDK's
-        /// own loader uses — rather than reporting none. A devnet scope's rows
+        /// own loader uses — rather than reporting none. A swept scope's rows
         /// have to be discoverable WITHOUT the shared mnemonic: the phrase is
         /// what the wipe is removing, so a retry after a partial wipe, or a
         /// scope whose ids were never in the Keychain inventory, would
@@ -530,9 +534,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
         ///
         /// `preservingSharedSecrets` keeps the Keychain mnemonic and metadata
         /// even when this store has no row left for the id. The devnet-scoped
-        /// mnemonic is shared by every devnet, while
-        /// `walletRowCountAcrossNetworks` counts rows in ONE ModelContainer —
-        /// so a sweep of devnet A cannot see devnet B's rows and would drop
+        /// mnemonic is shared by every devnet, and the regtest-scoped one by
+        /// every local chain, while `walletRowCountAcrossNetworks` counts rows
+        /// in ONE ModelContainer — so a sweep of devnet A cannot see devnet B's rows and would drop
         /// the very phrase that names them. Scopes swept ahead of the
         /// authoritative leg pass true; that leg then removes the shared
         /// material once no other scope still holds rows. Only the offline
@@ -577,9 +581,11 @@ final class SwiftDashSDKWalletWiper: NSObject {
     /// The backend for `network`, preferring a manager and falling back to
     /// the store-only path.
     ///
-    /// The fallback is devnet-only on purpose: mainnet and testnet build
-    /// their SDK from local parameters, so a failure there is a real fault
-    /// and must not be papered over by a weaker deletion path.
+    /// The fallback is limited to devnet and the local network on purpose:
+    /// mainnet and testnet build their SDK from local parameters, so a failure
+    /// there is a real fault and must not be papered over by a weaker deletion
+    /// path. A build without the local network has no manager for it at all,
+    /// and this is how it deletes what a Debug build left.
     @MainActor
     private static func deletionBackend(for network: Network, forFullWipe: Bool = false) async throws -> DeletionBackend {
         // A shielded stop in flight keeps the SDK's manager registry
@@ -593,11 +599,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
             let (manager, isTemporary) = try await host.managerForWipe(network: network)
             backend = .manager(manager, isTemporary: isTemporary)
         } catch {
-            guard network == .devnet else { throw error }
+            guard network.isDevelopmentNetwork else { throw error }
             logger.error(
-                """
-                devnet manager unavailable for deletion                 (\(error));                 deleting devnet material from the store directly
-                """)
+                "\(network.networkName, privacy: .public) manager unavailable for deletion (\(error)); deleting its material from the store directly")
             backend = .offline(try await host.storeOnlyPersistenceHandler(for: network))
         }
         if forFullWipe {
@@ -640,19 +644,23 @@ final class SwiftDashSDKWalletWiper: NSObject {
 
             let host = SwiftDashSDKHost.shared
             var networks: [Network] = [.mainnet, .testnet]
-            // Devnet joins the wipe when this device holds devnet material:
-            // either a devnet-scoped Keychain entry, or a persisted devnet
-            // store. The store half is what makes a retry safe — a previous
-            // attempt may already have removed the shared mnemonic, and an
-            // inclusion test reading only the Keychain inventory would then
-            // skip devnet entirely and let the wipe report success over rows
-            // that are still there. Preparing a devnet deletion reaches for
-            // the quorum service first, so it stays gated on there being
-            // something to delete; when that service is unreachable the
-            // deletion still happens, through the store-only backend.
-            let devnetScopes = DevnetConfiguration.persistedDevnetScopes()
-            if !(storedWalletIdsByNetwork[.devnet] ?? []).isEmpty || !devnetScopes.isEmpty {
-                networks.append(.devnet)
+            // Devnet and the local network join the wipe when this device
+            // holds material of theirs: either a Keychain entry scoped to the
+            // network, or a persisted store. The store half is what makes a
+            // retry safe — a previous attempt may already have removed the
+            // shared mnemonic, and an inclusion test reading only the Keychain
+            // inventory would then skip the network entirely and let the wipe
+            // report success over rows that are still there. Preparing a devnet
+            // deletion reaches for the quorum service first, so it stays gated
+            // on there being something to delete; when that service is
+            // unreachable the deletion still happens, through the store-only
+            // backend.
+            var developmentScopes: [Network: [String]] = [:]
+            for network in Network.developmentNetworks {
+                let scopes = network.persistedScopes()
+                guard !(storedWalletIdsByNetwork[network] ?? []).isEmpty || !scopes.isEmpty else { continue }
+                developmentScopes[network] = scopes
+                networks.append(network)
             }
             if let current = host.runningNetwork,
                let currentIndex = networks.firstIndex(of: current) {
@@ -660,16 +668,17 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 networks.append(current)
             }
 
-            // Other devnet scopes are swept BEFORE the loop that deletes the
-            // configured one, because that loop's devnet leg is what removes
-            // the shared devnet mnemonic — and once the phrase is gone,
-            // nothing can enumerate the wallets whose rows still sit in
-            // another devnet's store. Sweeping first means the mnemonic
+            // Other scopes are swept BEFORE the loop that deletes the
+            // configured one, because that loop's leg for the network is what
+            // removes the mnemonic its scopes share — and once the phrase is
+            // gone, nothing can enumerate the wallets whose rows still sit in
+            // another chain's store. Sweeping first means the mnemonic
             // outlives every scope that still needs it to be found.
-            if networks.contains(.devnet) {
-                await sweepOtherDevnetScopes(
-                    scopes: devnetScopes,
-                    walletIds: storedWalletIdsByNetwork[.devnet] ?? [],
+            for (network, scopes) in developmentScopes {
+                await sweepOtherScopes(
+                    of: network,
+                    scopes: scopes,
+                    walletIds: storedWalletIdsByNetwork[network] ?? [],
                     result: result)
             }
 
@@ -736,30 +745,31 @@ final class SwiftDashSDKWalletWiper: NSObject {
         return result.succeeded
     }
 
-    /// Delete the same wallet ids from every devnet store this device holds
-    /// that is NOT the configured one.
+    /// Delete the same wallet ids from every store of `network` (a devnet or the
+    /// local network) this device holds that is NOT the configured one.
     ///
-    /// The loop above walks `Network.devnet`, which resolves to the CURRENT
-    /// devnet's scope. A device pointed at devnet A and later at devnet B has a
+    /// The loop above walks one `Network`, which resolves to the CURRENT
+    /// chain's scope. A device pointed at devnet A and later at devnet B has a
     /// store per devnet, and the mnemonic that names those wallets is shared
     /// across them — so deleting on B removed the mnemonic while A's wallet and
     /// identity rows stayed, unreachable afterwards by anything that enumerates
     /// from the Keychain. The wipe would then pass its final inventory check
     /// and report success over records that are still there.
     ///
-    /// Store-only by construction: another devnet's DAPI is not reachable (and
+    /// Store-only by construction: another chain's DAPI is not reachable (and
     /// not worth reaching) just to delete local rows.
     @MainActor
-    private static func sweepOtherDevnetScopes(
+    private static func sweepOtherScopes(
+        of network: Network,
         scopes: [String],
         walletIds: Set<Data>,
         result: WalletWipeResultAccumulator
     ) async {
-        let current = Network.devnet.persistenceScope
+        let current = network.persistenceScope
         for scope in scopes where scope != current {
             do {
                 let handler = try await SwiftDashSDKHost.shared.storeOnlyPersistenceHandler(
-                    for: .devnet,
+                    for: network,
                     scope: scope)
                 let backend = DeletionBackend.offline(handler)
                 try backend.deleteCompletedMigrationSnapshots()
@@ -772,7 +782,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 guard !scopedWalletIds.isEmpty else { continue }
                 for walletId in scopedWalletIds.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
                     do {
-                        // The shared devnet mnemonic is left alone: it still
+                        // The shared mnemonic is left alone: it still
                         // names rows in the scopes not yet swept, and the
                         // configured scope's own deletion removes it last.
                         try deleteWalletFromSDK(walletId, deleteWallet: {
@@ -780,14 +790,14 @@ final class SwiftDashSDKWalletWiper: NSObject {
                         }, keepsWalletOnAnotherScope: true, leavesDashConnectToWipe: true, scope: scope)
                     } catch {
                         result.recordFailure()
-                        logDeletionFailure(error, walletId: walletId, network: .devnet)
+                        logDeletionFailure(error, walletId: walletId, network: network)
                     }
                 }
-                logger.info("swept devnet scope \(scope, privacy: .public) for \(scopedWalletIds.count, privacy: .public) wallet(s)")
+                logger.info("swept scope \(scope, privacy: .public) for \(scopedWalletIds.count, privacy: .public) wallet(s)")
             } catch {
                 result.recordFailure()
                 logger.error(
-                    "failed to open devnet scope \(scope, privacy: .public) for wipe: \(error)")
+                    "failed to open scope \(scope, privacy: .public) for wipe: \(error)")
             }
         }
     }
@@ -804,8 +814,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
             "deleteWallet failed for \(network.networkName, privacy: .public)/\(walletLabel, privacy: .public)…: \(error)")
     }
 
-    /// Delete every SDK representation (mainnet/testnet, plus devnet when
-    /// one is stored) of one recovery phrase.
+    /// Delete every SDK representation (mainnet/testnet, plus devnet and the
+    /// local network when one is stored) of one recovery phrase.
     /// Legacy cleanup runs first on the migrator's serial queue, so an import
     /// that was already in flight is visible to the managers prepared below.
     /// The live network is deleted last, preserving its mnemonic for Retry if
@@ -819,7 +829,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // Same reason the full wipe invalidates: removing one wallet changes
         // which networks still hold material, and the app-level gate caches
         // that answer for the process. Without this, removing the only
-        // selectable wallet on an install that also carries devnet material
+        // selectable wallet on an install that also carries other material
         // leaves `hasWallet` reporting true until the next launch — the
         // `walletNotFound` dead end the gate exists to prevent. On `defer`
         // because a partial deletion changes the answer too.
@@ -838,11 +848,11 @@ final class SwiftDashSDKWalletWiper: NSObject {
         let storedWalletIds = Set(try storage.listWalletIdsWithMnemonic())
         let host = SwiftDashSDKHost.shared
         var networks: [Network] = [.mainnet, .testnet]
-        // Same conditional devnet leg as the full wipe: only when this
-        // phrase's devnet-scoped id is actually stored is a devnet manager
-        // worth (and safe to require) building.
-        if let devnetId = walletIds[.devnet], storedWalletIds.contains(devnetId) {
-            networks.append(.devnet)
+        // Same conditional legs as the full wipe: only when this phrase's id
+        // scoped to a devnet or the local network is actually stored is a
+        // manager for it worth (and safe to require) building.
+        networks += Network.developmentNetworks.filter { network in
+            walletIds[network].map(storedWalletIds.contains) == true
         }
         if let current = host.runningNetwork ?? WalletEnvironment.network,
            let currentIndex = networks.firstIndex(of: current) {
@@ -856,8 +866,8 @@ final class SwiftDashSDKWalletWiper: NSObject {
             let backend: DeletionBackend
             /// The persistence scope whose rows `backend` deletes.
             let scope: String
-            /// True for the extra devnet scopes swept ahead of the configured
-            /// one: they must not remove the shared devnet mnemonic, which
+            /// True for the extra scopes swept ahead of the configured one:
+            /// they must not remove the mnemonic the scopes share, which
             /// still names the rows the authoritative leg is about to delete.
             var preservesSharedSecrets: Bool = false
         }
@@ -879,20 +889,20 @@ final class SwiftDashSDKWalletWiper: NSObject {
         do {
             for network in networks {
                 guard let walletId = walletIds[network] else { continue }
-                // Every OTHER devnet this device holds a store for, for the
-                // same reason the full wipe sweeps them: the devnet-scoped
-                // mnemonic is shared across devnets, so removing it while
-                // another devnet's rows survive leaves records nothing can
-                // enumerate afterwards. Store-only — another devnet's DAPI is
+                // Every OTHER devnet (or local chain) this device holds a store
+                // for, for the same reason the full wipe sweeps them: the
+                // network-scoped mnemonic is shared across them, so removing it
+                // while another chain's rows survive leaves records nothing can
+                // enumerate afterwards. Store-only — another chain's DAPI is
                 // neither reachable nor needed to delete local rows.
-                if network == .devnet {
-                    let current = Network.devnet.persistenceScope
-                    for scope in DevnetConfiguration.persistedDevnetScopes() where scope != current {
+                if network.isDevelopmentNetwork {
+                    let current = network.persistenceScope
+                    for scope in network.persistedScopes() where scope != current {
                         let handler = try await SwiftDashSDKHost.shared.storeOnlyPersistenceHandler(
-                            for: .devnet,
+                            for: network,
                             scope: scope)
                         deletions.append(PendingDeletion(
-                            network: .devnet,
+                            network: network,
                             walletId: walletId,
                             backend: .offline(handler),
                             scope: scope,

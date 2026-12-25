@@ -89,30 +89,30 @@ struct NetworkSwitchPreparationGate {
     var allowsReattachingAfterFailedStop: Bool { !isPending }
 }
 
-/// A devnet start's validated configuration and the peers discovered for it,
-/// captured BEFORE the SDK is built.
+/// The validated configuration of a start on a devnet or the local network, and
+/// the peers discovered for it, captured BEFORE the SDK is built.
 ///
 /// The managed runtime path builds the SDK itself (`SwiftDashSDKHost.start`)
 /// and asks this coordinator to start SPV only afterwards, so a preflight
 /// living solely in `performStart` ran after the very construction it exists
-/// to front-run: `SDK.init` performs its own `/masternodes` fetch and refuses
-/// to build without it, turning an unreachable quorum URL into a generic
+/// to front-run: on a devnet `SDK.init` performs its own `/masternodes` fetch and
+/// refuses to build without it, turning an unreachable quorum URL into a generic
 /// initialization failure. The runtime therefore preflights, and this value
-/// carries the result forward so a full devnet start still performs one
-/// app-side discovery fetch.
+/// carries the result forward so a full start still performs one peer
+/// discovery fetch.
 ///
-/// Scope and quorum URL travel with the peers because devnet settings can
+/// Scope and quorum URL travel with the peers because the settings can
 /// change between a preflight and the start it belongs to: peers discovered
 /// for devnet A must never configure a client for devnet B.
-struct DevnetStartPreflight: Equatable {
-    /// `Network.devnet.persistenceScope` at discovery time — the configured
-    /// devnet's identity, not merely `.devnet`.
+struct PeerDiscoveryPreflight: Equatable {
+    /// `Network.persistenceScope` at discovery time — the configured chain's
+    /// identity, not merely `.devnet` or `.regtest`.
     let scope: String
     let quorumURL: String
     let peers: [String]
 
     /// The discovered peers, or nil when this preflight was made for another
-    /// devnet configuration and must be discarded rather than reused.
+    /// configuration and must be discarded rather than reused.
     func peers(forScope scope: String, quorumURL: String) -> [String]? {
         guard self.scope == scope, self.quorumURL == quorumURL, !peers.isEmpty else {
             return nil
@@ -206,10 +206,10 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
 
     private var runningNetwork: Network?
 
-    /// Devnet peers discovered by `preflightDevnetStartIfNeeded(for:)`, held
+    /// Peers discovered by `preflightPeerDiscoveryIfNeeded(for:)`, held
     /// for the `performStart(for:)` that follows it. Nil when no preflight has
     /// run for the pending start, which is the Core-only restart's case.
-    private var devnetPreflight: DevnetStartPreflight?
+    private var discoveryPreflight: PeerDiscoveryPreflight?
 
     private var progressCancellable: AnyCancellable?
     private var peersCancellable: AnyCancellable?
@@ -251,8 +251,8 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     private var storeClearGate = SPVChainStoreRebuild.StoreClearGate()
 
     /// The persistence scope the running client was started on. Kept apart
-    /// from `runningNetwork`, whose devnet scope follows the configured devnet
-    /// name and can change while that client is still up. Readable so a
+    /// from `runningNetwork`, whose scope follows the configured devnet name or
+    /// local chain label and can change while that client is still up. Readable so a
     /// `.syncDone` can be attributed to the client that produced it rather
     /// than to the network key, which a switch flips before the outgoing
     /// client's resting snapshot has stopped being delivered.
@@ -379,8 +379,53 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         (try? manager.isSpvRunning()) == true && runningNetwork == network
     }
 
-    /// Validate the devnet configuration and discover SPV peers BEFORE the
-    /// caller builds the SDK.
+    /// The quorum service SPV peers are discovered from, or nil on a network
+    /// whose seed nodes the SPV client knows itself.
+    private func peerDiscoveryURL(for network: Network) throws -> String? {
+        switch network {
+        case .mainnet, .testnet:
+            return nil
+        case .devnet:
+            guard DevnetConfiguration.isConfigured,
+                  let quorumURL = DevnetConfiguration.quorumURL else {
+                throw StartError.devnetNotConfigured
+            }
+            return quorumURL
+        case .regtest:
+            guard let quorumURL = LocalNetworkConfiguration.quorumURL else {
+                throw StartError.dataDirectory(HostUnsupportedNetwork(network: network))
+            }
+            return quorumURL
+        }
+    }
+
+    /// Discover `network`'s SPV peers from its quorum service.
+    ///
+    /// `SDK.discoverActiveMasternodes` blocks on a semaphore for up to ~6 s —
+    /// parked on a dedicated GCD queue, never on the MainActor or the Swift
+    /// cooperative pool. Re-checked after that suspension: a network switch
+    /// meanwhile (the persisted selection moved) makes this discovery belong to
+    /// an abandoned start, and starting its client would revive sync the
+    /// lifecycle queue is about to tear down. Mirrors CoreSpvLauncher's
+    /// `stillCurrent` check.
+    @MainActor
+    private func discoverPeers(for network: Network, quorumURL: String) async throws -> [String] {
+        let discovered = await Self.discoverMasternodes(quorumURL: quorumURL)
+
+        guard WalletEnvironment.network == network else {
+            Self.logger.info("🛰️ SPVCOORD :: \(network.networkName, privacy: .public) start superseded during peer discovery")
+            throw StartError.superseded
+        }
+        guard let discovered, !discovered.isEmpty else {
+            throw network == .regtest
+                ? StartError.localPeerDiscoveryFailed(quorumURL: quorumURL)
+                : StartError.devnetPeerDiscoveryFailed(quorumURL: quorumURL)
+        }
+        return discovered.map(\.spvPeer)
+    }
+
+    /// Validate the configuration of a devnet or the local network and discover
+    /// SPV peers BEFORE the caller builds the SDK.
     ///
     /// `performStart(for:)` does this too, but the managed runtime path calls
     /// `SwiftDashSDKHost.start` first and `startAsync` only after it — so on
@@ -388,118 +433,73 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     /// endpoint and cannot construct a devnet SDK without it, failed before
     /// the preflight could report `devnetNotConfigured` or
     /// `devnetPeerDiscoveryFailed`. The runtime calls this ahead of
-    /// `host.start`; the peers are kept for the start that follows, so the app
-    /// still performs exactly one discovery fetch per start.
+    /// `host.start`; the peers are kept for the start that follows, so a start
+    /// still performs exactly one peer discovery fetch.
     ///
-    /// A no-op off devnet and when SPV already runs on this network — the same
-    /// elision the start paths make, so a repeated start never pays a
-    /// multi-second fetch to reach a guard that returns immediately.
+    /// A no-op on mainnet and testnet, and when SPV already runs on this
+    /// network — the same elision the start paths make, so a repeated start
+    /// never pays a multi-second fetch to reach a guard that returns
+    /// immediately.
     @MainActor
-    func preflightDevnetStartIfNeeded(for network: Network) async throws {
-        guard network == .devnet else { return }
+    func preflightPeerDiscoveryIfNeeded(for network: Network) async throws {
+        guard network.isDevelopmentNetwork else { return }
         if let manager = SwiftDashSDKHost.shared.manager,
            isAlreadyRunning(manager: manager, network: network) {
             return
         }
-        guard DevnetConfiguration.isConfigured,
-              let quorumURL = DevnetConfiguration.quorumURL else {
-            throw StartError.devnetNotConfigured
-        }
+        guard let quorumURL = try peerDiscoveryURL(for: network) else { return }
 
-        let scope = Network.devnet.persistenceScope
-        if devnetPreflight?.peers(forScope: scope, quorumURL: quorumURL) != nil {
+        let scope = network.persistenceScope
+        if discoveryPreflight?.peers(forScope: scope, quorumURL: quorumURL) != nil {
             return
         }
 
-        // `discoverActiveMasternodes` blocks on a semaphore for up to ~6 s —
-        // parked on a dedicated GCD queue, never on the MainActor or the Swift
-        // cooperative pool.
-        let discovered = await Self.discoverDevnetMasternodes(quorumURL: quorumURL)
-
-        // Re-entry guard after the multi-second suspension, as at every other
-        // devnet discovery site: a network switch meanwhile makes this
-        // preflight belong to an abandoned start.
-        guard WalletEnvironment.network == network else {
-            Self.logger.info("🛰️ SPVCOORD :: devnet preflight superseded during peer discovery")
-            throw StartError.superseded
-        }
-        guard let discovered, !discovered.isEmpty else {
-            throw StartError.devnetPeerDiscoveryFailed(quorumURL: quorumURL)
-        }
-
-        devnetPreflight = DevnetStartPreflight(
-            scope: scope,
-            quorumURL: quorumURL,
-            peers: discovered.map(\.spvPeer))
+        let peers = try await discoverPeers(for: network, quorumURL: quorumURL)
+        discoveryPreflight = PeerDiscoveryPreflight(scope: scope, quorumURL: quorumURL, peers: peers)
         Self.logger.info(
-            "🛰️ SPVCOORD :: devnet preflight discovered \(discovered.count, privacy: .public) peer(s) for \(scope, privacy: .public)")
+            "🛰️ SPVCOORD :: preflight discovered \(peers.count, privacy: .public) peer(s) for \(scope, privacy: .public)")
     }
 
     @MainActor
     private func performStart(for network: Network, preparationsAtStart: Int) async -> Result<Void, Error> {
-        // Checked before `host.start` builds the SDK: an unconfigured devnet
-        // would otherwise surface as a cryptic SDK-init failure (the SDK
-        // reads the quorum URL itself and can't discover DAPI nodes without
-        // it). The shared start path re-checks for the Core-only restart
-        // entry, which skips this method.
-        if network == .devnet, !DevnetConfiguration.isConfigured {
-            return .failure(StartError.devnetNotConfigured)
-        }
-
         let host = SwiftDashSDKHost.shared
 
-        // Devnet peer discovery runs BEFORE `host.start` builds the SDK:
-        // `SDK.init` performs its own `/masternodes` fetch against the same
-        // quorum URL and refuses to build without it, so a dead quorum
-        // service would fail inside `host.start` first and surface as the
-        // generic wallet-import error below instead of
+        // Peer discovery for a devnet or the local network runs BEFORE
+        // `host.start` builds the SDK: on a devnet `SDK.init` performs its own
+        // `/masternodes` fetch against the same quorum URL and refuses to
+        // build without it, so an unconfigured devnet or a dead quorum service
+        // would fail inside `host.start` first and surface as the generic
+        // wallet-import error below instead of `devnetNotConfigured` or
         // `devnetPeerDiscoveryFailed`. Probing the endpoint here reports the
-        // actionable error before the SDK build gets a chance to wrap it,
-        // and the discovered peers are passed through to the shared start
-        // path so a full devnet start performs one app-side fetch (the
-        // SDK's internal fetch is its own and stays).
+        // actionable error before the SDK build gets a chance to wrap it, and
+        // the discovered peers are passed through to the shared start path so
+        // a full start performs one fetch for them (the SDK build's is its own
+        // and stays).
         //
-        // Skipped when SPV is already up on this network, on the same
-        // condition the readiness pass and the shared path elide on: a
-        // repeated start must not pay a multi-second fetch (or fail on a
-        // transient one) only to reach a guard that returns immediately.
-        var discoveredDevnetPeers: [String]? = nil
-        if network == .devnet,
-           host.manager.map({ isAlreadyRunning(manager: $0, network: network) }) != true {
-            guard let quorumURL = DevnetConfiguration.quorumURL else {
-                return .failure(StartError.devnetNotConfigured)
-            }
-
-            // Peers the runtime's preflight already discovered, for exactly
-            // this devnet and quorum URL. Consumed once: a preflight made for
-            // another devnet (settings changed in between) reports nil and is
-            // dropped in favour of a fresh discovery below.
-            let scope = Network.devnet.persistenceScope
-            let preflighted = devnetPreflight?.peers(forScope: scope, quorumURL: quorumURL)
-            devnetPreflight = nil
-
-            if let preflighted {
-                discoveredDevnetPeers = preflighted
-            } else {
-                // `discoverActiveMasternodes` blocks on a semaphore for up to
-                // ~6 s — parked on a dedicated GCD queue, never on the MainActor
-                // or the Swift cooperative pool.
-                let discovered = await Self.discoverDevnetMasternodes(quorumURL: quorumURL)
-
-                // Re-entry guard after the multi-second suspension, identical
-                // to the shared start path's: if the user switched networks
-                // meanwhile, starting the abandoned devnet client would revive
-                // sync the lifecycle queue is about to tear down.
-                guard WalletEnvironment.network == network else {
-                    Self.logger.info("🛰️ SPVCOORD :: devnet start superseded during peer discovery")
-                    return .failure(StartError.superseded)
+        // The configuration is checked on every start; the fetch is skipped
+        // when SPV is already up on this network, on the same condition the
+        // readiness pass and the shared path elide on: a repeated start must
+        // not pay a multi-second fetch (or fail on a transient one) only to
+        // reach a guard that returns immediately.
+        var discoveredPeers: [String]? = nil
+        do {
+            if let quorumURL = try peerDiscoveryURL(for: network),
+               host.manager.map({ isAlreadyRunning(manager: $0, network: network) }) != true {
+                // Peers the runtime's preflight already discovered, for exactly
+                // this chain and quorum URL. Consumed once: a preflight made
+                // for another one (settings changed in between) reports nil and
+                // is dropped in favour of a fresh discovery.
+                let preflighted = discoveryPreflight?.peers(
+                    forScope: network.persistenceScope, quorumURL: quorumURL)
+                discoveryPreflight = nil
+                if let preflighted {
+                    discoveredPeers = preflighted
+                } else {
+                    discoveredPeers = try await discoverPeers(for: network, quorumURL: quorumURL)
                 }
-
-                guard let discovered, !discovered.isEmpty else {
-                    return .failure(StartError.devnetPeerDiscoveryFailed(quorumURL: quorumURL))
-                }
-                discoveredDevnetPeers = discovered.map(\.spvPeer)
             }
+        } catch {
+            return .failure(error)
         }
 
         let manager: PlatformWalletManager
@@ -552,7 +552,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         return await performStart(
             manager: manager, for: network,
             preparationsAtStart: preparationsAtStart,
-            discoveredDevnetPeers: discoveredDevnetPeers)
+            discoveredPeers: discoveredPeers)
     }
 
     /// `preparationsAtStart` is the `switchPreparation` token taken when the
@@ -562,7 +562,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         manager: PlatformWalletManager,
         for network: Network,
         preparationsAtStart: Int,
-        discoveredDevnetPeers: [String]? = nil
+        discoveredPeers: [String]? = nil
     ) async -> Result<Void, Error> {
         // If SPV is already running on this network, treat it as a
         // success. Mirrors `SwiftDashSDKWalletRuntime.shouldSkipRefresh`'s
@@ -572,13 +572,13 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
             return .success(())
         }
 
-        guard network != .regtest else {
+        guard network != .regtest || WalletEnvironment.isLocalAvailable else {
             return .failure(StartError.dataDirectory(HostUnsupportedNetwork(network: network)))
         }
 
-        // The scope the data directory is built from. A devnet's scope
-        // follows the configured devnet name, which can change across the
-        // awaits below; everything keyed by scope here uses this one.
+        // The scope the data directory is built from. The scope of a devnet or
+        // the local network follows the configured name, which can change
+        // across the awaits below; everything keyed by scope here uses this one.
         let scope = network.persistenceScope
         let dataDir: String
         do {
@@ -588,68 +588,47 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
             return .failure(StartError.dataDirectory(error))
         }
 
-        // Devnet has no built-in seed nodes: SPV peers are discovered from
-        // the quorum-list service's `/masternodes` endpoint, using each
-        // masternode's verbatim `address` field (`ip:CoreP2PPort` — moutai
-        // reports :20001, so never assume the canonical 29999). The devnet
-        // name is mandatory — Core devnet peers drop handshakes whose user
-        // agent lacks `devnet.devnet-<name>`. Mainnet/testnet keep today's
+        // A devnet and the local network have no built-in seed nodes: SPV
+        // peers are discovered from the quorum-list service's `/masternodes`
+        // endpoint, using each masternode's verbatim `address` field
+        // (`ip:CoreP2PPort` — moutai reports :20001, so never assume the
+        // canonical 29999). The devnet name is mandatory — Core devnet peers
+        // drop handshakes whose user agent lacks `devnet.devnet-<name>` — and
+        // the SDK refuses one on any other network. Mainnet/testnet keep their
         // config byte-for-byte (empty peer override, FFI seed nodes).
-        var devnetPeers: [String] = []
-        var devnetName: String? = nil
-        if network == .devnet {
-            guard DevnetConfiguration.isConfigured,
-                  let quorumURL = DevnetConfiguration.quorumURL,
-                  let name = DevnetConfiguration.devnetName else {
-                return .failure(StartError.devnetNotConfigured)
+        var peers: [String] = []
+        let devnetName = network == .devnet ? DevnetConfiguration.devnetName : nil
+        do {
+            if let quorumURL = try peerDiscoveryURL(for: network) {
+                if let discoveredPeers {
+                    // Peers discovered pre-flight by `performStart(for:)`,
+                    // ahead of `host.start` — reuse them instead of fetching
+                    // `/masternodes` a second time. `host.start` (and the
+                    // readiness pass) suspended since that discovery, so
+                    // re-check supersession here just as `discoverPeers` does
+                    // after its own suspension.
+                    guard WalletEnvironment.network == network else {
+                        Self.logger.info("🛰️ SPVCOORD :: \(network.networkName, privacy: .public) start superseded during host start")
+                        return .failure(StartError.superseded)
+                    }
+                    peers = discoveredPeers
+                } else {
+                    // No pre-flight discovery: the Core-only restart
+                    // (`restartAsync`) enters this method directly, so it
+                    // fetches its own peer list here.
+                    peers = try await discoverPeers(for: network, quorumURL: quorumURL)
+                }
             }
-            devnetName = name
-
-            if let discoveredDevnetPeers {
-                // Peers discovered pre-flight by `performStart(for:)`, ahead
-                // of `host.start` — reuse them instead of fetching
-                // `/masternodes` a second time. `host.start` (and the
-                // readiness pass) suspended since that discovery, so re-check
-                // supersession here just as the fallback below does after its
-                // own suspension.
-                guard WalletEnvironment.network == network else {
-                    Self.logger.info("🛰️ SPVCOORD :: devnet start superseded during host start")
-                    return .failure(StartError.superseded)
-                }
-                devnetPeers = discoveredDevnetPeers
-            } else {
-                // No pre-flight discovery: the Core-only restart
-                // (`restartAsync`) enters this method directly, so it fetches
-                // its own peer list here.
-                //
-                // `discoverActiveMasternodes` blocks on a semaphore for up to
-                // ~6 s — parked on a dedicated GCD queue, never on the MainActor
-                // or the Swift cooperative pool.
-                let discovered = await Self.discoverDevnetMasternodes(quorumURL: quorumURL)
-
-                // Re-entry guard after the multi-second suspension: if the user
-                // switched networks meanwhile (the persisted selection moved),
-                // starting the abandoned devnet client here would revive sync
-                // the lifecycle queue is about to tear down. Mirrors
-                // CoreSpvLauncher's `stillCurrent` check.
-                guard WalletEnvironment.network == network else {
-                    Self.logger.info("🛰️ SPVCOORD :: devnet start superseded during peer discovery")
-                    return .failure(StartError.superseded)
-                }
-
-                guard let discovered, !discovered.isEmpty else {
-                    return .failure(StartError.devnetPeerDiscoveryFailed(quorumURL: quorumURL))
-                }
-                devnetPeers = discovered.map(\.spvPeer)
-            }
+        } catch {
+            return .failure(error)
         }
 
         let config = PlatformSpvStartConfig(
             dataDir: dataDir,
             network: network,
             userAgent: nil,
-            peers: devnetPeers,
-            restrictToConfiguredPeers: !devnetPeers.isEmpty,
+            peers: peers,
+            restrictToConfiguredPeers: !peers.isEmpty,
             startFromHeight: 0,
             devnetName: devnetName)
 
@@ -1346,7 +1325,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     // MARK: - Filesystem
 
     /// `documents/SPV/<scope>/`. Scoped by `persistenceScope` rather than the
-    /// network name so two devnets keep separate headers and filters — see
+    /// network name so two devnets (or two local chains) keep separate headers and filters — see
     /// the `Network.persistenceScope` doc.
     private func makeSPVDataDirectory(for network: Network) throws -> URL {
         let dir = try WalletLocalStoreRoots.inDocuments().spv
@@ -1368,6 +1347,7 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
         case runtimeNotRunning
         case devnetNotConfigured
         case devnetPeerDiscoveryFailed(quorumURL: String)
+        case localPeerDiscoveryFailed(quorumURL: String)
         case superseded
         case networkSwitchPending
 
@@ -1389,6 +1369,8 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
                 return String(localized: "Devnet is not configured. Set the Quorum URL and Devnet Name in Settings → Devnet Settings.", comment: "Core sync (SPV) error")
             case .devnetPeerDiscoveryFailed(let quorumURL):
                 return String(localized: "No devnet peers could be discovered from \(quorumURL)/masternodes. Check the Quorum URL and that the devnet is reachable.", comment: "Core sync (SPV) error: the devnet Quorum URL")
+            case .localPeerDiscoveryFailed(let quorumURL):
+                return String(localized: "No local network nodes could be discovered from \(quorumURL)/masternodes. Start the local network or check its address.", comment: "Core sync (SPV) error: the address of the developer's local network")
             case .superseded:
                 return String(localized: "The network changed while Core SPV was starting.", comment: "Core sync (SPV) error")
             case .networkSwitchPending:
@@ -1405,25 +1387,25 @@ public final class SwiftDashSDKSPVCoordinator: NSObject, ObservableObject {
     }
 }
 
-// MARK: - Devnet peer discovery
+// MARK: - Peer discovery
 
 extension SwiftDashSDKSPVCoordinator {
-    /// Dedicated queue parking devnet masternode discovery.
+    /// Dedicated queue parking masternode discovery.
     /// `SDK.discoverActiveMasternodes` waits on a semaphore for up to ~6 s; a
     /// plain GCD queue, never `Task.detached`, keeps that wait off the Swift
     /// cooperative pool — the same constraint `SwiftDashSDKHost.buildSDKOffMain`
     /// documents for SDK construction.
-    private nonisolated static let devnetDiscoveryQueue = DispatchQueue(
-        label: "org.dashfoundation.dash.devnet-discovery",
+    private nonisolated static let discoveryQueue = DispatchQueue(
+        label: "org.dashfoundation.dash.peer-discovery",
         qos: .userInitiated)
 
-    /// The devnet's active masternodes from the quorum service, or nil when
-    /// the fetch failed.
-    nonisolated static func discoverDevnetMasternodes(
+    /// The active masternodes from the quorum service, or nil when the fetch
+    /// failed.
+    nonisolated static func discoverMasternodes(
         quorumURL: String
     ) async -> [(spvPeer: String, dapiUrl: String)]? {
         await withCheckedContinuation { continuation in
-            devnetDiscoveryQueue.async {
+            discoveryQueue.async {
                 continuation.resume(returning: SDK.discoverActiveMasternodes(quorumBase: quorumURL))
             }
         }
@@ -1471,8 +1453,8 @@ enum SPVChainResyncMarker {
     private static func key(for network: Network) -> String {
         // `persistenceScope` yields the same "mainnet"/"testnet" strings the
         // old two-way mapping produced, so existing markers keep their keys;
-        // each configured devnet gets its own key, matching the per-devnet SPV
-        // store the marker deletes.
+        // each configured devnet or local chain gets its own key, matching the
+        // SPV store the marker deletes.
         key(scope: network.persistenceScope)
     }
 
@@ -1543,11 +1525,9 @@ enum SPVChainResyncMarker {
     /// rewind the next fresh sync's checkpoint. Clears every startable
     /// network, mirroring `CoinJoinRecovery.resetRecoveryFlags`.
     static func clearAll() {
-        clear(for: .mainnet)
-        clear(for: .testnet)
-        clear(for: .devnet)
-        // Markers armed on devnets other than the one configured now.
-        for scope in DevnetConfiguration.persistedDevnetScopes() {
+        for network in Network.allCases { clear(for: network) }
+        // Markers armed on chains other than the ones configured now.
+        for scope in Network.developmentNetworks.flatMap({ $0.persistedScopes() }) {
             UserDefaults.standard.removeObject(forKey: key(scope: scope))
         }
     }

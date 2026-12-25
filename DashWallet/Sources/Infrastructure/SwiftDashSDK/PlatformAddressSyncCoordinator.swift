@@ -1458,7 +1458,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             // quorum service itself and fail as a generic initialization
             // error. Preflighting first reports the actionable devnet error
             // and hands the discovered peers to the SPV start that follows.
-            try await SwiftDashSDKSPVCoordinator.shared.preflightDevnetStartIfNeeded(for: network)
+            try await SwiftDashSDKSPVCoordinator.shared.preflightPeerDiscoveryIfNeeded(for: network)
             (manager, resolvedWallet) = try await SwiftDashSDKHost.shared.start(network: network)
         } catch {
             guard lifecycleGeneration == generation else { return }

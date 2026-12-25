@@ -15,17 +15,18 @@ enum PaymentNetworkResolver {
     /// The token has two consumers with different needs: the script/address
     /// codecs, which care only about version bytes (devnet's are testnet's),
     /// and BIP70's `details.network` check, which compares payment networks
-    /// for identity. Devnet therefore resolves to its own case rather than to
-    /// `.testnet`. `ScriptAddressCodec` maps it back onto testnet's version
-    /// bytes, so selected-input sends and address handling on devnet are
+    /// for identity. Devnet and the local network therefore resolve to their own
+    /// cases rather than to `.testnet`. `ScriptAddressCodec` maps them back onto testnet's version
+    /// bytes, so selected-input sends and address handling there are
     /// unchanged; what changes is that a merchant request declaring `"test"`
     /// is now rejected as a network mismatch instead of being signed and
-    /// broadcast by a host running on a devnet.
+    /// broadcast by a host running on another chain.
     static func current() throws -> PaymentNetwork {
         switch WalletEnvironment.networkKind {
         case .mainnet: return .mainnet
         case .testnet: return .testnet
         case .devnet: return .devnet
+        case .local: return .regtest
         }
     }
 }

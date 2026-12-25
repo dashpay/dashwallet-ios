@@ -39,6 +39,7 @@ final class SwiftDashSDKWalletCreator: NSObject {
         case mainnet = 0
         case testnet = 1
         case devnet = 2
+        case regtest = 3
     }
 
     // MARK: - Public entry point
@@ -56,7 +57,7 @@ final class SwiftDashSDKWalletCreator: NSObject {
     ///     we re-validate via `Mnemonic.validate` defensively before use.
     ///   - pin: User's plaintext PIN. Retained for Obj-C selector stability;
     ///     SwiftDashSDK key material is now mnemonic-only.
-    ///   - network: 0 = mainnet, 1 = testnet, 2 = devnet.
+    ///   - network: 0 = mainnet, 1 = testnet, 2 = devnet, 3 = regtest.
     @objc(createWalletWithMnemonic:pin:network:)
     static func createWallet(mnemonic: String, pin: String, network: BridgeNetwork) {
         DispatchQueue.global(qos: .userInitiated).async {
@@ -79,7 +80,7 @@ final class SwiftDashSDKWalletCreator: NSObject {
     ///   - mnemonic: BIP39 phrase from the user-provided recovery phrase.
     ///   - pin: User's plaintext PIN. Retained for Obj-C selector stability;
     ///     SwiftDashSDK key material is now mnemonic-only.
-    ///   - network: 0 = mainnet, 1 = testnet, 2 = devnet.
+    ///   - network: 0 = mainnet, 1 = testnet, 2 = devnet, 3 = regtest.
     @objc(importWalletWithMnemonic:pin:network:)
     static func importWallet(mnemonic: String, pin: String, network: BridgeNetwork) {
         DispatchQueue.global(qos: .userInitiated).async {
@@ -114,6 +115,7 @@ final class SwiftDashSDKWalletCreator: NSObject {
         case .mainnet: appNetwork = .mainnet
         case .testnet: appNetwork = .testnet
         case .devnet: appNetwork = .devnet
+        case .regtest: appNetwork = .regtest
         }
 
         guard !mnemonic.isEmpty else {

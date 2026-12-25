@@ -252,7 +252,7 @@ struct HomeBalanceView: View {
     }
 
     /// Unmissable "these are not real funds" marker while the wallet runs
-    /// on a test network (TESTNET/DEVNET).
+    /// on a test network (TESTNET/DEVNET/LOCAL).
     private func networkBadge(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 11, weight: .bold))

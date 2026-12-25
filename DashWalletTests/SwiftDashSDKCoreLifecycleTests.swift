@@ -196,13 +196,13 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
             "nothing pending: nothing to consume")
     }
 
-    // MARK: - Devnet start preflight
+    // MARK: - Peer discovery preflight
 
     /// The runtime discovers devnet peers before the SDK is built; the SPV
     /// start that follows reuses exactly those peers instead of fetching
     /// `/masternodes` a second time.
     func testDevnetPreflightPeersAreReusedForTheSameConfiguration() {
-        let preflight = DevnetStartPreflight(
+        let preflight = PeerDiscoveryPreflight(
             scope: "devnet-moutai",
             quorumURL: "https://quorum.example",
             peers: ["1.2.3.4:20001"])
@@ -216,7 +216,7 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
     /// made for. Peers discovered for devnet A must never configure a client
     /// for devnet B — nor peers from a different quorum service.
     func testDevnetPreflightIsDiscardedWhenTheConfigurationChanged() {
-        let preflight = DevnetStartPreflight(
+        let preflight = PeerDiscoveryPreflight(
             scope: "devnet-a",
             quorumURL: "https://a.example",
             peers: ["1.2.3.4:20001"])
@@ -228,7 +228,7 @@ final class SwiftDashSDKCoreLifecycleTests: XCTestCase {
     /// An empty peer set is not a usable preflight: the start must rediscover
     /// rather than configure a peer-restricted client with no peers.
     func testEmptyDevnetPreflightIsNotReused() {
-        let preflight = DevnetStartPreflight(
+        let preflight = PeerDiscoveryPreflight(
             scope: "devnet-a", quorumURL: "https://a.example", peers: [])
 
         XCTAssertNil(preflight.peers(forScope: "devnet-a", quorumURL: "https://a.example"))

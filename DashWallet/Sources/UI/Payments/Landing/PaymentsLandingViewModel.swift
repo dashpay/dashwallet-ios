@@ -194,10 +194,10 @@ final class PaymentsLandingViewModel: ObservableObject {
     /// Whether the Send tab offers "Swap to other crypto".
     ///
     /// The same gate the Dash DEX shortcut is behind: the portal swaps real
-    /// assets across real chains, which testnet coins cannot do, and it is
+    /// assets across real chains, which test coins cannot do, and it is
     /// useless without the SwapKit key. Fixed for the lifetime of the screen —
     /// both inputs need a relaunch to change.
-    let canSwapToOtherCrypto = !WalletEnvironment.isTestnet && SwapKitConstants.isConfigured
+    let canSwapToOtherCrypto = WalletEnvironment.isMainnet && SwapKitConstants.isConfigured
 
     @Published private(set) var coreAddress: String? = nil
     @Published private(set) var platformAddress: String? = nil
