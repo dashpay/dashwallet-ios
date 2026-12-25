@@ -16,7 +16,7 @@ U=$(xcrun simctl create <task-name> "iPhone 17" com.apple.CoreSimulator.SimRunti
 ```
 
 - Call `attach` with `device: <UDID>` at once, before building: the user has to grant access to a new simulator in the panel, and can do it while you build.
-- If the request is refused because another one was just made, wait about 90 s and try again. If it goes unanswered, the app will not ask again for at least 10 minutes: tell the user, or use a simulator the error text lists as allowed, but only one that is yours or that no session is using.
+- If the request is refused because another one was just made, wait about 90 s and try again. If it goes unanswered, the app will not ask again for at least 10 minutes: tell the user, or use a simulator the error text lists as allowed, but only one that is yours, or one that nobody is using and where `xcrun simctl get_app_container $U org.dashfoundation.dash` finds no wallet app: launching yours would replace it, and its wallet is not yours.
 - Pass `device: <UDID>` in every call. Without it the call fails when several simulators run.
 - Run unit tests on a different simulator: `xcodebuild test` can shut its device down.
 
@@ -33,10 +33,10 @@ Build in the background, into your own DerivedData, so you know which app you la
 xcodebuild -workspace DashWallet.xcworkspace -scheme dashpay -configuration Debug -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath $S/DD build > $S/build.log 2>&1
 grep -E "error:|BUILD (SUCCEEDED|FAILED)" $S/build.log | sort -u
-cp -Rc $S/DD/Build/Products/Debug-iphonesimulator/dashpay.app $S/dashpay-<commit>.app
+grep -q "BUILD SUCCEEDED" $S/build.log && cp -Rc $S/DD/Build/Products/Debug-iphonesimulator/dashpay.app $S/dashpay-<commit>.app
 ```
 
-- Launch the copy, so that a later build does not change what you test.
+- Copy only after a successful build: a failed one leaves the previous app in `$S/DD`. Launch the copy, so that a later build does not change what you test.
 - After the SDK in `../platform` changes, errors about missing members or a modified modulemap come from stale caches. In your own `$S/DD/Build` delete `Products/Debug-iphonesimulator/{include,SwiftDashSDK.*}` and `Intermediates.noindex/{SwiftExplicitPrecompiledModules,PrecompiledHeaders,SwiftDashSDK.build}`, then rebuild.
 - Then run `git status --short`: a Debug build updates `DashWallet/Localizable.xcstrings` and can reformat `DWUpholdMainnetConstants.m`. Keep only what belongs to your change.
 
@@ -53,7 +53,7 @@ xcrun simctl spawn $U defaults write org.dashfoundation.dash CURRENT_CHAIN_TYPE_
 - In a running app use More → Settings → "Network, Mainnet" → "Testnet", not `defaults`: the app reloads the wallet itself.
 - Relaunch without reinstalling: `xcrun simctl terminate $U org.dashfoundation.dash; xcrun simctl launch $U org.dashfoundation.dash`.
 - Upgrade test: launch the old build, set up the state, then `launch` the new build over it. The data stays and the app asks for the PIN.
-- Clean state: `xcrun simctl uninstall $U org.dashfoundation.dash; xcrun simctl keychain $U reset`. Uninstalling alone keeps the keychain, and with it the wallet.
+- Clean state, only on a simulator you created: `xcrun simctl uninstall $U org.dashfoundation.dash; xcrun simctl keychain $U reset`. Uninstalling alone keeps the keychain, and with it the wallet; the reset clears the keychain of the whole simulator.
 
 **A local dashmate network does not work with the wallet.** The code refuses regtest, and Devnet mode pointed at a local network fails on its TLS certificate and never syncs. Do not spend time on it: cover protocol 16 behaviour with unit tests or in SwiftExampleApp from the `platform` repository, and say that the wallet itself was not checked.
 
@@ -114,7 +114,7 @@ ls -d "$D/Library/Logs/SwiftDashSDK/"*/ | tail -1                        # SDK l
 - Before reporting a history problem, look for it in the open issues. Known: own transfers to Platform shown as "Received", and no row for a Platform send ([1419](https://github.com/dashpay/dashwallet-ios/issues/1419), [1430](https://github.com/dashpay/dashwallet-ios/issues/1430), [1688](https://github.com/dashpay/dashwallet-ios/issues/1688)).
 - Evidence: `xcrun simctl io $U screenshot <file>.png`, kept outside the repository, which is public.
 - Report the commit, SDK pin, network, what you saw, and what you did not check.
-- Delete only what you made: `xcrun simctl shutdown $U; xcrun simctl delete $U`. On a borrowed simulator, only terminate and uninstall the app.
+- Delete only what you made: `xcrun simctl shutdown $U; xcrun simctl delete $U`. On a borrowed simulator, terminate and uninstall only the app you installed, and do not reset its keychain.
 
 ## Not verified
 
