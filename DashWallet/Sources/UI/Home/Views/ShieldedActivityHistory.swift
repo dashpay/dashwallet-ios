@@ -25,7 +25,8 @@
 //
 //  Kinds whose Core leg is already a history row are not projected twice:
 //  ShieldFromAssetLock is always omitted because its Core asset-lock spend
-//  renders via `Transaction.isShieldedTransfer`. A Pending or Confirmed internal
+//  renders via `Transaction.isShieldedTransfer`, and so is the Received row a
+//  restore makes of the same transfer. A Pending or Confirmed internal
 //  Withdrawal is shown as Pending until its Core receipt appears, then
 //  matched by destination, amount, and time and replaced by that receipt.
 //

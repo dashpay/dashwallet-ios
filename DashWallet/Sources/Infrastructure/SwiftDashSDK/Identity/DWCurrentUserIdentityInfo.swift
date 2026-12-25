@@ -408,6 +408,8 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         }
 
         if let recoveredUsername {
+            Self.pickMainNameIfUnset(
+                recoveredUsername, identityId: recoveredIdentityId, walletId: walletId, container: container)
             let options = DWGlobalOptions.sharedInstance()
             options.dashpayUsername = recoveredUsername
             options.dashpayRegistrationCompleted = true
@@ -945,6 +947,22 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         }
         Self.logger.info(
             "🪪 IDENT-INFO :: main name → \(label, privacy: .public) stored=\(stored, privacy: .public)")
+    }
+
+    /// Make the username of a recovered identity its main name when none is
+    /// picked: the pick lives in the local store only, so a restore loses it
+    /// and the name comes back without its star. A pick already made, or one
+    /// waiting for the persister, stays.
+    ///
+    /// `label` is a name the identity owns; the caller filters out the ones
+    /// still voted on and the ones it lost.
+    static func pickMainNameIfUnset(_ label: String, identityId: Data, walletId: Data, container: ModelContainer?) {
+        guard pendingMainName(identityId: identityId) == nil,
+              let context = container?.mainContext,
+              let identity = PersistentIdentity.fetch(in: context, identityId: identityId),
+              nilIfEmpty(identity.mainDpnsName) == nil else { return }
+        setPendingMainName(label, identityId: identityId)
+        applyPendingMainName(identityId: identityId, walletId: walletId, container: container)
     }
 
     /// Drop a pending promotion, e.g. when the user picks a main name by
