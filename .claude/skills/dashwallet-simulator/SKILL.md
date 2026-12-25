@@ -48,7 +48,7 @@ A fresh install starts on **mainnet**. Test on testnet, and set it before the fi
 
 ```bash
 xcrun simctl boot $U; xcrun simctl bootstatus $U -b
-xcrun simctl spawn $U defaults write org.dashfoundation.dash CURRENT_CHAIN_TYPE_KEY -int 1   # 0 mainnet, 1 testnet, 2 devnet
+xcrun simctl spawn $U defaults write org.dashfoundation.dash CURRENT_CHAIN_TYPE_KEY -int 1   # 0 mainnet, 1 testnet, 2 devnet, 3 local (only Debug builds with the local network mode)
 ```
 
 - Then `control` `launch` with `app_path` and `device`. The welcome screen shows TESTNET.
@@ -57,7 +57,16 @@ xcrun simctl spawn $U defaults write org.dashfoundation.dash CURRENT_CHAIN_TYPE_
 - Upgrade test: launch the old build, set up the state, then `launch` the new build over it. The data stays and the app asks for the PIN.
 - Clean state, only on a simulator you created: `xcrun simctl uninstall $U org.dashfoundation.dash; xcrun simctl keychain $U reset`. Uninstalling alone keeps the keychain, and with it the wallet; the reset clears the keychain of the whole simulator.
 
-**A local dashmate network does not work with the wallet.** The code refuses regtest, and Devnet mode pointed at a local network fails on its TLS certificate and never syncs. Do not spend time on it: cover protocol 16 behaviour with unit tests or in SwiftExampleApp from the `platform` repository, and say that the wallet itself was not checked.
+**Local dashmate network (protocol 16).** Only a Debug build that contains the local network mode can run on it. The mode was merged to `feature/pv16` ([1816](https://github.com/dashpay/dashwallet-ios/pull/1816), [1817](https://github.com/dashpay/dashwallet-ios/pull/1817)), and `develop` gets it when that branch is merged; a checkout has it if `DashWallet/Sources/Infrastructure/SwiftDashSDK/LocalNetworkConfiguration.swift` exists. Every other build refuses regtest and reads a stored `3` as mainnet, and Devnet mode pointed at a local network fails on its TLS certificate. With such a build, cover protocol 16 behaviour with unit tests or in SwiftExampleApp from the `platform` repository, and say that the wallet itself was not checked.
+
+- Check the network first: `curl -s http://127.0.0.1:22444/masternodes` lists its nodes. The app takes its Core peers and Platform nodes from this service, so no address has to be typed. A different address goes in Settings → "Local Network Settings".
+- On a clean simulator, run the `defaults write` line above with `-int 3` before the first launch. In a running app use More → Settings → Network → "Local". The welcome screen and the home balance show LOCAL.
+- Once the app is installed, `simctl spawn … defaults write org.dashfoundation.dash` does not reach its settings. Switch in the app, or give `defaults write` the path `<data container>/Library/Preferences/org.dashfoundation.dash`.
+- Send funds from the Core wallet of the network's seed node. Core addresses start with `y`, Platform addresses with `tdash1`.
+- After the network is reset, enter a new chain label in "Local Network Settings". The genesis block of regtest is always the same, so the app cannot tell the new chain from the old one.
+- A wallet made on Local exists only there: switching to Testnet fails with "No persisted SwiftDashSDK wallet found for Testnet", and "Switch Back" returns. To use both, make the wallet on Testnet and then switch to Local.
+- A local wallet stays in the simulator's keychain after an uninstall. Code from before this mode refuses to wipe or restore over it, so reset the keychain before you test an older build on the same simulator.
+- Clicked through once, on 2026-12-25: onboarding, funding, transfers, shielding, an identity with a username, wipe and restore, and network switches. Not tried: a new chain label after a real reset, contacts, and a withdrawal to Core.
 
 ## 4. Tapping and typing
 
@@ -125,7 +134,7 @@ These have not been tried, so treat them as open:
 - the simulator tool's own `build` action with this workspace (`xcodebuild` was used);
 - an app built with placeholder plists, driven by hand;
 - the in-app faucet when it is rate limited (the code copies the address and opens the web faucet);
-- a public Devnet in the wallet, and any protocol 16 behaviour in the wallet;
+- a public Devnet in the wallet;
 - "Recover Wallet" on an install that never had a wallet (seen only after a wipe);
 - Touch ID and Face ID (always skipped), mainnet flows, and the `dashwallet` scheme;
 - the coordinates above on any device other than iPhone 17 with iOS 27.2.
