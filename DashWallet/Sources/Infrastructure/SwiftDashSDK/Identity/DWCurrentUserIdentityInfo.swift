@@ -381,7 +381,10 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         // Prefer the managed-wallet DPNS cache. The scalar SwiftData fields
         // are a short hydration fallback for the explicit Identities screen,
         // whose legacy refresh path writes them directly.
-        var recoveredUsername = snapshot.usernames.first
+        var recoveredUsername = Self.nameToAdopt(
+            owned: snapshot.usernames,
+            hasMainName: Self.hasMainName(identityId: recoveredIdentityId, container: container),
+            lastShown: DWGlobalOptions.sharedInstance().dashpayUsername)
         if recoveredUsername == nil {
             var walletDescriptor = FetchDescriptor<PersistentWallet>(
                 predicate: #Predicate { $0.walletId == walletId }
@@ -947,6 +950,21 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         }
         Self.logger.info(
             "🪪 IDENT-INFO :: main name → \(label, privacy: .public) stored=\(stored, privacy: .public)")
+    }
+
+    /// The name to adopt for a recovered identity. With a main name `owned`
+    /// already lists it first. Without one the name the app showed last wins,
+    /// if the identity still owns it: a reset of the local data deletes the
+    /// pick but not that name, and `owned` comes in the SDK's order.
+    static func nameToAdopt(owned: [String], hasMainName: Bool, lastShown: String?) -> String? {
+        guard !hasMainName, let lastShown else { return owned.first }
+        return owned.first { DWContestedNameStatusService.labelsMatch($0, lastShown) } ?? owned.first
+    }
+
+    /// Whether a main name is stored for the identity or waits for the persister.
+    static func hasMainName(identityId: Data, container: ModelContainer) -> Bool {
+        pendingMainName(identityId: identityId) != nil
+            || nilIfEmpty(PersistentIdentity.fetch(in: container.mainContext, identityId: identityId)?.mainDpnsName) != nil
     }
 
     /// Make the username of a recovered identity its main name when none is

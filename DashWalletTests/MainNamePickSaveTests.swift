@@ -138,6 +138,40 @@ final class MainNamePickSaveTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.string(forKey: pendingKey(identityId)), "Carol")
     }
 
+    /// A reset of the local data deletes the pick; the name the app showed
+    /// last is kept in its settings.
+    func testAfterAResetTheNameShownLastIsPickedAgain() throws {
+        let container = try makeContainer()
+        let owned = ["Alice", "Bob", "Carol"]
+        let identity = try addRecovered(to: container, ownedLabels: owned)
+        XCTAssertFalse(DWCurrentUserIdentityInfo.hasMainName(identityId: identityId, container: container))
+
+        let name = try XCTUnwrap(
+            DWCurrentUserIdentityInfo.nameToAdopt(owned: owned, hasMainName: false, lastShown: "bob"))
+        XCTAssertEqual(name, "Bob", "as the identity spells it")
+        pick(name, in: container)
+
+        XCTAssertEqual(identity.mainDpnsName, "Bob")
+        XCTAssertTrue(DWCurrentUserIdentityInfo.hasMainName(identityId: identityId, container: container))
+    }
+
+    func testTheNameShownLastIsUsedOnlyWhenItCanBe() {
+        func adopt(_ owned: [String], hasMainName: Bool = false, lastShown: String?) -> String? {
+            DWCurrentUserIdentityInfo.nameToAdopt(owned: owned, hasMainName: hasMainName, lastShown: lastShown)
+        }
+        XCTAssertEqual(adopt(["Alice", "Bob"], hasMainName: true, lastShown: "Bob"), "Alice", "a new pick wins")
+        XCTAssertEqual(adopt(["Alice", "Bob"], lastShown: "Dave"), "Alice", "sold, or another identity's")
+        XCTAssertEqual(adopt(["Alice", "Bob"], lastShown: nil), "Alice")
+        XCTAssertNil(adopt([], lastShown: "Bob"), "no longer owned")
+    }
+
+    func testAPendingPickCountsAsAMainName() throws {
+        let container = try makeContainer()
+        _ = try addRecovered(to: container, ownedLabels: ["Alice"])
+        UserDefaults.standard.set("Carol", forKey: pendingKey(identityId))
+        XCTAssertTrue(DWCurrentUserIdentityInfo.hasMainName(identityId: identityId, container: container))
+    }
+
     /// The name can be known before the store holds a row that proves the
     /// identity owns it; the pick then waits for that row.
     func testARecoveredNameWithoutAStoredRowWaits() throws {
