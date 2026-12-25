@@ -516,15 +516,15 @@ final class WalletsViewModel: ObservableObject {
         return try? context.fetch(descriptor).first
     }
 
-    /// The wallet's DPNS username via its pinned identity row, or nil.
+    /// The wallet's DPNS username via its pinned identity row, or nil: the
+    /// main name the user picked while the identity still owns it, else the
+    /// name the SDK keeps for display.
     /// Reads `PersistentIdentity` directly (target-neutral SDK model), so it
     /// compiles in both the dashwallet and dashpay targets without a DASHPAY
     /// gate. Mirrors `DWCurrentUserIdentityInfo`'s wallet→identities lookup.
-    private static func username(for wallet: PersistentWallet) -> String? {
-        wallet.identities
-            .first(where: { $0.identityIndex == 0 })?
-            .dpnsName?
-            .nonEmpty
+    static func username(for wallet: PersistentWallet) -> String? {
+        guard let identity = wallet.identities.first(where: { $0.identityIndex == 0 }) else { return nil }
+        return identity.ownedMainDpnsName?.nonEmpty ?? identity.dpnsName?.nonEmpty
     }
 
     /// Best available name for a wallet id in the current network's store.
