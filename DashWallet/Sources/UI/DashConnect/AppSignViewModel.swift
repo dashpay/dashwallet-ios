@@ -233,7 +233,7 @@ final class AppSignViewModel: ObservableObject {
         guard !Task.isCancelled else { return }
         opening = (review, context)
         earlierTopUp = service.earlierTopUp(for: request, scope: context.scope)
-        topUpSource = suggestedSource(among: funding?.options ?? [])
+        topUpSource = suggestedSource(for: funding)
         hasSeenDecodedFields = description.isComplete
         phase = .approval(Approval(
             description: description, effects: effects, funding: funding,
@@ -272,16 +272,18 @@ final class AppSignViewModel: ObservableObject {
                       approval.funding == funding, current != funding else { continue }
                 approval.funding = current
                 phase = .approval(approval)
-                let options = current?.options ?? []
-                if !options.contains(where: { $0.id == self.topUpSource }) { topUpSource = suggestedSource(among: options) }
+                if current?.options.contains(where: { $0.id == self.topUpSource }) != true { topUpSource = suggestedSource(for: current) }
             }
         }
     }
 
-    /// Nothing once a top-up was made for this request: another one is only
-    /// the user's own choice.
-    private func suggestedSource(among options: [AppSignTopUpOption]) -> ChainNetwork? {
-        earlierTopUp == nil ? options.first?.id : nil
+    /// The balance chosen for the user, when the request cannot go through
+    /// without a top-up. None when only the estimated fee is missing, since the
+    /// request may be approved as it is, and none once a top-up was made for
+    /// this request. Either is then the user's own choice.
+    private func suggestedSource(for funding: AppSignFunding?) -> ChainNetwork? {
+        guard let funding, funding.isCertain, earlierTopUp == nil else { return nil }
+        return funding.options.first?.id
     }
 
     private static func text(of earlier: AppSignEarlierTopUp) -> String {

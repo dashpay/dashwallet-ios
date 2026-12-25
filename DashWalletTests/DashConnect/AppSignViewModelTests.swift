@@ -644,6 +644,12 @@ final class AppSignViewModelTests: XCTestCase {
         // Short of the estimated fee alone: Platform has the last word.
         let nearly = await shortOfBalance(100_000_000)
         XCTAssertTrue(nearly.canApprove)
+        platform.payingBalances = [.core]
+        let choice = await shortOfBalance(100_000_000)
+        XCTAssertNil(choice.topUpSource, "nothing is moved that may not be needed")
+        XCTAssertTrue(choice.canApprove)
+        choice.topUpSource = .core
+        XCTAssertNotNil(choice.topUp)
 
         // A balance that cannot be read says nothing.
         platform.balance = nil

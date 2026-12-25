@@ -12,13 +12,13 @@ enum AppSignHistory {
     /// wallet can name. A row that is there already stays as it is.
     static func record(
         _ moves: [AppSignMove], transactionId: Data, walletId: Data, scope: String,
-        isOwn: (CreditSend) -> Bool = AppSignHistory.isOwn, dao: CreditSendActivityDAO = .shared, now: Date = Date()
+        isOwn: (_ send: CreditSend, _ walletId: Data) -> Bool = AppSignHistory.isOwn, dao: CreditSendActivityDAO = .shared, now: Date = Date()
     ) {
         for (index, move) in moves.enumerated() {
             guard let send = send(for: move) else { continue }
             dao.insert(
                 send, operationId: operationId(transactionId, index), walletId: walletId, scope: scope,
-                isOwnDestination: isOwn(send), status: .submitting, sentAt: now)
+                isOwnDestination: isOwn(send, walletId), status: .submitting, sentAt: now)
         }
         guard !moves.isEmpty else { return }
         DWLogger.log("🔗 DASHCONNECT :: sign request recorded in History, recipients: \(moves.count)")
@@ -57,11 +57,10 @@ enum AppSignHistory {
         }
     }
 
-    /// Whether `send` pays the active wallet itself. What cannot be read counts
-    /// as someone else's.
-    static func isOwn(_ send: CreditSend) -> Bool {
-        guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId else { return false }
-        return CreditSendLedger.paysSpendingWallet(
+    /// Whether `send` pays the wallet that signed it, which need not be the
+    /// active one any more. What cannot be read counts as someone else's.
+    static func isOwn(_ send: CreditSend, walletId: Data) -> Bool {
+        CreditSendLedger.paysSpendingWallet(
             send, walletId: walletId, in: SwiftDashSDKHost.shared.modelContainer) ?? false
     }
 }

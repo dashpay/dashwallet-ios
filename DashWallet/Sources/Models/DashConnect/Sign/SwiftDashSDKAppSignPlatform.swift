@@ -158,10 +158,9 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
     }
 
     func balance(ofIdentity identityId: Data) async throws -> UInt64 {
-        guard let sdk = SwiftDashSDKHost.shared.sdk else {
-            throw AppTransitionError.readFailed(message: "The wallet is not running")
-        }
-        return try await sdk.identityGetBalance(identityId: identityId.toBase58String())
+        // Not the SDK's `identityGetBalance`, which holds the main actor while
+        // it waits for the network.
+        try await requireRuntime().wallet.refreshIdentityBalance(identityId: identityId)
     }
 
     func shieldFee(actions: Int) -> UInt64? {

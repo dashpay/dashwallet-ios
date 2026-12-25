@@ -142,9 +142,11 @@ struct AppSignRecordStore {
     func insert(_ record: AppSignRecord, scope: AppSignScope, now: Date) -> Bool {
         DashConnectStores.excludingWipe {
             refusals.byKey[Self.key(record.transitionHash, scope)] = nil
-            defaults.removeObject(forKey: Self.key(record.transitionHash, scope, suffix: Self.topUpKeySuffix))
             removeExpired(scope: scope, now: now)
-            return write(record, scope: scope)
+            // Only the stored record takes over from what is known of a top-up.
+            guard write(record, scope: scope) else { return false }
+            defaults.removeObject(forKey: Self.key(record.transitionHash, scope, suffix: Self.topUpKeySuffix))
+            return true
         }
     }
 
