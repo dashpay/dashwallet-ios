@@ -157,13 +157,11 @@ struct AppSignFundingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(
-                    localized: "Your identity needs \(PlatformCreditsFormatter.dashString(AppSignTopUp.roundedUp(funding.shortfallCredits))) more",
-                    comment: "DashConnect sign: the identity's balance is too low; the placeholder is an amount with its unit, e.g. 0.49 DASH"))
+                Text(title)
                     .dashFont(.headline)
                     .foregroundColor(Color.dash.primaryText)
                     .accessibilityAddTraits(.isHeader)
-                Text(funding.options.isEmpty ? Self.tooLowText : Self.topUpText)
+                Text(text)
                     .dashFont(.footnote)
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -189,16 +187,36 @@ struct AppSignFundingCard: View {
         .modifier(AppSignCard(tint: Color.dash.blueAlpha5))
     }
 
-    private static var topUpText: String {
-        String(
-            localized: "The wallet tops it up first, then signs the request. One approval covers both.",
-            comment: "DashConnect sign: over the balances that can top the identity up")
+    private var title: String {
+        let amount = PlatformCreditsFormatter.dashString(AppSignTopUp.roundedUp(funding.shortfallCredits))
+        return funding.isCertain
+            ? String(
+                localized: "Your identity needs \(amount) more",
+                comment: "DashConnect sign: the identity's balance is too low; the placeholder is an amount with its unit, e.g. 0.49 DASH")
+            : String(
+                localized: "Your identity may need \(amount) more",
+                comment: "DashConnect sign: the identity's balance covers the request but maybe not its fee; the placeholder is an amount with its unit, e.g. 0.49 DASH")
     }
 
-    private static var tooLowText: String {
-        String(
-            localized: "Your identity's balance cannot pay for this request, and none of your balances can pay the whole top-up.",
-            comment: "DashConnect sign: nothing can top the identity up")
+    private var text: String {
+        switch (funding.isCertain, funding.options.isEmpty) {
+        case (true, false):
+            return String(
+                localized: "The wallet tops it up first, then signs the request. One approval covers both.",
+                comment: "DashConnect sign: over the balances that can top the identity up")
+        case (true, true):
+            return String(
+                localized: "Your identity's balance cannot pay for this request, and none of your balances can pay the whole top-up.",
+                comment: "DashConnect sign: nothing can top the identity up")
+        case (false, false):
+            return String(
+                localized: "Its balance covers the request, but maybe not the network fee. You can approve it as it is, or choose a balance to top it up first.",
+                comment: "DashConnect sign: over the balances that can top the identity up, when only the estimated fee is missing")
+        case (false, true):
+            return String(
+                localized: "Its balance covers the request, but maybe not the network fee. You can still approve it.",
+                comment: "DashConnect sign: only the estimated fee is missing, and nothing can top the identity up")
+        }
     }
 }
 

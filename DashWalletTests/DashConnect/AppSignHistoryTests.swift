@@ -23,7 +23,7 @@ final class AppSignHistoryTests: XCTestCase {
 
     private func record(_ moves: [AppSignMove], isOwn: Bool = false) {
         AppSignHistory.record(
-            moves, transactionId: transactionId, walletId: walletId, scope: "testnet", isOwn: { _ in isOwn }, dao: dao, now: sentAt)
+            moves, transactionId: transactionId, walletId: walletId, scope: "testnet", isOwn: { _, _ in isOwn }, dao: dao, now: sentAt)
     }
 
     private func item(_ record: CreditSendRecord, _ recipient: CreditSendActivityItem.Recipient? = nil) -> CreditSendActivityItem {
@@ -42,6 +42,15 @@ final class AppSignHistoryTests: XCTestCase {
         XCTAssertNotEqual(item(row, .init(name: "bob", isContact: true)).title, sent)
         XCTAssertTrue(item(row, .init(name: "bob", isContact: true)).title.contains("bob"))
         XCTAssertEqual(item(row).signedDashAmount, -2)
+    }
+
+    /// The user may have switched to another wallet by then.
+    func testWhoseADestinationIsIsAskedForTheWalletThatSigned() {
+        var asked: [Data] = []
+        AppSignHistory.record(
+            [AppSignMove(destination: .identity(identity), credits: 2_000)], transactionId: transactionId, walletId: walletId,
+            scope: "testnet", isOwn: { asked.append($1); return true }, dao: dao, now: sentAt)
+        XCTAssertEqual(asked, [walletId])
     }
 
     func testEachRecipientHasARowAndTheyEndTogether() {

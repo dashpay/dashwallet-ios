@@ -275289,6 +275289,12 @@
         }
       }
     },
+    "Its balance covers the request, but maybe not the network fee. You can approve it as it is, or choose a balance to top it up first." : {
+      "comment" : "DashConnect sign: over the balances that can top the identity up, when only the estimated fee is missing"
+    },
+    "Its balance covers the request, but maybe not the network fee. You can still approve it." : {
+      "comment" : "DashConnect sign: only the estimated fee is missing, and nothing can top the identity up"
+    },
     "Its keys are turned off on Platform for good. To connect again, the app asks with a new code." : {
       "comment" : "DashConnect: what a disconnect does, in its confirmation",
       "localizations" : {
@@ -711416,6 +711422,9 @@
           }
         }
       }
+    },
+    "Your identity may need %@ more" : {
+      "comment" : "DashConnect sign: the identity's balance covers the request but maybe not its fee; the placeholder is an amount with its unit, e.g. 0.49 DASH"
     },
     "Your identity needs %@ DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again." : {
       "comment" : "DashPay: existing identity top-up before a username",

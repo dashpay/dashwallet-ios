@@ -81,7 +81,7 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
     private func addMissingKeys(to identityId: Data, wallet: ManagedPlatformWallet, network: Network) async throws -> Bool {
         // Keys may have been added or turned off on another device.
         try await wallet.refreshIdentity(identityId: identityId)
-        guard let container = SwiftDashSDKHost.shared.modelContainer, let sdk = SwiftDashSDKHost.shared.sdk,
+        guard let container = SwiftDashSDKHost.shared.modelContainer,
               SwiftDashSDKHost.shared.wallet?.walletId == wallet.walletId,
               let signer = SwiftDashSDKHost.shared.keychainSigner(over: container),
               let identity = DWIdentityKeyUpgrader.fetchIdentityRow(ownerId: identityId, modelContainer: container),
@@ -96,7 +96,7 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
         case .add(let missing):
             var fee = AppSignFeeEstimate(transitionBytes: 0, feeIncrease: 0)
             fee.addKeys(missing.count)
-            guard try await sdk.identityGetBalance(identityId: identityId.toBase58String()) >= fee.credits else {
+            guard try await wallet.refreshIdentityBalance(identityId: identityId) >= fee.credits else {
                 Self.logger.info("🪪 KEYS :: \(missing.count, privacy: .public) missing, not enough credits")
                 return false
             }
@@ -126,6 +126,7 @@ final class DWIdentityKeyMaintenance: SyncingActivityMonitorObserver {
                 return .init(
                     purpose: purpose, securityLevel: level, keyType: type,
                     isEnabled: !key.isDisabled,
+                    // Also an expiry: the SDK signs no request with such a key.
                     isLimited: key.effectiveContractBoundsKind != 0 || key.totalBudgetCredits != nil || key.expiresAtMillis != nil,
                     isHeld: signer.canSign(identityPublicKey: key.publicKeyData))
             }

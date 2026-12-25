@@ -96,7 +96,7 @@ signed bytes before it sends them and only ever sends those again.
   that failed or whose result is unknown signs nothing. The wallet remembers a top-up that was made for
   a request and not followed by a signature, also across a kill, and never suggests another one for it:
   the balance is read again, and a second top-up is only the user's own choice. When the balance is short of the estimated fee
-  alone, the request can be approved as it is, and Platform decides.
+  alone, no balance is chosen for the user: the request can be approved as it is, and Platform decides.
 - **What the request moves is in the Home history** like the wallet's own sends, in the credit-send
   ledger of the external-send redesign (#1501), whose table and rows come with this change. A row
   follows the stored record, so a late answer never undoes a confirmed one. An own transfer is one row:

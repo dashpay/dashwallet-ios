@@ -282,6 +282,31 @@ final class AppSignServiceTests: XCTestCase {
         XCTAssertEqual(platform.calls, calls, "nothing is read from Platform for it")
     }
 
+    // MARK: - A top-up made before
+
+    private final class UnwritableDefaults: UserDefaults {
+        var isWritable = false
+        override func synchronize() -> Bool { isWritable && super.synchronize() }
+    }
+
+    /// Without the stored record, only this keeps a second top-up from being suggested.
+    func testATopUpIsForgottenOnlyOnceTheSignedRequestIsStored() throws {
+        let suite = "AppSignUnwritable"
+        let defaults = try XCTUnwrap(UnwritableDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        let store = AppSignRecordStore(defaults: defaults, refusals: AppSignRefusals())
+        let scope = platform.scope(on: .testnet)!
+        let record = AppSignRecord(
+            transitionHash: Data(repeating: 1, count: 32), transactionId: Data(repeating: 2, count: 32),
+            identityId: FakeAppSignPlatform.active, network: "t", signedAt: now, signedTransition: Data([1]), state: .signed)
+        store.setEarlierTopUp(.arrived, for: record.transitionHash, scope: scope)
+        XCTAssertFalse(store.insert(record, scope: scope, now: now))
+        XCTAssertEqual(store.earlierTopUp(for: record.transitionHash, scope: scope), .arrived)
+        defaults.isWritable = true
+        XCTAssertTrue(store.insert(record, scope: scope, now: now))
+        XCTAssertNil(store.earlierTopUp(for: record.transitionHash, scope: scope))
+    }
+
     // MARK: - Keys to turn off
 
     private static let transferKey = AppSignIdentityKey(
