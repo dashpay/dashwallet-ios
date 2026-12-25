@@ -69,6 +69,8 @@ enum OwnPlatformFunds {
         let isUsed: Bool
         /// The balance last proven; zero while no proof has spoken for it.
         var balance: UInt64 = 0
+        /// Whether a proof has spoken for the address, so `balance` is known.
+        var isBalanceProven = true
     }
 
     /// The own post-quantum address that takes what is left of a Core →

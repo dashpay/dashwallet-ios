@@ -171,6 +171,11 @@ struct WalletAccountDetailScreen: View {
                 infoRow(
                     String(localized: "Highest Used", comment: "Wallet accounts"),
                     detail.platformHighestUsed.map { "\($0)" } ?? "—")
+                if detail.hasPostQuantumAddresses {
+                    infoRow(
+                        String(localized: "Highest Used (Post-Quantum)", comment: "Wallet accounts"),
+                        detail.postQuantumHighestUsed.map { "\($0)" } ?? "—")
+                }
             } else {
                 if detail.externalPoolSize > 0 {
                     infoRow(String(localized: "Pool Size (External)", comment: "Wallet accounts"), "\(detail.externalPoolSize)")
@@ -192,8 +197,8 @@ struct WalletAccountDetailScreen: View {
 
     private func addressListCard(_ section: AccountAddressSection, isPlatform: Bool) -> some View {
         card(
-            title: String(format: String(localized: "%@ Addresses (%d)", comment: "Wallet accounts — pool name + count"), section.name, section.items.count),
-            systemImage: Self.poolIcon(for: section.name)
+            title: section.title,
+            systemImage: isPlatform ? "creditcard" : Self.poolIcon(for: section.name)
         ) {
             ForEach(Array(section.items.enumerated()), id: \.element.id) { idx, item in
                 addressRow(item, isPlatform: isPlatform)
@@ -207,7 +212,7 @@ struct WalletAccountDetailScreen: View {
     private func addressRow(_ item: AccountAddressItem, isPlatform: Bool) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.address)
+                Text(item.address ?? String(localized: "Not available", comment: ""))
                     .font(.system(.caption, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -217,17 +222,23 @@ struct WalletAccountDetailScreen: View {
                     if item.isUsed {
                         Text("• " + String(localized: "used", comment: "Wallet accounts — address flag"))
                     }
-                    if item.balance > 0 {
-                        Text(isPlatform
-                            ? "• " + String(localized: "\(item.balance) credits", comment: "Wallet accounts — a Platform address balance in credits")
-                            : "• \(item.balance.formattedDashAmount)")
+                    if let balance = item.balance {
+                        if balance > 0 {
+                            Text(isPlatform
+                                ? "• " + String(localized: "\(balance) credits", comment: "Wallet accounts — a Platform address balance in credits")
+                                : "• \(balance.formattedDashAmount)")
+                        }
+                    } else {
+                        Text(verbatim: "• —")
                     }
                 }
                 .font(.caption2)
                 .foregroundColor(.dash.secondaryText)
             }
             Spacer()
-            if copiedAddress == item.address {
+            if item.address == nil {
+                EmptyView()
+            } else if copiedAddress == item.address {
                 Label(String(localized: "Copied", comment: ""), systemImage: "checkmark")
                     .font(.caption2)
                     .foregroundColor(.green)
@@ -239,7 +250,9 @@ struct WalletAccountDetailScreen: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onTapGesture { copy(item.address) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(item.address == nil ? [] : .isButton)
+        .onTapGesture { item.address.map(copy) }
     }
 
     /// Extended-public-key card for provider key-material accounts
@@ -318,7 +331,6 @@ struct WalletAccountDetailScreen: View {
         switch name {
         case "External": return "arrow.down.circle"
         case "Internal": return "arrow.triangle.2.circlepath"
-        case String(localized: "Platform Addresses", comment: "Wallet accounts"): return "creditcard"
         default: return "square.stack"
         }
     }

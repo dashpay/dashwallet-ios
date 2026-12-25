@@ -18,7 +18,7 @@ enum PlatformBalanceReader {
     struct Snapshot {
         let addresses: [PersistentPlatformAddress]
         /// The wallet's own post-quantum addresses, with their proven
-        /// balances.
+        /// balances, in the order they are derived.
         let postQuantumSlots: [OwnPlatformFunds.Slot]
         /// Both address types together.
         let credits: UInt64
@@ -57,11 +57,15 @@ enum PlatformBalanceReader {
             predicate: PersistentPlatformAddress.predicate(walletId: walletId),
             sortBy: [SortDescriptor(\.accountIndex), SortDescriptor(\.addressIndex)]))
         let postQuantum = try container.mainContext.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
-            predicate: #Predicate { $0.walletId == walletId && $0.networkRaw == networkRaw }))
+            predicate: #Predicate { $0.walletId == walletId && $0.networkRaw == networkRaw },
+            sortBy: [
+                SortDescriptor(\.accountIndex), SortDescriptor(\.keyClass),
+                SortDescriptor(\.keyType), SortDescriptor(\.addressIndex),
+            ]))
             .map {
                 OwnPlatformFunds.Slot(
                     hash: $0.addressHash, accountIndex: $0.accountIndex, addressIndex: $0.addressIndex,
-                    isUsed: $0.isUsed, balance: $0.balance ?? 0)
+                    isUsed: $0.isUsed, balance: $0.balance ?? 0, isBalanceProven: $0.balance != nil)
             }
         let postQuantumCredits = try sum(postQuantum.map(\.balance))
         let credits = try sum(addresses.map(\.balance) + [postQuantumCredits])
@@ -88,19 +92,29 @@ enum PlatformBalanceReader {
         }
     }
 
-    /// The proven credits on the post-quantum addresses of one Platform
-    /// payment account. `networkRaw` is the wallet row's; `nil` (metadata
-    /// not filled in yet) matches every network the container holds. An
-    /// overflowing sum saturates; a failed fetch throws.
+    /// The post-quantum addresses of one Platform payment account, in the
+    /// order they are derived. `networkRaw` is the wallet row's; `nil`
+    /// (metadata not filled in yet) matches every network the container
+    /// holds. A failed fetch throws.
+    static func postQuantumAddresses(
+        context: ModelContext, walletId: Data, networkRaw: UInt32?, accountIndex: UInt32, keyClass: UInt32
+    ) throws -> [PersistentPlatformP2pqkhAddress] {
+        try context.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+            predicate: #Predicate {
+                $0.walletId == walletId && $0.accountIndex == accountIndex && $0.keyClass == keyClass
+            },
+            sortBy: [SortDescriptor(\.keyType), SortDescriptor(\.addressIndex)]))
+            .filter { networkRaw == nil || $0.networkRaw == networkRaw }
+    }
+
+    /// The proven credits on those addresses. An overflowing sum saturates;
+    /// a failed fetch throws.
     static func postQuantumCredits(
         context: ModelContext, walletId: Data, networkRaw: UInt32?, accountIndex: UInt32, keyClass: UInt32
     ) throws -> UInt64 {
-        let rows = try context.fetch(FetchDescriptor<PersistentPlatformP2pqkhAddress>(
-            predicate: #Predicate {
-                $0.walletId == walletId && $0.accountIndex == accountIndex && $0.keyClass == keyClass
-            }))
-        return rows
-            .filter { networkRaw == nil || $0.networkRaw == networkRaw }
+        try postQuantumAddresses(
+            context: context, walletId: walletId, networkRaw: networkRaw,
+            accountIndex: accountIndex, keyClass: keyClass)
             .reduce(UInt64(0)) { total, row in
                 let sum = total.addingReportingOverflow(row.balance ?? 0)
                 return sum.overflow ? .max : sum.partialValue

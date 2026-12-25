@@ -2200,7 +2200,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 postQuantumForms[slot.hash].map {
                     DerivedPlatformAddress(
                         address: $0.bech32m, accountIndex: slot.accountIndex,
-                        addressIndex: slot.addressIndex, isUsed: slot.isUsed, balance: slot.balance)
+                        addressIndex: slot.addressIndex, isUsed: slot.isUsed, balance: slot.balance,
+                        isBalanceProven: slot.isBalanceProven)
                 }
             }
             return snapshot == nil ? .unavailable : .available
@@ -2367,6 +2368,10 @@ public struct DerivedPlatformAddress: Identifiable, Equatable, Sendable {
     public let addressIndex: UInt32
     public let isUsed: Bool
     public let balance: UInt64
+    /// False while no proof has spoken for the address: `balance` is then 0
+    /// because it is not known. Only a post-quantum address can be in that
+    /// state.
+    public var isBalanceProven = true
 
     public var id: String { address }
 }
