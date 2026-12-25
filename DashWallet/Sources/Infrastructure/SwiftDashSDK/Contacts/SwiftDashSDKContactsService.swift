@@ -1182,19 +1182,21 @@ final class DashPayPaymentTxLookup {
             // singleton while that singleton is still initializing.
             let usernameByContactId = SwiftDashSDKContactsService.usernameHints(
                 for: rows.lazy.filter { $0.amountDuffs > 0 }.map(\.counterpartyIdentityId))
-            let paymentRows = Dictionary(grouping: rows.filter { $0.amountDuffs > 0 }) { row in
-                // An owner no wallet holds has no transaction list to label.
-                row.owner.wallet.map { PaymentKey(walletId: $0.walletId, txid: row.txid.lowercased()) }
+            var walletIdByIdentity: [Data: Data] = [:]
+            for identity in try container.mainContext.fetch(FetchDescriptor<PersistentIdentity>()) {
+                walletIdByIdentity[identity.identityId] = identity.wallet?.walletId
             }
             var map: [PaymentKey: PaymentInfo] = [:]
-            for (key, rows) in paymentRows {
-                // Two rows in one wallet are a payment between two of its own
-                // identities. The wallet neither gained nor lost the amount, so
-                // the transaction keeps the wallet's own accounting.
-                guard let key, rows.count == 1, let row = rows.first else { continue }
+            for row in rows where row.amountDuffs > 0 {
+                // An owner no wallet holds has no transaction list to label. A
+                // payment between two identities of one wallet moves nothing in
+                // or out of it, so the transaction keeps the wallet's own
+                // accounting.
+                guard let walletId = walletIdByIdentity[row.ownerIdentityId],
+                      walletIdByIdentity[row.counterpartyIdentityId] != walletId else { continue }
                 let contact = ContactKey(ownerId: row.ownerIdentityId, contactId: row.counterpartyIdentityId)
                 let profile = profileByContact[contact]
-                map[key] = PaymentInfo(
+                map[PaymentKey(walletId: walletId, txid: row.txid.lowercased())] = PaymentInfo(
                     amountDuffs: row.amountDuffs,
                     isOutgoing: row.direction == .sent,
                     counterpartyIdentityId: row.counterpartyIdentityId,

@@ -148,12 +148,15 @@ final class TransactionDirectionTests: XCTestCase {
                 { try store.addPayment(owner: payer, contact: payee.identityId, row, 1_000, .sent) },
                 { try store.addPayment(owner: payee, contact: payer.identityId, row, 1_000, .received) }
             ]
-            for write in sentRowFirst ? writes : writes.reversed() { try write() }
-            store.publish()
+            // The two rows are stored independently, so either can be alone for a while.
+            for write in sentRowFirst ? writes : writes.reversed() {
+                try write()
+                store.publish()
 
-            let tx = Transaction(persistentTransaction: row, walletId: Data(repeating: 11, count: 32))
-            XCTAssertNil(tx.dashPayPayment, "sent row first: \(sentRowFirst)")
-            XCTAssertEqual(tx.direction, .moved)
+                let tx = Transaction(persistentTransaction: row, walletId: Data(repeating: 11, count: 32))
+                XCTAssertNil(tx.dashPayPayment, "sent row first: \(sentRowFirst)")
+                XCTAssertEqual(tx.direction, .moved)
+            }
         }
     }
 
