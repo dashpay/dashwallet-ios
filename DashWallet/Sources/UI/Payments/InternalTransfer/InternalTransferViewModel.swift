@@ -117,7 +117,7 @@ enum CoreToShieldedAmountPolicy {
     /// pool fee on top of `compute_minimum_shielded_fee`. Mirrors Rust
     /// `required_asset_lock_duff_balance_for_processing_start_for_address_funding`
     /// (50_000 duffs) × 1000 credits/duff.
-    static let assetLockBaseCostCredits: UInt64 = 50_000_000
+    nonisolated static let assetLockBaseCostCredits: UInt64 = 50_000_000
 
     /// Estimated on every read, not cached: the fee follows the running
     /// manager's protocol version, which differs between networks (see
