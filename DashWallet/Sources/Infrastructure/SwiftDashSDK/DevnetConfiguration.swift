@@ -207,6 +207,23 @@ extension SwiftDashSDK.Network {
         return "\(networkName)-\(configuredChainName)"
     }
 
+    /// The number the received-payments ledger (`PlatformAddressActivityDAO`)
+    /// keeps this network's rows under, beside the wallet id.
+    ///
+    /// It is `rawValue`, except on a local chain with a label of its own: all
+    /// local chains share one wallet id, so one number for them would list the
+    /// old chain's payments after a reset and record its balances as newly
+    /// received on the way back. Every devnet still shares devnet's number.
+    var platformLedgerKey: Int64 {
+        let label = LocalNetworkConfiguration.chainLabel
+        guard self == .regtest, label != LocalNetworkConfiguration.defaultChainLabel else {
+            return Int64(rawValue)
+        }
+        // FNV-1a, because `hashValue` differs between launches.
+        let hash = label.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        return (Int64(hash) + 1) << 8 | Int64(rawValue)
+    }
+
     /// Whether a Platform store directory belongs to this network.
     ///
     /// Both shapes count: `devnet-<name>`, and the bare `devnet`. Naming the

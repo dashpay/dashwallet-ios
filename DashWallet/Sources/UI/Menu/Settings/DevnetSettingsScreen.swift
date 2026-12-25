@@ -103,7 +103,10 @@ final class DevnetSettingsViewModel: ObservableObject {
                 // Any changed coordinate restarts a running devnet, clearing
                 // included: an incomplete configuration then stays stopped
                 // instead of the wallet running on the previous devnet.
-                restartIfRunning: networkValuesChanged
+                restartIfRunning: {
+                    newQuorumURL != (DevnetConfiguration.quorumURL ?? "")
+                        || trimmedName != (DevnetConfiguration.devnetName ?? "")
+                }
             ) {
                 DevnetConfiguration.setQuorumURL(newQuorumURL)
                 DevnetConfiguration.setDevnetName(trimmedName)

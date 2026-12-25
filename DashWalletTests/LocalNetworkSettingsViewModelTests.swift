@@ -19,7 +19,7 @@ final class LocalNetworkSettingsViewModelTests: XCTestCase {
     }
     private var savedDefaults: [String: Any] = [:]
 
-    /// The `restartIfRunning` flag of every save that reached the runtime.
+    /// Whether each save that reached the runtime asked for a restart.
     private var applied: [Bool] = []
     private var askedURLs: [String] = []
     private var answer: [Masternode]? = [(spvPeer: "127.0.0.1:20001", dapiUrl: "https://127.0.0.1:2443")]
@@ -39,8 +39,8 @@ final class LocalNetworkSettingsViewModelTests: XCTestCase {
 
     private func makeViewModel() -> LocalNetworkSettingsViewModel {
         LocalNetworkSettingsViewModel(
-            apply: { [unowned self] restartIfRunning, write in
-                applied.append(restartIfRunning)
+            apply: { [unowned self] isChange, write in
+                applied.append(isChange())
                 write()
             },
             discover: { @MainActor [unowned self] url in
@@ -89,6 +89,28 @@ final class LocalNetworkSettingsViewModelTests: XCTestCase {
         await viewModel.save()
 
         XCTAssertEqual(applied, [false, true, false])
+    }
+
+    /// A page opened again while an earlier save is still queued shows the
+    /// values from before it. Saving them moves the wallet back, so it has to
+    /// restart too.
+    func testASaveBehindAnotherOneIsComparedWithWhatThatOneStored() async {
+        runOnLocal()
+        let queuedSave = {
+            LocalNetworkConfiguration.setChainLabel("second")
+        }
+        let reopened = LocalNetworkSettingsViewModel(
+            apply: { [unowned self] isChange, write in
+                queuedSave()
+                applied.append(isChange())
+                write()
+            },
+            discover: { _ in nil })
+
+        await reopened.save()
+
+        XCTAssertEqual(applied, [true])
+        XCTAssertEqual(LocalNetworkConfiguration.chainLabel, LocalNetworkConfiguration.defaultChainLabel)
     }
 
     func testAnEmptiedFieldGoesBackToTheDefault() async {

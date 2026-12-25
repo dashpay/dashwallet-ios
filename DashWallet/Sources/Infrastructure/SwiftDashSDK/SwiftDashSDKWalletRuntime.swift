@@ -546,18 +546,23 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     /// discovery — with suspensions in between. Writing them from the settings
     /// page while a start was suspended let one start mix two chains' values.
     /// Here `apply` runs on the serial lifecycle queue, after every op already
-    /// queued has finished; when `restartIfRunning` is set and the wallet runs
-    /// on `kind`, it runs between a full teardown and the rebuild, so each
-    /// start sees one configuration. Returns once the whole operation, rebuild
+    /// queued has finished; when `isChange` says so and the wallet runs on
+    /// `kind`, it runs between a full teardown and the rebuild, so each start
+    /// sees one configuration. Returns once the whole operation, rebuild
     /// included, has run.
+    ///
+    /// `isChange` compares the new values with the stored ones. It is asked on
+    /// the queue too: an earlier save still queued at the tap can store other
+    /// values than the page showed, and a write without a restart would then
+    /// leave the runtime on another chain's stores.
     @MainActor
     static func applyNetworkConfiguration(
         of kind: WalletEnvironment.NetworkKind,
-        restartIfRunning: Bool,
+        restartIfRunning isChange: @escaping @MainActor () -> Bool,
         _ apply: @escaping @MainActor () -> Void
     ) async {
         await shared.enqueueAwaitable {
-            let restart = restartIfRunning && WalletEnvironment.networkKind == kind
+            let restart = WalletEnvironment.networkKind == kind && isChange()
             if restart {
                 await shared.fullReset(lastError: nil, forWipe: false)
                 // A changed chain is a wallet-context transition, not a

@@ -44,8 +44,10 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
     }
 
     /// Runs `write` as one lifecycle operation, restarting a runtime on the
-    /// local network around it when the flag is set.
-    typealias Apply = @MainActor (_ restartIfRunning: Bool, _ write: @escaping @MainActor () -> Void) async -> Void
+    /// local network around it when `isChange`, asked in that operation, says so.
+    typealias Apply = @MainActor (
+        _ isChange: @escaping @MainActor () -> Bool, _ write: @escaping @MainActor () -> Void
+    ) async -> Void
     typealias Discover = (_ quorumURL: String) async -> [(spvPeer: String, dapiUrl: String)]?
 
     @Published var quorumURL: String
@@ -64,16 +66,15 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
     private let discover: Discover
 
     init(
-        apply: @escaping Apply = { restartIfRunning, write in
+        apply: @escaping Apply = { isChange, write in
             await SwiftDashSDKWalletRuntime.applyNetworkConfiguration(
-                of: .local, restartIfRunning: restartIfRunning, write)
+                of: .local, restartIfRunning: isChange, write)
         },
         discover: @escaping Discover = { await SwiftDashSDKSPVCoordinator.discoverMasternodes(quorumURL: $0) }
     ) {
         self.apply = apply
         self.discover = discover
-        quorumURL = LocalNetworkConfiguration.quorumURL(
-            stored: UserDefaults.standard.string(forKey: LocalNetworkConfiguration.quorumURLKey))
+        quorumURL = Self.savedQuorumURL
         chainLabel = LocalNetworkConfiguration.chainLabel
     }
 
@@ -97,13 +98,15 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
         let newLabel = LocalNetworkConfiguration.chainLabel(stored: typedLabel)
         quorumURL = newQuorumURL
         chainLabel = newLabel
-        let changed = newQuorumURL != savedQuorumURL || newLabel != LocalNetworkConfiguration.chainLabel
+        let isChange = { @MainActor in
+            newQuorumURL != Self.savedQuorumURL || newLabel != LocalNetworkConfiguration.chainLabel
+        }
 
         if !WalletEnvironment.isLocal {
             statusMessage = String(
                 localized: "Saved. The values apply when you switch to Local.",
                 comment: "Local network settings")
-        } else if changed {
+        } else if isChange() {
             statusMessage = String(
                 localized: "Saved. The wallet is reconnecting to the local network with the new settings.",
                 comment: "Local network settings")
@@ -115,7 +118,7 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
         // start already in flight finishes with the values it began with. No
         // store is deleted, so an earlier label finds its chain's data again.
         isApplying = true
-        await apply(changed) {
+        await apply(isChange) {
             LocalNetworkConfiguration.setQuorumURL(newQuorumURL)
             LocalNetworkConfiguration.setChainLabel(newLabel)
         }
@@ -125,11 +128,11 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
 
     /// Ask the saved quorum list service for its nodes.
     func loadNodes() async {
-        let url = savedQuorumURL
+        let url = Self.savedQuorumURL
         nodes = .loading
         let discovered = await discover(url)
         // A save can move the address while this one is still being asked.
-        guard url == savedQuorumURL else { return }
+        guard url == Self.savedQuorumURL else { return }
         if let discovered, !discovered.isEmpty {
             nodes = .found(discovered.map {
                 Node(spvPeer: $0.spvPeer, dapiAddress: LocalNetworkConfiguration.dapiAddress($0.dapiUrl))
@@ -139,7 +142,7 @@ final class LocalNetworkSettingsViewModel: ObservableObject {
         }
     }
 
-    private var savedQuorumURL: String {
+    private static var savedQuorumURL: String {
         LocalNetworkConfiguration.quorumURL(
             stored: UserDefaults.standard.string(forKey: LocalNetworkConfiguration.quorumURLKey))
     }

@@ -844,7 +844,7 @@ final class PaymentsLandingViewModel: ObservableObject {
         case .platform:
             return PlatformAddressActivityDAO.shared.latestActivityId(
                 walletId: walletId,
-                networkRaw: Int64(environment.rawValue))
+                networkRaw: environment.platformLedgerKey)
                 .map { .platform(activityCursor: $0) }
         case .shielded:
             // The persisted rows' ids, not the projected activity list: the
@@ -961,7 +961,7 @@ final class PaymentsLandingViewModel: ObservableObject {
         guard canActivelyWatch, receipt == nil, isSessionCurrent(session) else { return }
         guard let record = PlatformAddressActivityDAO.shared.activities(
             walletId: session.walletId,
-            networkRaw: Int64(session.environment.rawValue),
+            networkRaw: session.environment.platformLedgerKey,
             address: session.address,
             afterId: session.platformActivityCursor).first,
             record.amountDuffs > 0

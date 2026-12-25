@@ -548,7 +548,7 @@ final class TransactionNotificationProducer {
                   let network = SwiftDashSDKHost.shared.runningNetwork else {
                 return nil
             }
-            return (walletId, Int64(network.rawValue))
+            return (walletId, network.platformLedgerKey)
         }
         guard let handles else { return [] }
         return PlatformAddressActivityDAO.shared.activities(
