@@ -12,18 +12,19 @@ Drive the app with the Claude desktop app's simulator tool, `mcp__Claude_Code_iO
 Other agents or test runs on the same Mac may be using the default simulators. Do not use the plain "iPhone 17": the test command in `AGENTS.md` targets it by name.
 
 ```bash
-U=$(xcrun simctl create <task-name> "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-2); echo $U   # runtimes: xcrun simctl list runtimes
+xcrun simctl list runtimes                                      # pick an installed iOS runtime
+U=$(xcrun simctl create <task-name> "iPhone 17" <runtime-id>); echo $U   # e.g. com.apple.CoreSimulator.SimRuntime.iOS-27-2
 ```
 
 - Call `attach` with `device: <UDID>` at once, before building: the user has to grant access to a new simulator in the panel, and can do it while you build.
-- If the request is refused because another one was just made, wait about 90 s and try again. If it goes unanswered, the app will not ask again for at least 10 minutes: tell the user, or use a simulator the error text lists as allowed, but only one that is yours, or one that nobody is using and where `xcrun simctl get_app_container $U org.dashfoundation.dash` finds no wallet app: launching yours would replace it, and its wallet is not yours.
+- If the request is refused because another one was just made, wait about 90 s and try again. If it goes unanswered, the app will not ask again for at least 10 minutes: tell the user, or use a simulator the error text lists as allowed, but only one that is yours, or one that nobody is using and where `xcrun simctl get_app_container $U org.dashfoundation.dash` finds no wallet app: launching yours would replace it, and its wallet is not yours. If the first launch there shows a PIN prompt or a wallet instead of the welcome screen, the keychain still holds someone's wallet: stop using that simulator.
 - Pass `device: <UDID>` in every call. Without it the call fails when several simulators run.
 - Run unit tests on a different simulator: `xcodebuild test` can shut its device down.
 
 ## 2. Check the checkout, then build
 
 - `../platform` must be at the commit in `.platform-ref` and hold `packages/swift-sdk/DashSDKFFI.xcframework`. For worktrees in `.claude/worktrees/`, `../platform` is one checkout that all of them share: do not switch its commit. If it is at the wrong one, make a separate pair of sibling folders (`<dir>/dashwallet-ios` and `<dir>/platform`).
-- Missing or stale framework: `cd ../platform/packages/swift-sdk && ./build_ios.sh --target sim` (simulator slice only; run it in the background).
+- Missing or stale framework: `cd ../platform/packages/swift-sdk && ./build_ios.sh --target ios --target sim`, in the background. The script deletes the old framework first, so `--target sim` alone removes the device slice; use that only in a `platform` checkout of your own.
 - `diff Podfile.lock Pods/Manifest.lock`; if they differ, `LANG=en_US.UTF-8 pod install`.
 - A new worktree lacks the gitignored `DashWallet/*-Info.plist` files. `scripts/ci/make-placeholder-plists.sh` writes inert ones and keeps those that exist; Uphold, Coinbase and similar services need the real files, copied from a checkout that has them. Never commit or print them.
 
@@ -33,10 +34,11 @@ Build in the background, into your own DerivedData, so you know which app you la
 xcodebuild -workspace DashWallet.xcworkspace -scheme dashpay -configuration Debug -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath $S/DD build > $S/build.log 2>&1
 grep -E "error:|BUILD (SUCCEEDED|FAILED)" $S/build.log | sort -u
-grep -q "BUILD SUCCEEDED" $S/build.log && cp -Rc $S/DD/Build/Products/Debug-iphonesimulator/dashpay.app $S/dashpay-<commit>.app
+APP=$S/dashpay-<commit>.app
+grep -q "BUILD SUCCEEDED" $S/build.log && rm -rf "$APP" && cp -Rc $S/DD/Build/Products/Debug-iphonesimulator/dashpay.app "$APP"
 ```
 
-- Copy only after a successful build: a failed one leaves the previous app in `$S/DD`. Launch the copy, so that a later build does not change what you test.
+- Copy only after a successful build, because a failed one leaves the previous app in `$S/DD`, and remove the old copy first, because `cp` would put the new app inside it. Launch the copy, so that a later build does not change what you test.
 - After the SDK in `../platform` changes, errors about missing members or a modified modulemap come from stale caches. In your own `$S/DD/Build` delete `Products/Debug-iphonesimulator/{include,SwiftDashSDK.*}` and `Intermediates.noindex/{SwiftExplicitPrecompiledModules,PrecompiledHeaders,SwiftDashSDK.build}`, then rebuild.
 - Then run `git status --short`: a Debug build updates `DashWallet/Localizable.xcstrings` and can reformat `DWUpholdMainnetConstants.m`. Keep only what belongs to your change.
 
