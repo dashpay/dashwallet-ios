@@ -433,22 +433,30 @@ private struct RemoveWalletSheet: View {
                                 .font(.footnote)
                                 .foregroundColor(.dash.red)
                         }
-
-                        Button(action: confirm) {
-                            Text(String(localized: "Remove Wallet", comment: "Wallets"))
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(Color.dash.whiteText)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(canConfirm ? Color.dash.red : Color.dash.red.opacity(0.4))
-                                .cornerRadius(12)
-                        }
-                        .disabled(!canConfirm)
                     }
                     .padding(20)
                 }
+                // Below the scrolling text, so the keyboard for the phrase
+                // moves the button up instead of covering it.
+                .safeAreaInset(edge: .bottom) { removeButton }
             }
         }
+    }
+
+    private var removeButton: some View {
+        Button(action: confirm) {
+            Text(String(localized: "Remove Wallet", comment: "Wallets"))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(Color.dash.whiteText)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(canConfirm ? Color.dash.red : Color.dash.red.opacity(0.4))
+                .cornerRadius(12)
+        }
+        .disabled(!canConfirm)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(Color.dash.primaryBackground)
     }
 
     private var canConfirm: Bool {

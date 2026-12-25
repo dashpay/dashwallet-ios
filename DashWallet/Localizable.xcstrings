@@ -140635,6 +140635,9 @@
         }
       }
     },
+    "Copy address" : {
+      "comment" : "Accessibility: copies the receive address"
+    },
     "Copy challenge code" : {
       "comment" : "DashSpend"
     },
@@ -140956,6 +140959,9 @@
           }
         }
       }
+    },
+    "Copy memo" : {
+      "comment" : "Dash DEX, accessibility: copies the memo the transfer must include"
     },
     "Copy QR code" : {
       "comment" : "Receive: the QR image doubles as a copy control",

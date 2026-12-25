@@ -117,10 +117,6 @@ class CreateUsernameViewController: UIViewController {
         swiftUIController.view.backgroundColor = UIColor.dw_secondaryBackground()
         self.dw_embedChild(swiftUIController)
     }
-
-    override var preferredStatusBarStyle: UIStatusBarStyle {
-        return .lightContent
-    }
 }
 
 // MARK: - NavigationBarDisplayable

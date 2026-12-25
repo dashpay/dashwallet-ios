@@ -230,13 +230,9 @@ struct MainMenuScreen: View {
                         leadingIcon: .custom("dp_user_generic", bundle: .main),
                         title: String(localized: "Profile", comment: "DashPay"),
                         helpText: username,
-                        accessory: .none
+                        accessory: .none,
+                        action: { editProfile() }
                     )
-                    .onTapGesture { editProfile() }
-                    // The row is a control: one element, named by what it
-                    // leads to, with the trait VoiceOver reads as tappable.
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
                     .accessibilityLabel(String(localized: "Profile, \(username)", comment: "DashPay"))
                     .modifier(MenuViewModifier())
                     .padding(.vertical, 20)
