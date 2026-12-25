@@ -160,9 +160,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// call eagerly; also runs automatically on every (debounced)
     /// SwiftData save.
     func refresh() {
-        // Seed / update the txid → DashPay-payment overlay alongside every
-        // snapshot rebuild (service init covers the launch case, where the
-        // home tx list renders before the first contacts sync pass).
+        // Seed / update the DashPay-payment overlay alongside every snapshot
+        // rebuild (service init covers the launch case, where the home tx
+        // list renders before the first contacts sync pass).
         DashPayPaymentTxLookup.shared.refresh()
         guard let ownerId = DWCurrentUserIdentityInfo.shared.identityId,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
@@ -1064,7 +1064,7 @@ final class ContactsNotificationsBridge: NSObject {
 
 // MARK: - DashPay payment tx lookup
 
-/// Thread-safe txid → DashPay-payment snapshot, mirrored from
+/// Thread-safe (wallet, txid) → DashPay-payment snapshot, mirrored from
 /// `PersistentDashpayPayment` — the same overlay shape as
 /// `ShieldedTxLookup`. The home transaction list uses it to classify
 /// DIP-15 contact payments: dash-spv's net-change view misreads an
@@ -1073,7 +1073,11 @@ final class ContactsNotificationsBridge: NSObject {
 /// aren't attributed), so the payment record written by the Rust
 /// payment history — which knows the true direction and amount — wins.
 ///
-/// Keys are display-order txid hex, lowercased (the `PersistentDashpayPayment.txid`
+/// Scoped per wallet because one transaction can be two payments: when the
+/// sender's and the receiver's wallets are both on this device, the store
+/// holds a sent row and a received row under the same txid.
+///
+/// Txids are display-order hex, lowercased (the `PersistentDashpayPayment.txid`
 /// convention, which matches explorer txids and `Transaction`'s
 /// reversed `txHashData`).
 final class DashPayPaymentTxLookup {
@@ -1111,25 +1115,44 @@ final class DashPayPaymentTxLookup {
     }
 
     private let lock = NSLock()
-    private var infoByTxid: [String: PaymentInfo] = [:]
+    private var infoByPayment: [PaymentKey: PaymentInfo] = [:]
+
+    private struct PaymentKey: Hashable {
+        let walletId: Data
+        let txid: String
+    }
+
+    /// A contact as one of the device's identities knows it: the alias and
+    /// the cached profile belong to the owner, not to the contact alone.
+    private struct ContactKey: Hashable {
+        let ownerId: Data
+        let contactId: Data
+    }
 
     private init() {}
 
-    /// Snapshot entry for a txid (display-order hex), or nil when the tx
-    /// is not a recorded DashPay payment. Thread-safe; touches no SwiftData.
-    func info(forTxidHex txidHex: String) -> PaymentInfo? {
-        let key = txidHex.lowercased()
+    /// Snapshot entry for a txid (display-order hex) as `walletId` sees it,
+    /// or nil when the tx is not a DashPay payment recorded by that wallet.
+    /// Thread-safe; touches no SwiftData.
+    func info(forTxidHex txidHex: String, walletId: Data) -> PaymentInfo? {
+        let key = PaymentKey(walletId: walletId, txid: txidHex.lowercased())
         lock.lock()
         defer { lock.unlock() }
-        return infoByTxid[key]
+        return infoByPayment[key]
     }
 
     /// Rebuild the snapshot from the active container's payment rows.
-    /// Main actor: reads the SwiftData `mainContext`. A nil container
-    /// clears the snapshot; a transient fetch error keeps the previous one.
     @MainActor
     func refresh() {
-        guard let container = SwiftDashSDKHost.shared.modelContainer else {
+        refresh(from: SwiftDashSDKHost.shared.modelContainer)
+    }
+
+    /// Rebuild the snapshot from `container`'s payment rows, for every wallet
+    /// in it. Main actor: reads the SwiftData `mainContext`. A nil container
+    /// clears the snapshot; a transient fetch error keeps the previous one.
+    @MainActor
+    func refresh(from container: ModelContainer?) {
+        guard let container else {
             store([:])
             return
         }
@@ -1138,18 +1161,20 @@ final class DashPayPaymentTxLookup {
             // Join the counterparty's cached DashPay profile for the row
             // title/avatar. Tiny tables; fetch-all and index in Swift.
             let profiles = try container.mainContext.fetch(FetchDescriptor<PersistentDashpayContactProfile>())
-            var profileByContactId: [Data: (name: String?, avatarURL: String?)] = [:]
+            var profileByContact: [ContactKey: (name: String?, avatarURL: String?)] = [:]
             for profile in profiles {
-                profileByContactId[profile.contactIdentityId] = (profile.displayName, profile.avatarUrl)
+                let key = ContactKey(ownerId: profile.ownerIdentityId, contactId: profile.contactIdentityId)
+                profileByContact[key] = (profile.displayName, profile.avatarUrl)
             }
             // Owner-set aliases ride on the contact-request rows (either
             // direction of the pair may carry it — same read the contacts
             // snapshot uses).
             let requests = try container.mainContext.fetch(FetchDescriptor<PersistentDashpayContactRequest>())
-            var aliasByContactId: [Data: String] = [:]
+            var aliasByContact: [ContactKey: String] = [:]
             for request in requests {
                 if let alias = request.contactAlias, !alias.isEmpty {
-                    aliasByContactId[request.contactIdentityId] = alias
+                    let key = ContactKey(ownerId: request.ownerIdentityId, contactId: request.contactIdentityId)
+                    aliasByContact[key] = alias
                 }
             }
             // DPNS labels, resolved in one batch — see `usernameHints`, which
@@ -1157,15 +1182,24 @@ final class DashPayPaymentTxLookup {
             // singleton while that singleton is still initializing.
             let usernameByContactId = SwiftDashSDKContactsService.usernameHints(
                 for: rows.lazy.filter { $0.amountDuffs > 0 }.map(\.counterpartyIdentityId))
-            var map: [String: PaymentInfo] = [:]
-            for row in rows where row.amountDuffs > 0 {
-                let profile = profileByContactId[row.counterpartyIdentityId]
-                map[row.txid.lowercased()] = PaymentInfo(
+            let paymentRows = Dictionary(grouping: rows.filter { $0.amountDuffs > 0 }) { row in
+                // An owner no wallet holds has no transaction list to label.
+                row.owner.wallet.map { PaymentKey(walletId: $0.walletId, txid: row.txid.lowercased()) }
+            }
+            var map: [PaymentKey: PaymentInfo] = [:]
+            for (key, rows) in paymentRows {
+                // Two rows in one wallet are a payment between two of its own
+                // identities. The wallet neither gained nor lost the amount, so
+                // the transaction keeps the wallet's own accounting.
+                guard let key, rows.count == 1, let row = rows.first else { continue }
+                let contact = ContactKey(ownerId: row.ownerIdentityId, contactId: row.counterpartyIdentityId)
+                let profile = profileByContact[contact]
+                map[key] = PaymentInfo(
                     amountDuffs: row.amountDuffs,
                     isOutgoing: row.direction == .sent,
                     counterpartyIdentityId: row.counterpartyIdentityId,
                     counterpartyName: profile?.name?.isEmpty == false ? profile?.name : nil,
-                    counterpartyAlias: aliasByContactId[row.counterpartyIdentityId],
+                    counterpartyAlias: aliasByContact[contact],
                     counterpartyAvatarURL: profile?.avatarURL?.isEmpty == false ? profile?.avatarURL : nil,
                     counterpartyUsername: usernameByContactId[row.counterpartyIdentityId]?
                         .withoutDashSuffix)
@@ -1189,10 +1223,10 @@ final class DashPayPaymentTxLookup {
     ///
     /// Gated on a real change: the projection re-runs on a timer, and an
     /// unconditional post would rebuild the whole history list every pass.
-    private func store(_ map: [String: PaymentInfo]) {
+    private func store(_ map: [PaymentKey: PaymentInfo]) {
         lock.lock()
-        let changed = infoByTxid != map
-        infoByTxid = map
+        let changed = infoByPayment != map
+        infoByPayment = map
         lock.unlock()
 
         guard changed else { return }
@@ -1201,8 +1235,8 @@ final class DashPayPaymentTxLookup {
 }
 
 extension DashPayPaymentTxLookup {
-    /// Posted when the txid → DashPay-payment snapshot gained, lost, or
-    /// altered an entry. Consumers re-read `info(forTxidHex:)`.
+    /// Posted when the DashPay-payment snapshot gained, lost, or altered an
+    /// entry. Consumers re-read `info(forTxidHex:walletId:)`.
     static let didChangeNotification =
         Notification.Name("DWDashPayPaymentTxLookupDidChange")
 }

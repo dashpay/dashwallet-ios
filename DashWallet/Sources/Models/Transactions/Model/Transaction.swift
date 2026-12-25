@@ -198,15 +198,21 @@ class Transaction: TransactionDataItem, Identifiable {
 
     var id: String { Self.displayHex(snapshot.txid) }
 
-    /// Live DashPay payment record for this tx (`PersistentDashpayPayment`
-    /// via `DashPayPaymentTxLookup`) — the authoritative direction/amount
-    /// for a DIP-15 contact payment. dash-spv's net-change view misreads an
-    /// outgoing contact payment as an incoming +amount (the jointly-derived
-    /// payment address is watched by our wallet while the spent inputs
-    /// aren't attributed), so the Rust payment history — which records the
-    /// true direction at send/sync time — wins.
+    /// Live DashPay payment record this tx's wallet holds for it
+    /// (`PersistentDashpayPayment` via `DashPayPaymentTxLookup`) — the
+    /// authoritative direction/amount for a DIP-15 contact payment. Another
+    /// wallet on the device may hold the opposite record for the same txid.
+    /// Nil for a synthetic transaction, which carries its own amount.
+    ///
+    /// dash-spv's net-change view misreads an outgoing contact payment as an
+    /// incoming +amount (the jointly-derived payment address is watched by
+    /// our wallet while the spent inputs aren't attributed), so the Rust
+    /// payment history — which records the true direction at send/sync
+    /// time — wins.
     var dashPayPayment: DashPayPaymentTxLookup.PaymentInfo? {
-        DashPayPaymentTxLookup.shared.info(forTxidHex: shieldedDisplayTxid)
+        snapshot.walletId.flatMap {
+            DashPayPaymentTxLookup.shared.info(forTxidHex: shieldedDisplayTxid, walletId: $0)
+        }
     }
 
     /// True when this tx is a recorded DashPay contact payment.
