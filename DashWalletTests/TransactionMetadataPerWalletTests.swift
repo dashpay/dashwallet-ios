@@ -162,6 +162,82 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
         XCTAssertEqual(dao.get(by: txHash, walletId: walletB)?.taxCategory, .transferIn)
     }
 
+    /// The icon and the label on Home belong to the transaction: they go only
+    /// with its last row.
+    func testATransactionIsPublishedAsDeletedOnlyWithItsLastRow() throws {
+        let dao = TransactionMetadataDAOImpl(connection: try makeConnection())
+        var withIcon = row(txHash, walletB, .income)
+        withIcon.customIconId = Data([9, 9])
+        dao.update(dto: row(txHash, walletA, .expense))
+        dao.update(dto: withIcon)
+
+        func change(deletingRowOf walletId: Data) -> TransactionMetadataChange? {
+            let published = expectation(description: "published")
+            var result: TransactionMetadataChange?
+            let subscription = dao.$lastChange.dropFirst().sink { change in
+                if case .created = change { return }
+                result = change
+                published.fulfill()
+            }
+            dao.delete(dto: row(txHash, walletId))
+            wait(for: [published], timeout: 5)
+            subscription.cancel()
+            return result
+        }
+
+        guard case .updated(let left, _) = change(deletingRowOf: walletA) else {
+            return XCTFail("the other wallet still has a row")
+        }
+        XCTAssertEqual(left.walletId, walletB)
+        XCTAssertEqual(left.customIconId, Data([9, 9]))
+        guard case .deleted(let gone) = change(deletingRowOf: walletB) else {
+            return XCTFail("no row is left")
+        }
+        XCTAssertEqual(gone.txHash, txHash)
+    }
+
+    // MARK: - The rate
+
+    private func rated(_ hash: Data, _ walletId: Data?, _ rate: Int) -> TransactionMetadata {
+        var dto = row(hash, walletId)
+        dto.update(rate: rate, currency: "EUR", maximumFractionDigits: 2)
+        return dto
+    }
+
+    /// The wallet that receives a transfer may list it days later. It takes the
+    /// rate the sending wallet recorded, not the one of that day.
+    func testASecondWalletTakesTheRateAlreadyRecorded() throws {
+        let dao = TransactionMetadataDAOImpl(connection: try makeConnection())
+        XCTAssertFalse(dao.copyRecordedRate(of: txHash, to: walletB), "nobody recorded one")
+        dao.update(dto: rated(txHash, walletA, 4025))
+        dao.update(dto: row(txHash, walletA, .expense))
+        dao.update(dto: row(txHash, walletB, .income))
+
+        XCTAssertTrue(dao.copyRecordedRate(of: txHash, to: walletB))
+
+        let own = try XCTUnwrap(dao.get(by: txHash, walletId: walletB, ignoreCache: true))
+        XCTAssertEqual(own.walletId, walletB)
+        XCTAssertEqual(own.rate, 4025)
+        XCTAssertEqual(own.rateCurrency, "EUR")
+        XCTAssertEqual(own.rateMaximumFractionDigits, 2)
+        XCTAssertEqual(own.taxCategory, .income, "the category stays the wallet's own")
+        XCTAssertFalse(dao.copyRecordedRate(of: otherTxHash, to: walletB))
+    }
+
+    /// The app opens a store whose migration failed. Reading it must not stop
+    /// the app.
+    func testAStoreThatWasNotMigratedReadsAsEmpty() throws {
+        let connection = try Connection(.inMemory)
+        try makeManager(connection).migrateDatabase(toVersion: Self.perWalletVersion - 1)
+        try insertOldRow(txHash, category: TxMetadataTaxCategory.income.rawValue, into: connection)
+        let dao = TransactionMetadataDAOImpl(connection: connection)
+
+        XCTAssertEqual(dao.all().count, 0)
+        XCTAssertEqual(dao.getCustomIcons().count, 0)
+        XCTAssertNil(dao.get(by: txHash, walletId: walletA))
+        dao.update(dto: row(txHash, walletA, .expense))
+    }
+
     // MARK: - Removing a wallet
 
     private struct SDKFailure: Error {}
@@ -194,6 +270,51 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
         XCTAssertNil(dao.get(by: txHash, walletId: walletA))
         XCTAssertEqual(dao.get(by: txHash, walletId: walletB)?.taxCategory, .income)
         XCTAssertEqual(dao.get(by: otherTxHash, walletId: walletB)?.taxCategory, .income)
+    }
+
+    /// A restored wallet has the same id. Its own category and memo are gone,
+    /// but the rate of the day, the icon and the service are still there.
+    @MainActor
+    func testARestoredWalletFindsTheRateAndTheIconButNotTheCategory() throws {
+        let connection = try makeConnection()
+        let dao = TransactionMetadataDAOImpl(connection: connection)
+        var bought = rated(txHash, walletA, 4025)
+        bought.taxCategory = .expense
+        bought.memo = "gift"
+        bought.service = "coinbase"
+        bought.customIconId = Data([9, 9])
+        dao.update(dto: bought)
+        dao.update(dto: row(otherTxHash, walletA, .income))
+
+        try remove(walletA, metadata: dao, connection: connection)
+
+        let kept = try XCTUnwrap(dao.get(by: txHash, walletId: walletA))
+        XCTAssertNil(kept.walletId)
+        XCTAssertEqual(kept.taxCategory, .unknown)
+        XCTAssertNil(kept.memo)
+        XCTAssertEqual(kept.rate, 4025)
+        XCTAssertEqual(kept.rateCurrency, "EUR")
+        XCTAssertEqual(kept.rateMaximumFractionDigits, 2)
+        XCTAssertEqual(kept.service, "coinbase")
+        XCTAssertEqual(kept.customIconId, Data([9, 9]))
+        XCTAssertNil(dao.get(by: otherTxHash, walletId: walletA), "only a category: nothing to keep")
+        XCTAssertEqual(dao.all().count, 1)
+    }
+
+    /// A row from before the upgrade already serves every wallet.
+    @MainActor
+    func testRemovingAWalletLeavesTheOldRowAsItIs() throws {
+        let connection = try makeConnection()
+        try insertOldRow(txHash, category: TxMetadataTaxCategory.income.rawValue, memo: "rent", into: connection)
+        let dao = TransactionMetadataDAOImpl(connection: connection)
+        dao.update(dto: row(txHash, walletA, .expense))
+
+        try remove(walletA, metadata: dao, connection: connection)
+
+        XCTAssertEqual(dao.rows(by: txHash).count, 1)
+        let old = try XCTUnwrap(dao.get(by: txHash, walletId: walletA))
+        XCTAssertEqual(old.taxCategory, .income)
+        XCTAssertEqual(old.memo, "rent")
     }
 
     @MainActor

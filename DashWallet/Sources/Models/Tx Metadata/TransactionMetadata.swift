@@ -83,9 +83,11 @@ struct TransactionMetadata {
         self.taxCategory = taxCategory
     }
 
-    init(row: Row) {
+    /// Throws on a table without the wallet column: a store whose migration
+    /// failed, which the app opens all the same.
+    init(row: Row) throws {
+        let storedWalletId = try row.get(TransactionMetadata.walletIdColumn)
         txHash = row[TransactionMetadata.txHashColumn]
-        let storedWalletId = row[TransactionMetadata.walletIdColumn]
         walletId = storedWalletId.isEmpty ? nil : storedWalletId
         taxCategory = TxMetadataTaxCategory(rawValue: row[TransactionMetadata.txCategoryColumn]) ?? .unknown
         rate = row[TransactionMetadata.txRateColumn]

@@ -35,8 +35,12 @@ The rows written so far do not say which wallet they came from.
   stays as it is for the other wallets.
 - The wallet is the one whose list the transaction was read from, never the active one. A payment that has just gone out
   and is not in the list yet belongs to the wallet that sent it.
+- A rate recorded for the transaction in any wallet's row is used before today's: the wallet that receives a payment may
+  list it days after the one that sent it.
 - Removing a wallet deletes its rows, after the SDK has removed the wallet, so a removal that fails loses nothing. The
-  old rows stay until the app is reset.
+  rate, the icon and the service move to a row without a wallet: they describe the transaction, and a wallet restored
+  later could not find them again. The category and the memo are gone. The rows without a wallet stay until the app is
+  reset.
 - The icon and the gift card or Coinbase label describe the transaction itself. They are still looked up by the
   transaction alone.
 
@@ -47,7 +51,11 @@ The rows written so far do not say which wallet they came from.
 
 **Negative**
 - A change made before the upgrade still shows in every wallet, until each of them sets its own.
-- An old row of a removed wallet cannot be told apart, so it stays.
+- An old row of a removed wallet cannot be told apart, so it stays. A wallet that is removed and restored shows the
+  category from before the upgrade again, not a later one of its own. The same holds for an unconfirmed transaction that
+  is removed and comes back.
+- The hash, the rate, the icon and the service of a removed wallet's transactions stay on the device until a reset.
+  Before, the whole row did.
 
 **Neutral**
 - The categories set for whole addresses are not touched: an address belongs to one wallet.

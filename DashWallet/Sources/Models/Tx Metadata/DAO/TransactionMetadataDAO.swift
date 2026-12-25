@@ -128,7 +128,7 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
 
     private func rows(of query: Table, operation: String) -> [TransactionMetadata] {
         do {
-            return try Array(db.prepareRowIterator(query)).map(TransactionMetadata.init(row:))
+            return try Array(db.prepareRowIterator(query)).map { try TransactionMetadata(row: $0) }
         } catch {
             logger.error("TransactionMetadataDAO: \(operation, privacy: .public) failed: \(error)")
             return []
@@ -222,17 +222,21 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         }
     }
 
-    /// Deletes the row of `dto.walletId` only.
+    /// Deletes the row of `dto.walletId` only. The icon and the label of a
+    /// transaction are looked up without a wallet, so it is published as
+    /// deleted only when no other row of it is left.
     func delete(dto: TransactionMetadata) {
         do {
             try db.run(Self.row(of: dto).delete())
-            
+            let left = rows(by: dto.txHash)
+            let change = (left.first { $0.customIconId != nil } ?? left.first)
+                .map { TransactionMetadataChange.updated($0, previousMetadata: dto) } ?? .deleted(dto)
+
             queue.async(flags: .barrier) { [weak self] in
                 self?.forget(dto)
                 
-                // Publish the deleted metadata event
                 DispatchQueue.main.async {
-                    self?.lastChange = .deleted(dto)
+                    self?.lastChange = change
                 }
             }
         } catch {
@@ -240,16 +244,47 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
         }
     }
 
-    /// Deletes a removed wallet's rows. Nothing is published: its transactions
-    /// leave the screen with the wallet.
-    func deleteAll(walletId: Data) {
+    /// Gives `walletId` the rate already recorded for a transaction in another
+    /// wallet's row: it is closer to the transaction than today's. False when
+    /// there is none.
+    func copyRecordedRate(of hash: Data, to walletId: Data?) -> Bool {
+        for recorded in rows(by: hash) {
+            guard let rate = recorded.rate, let currency = recorded.rateCurrency,
+                  let digits = recorded.rateMaximumFractionDigits else { continue }
+            var stamp = TransactionMetadata(txHash: hash, walletId: walletId)
+            stamp.update(rate: rate, currency: currency, maximumFractionDigits: digits)
+            update(dto: stamp)
+            return true
+        }
+        return false
+    }
+
+    /// Deletes a removed wallet's rows, and with them what the user set: the
+    /// category and the memo. The rate, the icon and the service describe the
+    /// transaction and cannot be found again for a wallet that is restored, so
+    /// they stay in a row without a wallet. Nothing is published: the wallet's
+    /// transactions leave the screen with it.
+    func removeWallet(_ walletId: Data) {
         do {
-            try db.run(TransactionMetadata.table.filter(TransactionMetadata.walletIdColumn == walletId).delete())
+            let wallet = Blob(bytes: [UInt8](walletId))
+            try db.transaction {
+                try db.run(
+                    """
+                    INSERT OR IGNORE INTO tx_userinfo
+                        (txHash, walletId, taxCategory, rate, rateCurrencyCode, rateMaximumFractionDigits,
+                         service, customIconId)
+                    SELECT txHash, X'', 0, rate, rateCurrencyCode, rateMaximumFractionDigits, service, customIconId
+                    FROM tx_userinfo
+                    WHERE walletId = ? AND (rate IS NOT NULL OR service IS NOT NULL OR customIconId IS NOT NULL)
+                    """,
+                    wallet)
+                try db.run("DELETE FROM tx_userinfo WHERE walletId = ?", wallet)
+            }
             queue.async(flags: .barrier) { [weak self] in
                 self?.cache = [:]
             }
         } catch {
-            logger.error("TransactionMetadataDAO: deleting a wallet's rows failed: \(error)")
+            logger.error("TransactionMetadataDAO: removing a wallet's rows failed: \(error)")
         }
     }
 

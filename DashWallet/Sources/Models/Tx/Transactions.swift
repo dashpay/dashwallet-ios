@@ -22,20 +22,24 @@ import Foundation
 /// Historical-rate stamping for transaction metadata.
 @objc
 final class Tx: NSObject {
-    private var txUserInfos: TransactionMetadataDAO = TransactionMetadataDAOImpl.shared
+    private let txUserInfos = TransactionMetadataDAOImpl.shared
 
     func updateRateIfNeeded(for transaction: Transaction) {
         updateRateIfNeeded(
             txHashData: transaction.txHashData, walletId: transaction.metadataWalletId, date: transaction.date)
     }
 
-    /// Stamps the current rate on a transaction by its wire-order txid — for a
-    /// send at broadcast, before Home lists it.
+    /// Stamps a rate on a transaction by its wire-order txid: the one another
+    /// wallet on the device recorded for it, else the current one. Called for a
+    /// send at broadcast too, before Home lists it.
     func updateRateIfNeeded(txHashData: Data, walletId: Data?, date: Date) {
         guard let activationDate = DWGlobalOptions.sharedInstance().dateHistoricalRatesActivated,
               date > activationDate else {
             return
         }
+
+        guard txUserInfos.get(by: txHashData, walletId: walletId)?.rate == nil,
+              !txUserInfos.copyRecordedRate(of: txHashData, to: walletId) else { return }
 
         guard let decimalRate = try? CurrencyExchanger.shared.rate(for: App.fiatCurrency) else {
             return
@@ -43,8 +47,6 @@ final class Tx: NSObject {
 
         let maximumFractionDigits = decimalRate.fractionDigits
         let rate = (decimalRate*pow(10, maximumFractionDigits) as NSDecimalNumber).intValue
-
-        guard txUserInfos.get(by: txHashData, walletId: walletId)?.rate == nil else { return }
 
         // Stamp the rate only — the tax category stays .unknown
         // (unclassified) so readers keep deriving the live default.

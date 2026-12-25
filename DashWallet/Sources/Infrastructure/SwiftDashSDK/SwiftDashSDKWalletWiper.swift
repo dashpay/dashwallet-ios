@@ -1088,10 +1088,10 @@ final class SwiftDashSDKWalletWiper: NSObject {
         // wallet's settled identity-recovery context (a backstop that never
         // runs).
         GeneratedWalletIdentityMarker.clear(walletId: walletId)
-        // Nor its tax categories and other transaction metadata. Only now: the
-        // user set them, so a removal that failed above must leave them.
+        // Nor its tax categories and memos. Only now: the user set them, so a
+        // removal that failed above must leave them.
         if !keepsWalletOnAnotherScope {
-            transactionMetadata.deleteAll(walletId: walletId)
+            transactionMetadata.removeWallet(walletId)
         }
 #if DASHPAY
         // Nor its username registration reports (in-flight, completed, lost,
