@@ -1011,26 +1011,29 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Self.logger.info(
             "🛰️ PLATFORM-FUND :: core → platform recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockValueDuffs, privacy: .private) account=\(env.accountIndex)")
 
-        let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
-        switch env.recipients {
-        case .classical(let recipients):
-            updated = try await env.addressWallet.fundFromAssetLock(
-                amountDuffs: lockValueDuffs,
-                fundingAccountIndex: 0,
-                platformAccountIndex: env.accountIndex,
-                recipients: recipients,
-                signer: signer,
-                onAssetLockBuilt: onAssetLockBuilt,
-                maxFeeDuffs: maxFeeDuffs)
-        case .postQuantum(let destinations):
-            updated = try await env.addressWallet.fundFromAssetLock(
-                amountDuffs: lockValueDuffs,
-                fundingAccountIndex: 0,
-                platformAccountIndex: env.accountIndex,
-                destinations: destinations,
-                signer: signer,
-                onAssetLockBuilt: onAssetLockBuilt,
-                maxFeeDuffs: maxFeeDuffs)
+        let updated = try await expectingOwnCredits(
+            env, recipientAmountDuffs: recipientAmountDuffs, lockValueDuffs: lockValueDuffs
+        ) {
+            switch env.recipients {
+            case .classical(let recipients):
+                try await env.addressWallet.fundFromAssetLock(
+                    amountDuffs: lockValueDuffs,
+                    fundingAccountIndex: 0,
+                    platformAccountIndex: env.accountIndex,
+                    recipients: recipients,
+                    signer: signer,
+                    onAssetLockBuilt: onAssetLockBuilt,
+                    maxFeeDuffs: maxFeeDuffs)
+            case .postQuantum(let destinations):
+                try await env.addressWallet.fundFromAssetLock(
+                    amountDuffs: lockValueDuffs,
+                    fundingAccountIndex: 0,
+                    platformAccountIndex: env.accountIndex,
+                    destinations: destinations,
+                    signer: signer,
+                    onAssetLockBuilt: onAssetLockBuilt,
+                    maxFeeDuffs: maxFeeDuffs)
+            }
         }
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
@@ -1054,27 +1057,48 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
         Self.logger.info("🛰️ PLATFORM-FUND :: resume core → platform vout=\(outPointVout)")
 
-        let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
-        switch env.recipients {
-        case .classical(let recipients):
-            updated = try await env.addressWallet.resumeFundFromAssetLock(
-                outPointTxid: outPointTxid,
-                outPointVout: outPointVout,
-                platformAccountIndex: env.accountIndex,
-                recipients: recipients,
-                signer: signer)
-        case .postQuantum(let destinations):
-            updated = try await env.addressWallet.resumeFundFromAssetLock(
-                outPointTxid: outPointTxid,
-                outPointVout: outPointVout,
-                platformAccountIndex: env.accountIndex,
-                destinations: destinations,
-                signer: signer)
+        // Recorded again: the resume credits the own addresses that are next
+        // now, and the first try's records may be too old.
+        let lock = try? AssetLockRecoveryService.persistedLock(
+            txidWire: outPointTxid, vout: outPointVout, in: env.container.mainContext)
+        let updated = try await expectingOwnCredits(
+            env, recipientAmountDuffs: recipientAmountDuffs,
+            lockValueDuffs: lock.flatMap { UInt64(exactly: $0.amountDuffs) }
+        ) {
+            switch env.recipients {
+            case .classical(let recipients):
+                try await env.addressWallet.resumeFundFromAssetLock(
+                    outPointTxid: outPointTxid,
+                    outPointVout: outPointVout,
+                    platformAccountIndex: env.accountIndex,
+                    recipients: recipients,
+                    signer: signer)
+            case .postQuantum(let destinations):
+                try await env.addressWallet.resumeFundFromAssetLock(
+                    outPointTxid: outPointTxid,
+                    outPointVout: outPointVout,
+                    platformAccountIndex: env.accountIndex,
+                    destinations: destinations,
+                    signer: signer)
+            }
         }
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-completed")
         Task { await self.syncNow() }
+    }
+
+    /// Runs a Core → Platform top-up with what it credits to the wallet's own
+    /// addresses recorded first, so the history does not show it as received.
+    private func expectingOwnCredits<Result>(
+        _ env: FundFromCoreEnvironment, recipientAmountDuffs: UInt64, lockValueDuffs: UInt64?,
+        _ payment: () async throws -> Result
+    ) async throws -> Result {
+        try await PlatformAddressActivityDAO.shared.expecting(
+            OwnPlatformCredit.coreTopUp(
+                recipient: env.recipientAddress, remainder: env.remainderAddress,
+                recipientAmountDuffs: recipientAmountDuffs, lockValueDuffs: lockValueDuffs),
+            walletId: env.walletId, networkRaw: env.network.platformLedgerKey, payment)
     }
 
     /// Shared readiness + recipient resolution for `fundFromCore` /
@@ -1086,6 +1110,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         guard isRunning,
               let addressWallet = platformAddressWallet,
               let container = modelContainer,
+              let walletId = wallet?.walletId,
               let network = runningNetwork
         else { throw SendError.coordinatorNotReady }
 
@@ -1102,8 +1127,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             return FundFromCoreEnvironment(
                 addressWallet: addressWallet,
                 container: container,
+                walletId: walletId,
                 network: network,
                 accountIndex: remainderSlot.accountIndex,
+                recipientAddress: recipient.bech32m,
+                remainderAddress: remainder.bech32m,
                 recipients: .postQuantum([
                     PlatformAddressDestinationFunding(
                         destination: recipient.destination, credits: recipientCredits.partialValue),
@@ -1124,8 +1152,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         return FundFromCoreEnvironment(
             addressWallet: addressWallet,
             container: container,
+            walletId: walletId,
             network: network,
             accountIndex: addressPair.remainder.row.accountIndex,
+            recipientAddress: addressPair.recipient.row.address,
+            remainderAddress: addressPair.remainder.row.address,
             recipients: .classical([recipient, remainder]))
     }
 
@@ -2255,8 +2286,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     private struct FundFromCoreEnvironment {
         let addressWallet: ManagedPlatformAddressWallet
         let container: ModelContainer
+        let walletId: Data
         let network: Network
         let accountIndex: UInt32
+        /// The own address that receives the amount, and the one that
+        /// receives what is left of the lock.
+        let recipientAddress: String
+        let remainderAddress: String
         let recipients: FundRecipients
     }
 

@@ -30,6 +30,7 @@ final class PlatformAddressActivityRestoreTests: XCTestCase {
         try super.setUpWithError()
         let connection = try Connection(.inMemory)
         try AddPlatformAddressActivityTables().migrateDatabase(connection)
+        try AddOwnPlatformCreditTable().migrateDatabase(connection)
         dao = PlatformAddressActivityDAO(connection: connection)
     }
 
