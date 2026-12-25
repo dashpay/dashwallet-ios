@@ -79,6 +79,31 @@ final class PlatformRefusalTests: XCTestCase {
         }
     }
 
+    func testACodeOnAnUnconfirmedSpendIsNoRefusal() {
+        let error = PlatformWalletError.shieldedSpendUnconfirmed(
+            "x", consensus: consensus(10_830, .basic), payment: .maybeSent)
+
+        XCTAssertNotNil(error.consensusError, "the SDK's error carries the code")
+        XCTAssertNil(PlatformRefusal.consensusError(in: error))
+        XCTAssertNil(PlatformRefusal.of(error))
+        XCTAssertNil(PlatformRefusal.storableCode(of: error))
+        XCTAssertNil(PlatformRefusal.userMessage(for: error))
+        XCTAssertTrue(PlatformRefusal.isUnconfirmedOutcome(error))
+        XCTAssertFalse(PlatformRefusal.textMayNameRefusal(error))
+        XCTAssertNil(PlatformDashConnectDataSource.consensusRefusal(from: error, at: Date()))
+    }
+
+    func testTheSameCodeOnARejectionIsStillARefusal() {
+        let date = Date()
+        let error = PlatformWalletError.consensusRejection(consensus(10_830, .basic), "x", payment: .maybeSent)
+
+        XCTAssertEqual(PlatformRefusal.consensusError(in: error), consensus(10_830, .basic))
+        XCTAssertEqual(PlatformRefusal.of(error), .platformAddressTypeRetired)
+        XCTAssertEqual(
+            PlatformDashConnectDataSource.consensusRefusal(from: error, at: date),
+            AppConnect.ConsensusRefusal(code: 10_830, at: date))
+    }
+
     func testTheTextOfAnUnconfirmedResultOrOfACodedErrorNamesNoRefusal() {
         let unconfirmed: [Error] = [
             SDKError.stateTransitionResultUnconfirmed("duplicate unique"),
