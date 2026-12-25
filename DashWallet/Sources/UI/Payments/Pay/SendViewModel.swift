@@ -366,29 +366,138 @@ final class SendViewModel: ObservableObject {
         withdrawalAmountChecker.retry()
     }
 
-    /// The Core → Shielded lock's miner fee, quoted once at Continue
-    /// (`freezeCoreLockMinerFee()`). The confirm sheet shows it and passes it
-    /// to the SDK as the lock's fee ceiling, so the fee shown is the most the
-    /// lock can pay. Nil on every other route and on Max.
-    private(set) var frozenCoreLockMinerFeeDuffs: UInt64?
+    /// The Core → Shielded lock the confirm sheet shows the cost of.
+    struct CoreLockSubmission: Equatable {
+        /// The amount plus the pool fee.
+        let lockDuffs: UInt64
+        let poolFeeDuffs: UInt64
+        /// Quoted once at Continue. The sheet passes it to the SDK as the
+        /// lock's fee ceiling, so the fee shown is the most the lock can pay.
+        let minerFeeDuffs: UInt64
+    }
 
-    /// Freezes the Core → Shielded lock's miner fee. `false` when that route
-    /// is active and no fee can be quoted for the amount on screen now; the
-    /// sheet must not open then.
-    func freezeCoreLockMinerFee() -> Bool {
+    /// Frozen at Continue (`freezeCoreLock()`). Nil on every other route and
+    /// on Max.
+    private(set) var frozenCoreLock: CoreLockSubmission?
+
+    /// Freezes the Core → Shielded lock. `false` when that route is active and
+    /// no fee can be quoted for the amount on screen now; the sheet must not
+    /// open then.
+    func freezeCoreLock() -> Bool {
         guard route == .coreToShielded, !isCoreShieldedDrain else {
-            frozenCoreLockMinerFeeDuffs = nil
+            frozenCoreLock = nil
             return true
         }
-        guard let feeDuffs = coreToShieldedLockMinerFeeDuffs else {
-            frozenCoreLockMinerFeeDuffs = nil
+        guard let lockDuffs = coreToShieldedLockDuffs,
+              let poolFeeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
+              let minerFeeDuffs = AssetLockFeeQuote.feeDuffs(lockDuffs: lockDuffs)
+        else {
+            frozenCoreLock = nil
             // The screen showed an open Continue for an earlier coin set:
             // redraw it.
             objectWillChange.send()
             return false
         }
-        frozenCoreLockMinerFeeDuffs = feeDuffs
+        frozenCoreLock = CoreLockSubmission(
+            lockDuffs: lockDuffs, poolFeeDuffs: poolFeeDuffs, minerFeeDuffs: minerFeeDuffs)
         return true
+    }
+
+    // MARK: Spending the shielded pool
+
+    /// What the confirm sheet of a spend from the shielded pool shows and
+    /// submits, taken together at Continue.
+    struct ShieldedSubmission: Equatable {
+        let dashDuffs: Int64
+        let creditsAmount: UInt64
+        let fiatText: String
+        let isFullSweep: Bool
+        /// The plan the spend runs, with its exact fee and total.
+        let quote: ShieldedSpendQuote
+    }
+
+    /// Set by `freezeShieldedSpend()`. Nil on every other route.
+    private(set) var frozenShieldedSpend: ShieldedSubmission?
+
+    /// Set while Continue waits for the plan of a spend from the shielded pool.
+    @Published private(set) var isPricingShieldedSpend = false
+
+    /// Prices a spend on the wallet's notes; a test replaces it.
+    var makeShieldedQuote: @MainActor (ShieldedSpendQuote.Purpose, UInt64) async throws -> ShieldedSpendQuote = {
+        try await ShieldedSpendQuote.current(purpose: $0, recipientCredits: $1)
+    }
+
+    /// Prices the spend of a route from the shielded pool and freezes it.
+    /// `false` when such a route is active and the sheet must not open: the
+    /// notes could not be priced, which the line under the amount then says,
+    /// or the payment on screen changed meanwhile.
+    func freezeShieldedSpend() async -> Bool {
+        frozenShieldedSpend = nil
+        guard let purpose = shieldedSpendPurpose else { return true }
+        guard !isPricingShieldedSpend else { return false }
+        let route = route
+        let credits = creditsPreview
+        isPricingShieldedSpend = true
+        defer { isPricingShieldedSpend = false }
+        shieldedMaxNotice = nil
+        let result: Result<ShieldedSpendQuote, Error>
+        do {
+            result = .success(try await makeShieldedQuote(purpose, credits))
+        } catch {
+            result = .failure(error)
+        }
+        guard self.route == route, shieldedSpendPurpose == purpose, creditsPreview == credits else { return false }
+        switch result {
+        case .success(let quote):
+            frozenShieldedSpend = ShieldedSubmission(
+                dashDuffs: dashDuffs, creditsAmount: credits, fiatText: fiatAmountString,
+                isFullSweep: isFullShieldedSweep, quote: quote)
+            return true
+        case .failure(let error):
+            DWLogger.log("Send: a Shielded spend could not be priced (\(type(of: error)))")
+            shieldedMaxNotice = ShieldedSpendQuote.pricingFailureText(error, purpose: purpose)
+            return false
+        }
+    }
+
+    /// What a spend from the shielded pool is priced for; nil on every other
+    /// route.
+    private var shieldedSpendPurpose: ShieldedSpendQuote.Purpose? {
+        switch route {
+        case .shieldedToCore: return .withdrawal(coreAddress: trimmedAddress)
+        case .shieldedToPlatform: return .unshield
+        case .shieldedToShielded: return .transfer
+        case .coreToCore, .coreToShielded, .platformToCore, .platformToPlatform, .platformToShielded, nil: return nil
+        }
+    }
+
+    /// Fee and Total of the confirm sheet, from the figures frozen at
+    /// Continue; the sheet passes the higher fee the SDK reported on a refusal.
+    static func confirmCost(
+        route: Route, amountDuffs: UInt64, drain: CoreShieldedDrainConfirmation?,
+        coreLock: CoreLockSubmission?, minerFeeDuffs: UInt64?,
+        platformFeeLimitCredits: UInt64?, shieldedQuote: ShieldedSpendQuote?
+    ) -> TransferCost {
+        if let drain { return .coreDrain(drain) }
+        switch route {
+        case .coreToShielded:
+            return .coreLock(
+                lockDuffs: coreLock?.lockDuffs, feeDuffs: coreLock?.poolFeeDuffs, minerFeeDuffs: minerFeeDuffs)
+        case .platformToPlatform, .platformToShielded:
+            return .platformAddresses(amountDuffs: amountDuffs, feeCredits: platformFeeLimitCredits)
+        case .platformToCore:
+            // The most the transition can be charged, and the Core fee.
+            return .platformAddresses(
+                amountDuffs: amountDuffs,
+                feeCredits: platformFeeLimitCredits.flatMap {
+                    PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: $0, subject: .withdrawal)
+                })
+        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
+            return .shieldedPool(shieldedQuote)
+        case .coreToCore:
+            // Never confirmed here: the L1 processor shows the real fee.
+            return .unavailable
+        }
     }
 
     /// Core → Shielded: the lock value for the amount on screen, the amount

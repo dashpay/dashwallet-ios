@@ -222,7 +222,20 @@ final class MasternodeUnbanViewModel: ObservableObject {
         errorText = nil
         phase = .toppingUp
 
-        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits)
+        guard let purpose = ShieldedSpendQuote.ownWithdrawalPurpose() else {
+            errorText = ShieldedTransferCoordinator.CoordinatorError.noReceiveAddress.localizedDescription
+            phase = .needsFunds
+            return
+        }
+        let quote: ShieldedSpendQuote
+        do {
+            quote = try await ShieldedSpendQuote.current(purpose: purpose, recipientCredits: Self.topUpCredits)
+        } catch {
+            errorText = ShieldedSpendQuote.pricingFailureText(error, purpose: purpose)
+            phase = .needsFunds
+            return
+        }
+        await topUpCoordinator.performWithdraw(amountCredits: Self.topUpCredits, quote: quote)
 
         switch topUpCoordinator.phase {
         case .success, .submittedUnconfirmed:

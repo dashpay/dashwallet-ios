@@ -26,6 +26,18 @@ struct InternalTransferRequest: Equatable {
         case route(InternalTransferRoute)
         case identityTopUp(IdentityTopUpTransfer)
         case identityWithdrawal(IdentityWithdrawalTransfer)
+
+        /// Whether the transfer spends notes of the shielded pool.
+        var spendsShieldedPool: Bool {
+            switch self {
+            case .route(.shieldedToCore), .route(.shieldedToPlatform):
+                return true
+            case .identityTopUp(let topUp):
+                return topUp.source == .shielded
+            case .route, .identityWithdrawal:
+                return false
+            }
+        }
     }
 
     let kind: Kind
@@ -47,6 +59,9 @@ struct InternalTransferRequest: Equatable {
     /// reserve the user confirmed, checked again before the spend. `nil` fails
     /// the transfer closed.
     var platformFeeLimitCredits: UInt64? = nil
+    /// Transfers that spend the shielded pool: the plan whose fee and total
+    /// the user confirmed. `nil` fails the transfer closed.
+    var shieldedQuote: ShieldedSpendQuote? = nil
     /// Shielded reverse routes only: execute the note-aware Max plan.
     let isFullShieldedSweep: Bool
     /// Frozen with the submitted amount, so a capacity refresh only rewrites
@@ -470,10 +485,12 @@ final class InternalTransferRunner: ObservableObject {
         case .shieldedToCore:
             await coordinator.performWithdraw(
                 amountCredits: request.creditsAmount,
+                quote: request.shieldedQuote,
                 sweepAll: request.isFullShieldedSweep)
         case .shieldedToPlatform:
             await coordinator.performUnshield(
                 amountCredits: request.creditsAmount,
+                quote: request.shieldedQuote,
                 sweepAll: request.isFullShieldedSweep)
         case .coreToPlatform:
             // Fee-on-top: the recipient is credited the typed amount and the
@@ -502,7 +519,8 @@ final class InternalTransferRunner: ObservableObject {
         let newBalance = await topUpExecutor.topUp(
             identityId: topUp.identityId,
             amountDuffs: request.amountDuffsUnsigned,
-            source: .init(spending: topUp.source))
+            source: .init(spending: topUp.source),
+            shieldedQuote: request.shieldedQuote)
         if let check = consume(&topUpExecutor.inputLimitCheck) {
             phase = .failed(AssetLockInputLimit.message)
             notice = .needsCoinConsolidation(check)

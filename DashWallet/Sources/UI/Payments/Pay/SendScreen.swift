@@ -597,14 +597,18 @@ struct ExternalSendAmountScreen: View {
                     destinationAddress: viewModel.trimmedAddress,
                     destinationRaw43: shieldedRecipientRaw43,
                     dashDuffs: viewModel.frozenCoreDrainSubmission?.dashDuffs
-                        ?? viewModel.frozenPlatformWithdrawal?.dashDuffs ?? viewModel.dashDuffs,
-                    creditsAmount: viewModel.frozenPlatformWithdrawal?.creditsAmount ?? viewModel.creditsPreview,
+                        ?? viewModel.frozenPlatformWithdrawal?.dashDuffs
+                        ?? viewModel.frozenShieldedSpend?.dashDuffs ?? viewModel.dashDuffs,
+                    creditsAmount: viewModel.frozenPlatformWithdrawal?.creditsAmount
+                        ?? viewModel.frozenShieldedSpend?.creditsAmount ?? viewModel.creditsPreview,
                     fiatText: viewModel.frozenCoreDrainSubmission?.fiatText
-                        ?? viewModel.frozenPlatformWithdrawal?.fiatText ?? viewModel.fiatAmountString,
+                        ?? viewModel.frozenPlatformWithdrawal?.fiatText
+                        ?? viewModel.frozenShieldedSpend?.fiatText ?? viewModel.fiatAmountString,
                     platformFeeLimitCredits: viewModel.frozenPlatformWithdrawal?.feeLimitCredits,
-                    isFullShieldedSweep: viewModel.isFullShieldedSweep,
+                    confirmedShieldedQuote: viewModel.frozenShieldedSpend?.quote,
+                    isFullShieldedSweep: viewModel.frozenShieldedSpend?.isFullSweep ?? false,
                     coreShieldedDrain: viewModel.frozenCoreDrainSubmission?.confirmation,
-                    confirmedLockMinerFeeDuffs: viewModel.frozenCoreLockMinerFeeDuffs,
+                    confirmedCoreLock: viewModel.frozenCoreLock,
                     onCancel: { showConfirm = false },
                     onCompleted: {
                         viewModel.sendWasHandedOff()
@@ -655,7 +659,7 @@ struct ExternalSendAmountScreen: View {
                 ? String(localized: "Send", comment: "")
                 : String(localized: "Continue", comment: ""),
             actionEnabled: viewModel.canContinue,
-            inProgress: isSendBusy || viewModel.isCoreDrainLoading,
+            inProgress: isSendBusy || viewModel.isCoreDrainLoading || viewModel.isPricingShieldedSpend,
             actionHandler: continueAction
         )
     }
@@ -686,8 +690,12 @@ struct ExternalSendAmountScreen: View {
             // Frozen before the sheet is asked for, never read from view
             // state: see `frozenCoreDrainSubmission`.
             viewModel.freezeCoreDrainSubmission()
-            guard viewModel.freezePlatformWithdrawal(), viewModel.freezeCoreLockMinerFee() else { return }
-            showConfirm = true
+            guard viewModel.freezePlatformWithdrawal(), viewModel.freezeCoreLock() else { return }
+            // A spend from Shielded is priced first: the sheet opens with its
+            // exact fee and total, or not at all.
+            Task { @MainActor in
+                if await viewModel.freezeShieldedSpend() { showConfirm = true }
+            }
         }
     }
 
@@ -1265,14 +1273,18 @@ struct SendConfirmSheet: View {
     /// reported at Continue, for a shield the reserve it budgets. The sheet
     /// shows it (a withdrawal's with the Core fee) and the spend is held to it.
     var platformFeeLimitCredits: UInt64? = nil
+    /// The routes that spend the shielded pool: the plan priced at Continue.
+    /// The sheet shows its exact fee and total and the spend runs it; without
+    /// one the payment cannot be confirmed.
+    var confirmedShieldedQuote: ShieldedSpendQuote? = nil
     var isFullShieldedSweep: Bool = false
     /// `.coreToShielded` Max: the whole eligible Core balance drains into the
     /// recipient's address through the SDK wallet drain. `dashDuffs` and
     /// `fiatText` are then its estimate; the figures below come from here.
     var coreShieldedDrain: CoreShieldedDrainConfirmation? = nil
-    /// `.coreToShielded`, not Max: the lock's miner fee, quoted once at
-    /// Continue (`SendViewModel.freezeCoreLockMinerFee()`).
-    var confirmedLockMinerFeeDuffs: UInt64? = nil
+    /// `.coreToShielded`, not Max: the lock and its miner fee, quoted once at
+    /// Continue (`SendViewModel.freezeCoreLock()`).
+    var confirmedCoreLock: SendViewModel.CoreLockSubmission? = nil
     var onCancel: () -> Void
     var onCompleted: () -> Void
 
@@ -1289,6 +1301,10 @@ struct SendConfirmSheet: View {
     /// The higher Platform fee the SDK reported when it refused this
     /// spend from Platform addresses, taken on Try again as the lock's fee is.
     @State private var raisedPlatformFeeCredits: UInt64?
+
+    /// The new figures a refused spend from the shielded pool came back with,
+    /// taken on Try again as the lock's fee is.
+    @State private var changedShieldedQuote: ShieldedSpendQuote?
 
     private var isCoreDrain: Bool { coreShieldedDrain != nil }
 
@@ -1438,6 +1454,7 @@ struct SendConfirmSheet: View {
                 ButtonsGroup(
                     orientation: .horizontal,
                     size: .large,
+                    positiveActionEnabled: canConfirm,
                     positiveButtonText: String(localized: "Confirm", comment: ""),
                     positiveButtonAction: confirm,
                     negativeButtonText: String(localized: "Cancel", comment: ""),
@@ -1532,7 +1549,7 @@ struct SendConfirmSheet: View {
             divider
             summaryRow(
                 label: String(localized: "Network fee", comment: ""),
-                value: networkFeeString)
+                value: cost.feeText ?? TransferConfirmSummary.unavailable)
             if let breakdown = coreShieldedDrain?.feeBreakdownText {
                 Text(breakdown)
                     .font(.footnote)
@@ -1544,7 +1561,7 @@ struct SendConfirmSheet: View {
             divider
             summaryRow(
                 label: String(localized: "Total", comment: ""),
-                value: totalString)
+                value: cost.totalText ?? TransferConfirmSummary.unavailable)
         }
         .background(Color.dash.secondaryBackground)
         .cornerRadius(12)
@@ -1582,60 +1599,35 @@ struct SendConfirmSheet: View {
             .padding(.horizontal, 14)
     }
 
-    // MARK: - Network fee estimate
+    // MARK: - Cost
 
-    /// Platform credits per DASH (1e11).
-    private static let creditsPerDash: Decimal = 100_000_000_000
+    private var cost: TransferCost {
+        SendViewModel.confirmCost(
+            route: route,
+            amountDuffs: UInt64(clamping: dashDuffs),
+            drain: coreShieldedDrain,
+            coreLock: confirmedCoreLock,
+            minerFeeDuffs: coreLockMinerFeeDuffs,
+            platformFeeLimitCredits: platformFeeLimit,
+            shieldedQuote: shieldedQuote)
+    }
 
-    /// Flat fee estimate (credits) for the active route — same estimators as
-    /// the internal transfer's confirm sheet. `nil` → the row shows "—".
-    private var networkFeeCredits: UInt64? {
-        if let drain = coreShieldedDrain { return drain.totalFeeCredits }
+    /// The plan this confirmation is made with: the one priced at Continue, or
+    /// the one with the new figures after a refusal, which the sheet shows.
+    private var shieldedQuote: ShieldedSpendQuote? {
+        coordinator.changedShieldedQuote ?? changedShieldedQuote ?? confirmedShieldedQuote
+    }
+
+    /// Whether the sheet can be confirmed: a spend from the shielded pool only
+    /// with its plan.
+    private var canConfirm: Bool {
         switch route {
-        case .coreToShielded:
-            // The pool fee, rounded UP to a whole duff as the lock charges it,
-            // plus the lock's Core miner fee, so Amount + Network fee equals
-            // Total exactly.
-            guard let poolFeeDuffs = CoreToShieldedAmountPolicy.currentPoolFeeDuffs,
-                  let minerFeeDuffs = coreLockMinerFeeDuffs else { return nil }
-            let fee = poolFeeDuffs.addingReportingOverflow(minerFeeDuffs)
-            let credits = fee.partialValue.multipliedReportingOverflow(by: 1000)
-            return fee.overflow || credits.overflow ? nil : credits.partialValue
-        case .platformToPlatform:
-            // The most the transfer can be charged, on top of the amount.
-            return platformFeeLimit.flatMap {
-                PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: $0, subject: .transfer)
-            }
-        case .platformToCore:
-            // The most the transition can be charged, and the Core fee.
-            return platformFeeLimit.flatMap {
-                PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: $0, subject: .withdrawal)
-            }
-        case .platformToShielded:
-            // The most the SDK budgets for the shield, on top of the amount.
-            return platformFeeLimit
-        case .shieldedToCore:
-            // The shielded withdrawal fee and the Core fee.
-            return InternalTransferViewModel.shieldedWithdrawalFeeCredits(numActions: 2)
-        case .shieldedToPlatform:
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .unshield, numActions: 2)
-        case .shieldedToShielded:
-            return try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: .transfer, numActions: 2)
-        case .coreToCore:
-            // Never presented here — the L1 processor shows the real fee.
-            return nil
+        case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded: return shieldedQuote != nil
+        default: return true
         }
     }
 
-    private var networkFeeString: String {
-        guard let credits = networkFeeCredits else { return "—" }
-        let dash = Decimal(credits) / Self.creditsPerDash
-        let fiat = CurrencyExchanger.shared.fiatAmountString(for: dash)
-        return isPlatformAddressSpend ? InternalTransferSummaryFigures.upTo(fiat) : "~ " + fiat
-    }
-
-    /// A transfer, a withdrawal or a shield from Platform addresses: its fee
-    /// is a limit, so the figures are shown as "up to".
+    /// A transfer, a withdrawal or a shield from Platform addresses.
     private var isPlatformAddressSpend: Bool {
         route == .platformToPlatform || route == .platformToCore || route == .platformToShielded
     }
@@ -1648,52 +1640,12 @@ struct SendConfirmSheet: View {
         return coordinator.raisedPlatformFeeCredits ?? raisedPlatformFeeCredits ?? platformFeeLimitCredits
     }
 
-    /// What actually leaves the source balance. Core→Shielded charges the
-    /// pool fee on top of the amount (the executed lock value), and a spend
-    /// from Platform addresses pays the fee the SDK reported on top; every other
-    /// route's total is the amount itself. "—" when the fee estimate is
-    /// unavailable — `canContinue` fails closed before that can be confirmed,
-    /// but the row must never show the un-inflated number.
-    private var totalString: String {
-        if let drain = coreShieldedDrain {
-            // The whole candidate balance leaves the wallet; nothing comes
-            // back as change. The SDK settles the exact figure at confirm.
-            guard let total = Int64(exactly: drain.candidateBalanceDuffs) else { return "—" }
-            return "≈ " + total.formattedDashAmount
-        }
-        if isPlatformAddressSpend {
-            // The fee is paid on top of the amount, from the same Platform
-            // balance, and is at most the figure shown.
-            guard let amountDuffs = UInt64(exactly: dashDuffs),
-                  let feeCredits = networkFeeCredits,
-                  let total = PlatformWithdrawalAmountPolicy.totalDuffs(
-                      amountDuffs: amountDuffs, feeCredits: feeCredits),
-                  let signedTotal = Int64(exactly: total)
-            else { return "—" }
-            return InternalTransferSummaryFigures.upTo(signedTotal.formattedDashAmount)
-        }
-        guard route == .coreToShielded else { return dashDuffs.formattedDashAmount }
-        guard let lockDuffs = coreLockDuffs, let minerFeeDuffs = coreLockMinerFeeDuffs else { return "—" }
-        let total = lockDuffs.addingReportingOverflow(minerFeeDuffs)
-        guard !total.overflow, let signedTotal = Int64(exactly: total.partialValue) else { return "—" }
-        return signedTotal.formattedDashAmount
-    }
-
-    /// Core → Shielded: the asset-lock value, the amount plus the pool fee.
-    private var coreLockDuffs: UInt64? {
-        guard route == .coreToShielded, !isCoreDrain,
-              let amountDuffs = UInt64(exactly: dashDuffs),
-              let poolFeeCredits = CoreToShieldedAmountPolicy.poolFeeCredits
-        else { return nil }
-        return CoreToShieldedAmountPolicy.lockValueDuffs(forAmountDuffs: amountDuffs, poolFeeCredits: poolFeeCredits)
-    }
-
     /// The lock's Core miner fee: shown in the fee rows and passed to the SDK
     /// as the lock's fee ceiling. The fee quoted at Continue, or the higher
     /// one the SDK reported on a refusal, which the sheet shows with it.
     private var coreLockMinerFeeDuffs: UInt64? {
         guard route == .coreToShielded, !isCoreDrain else { return nil }
-        return coordinator.raisedAssetLockFeeDuffs ?? raisedLockMinerFeeDuffs ?? confirmedLockMinerFeeDuffs
+        return coordinator.raisedAssetLockFeeDuffs ?? raisedLockMinerFeeDuffs ?? confirmedCoreLock?.minerFeeDuffs
     }
 
     // MARK: - Info card
@@ -1798,13 +1750,15 @@ struct SendConfirmSheet: View {
     // MARK: - Actions
 
     private func confirm() {
-        submit(lockMinerFeeDuffs: coreLockMinerFeeDuffs, platformFeeCredits: platformFeeLimit)
+        guard canConfirm else { return }
+        submit(lockMinerFeeDuffs: coreLockMinerFeeDuffs, platformFeeCredits: platformFeeLimit, shieldedQuote: shieldedQuote)
     }
 
     /// `lockMinerFeeDuffs`: the Core → Shielded lock's fee ceiling, the miner
     /// fee the sheet shows as this confirmation is made. `platformFeeCredits`:
-    /// the same for a spend from Platform addresses.
-    private func submit(lockMinerFeeDuffs: UInt64?, platformFeeCredits: UInt64?) {
+    /// the same for a spend from Platform addresses. `shieldedQuote`: the plan
+    /// shown for a spend from the shielded pool.
+    private func submit(lockMinerFeeDuffs: UInt64?, platformFeeCredits: UInt64?, shieldedQuote: ShieldedSpendQuote?) {
         Task {
             switch route {
             case .coreToShielded:
@@ -1843,11 +1797,13 @@ struct SendConfirmSheet: View {
             case .shieldedToCore:
                 await coordinator.performWithdraw(
                     amountCredits: creditsAmount,
+                    quote: shieldedQuote,
                     sweepAll: isFullShieldedSweep,
                     toCoreAddress: destinationAddress)
             case .shieldedToPlatform:
                 await coordinator.performUnshield(
                     amountCredits: creditsAmount,
+                    quote: shieldedQuote,
                     sweepAll: isFullShieldedSweep,
                     toPlatformAddress: destinationAddress)
             case .shieldedToShielded:
@@ -1857,6 +1813,7 @@ struct SendConfirmSheet: View {
                 }
                 await coordinator.performShieldedTransfer(
                     amountCredits: creditsAmount,
+                    quote: shieldedQuote,
                     sweepAll: isFullShieldedSweep,
                     recipientRaw43: destinationRaw43)
             case .coreToCore:
@@ -1906,8 +1863,11 @@ struct SendConfirmSheet: View {
         // The same for a spend from Platform addresses refused over its fee.
         let platformFeeCredits = platformFeeLimit
         if let raised = coordinator.raisedPlatformFeeCredits { raisedPlatformFeeCredits = raised }
+        // The same for a spend from Shielded whose total changed.
+        let quote = shieldedQuote
+        if let changed = coordinator.changedShieldedQuote { changedShieldedQuote = changed }
         coordinator.reset()
-        submit(lockMinerFeeDuffs: lockMinerFeeDuffs, platformFeeCredits: platformFeeCredits)
+        submit(lockMinerFeeDuffs: lockMinerFeeDuffs, platformFeeCredits: platformFeeCredits, shieldedQuote: quote)
     }
 
     /// Continues the recorded lock to the same recipient. Never starts a
@@ -1951,19 +1911,6 @@ struct SyncGateNote: View {
         creditsAmount: 150_000_000_000,
         fiatText: "$45.00",
         platformFeeLimitCredits: 28_600_000,
-        onCancel: {},
-        onCompleted: {})
-}
-
-#Preview("Confirm: Shielded to Core, Max") {
-    SendConfirmSheet(
-        route: .shieldedToCore,
-        destinationAddress: "XpESxaUmonkq8RaLLp46Brx2K39ggQe226",
-        destinationRaw43: nil,
-        dashDuffs: 2_099_972_640,
-        creditsAmount: 2_099_972_640_000,
-        fiatText: "$629.99",
-        isFullShieldedSweep: true,
         onCancel: {},
         onCompleted: {})
 }

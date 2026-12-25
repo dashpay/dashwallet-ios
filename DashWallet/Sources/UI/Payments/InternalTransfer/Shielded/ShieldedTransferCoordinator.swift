@@ -271,6 +271,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
         return feeCredits
     }
 
+    /// The new figures of a spend from the shielded pool when the current
+    /// failure refused it because its total changed; nil otherwise.
+    var changedShieldedQuote: ShieldedSpendQuote? {
+        guard case CoordinatorError.shieldedFeeChanged(let quote)? = lastFailure else { return nil }
+        return quote
+    }
+
     /// Asks the SDK's preflight again and throws `shieldRefusal`, if any.
     private static func checkShield(amountCredits: UInt64, maxFeeCredits: UInt64) async throws {
         let capacity: PlatformShieldCapacity
@@ -446,6 +453,13 @@ final class ShieldedTransferCoordinator: ObservableObject {
         /// A transfer, a withdrawal or a shield from Platform addresses would keep more
         /// for its Platform fee than the one confirmed. Nothing was signed.
         case platformFeeRose(feeCredits: UInt64)
+        /// A spend from the shielded pool would now cost another total than
+        /// the one confirmed. Nothing was sent; the quote carries the new
+        /// figures.
+        case shieldedFeeChanged(ShieldedSpendQuote)
+        /// The notes a confirmed spend from the shielded pool was priced on
+        /// are no longer the ones the SDK would spend. Nothing was sent.
+        case shieldedPlanChanged
         case transferFailed(Error)
 
         var errorDescription: String? {
@@ -535,6 +549,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 return String(
                     localized: "The Platform fee for this transfer is now up to \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
                     comment: "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount")
+            case .shieldedFeeChanged(let quote):
+                let fee = PlatformWithdrawalAmountPolicy.minimumDuffs(quote.feeCredits).formattedDashAmountWithoutCurrencySymbol
+                return String(
+                    localized: "The network fee for this transfer is now \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
+                    comment: "Core-funded transfer: the asset lock's miner fee rose above the confirmed one")
+            case .shieldedPlanChanged:
+                return String(
+                    localized: "Your Shielded balance changed. Nothing was sent. Review the transfer and confirm it again.",
+                    comment: "Spend from Shielded: the notes changed after the confirmation")
             case .transferFailed(let underlying):
                 return PlatformRefusal.text(for: underlying)
             }
@@ -1499,12 +1522,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// out of what it carries. A sweep's `amountCredits` is the plan's
     /// payout less that fee.
     ///
-    /// `toCoreAddress` nil = the wallet's own receive address (the internal
-    /// transfer); an external Send passes the recipient's address. The
+    /// `quote` is what the confirmation showed. The spend is priced again
+    /// before the PIN and after it, and refused when its total changed
+    /// (`changedShieldedQuote`). `nil` fails it closed.
+    ///
+    /// `toCoreAddress` nil = the wallet's own receive address, the one the
+    /// quote names (the internal transfer); an external Send passes the
+    /// recipient's address. The
     /// withdrawal-store tag (which classifies the incoming L1 tx as
     /// "Shielded received") only applies to the own-wallet payout.
     func performWithdraw(
         amountCredits: UInt64,
+        quote: ShieldedSpendQuote?,
         sweepAll: Bool = false,
         toCoreAddress destinationOverride: String? = nil
     ) async {
@@ -1519,12 +1548,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .withdrawal) {
             case .ready(let plan)
                 where plan.amountCredits == WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits):
-                submittedAmount = plan.amountCredits
+                break
             case .waitingForConfirmation(let credits):
                 handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
                 return
@@ -1534,31 +1562,24 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } else {
             if rejectIfAboveSpendCeiling(amountCredits, feeKind: .withdrawal) { return }
-            submittedAmount = WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits)
         }
 
-        // Destination Core (BIP44, Base58Check) address. For the internal
-        // transfer, resolve the wallet's own receive address before advancing
-        // the phase — same ordering as `resolveEnvironment()`. The reader is
-        // main-actor-safe and we're already on @MainActor, so call it
-        // directly (no GCD hop).
+        let paysOwnWallet = destinationOverride?.isEmpty ?? true
+        let confirmed: ShieldedSpendQuote
+        let current: ShieldedSpendQuote
         let coreAddress: String
-        let paysOwnWallet: Bool
-        if let destinationOverride, !destinationOverride.isEmpty {
-            coreAddress = destinationOverride
-            paysOwnWallet = false
-        } else {
-            guard let ownAddress = SwiftDashSDKReceiveAddressReader.receiveAddress(),
-                  !ownAddress.isEmpty else {
-                handleFailure(CoordinatorError.noReceiveAddress)
-                return
-            }
-            coreAddress = ownAddress
-            paysOwnWallet = true
-        }
-
         do {
+            confirmed = try ShieldedPoolSpend.confirmed(quote, walletId: env.walletId, recipientCredits: amountCredits) {
+                guard case .withdrawal(let address) = $0 else { return false }
+                return paysOwnWallet || address == destinationOverride
+            }
+            guard case .withdrawal(let address) = confirmed.purpose else {
+                throw CoordinatorError.noReceiveAddress
+            }
+            coreAddress = address
+            _ = try await ShieldedPoolSpend.renewed(confirmed, on: env.manager)
             try await authorize()
+            current = try await ShieldedPoolSpend.renewed(confirmed, on: env.manager)
         } catch {
             handleFailure(error)
             return
@@ -1568,15 +1589,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await env.manager.shieldedWithdraw(
-                walletId: env.walletId,
-                // Per-operation Orchard spend authority (seedless shielded
-                // bind, platform #4125/#4126); the SDK holds the resolver
-                // alive across the FFI call via withExtendedLifetime.
-                resolver: MnemonicResolver(),
-                account: 0,
-                toCoreAddress: coreAddress,
-                amount: submittedAmount)
+            try await ShieldedPoolSpend.run(on: env.manager, quote: current, recipient: .core(address: coreAddress))
         } catch {
             // shieldedSpendUnconfirmed means the spend may already be on
             // chain (non-retryable), so its payout can still arrive — tag
@@ -1586,7 +1599,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             if paysOwnWallet, case PlatformWalletError.shieldedSpendUnconfirmed = error {
                 ShieldedWithdrawalStore.shared.record(address: coreAddress)
             }
-            handleSpendError(error, manager: env.manager)
+            await handlePoolSpendError(error, quote: confirmed, manager: env.manager)
             return
         }
 
@@ -1610,9 +1623,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     ///
     /// `toPlatformAddress` nil = the wallet's own next receive address (the
     /// internal transfer); an external Send passes the recipient's bech32m
-    /// Platform address.
+    /// Platform address. `quote`: as in `performWithdraw`.
     func performUnshield(
         amountCredits: UInt64,
+        quote: ShieldedSpendQuote?,
         sweepAll: Bool = false,
         toPlatformAddress destinationOverride: String? = nil
     ) async {
@@ -1630,11 +1644,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
 
-        let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .unshield) {
             case .ready(let plan) where plan.amountCredits == amountCredits:
-                submittedAmount = plan.amountCredits
+                break
             case .waitingForConfirmation(let credits):
                 handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
                 return
@@ -1644,7 +1657,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } else {
             if rejectIfAboveSpendCeiling(amountCredits, feeKind: .unshield) { return }
-            submittedAmount = amountCredits
         }
 
         // Destination Platform Payment (bech32m) address — for the internal
@@ -1671,8 +1683,15 @@ final class ShieldedTransferCoordinator: ObservableObject {
             isOwnPlatformDestination = true
         }
 
+        let confirmed: ShieldedSpendQuote
+        let current: ShieldedSpendQuote
         do {
+            confirmed = try ShieldedPoolSpend.confirmed(quote, walletId: env.walletId, recipientCredits: amountCredits) {
+                $0 == .unshield
+            }
+            _ = try await ShieldedPoolSpend.renewed(confirmed, on: env.manager)
             try await authorize()
+            current = try await ShieldedPoolSpend.renewed(confirmed, on: env.manager)
             if !isOwnPlatformDestination {
                 try checkOutsidePlatformRecipient(platformAddress)
             }
@@ -1685,13 +1704,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await env.manager.shieldedUnshield(
-                walletId: env.walletId,
-                // Per-operation Orchard spend authority — see above.
-                resolver: MnemonicResolver(),
-                account: 0,
-                toPlatformAddress: platformAddress,
-                amount: submittedAmount)
+            try await ShieldedPoolSpend.run(
+                on: env.manager, quote: current, recipient: .platform(address: platformAddress))
         } catch {
             // The transition may already have credited our Platform address.
             // There is no proof height on this ambiguous path, so never invent
@@ -1700,9 +1714,9 @@ final class ShieldedTransferCoordinator: ObservableObject {
                case PlatformWalletError.shieldedSpendUnconfirmed = error {
                 schedulePlatformResync()
             }
-            handleSpendError(
+            await handlePoolSpendError(
                 isOwnPlatformDestination ? error : Self.outsideRecipientError(error),
-                manager: env.manager)
+                quote: confirmed, manager: env.manager)
             return
         }
 
@@ -1981,9 +1995,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// payment address (`recipientRaw43` = the recipient's raw 43-byte
     /// Orchard address, decoded from their bech32m display form). Stages:
     /// `.signing → .proving → .broadcasting → .success` — same opaque-call
-    /// shape as `performWithdraw`/`performUnshield`.
+    /// shape as `performWithdraw`/`performUnshield`, and the same `quote`.
     func performShieldedTransfer(
         amountCredits: UInt64,
+        quote: ShieldedSpendQuote?,
         sweepAll: Bool = false,
         recipientRaw43: Data
     ) async {
@@ -2002,11 +2017,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         // guard as `performWithdraw`, so a note that was spent or discovered
         // between Max and confirm fails closed instead of building a bundle
         // the pool can no longer fund exactly.
-        let submittedAmount: UInt64
         if sweepAll {
             switch Self.sweepAvailability(feeKind: .transfer) {
             case .ready(let plan) where plan.amountCredits == amountCredits:
-                submittedAmount = plan.amountCredits
+                break
             case .waitingForConfirmation(let credits):
                 handleFailure(CoordinatorError.shieldedSweepWaiting(credits))
                 return
@@ -2016,11 +2030,17 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
         } else {
             if rejectIfAboveSpendCeiling(amountCredits, feeKind: .transfer) { return }
-            submittedAmount = amountCredits
         }
 
+        let confirmed: ShieldedSpendQuote
+        let current: ShieldedSpendQuote
         do {
+            confirmed = try ShieldedPoolSpend.confirmed(quote, walletId: env.walletId, recipientCredits: amountCredits) {
+                $0 == .transfer
+            }
+            _ = try await ShieldedPoolSpend.renewed(confirmed, on: env.manager)
             try await authorize()
+            current = try await ShieldedPoolSpend.renewed(confirmed, on: env.manager)
         } catch {
             handleFailure(error)
             return
@@ -2030,15 +2050,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
 
         do {
-            try await env.manager.shieldedTransfer(
-                walletId: env.walletId,
-                // Per-operation Orchard spend authority — see `performWithdraw`.
-                resolver: MnemonicResolver(),
-                account: 0,
-                recipientRaw43: recipientRaw43,
-                amount: submittedAmount)
+            try await ShieldedPoolSpend.run(
+                on: env.manager, quote: current, recipient: .shielded(raw43: recipientRaw43))
         } catch {
-            handleSpendError(error, manager: env.manager)
+            await handlePoolSpendError(error, quote: confirmed, manager: env.manager)
             return
         }
 
@@ -2516,6 +2531,21 @@ final class ShieldedTransferCoordinator: ObservableObject {
         } else {
             handlePlatformSpendError(error)
         }
+    }
+
+    /// `handleSpendError` for a spend that ran a plan: the SDK refuses, before
+    /// it reserves or sends anything, a plan the wallet's notes no longer
+    /// select. The next confirmation shows the new figures.
+    private func handlePoolSpendError(
+        _ error: Error, quote: ShieldedSpendQuote, manager: PlatformWalletManager
+    ) async {
+        guard case PlatformWalletError.shieldedPlanChanged = error else {
+            handleSpendError(error, manager: manager)
+            return
+        }
+        let refusal = await quote.refusalAfterPlanChange(on: manager)
+        let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+        handleFailure(refusal, sentNothing: sentNothing, maySendAgain: sentNothing)
     }
 
     /// The SDK refused the lock because its build would pay a higher miner
