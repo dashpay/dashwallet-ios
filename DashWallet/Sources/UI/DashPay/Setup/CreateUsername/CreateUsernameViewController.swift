@@ -473,7 +473,7 @@ struct CreateUsernameView: View {
             // shortfall, which moves without the readiness snapshot changing.
             syncFundingSourceToViableSource()
         }
-        .onChange(of: viewModel.shieldedTopUpCeilingDuffs) { _ in
+        .onChange(of: viewModel.shieldedTopUpCapacity) { _ in
             syncFundingSourceToViableSource()
         }
         .sheet(isPresented: $showVotingInfo) {

@@ -79,7 +79,7 @@ struct UsernameFundingPrivacyScreen: View {
         CreateUsernameViewModel.shieldedPays(
             identityTopUpDuffs: viewModel.identityTopUpDuffsOrStandard,
             shieldedReady: viewModel.hasReadyShieldedFunding,
-            topUpCeilingDuffs: viewModel.shieldedTopUpCeilingDuffs)
+            topUpCapacity: viewModel.shieldedTopUpCapacity)
     }
 
     var body: some View {

@@ -62,20 +62,20 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
         let maturing = ShieldedIdentityFundingReadiness.State.maturing(readyAt: Date(timeIntervalSince1970: 0))
         XCTAssertEqual(
             CreateUsernameViewModel.shieldedCostBlocker(
-                source: .shielded, identityTopUpDuffs: nil, topUpCeilingDuffs: 0, readiness: maturing),
+                source: .shielded, identityTopUpDuffs: nil, topUpCapacity: .withoutFee(duffs: 0), readiness: maturing),
             .resting(readyAt: Date(timeIntervalSince1970: 0)))
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
-            source: .core, identityTopUpDuffs: nil, topUpCeilingDuffs: 0, readiness: maturing))
+            source: .core, identityTopUpDuffs: nil, topUpCapacity: .withoutFee(duffs: 0), readiness: maturing))
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
-            source: .shielded, identityTopUpDuffs: 0, topUpCeilingDuffs: 0, readiness: maturing))
+            source: .shielded, identityTopUpDuffs: 0, topUpCapacity: .withoutFee(duffs: 0), readiness: maturing))
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
-            source: .shielded, identityTopUpDuffs: 50_000, topUpCeilingDuffs: 50_000, readiness: maturing))
+            source: .shielded, identityTopUpDuffs: 50_000, topUpCapacity: .withoutFee(duffs: 50_000), readiness: maturing))
         XCTAssertEqual(
             CreateUsernameViewModel.shieldedCostBlocker(
-                source: .shielded, identityTopUpDuffs: 50_000, topUpCeilingDuffs: 20_000, readiness: maturing),
+                source: .shielded, identityTopUpDuffs: 50_000, topUpCapacity: .withoutFee(duffs: 20_000), readiness: maturing),
             .short(shortfallDuffs: 30_000))
         XCTAssertNil(CreateUsernameViewModel.shieldedCostBlocker(
-            source: .shielded, identityTopUpDuffs: nil, topUpCeilingDuffs: 0, readiness: nil))
+            source: .shielded, identityTopUpDuffs: nil, topUpCapacity: .withoutFee(duffs: 0), readiness: nil))
     }
 
     func testRestingTodayNamesTheTimeWithoutAnError() {
@@ -164,7 +164,7 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
 
     func testTopUpShortfallIsWhatTheCeilingLacks() {
         func shortfall(_ topUp: UInt64?, _ ceiling: UInt64) -> UInt64? {
-            CreateUsernameViewModel.shieldedTopUpShortfallDuffs(identityTopUpDuffs: topUp, topUpCeilingDuffs: ceiling)
+            CreateUsernameViewModel.shieldedTopUpShortfallDuffs(identityTopUpDuffs: topUp, topUpCapacity: .withoutFee(duffs: ceiling))
         }
         XCTAssertNil(shortfall(nil, 0))
         XCTAssertNil(shortfall(0, 0))
@@ -177,7 +177,7 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
     func testShieldedPaysForACoveredTopUp() {
         func pays(_ topUp: UInt64?, ready: Bool, ceiling: UInt64) -> Bool {
             CreateUsernameViewModel.shieldedPays(
-                identityTopUpDuffs: topUp, shieldedReady: ready, topUpCeilingDuffs: ceiling)
+                identityTopUpDuffs: topUp, shieldedReady: ready, topUpCapacity: .withoutFee(duffs: ceiling))
         }
         XCTAssertTrue(pays(0, ready: false, ceiling: 0))
         XCTAssertFalse(pays(nil, ready: false, ceiling: 50_000))
@@ -253,7 +253,7 @@ final class CreateUsernameShieldedCostTests: XCTestCase {
         XCTAssertEqual(short.shieldedTopUpShortfallDuffs, needed)
 
         let covered = CreateUsernameViewModel.makeForPreview(
-            shieldedReadiness: nil, existingIdentityCredits: 0, shieldedTopUpCeilingDuffs: needed)
+            shieldedReadiness: nil, existingIdentityCredits: 0, shieldedTopUpCapacity: .withoutFee(duffs: needed))
         XCTAssertTrue(covered.hasReadyShieldedFunding)
         XCTAssertNil(covered.shieldedTopUpShortfallDuffs)
         XCTAssertNil(covered.shieldedOnlyFunding)

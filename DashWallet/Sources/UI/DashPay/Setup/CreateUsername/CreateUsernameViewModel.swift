@@ -415,22 +415,21 @@ class CreateUsernameViewModel: ObservableObject {
     /// one is topped up instead, from any notes that cover its shortfall.
     var hasReadyShieldedFunding: Bool {
         if let topUp = identityTopUpDuffsOrStandard, topUp > 0 {
-            return topUp <= shieldedTopUpCeilingDuffs
+            return Self.shieldedPays(
+                identityTopUpDuffs: topUp, shieldedReady: false, topUpCapacity: shieldedTopUpCapacity)
         }
         return shieldedReadiness?.state == .ready
     }
 
-    /// The most one top-up from the shielded pool can add to an identity now.
-    /// Cached like `coreSpendableDuffs`: it reads the wallet's notes and
-    /// prices them over the FFI. The exact check is the price at submission.
-    @Published private(set) var shieldedTopUpCeilingDuffs: UInt64 = 0
+    /// What one top-up from the shielded pool can add to an identity now, and
+    /// what it lacks for more. Cached like `coreSpendableDuffs`: it reads the
+    /// wallet's notes and prices them over the FFI. The exact check is the
+    /// price at submission.
+    @Published private(set) var shieldedTopUpCapacity = ShieldedSpendCapacity.none
 
-    private func refreshShieldedTopUpCeiling() {
-        // No note-aware bound while a spend settles: the balance is the bound.
-        let credits = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: .identityTopUpFromPool)
-            ?? PlatformAddressSyncCoordinator.shared.shieldedBalance
-        let duffs = credits / ContestedUsernameFee.Amounts.creditsPerDuff
-        if shieldedTopUpCeilingDuffs != duffs { shieldedTopUpCeilingDuffs = duffs }
+    private func refreshShieldedTopUpCapacity() {
+        let capacity = ShieldedTransferCoordinator.identityTopUpCapacity()
+        if shieldedTopUpCapacity != capacity { shieldedTopUpCapacity = capacity }
     }
 
     /// `identityTopUpDuffs` for the judged name; before a name is judged
@@ -444,10 +443,11 @@ class CreateUsernameViewModel: ObservableObject {
     /// what an existing identity is short of (nothing, for one that holds
     /// enough), or it is ready to create a new one.
     nonisolated static func shieldedPays(
-        identityTopUpDuffs: UInt64?, shieldedReady: Bool, topUpCeilingDuffs: UInt64
+        identityTopUpDuffs: UInt64?, shieldedReady: Bool, topUpCapacity: ShieldedSpendCapacity
     ) -> Bool {
-        guard let identityTopUpDuffs else { return shieldedReady }
-        return identityTopUpDuffs <= topUpCeilingDuffs
+        guard identityTopUpDuffs != nil else { return shieldedReady }
+        return shieldedTopUpShortfallDuffs(
+            identityTopUpDuffs: identityTopUpDuffs, topUpCapacity: topUpCapacity) == nil
     }
 
     /// Why Shielded, the chosen source, cannot pay for the typed name yet,
@@ -468,34 +468,38 @@ class CreateUsernameViewModel: ObservableObject {
         Self.shieldedCostBlocker(
             source: activeFundingSource,
             identityTopUpDuffs: identityTopUpDuffs,
-            topUpCeilingDuffs: shieldedTopUpCeilingDuffs,
+            topUpCapacity: shieldedTopUpCapacity,
             readiness: shieldedReadiness?.state)
     }
 
-    /// What Shielded lacks for the top-up of an existing identity; nil when it
-    /// covers it, and for a new identity. The privacy page's figure too.
+    /// What Shielded lacks for the top-up of an existing identity, the pool fee
+    /// included; nil when it covers it, and for a new identity. The privacy
+    /// page's figure too.
     var shieldedTopUpShortfallDuffs: UInt64? {
         Self.shieldedTopUpShortfallDuffs(
-            identityTopUpDuffs: identityTopUpDuffsOrStandard, topUpCeilingDuffs: shieldedTopUpCeilingDuffs)
+            identityTopUpDuffs: identityTopUpDuffsOrStandard, topUpCapacity: shieldedTopUpCapacity)
     }
 
     nonisolated static func shieldedTopUpShortfallDuffs(
-        identityTopUpDuffs: UInt64?, topUpCeilingDuffs: UInt64
+        identityTopUpDuffs: UInt64?, topUpCapacity: ShieldedSpendCapacity
     ) -> UInt64? {
-        guard let identityTopUpDuffs, identityTopUpDuffs > topUpCeilingDuffs else { return nil }
-        return identityTopUpDuffs - topUpCeilingDuffs
+        guard let identityTopUpDuffs else { return nil }
+        let (credits, overflow) = identityTopUpDuffs
+            .multipliedReportingOverflow(by: ContestedUsernameFee.Amounts.creditsPerDuff)
+        return topUpCapacity.missingCredits(toDeliver: overflow ? .max : credits)
+            .map(PlatformWithdrawalAmountPolicy.minimumDuffs)
     }
 
     static func shieldedCostBlocker(
         source: DWIdentityFundingSource?,
         identityTopUpDuffs: UInt64?,
-        topUpCeilingDuffs: UInt64,
+        topUpCapacity: ShieldedSpendCapacity,
         readiness: ShieldedIdentityFundingReadiness.State?
     ) -> ShieldedCostBlocker? {
         guard source == .shielded else { return nil }
         if identityTopUpDuffs != nil {
             return shieldedTopUpShortfallDuffs(
-                identityTopUpDuffs: identityTopUpDuffs, topUpCeilingDuffs: topUpCeilingDuffs)
+                identityTopUpDuffs: identityTopUpDuffs, topUpCapacity: topUpCapacity)
                 .map { .short(shortfallDuffs: $0) }
         }
         guard let readiness else { return nil }
@@ -715,7 +719,9 @@ class CreateUsernameViewModel: ObservableObject {
         // On the figure `refreshCoreSpendable()` re-derived for this submission.
         case .core: return coreSpendableDuffs >= topUp
         case .platformPayment: return canFundFromPlatform(topUp)
-        case .shielded: return topUp <= shieldedTopUpCeilingDuffs
+        case .shielded:
+            return Self.shieldedPays(
+                identityTopUpDuffs: topUp, shieldedReady: false, topUpCapacity: shieldedTopUpCapacity)
         case .invitation: return false
         @unknown default: return false
         }
@@ -969,12 +975,12 @@ class CreateUsernameViewModel: ObservableObject {
                  contestedFee: ContestedUsernameFee.Amounts,
                  isContestedCandidate: Bool,
                  existingIdentityCredits: UInt64?,
-                 shieldedTopUpCeilingDuffs: UInt64) {
+                 shieldedTopUpCapacity: ShieldedSpendCapacity) {
         self.isPreviewInstance = true
         self.contestedFee = contestedFee
         self.isContestedCandidate = isContestedCandidate
         self.existingIdentityCredits = existingIdentityCredits
-        self.shieldedTopUpCeilingDuffs = shieldedTopUpCeilingDuffs
+        self.shieldedTopUpCapacity = shieldedTopUpCapacity
         self.balance = previewBalance
         self.hasMinimumRequiredBalance = hasMinimumRequiredBalance
         // The Join DashPay sheet reads the per-source flag; a preview's
@@ -998,7 +1004,7 @@ class CreateUsernameViewModel: ObservableObject {
     ///   - existingIdentityCredits: the balance of an identity the wallet
     ///     already has; `nil` for none, so a registration funds a new one.
     ///     Replaced by the next recovery-state refresh.
-    ///   - shieldedTopUpCeilingDuffs: what Shielded can add to that identity.
+    ///   - shieldedTopUpCapacity: what Shielded can add to that identity.
     static func makeForPreview(
         balance: String = "0.00000000",
         hasMinimumRequiredBalance: Bool = false,
@@ -1007,7 +1013,7 @@ class CreateUsernameViewModel: ObservableObject {
         contestedFee: ContestedUsernameFee.Amounts = .legacy,
         isContestedCandidate: Bool = false,
         existingIdentityCredits: UInt64? = nil,
-        shieldedTopUpCeilingDuffs: UInt64 = 0
+        shieldedTopUpCapacity: ShieldedSpendCapacity = .none
     ) -> CreateUsernameViewModel {
         CreateUsernameViewModel(
             previewBalance: balance,
@@ -1017,7 +1023,7 @@ class CreateUsernameViewModel: ObservableObject {
             contestedFee: contestedFee,
             isContestedCandidate: isContestedCandidate,
             existingIdentityCredits: existingIdentityCredits,
-            shieldedTopUpCeilingDuffs: shieldedTopUpCeilingDuffs)
+            shieldedTopUpCapacity: shieldedTopUpCapacity)
     }
     #endif
     
@@ -1502,7 +1508,7 @@ class CreateUsernameViewModel: ObservableObject {
         case .shielded:
             hasEnoughFunding = Self.shieldedPays(
                 identityTopUpDuffs: identityTopUpDuffs, shieldedReady: hasReadyShieldedFunding,
-                topUpCeilingDuffs: shieldedTopUpCeilingDuffs)
+                topUpCapacity: shieldedTopUpCapacity)
         case .invitation, .none:
             hasEnoughFunding = hasEnoughCore || hasEnoughPlatform || hasReadyShieldedFunding
         }
@@ -1838,9 +1844,9 @@ class CreateUsernameViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                let before = self.shieldedTopUpCeilingDuffs
-                self.refreshShieldedTopUpCeiling()
-                guard self.shieldedTopUpCeilingDuffs != before else { return }
+                let before = self.shieldedTopUpCapacity
+                self.refreshShieldedTopUpCapacity()
+                guard self.shieldedTopUpCapacity != before else { return }
                 self.validateUsername(username: self.username)
                 self.checkBalance()
             }
@@ -1918,7 +1924,7 @@ class CreateUsernameViewModel: ObservableObject {
             requiredCredits: ShieldedIdentityFundingReadiness.contestedDenominationCredits) {
             contestedShieldedReadiness = snapshot
         }
-        refreshShieldedTopUpCeiling()
+        refreshShieldedTopUpCapacity()
     }
 
     /// Contested-denomination readiness, evaluated lazily while the cache is

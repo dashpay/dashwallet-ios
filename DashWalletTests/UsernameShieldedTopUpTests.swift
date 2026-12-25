@@ -137,7 +137,7 @@ final class UsernameShieldedTopUpTests: XCTestCase {
     /// A standard name on an identity that holds nothing.
     private func makeForm(pool: RecordingPool) throws -> (form: CreateUsernameViewModel, neededDuffs: UInt64) {
         let form = CreateUsernameViewModel.makeForPreview(
-            existingIdentityCredits: 0, shieldedTopUpCeilingDuffs: .max)
+            existingIdentityCredits: 0, shieldedTopUpCapacity: .withoutFee(duffs: 1_000_000_000))
         let walletId = walletId
         form.makeShieldedQuote = {
             try await ShieldedSpendQuote.make(
@@ -183,8 +183,80 @@ final class UsernameShieldedTopUpTests: XCTestCase {
         let (form, needed) = try makeForm(pool: RecordingPool(fee: 300))
         XCTAssertTrue(form.canPay(from: .shielded, nameCount: 1))
         let short = CreateUsernameViewModel.makeForPreview(
-            existingIdentityCredits: 0, shieldedTopUpCeilingDuffs: needed - 1)
+            existingIdentityCredits: 0, shieldedTopUpCapacity: .withoutFee(duffs: needed - 1))
         XCTAssertFalse(short.canPay(from: .shielded, nameCount: 1))
         XCTAssertEqual(short.shieldedTopUpShortfallDuffs, 1)
+    }
+
+    // MARK: - What Shielded can add, and what it lacks
+
+    /// A pool fee that grows with the actions; for two it is the testnet one.
+    private func fee(_ actions: Int) -> UInt64 { 49_980_000 + 32_190_000 * UInt64(actions) }
+
+    private func capacity(_ notes: [UInt64]) -> ShieldedSpendCapacity {
+        let best = ShieldedSweepPlanner.bestCandidate(noteValues: notes, feeForActions: fee)
+        let plan = best.map {
+            ShieldedSweepAvailability.ready(ShieldedSweepPlan(
+                amountCredits: $0.amountCredits, feeCredits: $0.feeCredits, inputCredits: $0.inputCredits,
+                remainingCredits: 0, followUpCredits: 0))
+        }
+        return ShieldedSpendCapacity(availability: plan ?? .unavailable, noteValues: notes, feeForActions: fee)
+    }
+
+    func testABalanceBelowTheFeeCanAddNothingAndTheShortfallHasTheFee() {
+        XCTAssertEqual(fee(2), 114_360_000)
+        let capacity = capacity([64_466_000])
+        XCTAssertEqual(capacity.deliverableCredits, 0)
+        XCTAssertFalse(CreateUsernameViewModel.shieldedPays(
+            identityTopUpDuffs: 50_500, shieldedReady: true, topUpCapacity: capacity))
+        // 0.00050500 + 0.00114360 - 0.00064466
+        XCTAssertEqual(
+            CreateUsernameViewModel.shieldedTopUpShortfallDuffs(identityTopUpDuffs: 50_500, topUpCapacity: capacity),
+            100_394)
+        // 0.00086356 + 0.00114360 - 0.00064466
+        XCTAssertEqual(
+            CreateUsernameViewModel.shieldedCostBlocker(
+                source: .shielded, identityTopUpDuffs: 86_356, topUpCapacity: capacity, readiness: nil),
+            .short(shortfallDuffs: 136_250))
+    }
+
+    func testAnEmptyBalanceLacksTheAmountAndTheFee() {
+        XCTAssertEqual(capacity([]).missingCredits(toDeliver: 50_500_000), 50_500_000 + fee(2))
+        XCTAssertNil(capacity([]).missingCredits(toDeliver: 0))
+    }
+
+    /// Shielding exactly the missing amount, as one note, covers the top-up,
+    /// and one credit less does not.
+    func testTheMissingAmountIsExactlyWhatCoversTheTopUp() throws {
+        let sets: [[UInt64]] = [
+            [], [64_466_000], [200_000_000], [90_000_000, 80_000_000],
+            [300_000_000, 40_000_000, 10_000_000], Array(repeating: 60_000_000, count: 9),
+        ]
+        for notes in sets {
+            for wanted: UInt64 in [300_000_000, 900_000_000] { // More than any set delivers.
+                let missing = try XCTUnwrap(capacity(notes).missingCredits(toDeliver: wanted), "\(notes)")
+                XCTAssertGreaterThanOrEqual(capacity(notes + [missing]).deliverableCredits, wanted, "\(notes)")
+                XCTAssertLessThan(capacity(notes + [missing - 1]).deliverableCredits, wanted, "\(notes)")
+            }
+        }
+    }
+
+    /// While a spend settles the notes are not reliable: the balance stands
+    /// for them, still less the fee.
+    func testASettlingBalanceIsCountedLessTheFee() {
+        func settling(_ balance: UInt64) -> ShieldedSpendCapacity {
+            ShieldedSpendCapacity(
+                availability: .waitingForConfirmation(balance), noteValues: [1], feeForActions: fee)
+        }
+        XCTAssertEqual(settling(200_000_000).deliverableCredits, 200_000_000 - fee(2))
+        XCTAssertEqual(settling(64_466_000).deliverableCredits, 0)
+        XCTAssertEqual(settling(64_466_000).missingCredits(toDeliver: 86_356_000), 136_250_000)
+    }
+}
+
+extension ShieldedSpendCapacity {
+    /// A balance of one note and no pool fee, for tests of the text around it.
+    static func withoutFee(duffs: UInt64) -> Self {
+        ShieldedSpendCapacity(deliverableCredits: duffs * 1_000, besideNewNoteCredits: Int64(duffs * 1_000))
     }
 }
