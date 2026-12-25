@@ -822,31 +822,13 @@ final class IdentityTopUpViewModel: ObservableObject {
         guard let manager = SwiftDashSDKHost.shared.manager else {
             throw SwiftDashSDKContactsService.ServiceError.noWallet
         }
-        let credits = amountDuffs * PlatformPaymentIdentityFundingPolicy.creditsPerDuff
         guard let balanceBefore = try? wallet.managedIdentity(identityId: identityId).getBalance() else {
             throw TopUpError.walletChanged
         }
         let current = try await currentShieldedQuote(quote, amountDuffs: amountDuffs, wallet: wallet)
-        // A failure can have spent or reserved notes too.
-        defer { PlatformAddressSyncCoordinator.shared.refreshShieldedBalanceAfterSpend(using: manager) }
         spendCalled = true
-        do {
-            try await ShieldedPoolSpend.run(on: manager, quote: current, recipient: .identity(id: identityId))
-        } catch PlatformWalletError.shieldedPlanChanged {
-            throw await current.refusalAfterPlanChange(on: manager)
-        }
-        // The call returns no balance: the SDK writes the proven one to the
-        // identity, and leaves it alone when the proof did not name it. The
-        // balance is then read from Platform.
-        if let proven = try? wallet.managedIdentity(identityId: identityId).getBalance(), proven != balanceBefore {
-            return proven
-        }
-        if let read = try? await wallet.refreshIdentityBalance(identityId: identityId), read != balanceBefore {
-            return read
-        }
-        // Neither showed it yet, but the top-up did land: the expected
-        // balance stands until the next refresh.
-        return balanceBefore + credits
+        return try await ShieldedPoolSpend.topUpIdentity(
+            identityId, on: manager, quote: current, wallet: wallet, balanceBefore: balanceBefore)
     }
 
     /// The confirmed quote priced again now; throws when it is not for this

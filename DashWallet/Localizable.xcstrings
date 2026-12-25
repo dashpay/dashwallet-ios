@@ -68674,6 +68674,9 @@
         }
       }
     },
+    "An earlier top-up of your identity from Shielded is still being confirmed. Nothing was sent now. Try again in a few minutes." : {
+      "comment" : "DashPay: existing identity top-up before a username"
+    },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "Usernames: unfinished identity top-up",
       "localizations" : {
@@ -542485,6 +542488,17 @@
         }
       }
     },
+    "The network fee is %@ DASH, so %@ DASH leaves your Shielded balance." : {
+      "comment" : "Usernames: top-up of an existing identity from Shielded; both placeholders are DASH amounts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The network fee is %1$@ DASH, so %2$@ DASH leaves your Shielded balance."
+          }
+        }
+      }
+    },
     "The network has not caught up with your identity's keys yet. Try again in a moment." : {
       "comment" : "DashConnect App Connect v2",
       "localizations" : {
@@ -711356,6 +711370,7 @@
     },
     "Your identity needs %@ DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again." : {
       "comment" : "DashPay: existing identity top-up before a username",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

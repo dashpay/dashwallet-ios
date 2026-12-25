@@ -811,6 +811,9 @@ extension UsernameRegistrationRecoveryTests {
         XCTAssertEqual(kept(after: PlatformWalletError.unknown("refused", payment: notSent)), cleared.record)
         XCTAssertNil(kept(after: PlatformWalletError.unknown("lost", payment: .maybeSent)))
         XCTAssertNil(kept(after: PlatformWalletError.unknown("unclassified")))
+        // A top-up from Shielded whose notes changed sent nothing either.
+        XCTAssertEqual(
+            kept(after: ShieldedTransferCoordinator.CoordinatorError.shieldedPlanChanged), cleared.record)
     }
 
     /// The record ends only right before a paid call: every paid call is preceded by a clear,
@@ -824,7 +827,7 @@ extension UsernameRegistrationRecoveryTests {
             "wallet.claimInvitation(", "wallet.resumeIdentityWithAssetLock(",
             "wallet.topUpIdentityWithFunding(", "wallet.topUpIdentityFromAddresses(",
             "wallet.registerDpnsName(", "wallet.purchaseDpnsName(",
-            "manager.shieldedIdentityCreateFromPool(",
+            "manager.shieldedIdentityCreateFromPool(", "ShieldedPoolSpend.topUpIdentity(",
         ]
         // Each clear names the wallet and network the attempt captured, never the selected one,
         // which can change while the attempt waits for its PIN or a sync.

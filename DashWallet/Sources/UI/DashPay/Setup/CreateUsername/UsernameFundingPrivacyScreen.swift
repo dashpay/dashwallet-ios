@@ -72,13 +72,14 @@ struct UsernameFundingPrivacyScreen: View {
     #endif
 
     /// Whether the shielded balance can pay for this registration *now* —
-    /// funded, matured and past the pool minimum — or the registration
-    /// reuses an identity that needs nothing. Anything less takes the
+    /// funded, matured and past the pool minimum — or it covers what an
+    /// existing identity is short of, if anything. Anything less takes the
     /// shield-first variant, whose tip is what explains the wait.
     private var canPayFromShielded: Bool {
         CreateUsernameViewModel.shieldedPays(
             identityTopUpDuffs: viewModel.identityTopUpDuffsOrStandard,
-            shieldedReady: viewModel.hasReadyShieldedFunding)
+            shieldedReady: viewModel.hasReadyShieldedFunding,
+            topUpCapacity: viewModel.shieldedTopUpCapacity)
     }
 
     var body: some View {
@@ -237,11 +238,17 @@ struct UsernameFundingPrivacyScreen: View {
     /// three blockers below are the whole vocabulary: no funds yet, funds
     /// still resting, or a shared pool under the consensus minimum. They are
     /// the rows the retired "Get ready to join DashPay" checklist showed.
+    /// nil for an existing identity: its top-up waits for nothing but the
+    /// amount (`shieldedTopUpShortfallDuffs`).
     private var readinessState: ShieldedIdentityFundingReadiness.State? {
-        viewModel.shieldedReadiness?.state
+        viewModel.shieldedTopUpShortfallDuffs == nil ? viewModel.shieldedReadiness?.state : nil
     }
 
     private var tipTitle: String {
+        if viewModel.shieldedTopUpShortfallDuffs != nil {
+            return String(localized: "Not enough shielded funds", comment: "Usernames")
+        }
+
         switch readinessState {
         case .maturing:
             return String(localized: "Funds are resting", comment: "Usernames")
@@ -300,11 +307,9 @@ struct UsernameFundingPrivacyScreen: View {
     /// number behind it: the readiness snapshot carries the actual `readyAt`
     /// minute and the actual pool count, so neither has to be vague.
     private var tipMessage: String {
-        // An existing identity is topped up, never funded from Shielded:
-        // the registration's own refusal says what to do instead.
-        if let topUp = CreateUsernameViewModel.shieldedUnpayableTopUp(identityTopUpDuffs: viewModel.identityTopUpDuffsOrStandard) {
-            return DWIdentityRegistrationCoordinator.CoordinatorError
-                .shieldedTopUpUnavailable(neededDuffs: topUp).errorDescription ?? ""
+        // The form's cost row says the same for an existing identity.
+        if let shortfall = viewModel.shieldedTopUpShortfallDuffs {
+            return CreateUsernameViewModel.ShieldedCostBlocker.short(shortfallDuffs: shortfall).criterion().text
         }
 
         switch readinessState {
@@ -336,8 +341,6 @@ struct UsernameFundingPrivacyScreen: View {
     /// rather than acted on and silently wasted.
     private var canShieldFundsNow: Bool {
         guard onShieldFunds != nil else { return false }
-        if CreateUsernameViewModel.shieldedUnpayableTopUp(identityTopUpDuffs: viewModel.identityTopUpDuffsOrStandard) != nil { return false }
-
         switch readinessState {
         case .maturing, .poolTooSmall:
             return false

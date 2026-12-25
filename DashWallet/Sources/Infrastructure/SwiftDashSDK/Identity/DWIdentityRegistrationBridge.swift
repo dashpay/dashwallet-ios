@@ -194,6 +194,10 @@ public final class DWIdentityRegistrationBridge: NSObject {
     /// `pendingTemporaryUsername`.
     var authorizedTopUpDuffs: UInt64?
 
+    /// The pool fee the user confirmed for that top-up when Shielded pays it,
+    /// nil otherwise. Same lifecycle.
+    var authorizedShieldedFeeCredits: UInt64?
+
     /// Proof-of-identity link the user chose to publish with a contested
     /// submission, in the same shape as `pendingTemporaryUsername`: written by
     /// the form right before submit, carried into the coordinator, cleared on
@@ -261,6 +265,7 @@ public final class DWIdentityRegistrationBridge: NSObject {
         let temporaryUsername = sanitizedTemporaryUsername(for: username)
         let verificationURL = sanitizedVerificationURL(for: username)
         let authorizedTopUpDuffs = authorizedTopUpDuffs
+        let authorizedShieldedFeeCredits = authorizedShieldedFeeCredits
         Self.logger.info("🪪 IDENT-BRIDGE :: startCreateUsername contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(source.logLabel, privacy: .public) temporary=\(temporaryUsername == nil ? "none" : "set", privacy: .public) verified=\(verificationURL != nil, privacy: .public)")
         Task { @MainActor in
             do {
@@ -269,7 +274,8 @@ public final class DWIdentityRegistrationBridge: NSObject {
                     fundingSource: source,
                     temporaryUsername: temporaryUsername,
                     verificationURL: verificationURL,
-                    authorizedTopUpDuffs: authorizedTopUpDuffs)
+                    authorizedTopUpDuffs: authorizedTopUpDuffs,
+                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits)
                 let hex = identityId.map { String(format: "%02x", $0) }.joined()
                 completion(hex, nil)
             } catch {
@@ -287,6 +293,7 @@ public final class DWIdentityRegistrationBridge: NSObject {
         let source = preferredFundingSource
         let temporaryUsername = sanitizedTemporaryUsername(for: username)
         let authorizedTopUpDuffs = authorizedTopUpDuffs
+        let authorizedShieldedFeeCredits = authorizedShieldedFeeCredits
         Self.logger.info("🪪 IDENT-BRIDGE :: retry contested=\(DWContestedNameStatusService.isContestedLabel(username)) funding=\(source.logLabel, privacy: .public)")
         Task { @MainActor in
             do {
@@ -294,7 +301,8 @@ public final class DWIdentityRegistrationBridge: NSObject {
                     username,
                     fundingSource: source,
                     temporaryUsername: temporaryUsername,
-                    authorizedTopUpDuffs: authorizedTopUpDuffs)
+                    authorizedTopUpDuffs: authorizedTopUpDuffs,
+                    authorizedShieldedFeeCredits: authorizedShieldedFeeCredits)
                 let hex = identityId.map { String(format: "%02x", $0) }.joined()
                 completion(hex, nil)
             } catch {
@@ -467,6 +475,7 @@ public final class DWIdentityRegistrationBridge: NSObject {
             preferredFundingSource = .core
             pendingTemporaryUsername = nil
             authorizedTopUpDuffs = nil
+            authorizedShieldedFeeCredits = nil
             pendingVerification = nil
         }
 

@@ -189,6 +189,63 @@ enum ShieldedSweepAvailability: Equatable {
     case unavailable
 }
 
+/// What one spend from the pool can deliver, and what it lacks for more. The
+/// pool fee is on top of the delivered amount and is counted in both figures.
+struct ShieldedSpendCapacity: Equatable {
+    /// The most the recipient can receive now; 0 when the notes do not cover
+    /// the fee.
+    let deliverableCredits: UInt64
+    /// What the notes add to one note shielded on top of them, less the fee of
+    /// spending them together. Below zero when that fee is the larger part.
+    let besideNewNoteCredits: Int64
+
+    static let none = ShieldedSpendCapacity(deliverableCredits: 0, besideNewNoteCredits: 0)
+
+    /// What must still be shielded, as one note, to deliver `credits`; nil when
+    /// the notes cover it.
+    func missingCredits(toDeliver credits: UInt64) -> UInt64? {
+        guard credits > deliverableCredits else { return nil }
+        let (missing, overflow) = Int64(clamping: credits).subtractingReportingOverflow(besideNewNoteCredits)
+        return overflow ? .max : UInt64(max(missing, 1))
+    }
+}
+
+extension ShieldedSpendCapacity {
+    /// - Parameter noteValues: the unspent notes the availability was read from.
+    init(
+        availability: ShieldedSweepAvailability,
+        noteValues: [UInt64],
+        maxActions: Int = ShieldedActionBudget.maxActionsPerTransition,
+        feeForActions: (Int) -> UInt64?
+    ) {
+        let deliverable: UInt64
+        let notes: [UInt64]
+        switch availability {
+        case .ready(let plan):
+            (deliverable, notes) = (plan.amountCredits, noteValues)
+        case .waitingForConfirmation(let balance):
+            // The notes are about to change, so the balance stands for them as
+            // one note. The price at submission reads the real ones.
+            let fee = feeForActions(2) ?? balance
+            (deliverable, notes) = (balance > fee ? balance - fee : 0, [balance])
+        case .unavailable:
+            (deliverable, notes) = (0, noteValues)
+        }
+
+        // The new note joins the largest ones already there, as many as pay
+        // for their own action.
+        var sum: Int64 = 0
+        var best: Int64?
+        for (count, value) in ([0] + notes.sorted(by: >)).prefix(maxActions).enumerated() {
+            sum = sum.addingReportingOverflow(Int64(clamping: value)).partialValue
+            guard let fee = feeForActions(max(count + 1, 2)) else { continue }
+            let beside = sum - Int64(clamping: fee)
+            best = max(best ?? beside, beside)
+        }
+        self.init(deliverableCredits: deliverable, besideNewNoteCredits: best ?? 0)
+    }
+}
+
 @MainActor
 final class ShieldedTransferCoordinator: ObservableObject {
 
@@ -594,13 +651,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return .waitingForConfirmation(balanceCoordinator.shieldedBalance)
         }
 
-        let noteDescriptor = FetchDescriptor<PersistentShieldedNote>(
-            predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
-        let noteValues = ((try? context.fetch(noteDescriptor)) ?? [])
-            .filter { $0.accountIndex == 0 }
-            .map(\.value)
-            .sorted(by: >)
-
+        let noteValues = unspentNoteValues(walletId: walletId, context: context)
         guard !noteValues.isEmpty else { return .unavailable }
 
         let allCredits = noteValues.reduce(into: UInt64(0)) { partial, value in
@@ -609,11 +660,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
         guard allCredits != UInt64.max else { return .unavailable }
 
-        let feeForActions: (Int) -> UInt64? = { actionCount in
-            try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(
-                kind: feeKind,
-                numActions: actionCount)
-        }
+        let feeForActions = feeForActions(feeKind: feeKind)
         guard let best = ShieldedSweepPlanner.bestCandidate(
             noteValues: noteValues,
             feeForActions: feeForActions),
@@ -647,6 +694,37 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 inputCredits: exact.inputCredits,
                 remainingCredits: allCredits - exact.inputCredits,
                 followUpCredits: followUpCredits))
+    }
+
+    /// The values of the wallet's unspent notes, largest first.
+    private static func unspentNoteValues(walletId: Data, context: ModelContext) -> [UInt64] {
+        let descriptor = FetchDescriptor<PersistentShieldedNote>(
+            predicate: PersistentShieldedNote.unspentPredicate(walletId: walletId))
+        return ((try? context.fetch(descriptor)) ?? [])
+            .filter { $0.accountIndex == 0 }
+            .map(\.value)
+            .sorted(by: >)
+    }
+
+    private static func feeForActions(feeKind: PlatformWalletManager.ShieldedFeeKind) -> (Int) -> UInt64? {
+        { actionCount in
+            try? SwiftDashSDKHost.shared.manager?.estimateShieldedFee(kind: feeKind, numActions: actionCount)
+        }
+    }
+
+    /// What one top-up from the pool can add to an identity now, and what it
+    /// lacks for more.
+    static func identityTopUpCapacity() -> ShieldedSpendCapacity {
+        var noteValues: [UInt64] = []
+        if PlatformAddressSyncCoordinator.shared.shieldedBalanceState.isAvailable,
+           let wallet = SwiftDashSDKHost.shared.wallet,
+           let container = SwiftDashSDKHost.shared.modelContainer {
+            noteValues = unspentNoteValues(walletId: wallet.walletId, context: container.mainContext)
+        }
+        return ShieldedSpendCapacity(
+            availability: sweepAvailability(feeKind: .identityTopUpFromPool),
+            noteValues: noteValues,
+            feeForActions: feeForActions(feeKind: .identityTopUpFromPool))
     }
 
     /// Largest amount the recipient can receive from ONE transition — the
