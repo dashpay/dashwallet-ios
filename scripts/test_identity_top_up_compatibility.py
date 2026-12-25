@@ -32,6 +32,11 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
     for name in ("IdentityTopUpDidComplete.swift", "IdentityTopUpsInFlight.swift"):
         event = repository / "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity" / name
         (source / name).write_text(event.read_text().replace("import SwiftDashSDK\n", ""))
+    # So are the pricing of a spend from the shielded pool and the step that runs it.
+    for path in ("UI/Payments/InternalTransfer/Shielded/ShieldedPoolSpend.swift",
+                 "Infrastructure/SwiftDashSDK/WithdrawalCoreFee.swift"):
+        spend = repository / "DashWallet/Sources" / path
+        (source / spend.name).write_text(spend.read_text().replace("import SwiftDashSDK\n", ""))
     # The production control flow and error classification are unchanged.
     # Only the native SDK, persistence, and address-provider boundaries are fakes.
     methods = "\n".join(declaration(marker) for marker in (
@@ -42,6 +47,7 @@ with tempfile.TemporaryDirectory(prefix="identity-top-up-compatibility-") as dir
         "    nonisolated static func isOutcomeUnknown(",
         "    private func topUpFromPlatform(",
         "    private func topUpFromShielded(",
+        "    private func currentShieldedQuote(",
         "    private func requireActiveWallet(",
         "    private func noteFailure(",
         "    private func logFailure(",

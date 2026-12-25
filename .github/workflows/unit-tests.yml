@@ -168,6 +168,7 @@ jobs:
         run: |
           python3 scripts/test_asset_lock_recovery.py
           python3 scripts/test_identity_top_up_compatibility.py
+          python3 scripts/test_wallet_snapshot_cleanup.py
 
       # Not the key release-dashpay-testflight.yml uses: this artifact has the
       # simulator slice only, and a release must never restore it.

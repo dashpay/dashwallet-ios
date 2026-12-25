@@ -365,7 +365,7 @@ final class AssetLockRecoveryTests: XCTestCase {
         let caller = SendRetryHarness(coordinator)
         caller.route = .coreToShielded
         caller.destinationRaw43 = Data(repeating: 2, count: 43)
-        caller.confirmedLockMinerFeeDuffs = 22_600
+        caller.confirmedCoreLock = .init(lockDuffs: 1_010_000, poolFeeDuffs: 10_000, minerFeeDuffs: 22_600)
         XCTAssertEqual(caller.coreLockMinerFeeDuffs, 30_000, "the sheet shows the fee the SDK reported")
 
         caller.tryAgain()
@@ -387,12 +387,39 @@ final class AssetLockRecoveryTests: XCTestCase {
         let caller = SendRetryHarness(coordinator)
         caller.route = .coreToShielded
         caller.destinationRaw43 = Data(repeating: 2, count: 43)
-        caller.confirmedLockMinerFeeDuffs = 22_600
+        caller.confirmedCoreLock = .init(lockDuffs: 1_010_000, poolFeeDuffs: 10_000, minerFeeDuffs: 22_600)
 
         caller.tryAgain()
 
         XCTAssertEqual(caller.submittedCeilings, [22_600])
         XCTAssertEqual(manager.calls, 0)
+    }
+
+    /// Try again after a spend from Shielded runs the plan the sheet shows: the
+    /// new one after a changed total, the confirmed one after any other failure.
+    func testShieldedRetrySubmitsTheQuoteTheSheetShows() {
+        let confirmed = ShieldedSpendQuote(totalCredits: 100)
+        let changed = ShieldedSpendQuote(totalCredits: 120)
+        let cases: [(Error, ShieldedSpendQuote)] = [
+            (ShieldedTransferCoordinator.CoordinatorError.shieldedFeeChanged(changed), changed),
+            (NSError(domain: "test", code: 1), confirmed),
+        ]
+        for (failure, expected) in cases {
+            let manager = TestManager()
+            let coordinator = ShieldedTransferCoordinator(environment: .init(
+                manager: manager, walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+            coordinator.phase = .failed("test failure")
+            coordinator.lastFailure = failure
+            let caller = SendRetryHarness(coordinator)
+            caller.confirmedShieldedQuote = confirmed
+            XCTAssertEqual(caller.shieldedQuote, expected, "the sheet shows it before the retry")
+
+            caller.tryAgain()
+
+            XCTAssertEqual(caller.submittedShieldedQuotes, [expected])
+            XCTAssertNil(coordinator.lastFailure)
+            XCTAssertEqual(caller.shieldedQuote, expected, "it outlives the coordinator's reset")
+        }
     }
 
     func testDirectRecoverySheetRecordsSpentProbeUnderOriginatingWallet() async {

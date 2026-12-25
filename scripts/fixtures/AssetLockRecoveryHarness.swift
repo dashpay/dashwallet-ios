@@ -120,6 +120,7 @@ final class ShieldedTransferCoordinator {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
         case platformFeeRose(feeCredits: UInt64)
+        case shieldedFeeChanged(ShieldedSpendQuote)
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         var errorDescription: String? { "Authentication cancelled" }
     }
@@ -248,6 +249,13 @@ final class ShieldedTransferCoordinator {
     // COINJOIN_RETRY
 }
 
+/// The Send form's confirmed lock is production's type.
+enum SendViewModel {
+    // SEND_CORE_LOCK
+}
+/// Stands in for a priced spend from the shielded pool: the retry only hands it on.
+struct ShieldedSpendQuote: Equatable { let totalCredits: UInt64 }
+
 @MainActor final class SendRetryHarness {
     enum Route { case coreToShielded, platformToShielded }
     var route: Route = .platformToShielded
@@ -256,8 +264,8 @@ final class ShieldedTransferCoordinator {
     let coordinator: ShieldedTransferCoordinator
     var cancellations = 0
     var completions = 0
-    /// The fee confirmed at Continue, and the fee a refusal raised it to.
-    var confirmedLockMinerFeeDuffs: UInt64?
+    /// The lock confirmed at Continue, and the fee a refusal raised its fee to.
+    var confirmedCoreLock: SendViewModel.CoreLockSubmission?
     var raisedLockMinerFeeDuffs: UInt64?
     /// The fee ceiling of every fresh submission.
     var submittedCeilings: [UInt64?] = []
@@ -270,9 +278,15 @@ final class ShieldedTransferCoordinator {
     var platformFeeLimit: UInt64?
     var raisedPlatformFeeCredits: UInt64?
     var submittedPlatformFees: [UInt64?] = []
-    func submit(lockMinerFeeDuffs: UInt64?, platformFeeCredits: UInt64?) {
+    /// The plan of a spend from Shielded: the one confirmed at Continue, the
+    /// one a refusal came back with, and the one every submission carried.
+    var confirmedShieldedQuote: ShieldedSpendQuote?
+    var changedShieldedQuote: ShieldedSpendQuote?
+    var submittedShieldedQuotes: [ShieldedSpendQuote?] = []
+    func submit(lockMinerFeeDuffs: UInt64?, platformFeeCredits: UInt64?, shieldedQuote: ShieldedSpendQuote?) {
         submittedCeilings.append(lockMinerFeeDuffs)
         submittedPlatformFees.append(platformFeeCredits)
+        submittedShieldedQuotes.append(shieldedQuote)
     }
     // SEND_RETRY
 }
