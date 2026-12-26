@@ -17,6 +17,7 @@
 
 @testable import dashpay
 @testable import SwiftDashSDK
+import Combine
 import SwiftData
 import XCTest
 
@@ -208,6 +209,27 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             let status = TxDetailModel(transaction: tx).shieldedInfo().first { $0.title == "Status" }?.plainDetail
             XCTAssertEqual(status, TxDetailModel.lockStatusText(2))
         }
+    }
+
+    /// A report that the lock is already spent, with its row unchanged, is enough for Home: its reload trigger fires,
+    /// and the row then reads "Completion unknown" where it read "Sending".
+    @MainActor
+    func testAnAlreadySpentReportAloneReloadsHomeAndChangesTheRow() {
+        let probes = AssetLockProbeStore.shared
+        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+        defer { probes.clearForWallet(walletIdHex: walletIdHex) }
+        probes.clearForWallet(walletIdHex: walletIdHex)
+        withLock(resolved(identityLock(identityId, status: 2), isOwn: false)) { tx in
+            XCTAssertEqual(tx.stateTitle, String(localized: "Sending", comment: ""))
+            var fired = 0
+            let subscription = HomeViewModel.lockReadingChanges().sink { fired += 1 }
+            defer { subscription.cancel() }
+            probes.record(txid: txidWire, vout: 0, walletIdHex: walletIdHex)
+            XCTAssertEqual(fired, 1, "Home reloads on the report alone")
+            XCTAssertEqual(tx.stateTitle, "Completion unknown")
+        }
+        XCTAssertTrue(DWAppleWatchSnapshotProvider.lockReadingChangeNotificationNames
+            .contains(AssetLockProbeStore.didChangeNotification.rawValue), "the Watch sends a new context too")
     }
 
     @MainActor

@@ -138,6 +138,16 @@ class HomeViewModel: ObservableObject {
     private var syncStateDebounceWorkItem: DispatchWorkItem?
     private let syncStateDebounceInterval: TimeInterval = 0.5
 
+    /// Emits whenever an input of a lock's reading (`AssetLockRecoveryService.reading`) changes: the lookup published a
+    /// changed snapshot or a consumed mark, or `probes` recorded or cleared an already-spent report.
+    static func lockReadingChanges(lookup: ShieldedTxLookup = .shared,
+                                   probes: AssetLockProbeStore = .shared) -> AnyPublisher<Void, Never> {
+        let center = NotificationCenter.default
+        return center.publisher(for: .shieldedTxLookupDidChange, object: lookup).map { _ in }
+            .merge(with: center.publisher(for: AssetLockProbeStore.didChangeNotification, object: probes).map { _ in })
+            .eraseToAnyPublisher()
+    }
+
     /// Funnel for every "wallet content changed, reload the tx list" trigger.
     /// Throttled in `observeWallet()` so the save/balance notification storm
     /// during sync coalesces into at most one full reload per interval.
@@ -485,9 +495,9 @@ class HomeViewModel: ObservableObject {
             }
             .store(in: &cancellableBag)
 
-        // A lock read anew (a payment to someone else, a consumed lock) changes how its row reads without a save of
-        // the row itself.
-        NotificationCenter.default.publisher(for: .shieldedTxLookupDidChange, object: ShieldedTxLookup.shared)
+        // A lock read anew (a payment to someone else, a consumed lock, a report that it is already spent) changes how
+        // its row reads without a save of the row itself. Throttled with every other reload request above.
+        Self.lockReadingChanges()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.txReloadRequests.send()
@@ -1968,6 +1978,13 @@ final class DWAppleWatchSnapshotProvider: NSObject {
     @objc
     static func hasWallet() -> Bool {
         SwiftDashSDKWalletSource.hasActiveWallet
+    }
+
+    /// The notifications after which a transaction's direction can read anew without a save of its row: a lock's
+    /// reading changed (`HomeViewModel.lockReadingChanges`). The phone sends the watch a new context after them.
+    @objc
+    static var lockReadingChangeNotificationNames: [String] {
+        [Notification.Name.shieldedTxLookupDidChange.rawValue, AssetLockProbeStore.didChangeNotification.rawValue]
     }
 
     /// The legacy bridge sent at most the account's 100 newest Core
