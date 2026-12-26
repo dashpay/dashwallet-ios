@@ -106,7 +106,9 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// - `.transparent`: the minimum plus 0.001 DASH of margin, plus the Core
     ///   fee. Masternode withdrawals run the same transition and read their
     ///   reserve from here (`EvonodeWithdrawalViewModel.feeReserveCredits`).
-    /// - `.platform`: 0.002 DASH, well above its 0.000065 DASH minimum.
+    /// - `.platform`: 0.002 DASH, well above its 0.000065 DASH minimum and
+    ///   the 0.00031 DASH seen charged at protocol version 16. The confirm
+    ///   sheet shows it as the fee's limit; nothing holds the transfer to it.
     ///
     /// Owned here rather than borrowed from
     /// `PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits`: that reserve
@@ -122,13 +124,24 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// The fee a withdrawal to `target` is shown with: the transition's
-    /// minimum fee and, for `.transparent`, the Core fee. Masternode
-    /// withdrawals show the `.transparent` figure.
-    static func estimatedFeeCredits(target: IdentityWithdrawalTarget) -> UInt64 {
+    /// The fee a withdrawal to Core is shown with: the transition's minimum
+    /// fee and the Core fee. Masternode withdrawals show the same figure.
+    static let estimatedWithdrawalFeeCredits =
+        minimumFeeCredits(target: .transparent) + WithdrawalCoreFee.feeCredits
+
+    /// Fee and Total of the confirm sheet for `amountDuffs` to `target`, both
+    /// paid by the identity on top of the amount.
+    ///
+    /// - `.transparent`: the app's estimate (`estimatedWithdrawalFeeCredits`).
+    /// - `.platform`: the reserve held back for the fee, shown as a limit. The
+    ///   network charges more than the transition's minimum fee: 1.5 times
+    ///   on testnet, 4.8 times at protocol version 16.
+    static func confirmCost(amountDuffs: UInt64, target: IdentityWithdrawalTarget) -> TransferCost {
         switch target {
-        case .transparent: return minimumFeeCredits(target: .transparent) + WithdrawalCoreFee.feeCredits
-        case .platform: return minimumFeeCredits(target: .platform)
+        case .transparent:
+            return .estimatedOnTop(amountDuffs: amountDuffs, feeCredits: estimatedWithdrawalFeeCredits)
+        case .platform:
+            return .limitOnTop(amountDuffs: amountDuffs, feeCredits: feeReserveCredits(target: .platform))
         }
     }
 
