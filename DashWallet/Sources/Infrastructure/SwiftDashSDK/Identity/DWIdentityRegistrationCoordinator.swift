@@ -2206,10 +2206,16 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                             wallet: wallet, network: network, signer: signer,
                             newController: newController)
                     }
-                    self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
-                    _ = try await wallet.registerDpnsName(
-                        identityId: identityId, name: username, signer: signer,
-                        maxContestFund: maxContestFund)
+                    try await UsernameRegistrationRecoveryFlow.registerOnceIdentityIsSeen(
+                        validateContext: {
+                            try self.validateRegistrationContext(walletId: wallet.walletId, network: network)
+                        },
+                        register: {
+                            self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
+                            _ = try await wallet.registerDpnsName(
+                                identityId: identityId, name: username, signer: signer,
+                                maxContestFund: maxContestFund)
+                        })
                 })
             Self.logger.info("🪪 IDENT-COORD :: DPNS name registered: \(username, privacy: .public)")
             // A request for another name is now on Platform: an earlier one's
@@ -2321,9 +2327,15 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                             temporaryUsername, identityId: identityId, wallet: wallet)
                     },
                     register: {
-                        self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
-                        _ = try await wallet.registerDpnsName(
-                            identityId: identityId, name: temporaryUsername, signer: signer)
+                        try await UsernameRegistrationRecoveryFlow.registerOnceIdentityIsSeen(
+                            validateContext: {
+                                try self.validateRegistrationContext(walletId: wallet.walletId, network: network)
+                            },
+                            register: {
+                                self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)
+                                _ = try await wallet.registerDpnsName(
+                                    identityId: identityId, name: temporaryUsername, signer: signer)
+                            })
                     })
                 DWCurrentUserIdentityInfo.persistConfirmedUsername(
                     temporaryUsername, identityId: identityId, walletId: wallet.walletId, container: registrationContainer)

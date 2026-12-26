@@ -253,6 +253,31 @@ enum UsernameRegistrationRecoveryFlow {
         }
         return state
     }
+
+    /// The pauses between the tries of `registerOnceIdentityIsSeen`: half a
+    /// minute together.
+    static let identityNotSeenPauses: [Duration] = [.seconds(2), .seconds(4), .seconds(8), .seconds(16)]
+
+    /// Runs `register`, and runs it again after each of `pauses` while the node
+    /// asked refuses it because it knows no such identity: right after an
+    /// identity is created, a node can still be behind the one that took it.
+    /// The refusal after the last pause is thrown, and any other error at once.
+    static func registerOnceIdentityIsSeen(
+        pauses: [Duration] = identityNotSeenPauses,
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        validateContext: () throws -> Void,
+        register: () async throws -> Void
+    ) async throws {
+        for pause in pauses {
+            do {
+                return try await register()
+            } catch let error where PlatformRefusal.of(error) == .identityNotFound {
+                try await sleep(pause)
+                try validateContext()
+            }
+        }
+        try await register()
+    }
 }
 
 /// User-facing wording for a failed username registration, shared by the create
@@ -268,10 +293,20 @@ enum UsernameRegistrationFailureWording {
     /// keeps it after a Shielded payment too; only raw platform or technical text reads plain.
     /// A refusal the SDK types keeps its sentence whatever paid for the registration.
     static func message(for error: Error, username: String, paidFromShielded: Bool) -> String {
-        if let refusal = PlatformRefusal.userMessage(for: platformError(in: error)) { return refusal }
+        let cause = platformError(in: error)
+        if PlatformRefusal.of(cause) == .identityNotFound { return identityNotSeen }
+        if let refusal = PlatformRefusal.userMessage(for: cause) { return refusal }
         return message(
             forRaw: error.localizedDescription, username: username,
             paidFromShielded: paidFromShielded && !hasOwnText(error))
+    }
+
+    /// A registration names no identity but the wallet's own, so an unknown one
+    /// is that one: the network has not caught up with its creation.
+    private static var identityNotSeen: String {
+        String(
+            localized: "The network does not see your identity yet. Wait a minute, then try again.",
+            comment: "Usernames: the identity was just created and the node asked does not know it yet")
     }
 
     /// The error a coordinator failure wraps, or `error` itself.
@@ -303,8 +338,9 @@ enum UsernameRegistrationFailureWording {
     /// The words for why an instant username failed, or `nil` for a cause not
     /// recognised: that one comes back unchanged as Platform's debug text.
     static func recognisedCause(of failed: UsernamePrefs.FailedCompanion) -> String? {
-        if let code = failed.refusalCode, let refusal = PlatformRefusal.sentence(for: PlatformRefusal(code: code)) {
-            return refusal
+        if let refusal = failed.refusalCode.map(PlatformRefusal.init(code:)) {
+            if refusal == .identityNotFound { return identityNotSeen }
+            if let sentence = PlatformRefusal.sentence(for: refusal) { return sentence }
         }
         let worded = message(forRaw: failed.reason, username: failed.username)
         return failed.reason.isEmpty || worded == failed.reason ? nil : worded

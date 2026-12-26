@@ -274,6 +274,95 @@ final class UsernameRegistrationRecoveryTests: XCTestCase {
         XCTAssertEqual(broadcasts, 1)
     }
 
+    // MARK: - An identity the asked node does not know yet
+
+    /// What a node behind the one that created the identity answers.
+    private let identityNotFound = PlatformWalletError.consensusRejection(
+        PlatformConsensusError(code: 20_000, kind: .signature), "Identity 4Ab…9 not found")
+
+    /// Runs a registration that fails with `errors`, one per try, then goes
+    /// through; returns its tries and pauses, and the error it ended with.
+    private func register(
+        failingWith errors: [Error], validateContext: () throws -> Void = {}
+    ) async -> (tries: Int, pauses: [Duration], error: Error?) {
+        var tries = 0
+        var pauses: [Duration] = []
+        do {
+            try await UsernameRegistrationRecoveryFlow.registerOnceIdentityIsSeen(
+                sleep: { pauses.append($0) },
+                validateContext: validateContext,
+                register: {
+                    tries += 1
+                    if tries <= errors.count { throw errors[tries - 1] }
+                })
+            return (tries, pauses, nil)
+        } catch {
+            return (tries, pauses, error)
+        }
+    }
+
+    func testARegistrationWaitsUntilTheNodeKnowsTheIdentity() async {
+        let result = await register(failingWith: [identityNotFound, identityNotFound])
+        XCTAssertNil(result.error)
+        XCTAssertEqual(result.tries, 3)
+        XCTAssertEqual(result.pauses, [.seconds(2), .seconds(4)])
+    }
+
+    func testAnIdentityThatStaysUnknownIsReported() async {
+        let result = await register(failingWith: Array(repeating: identityNotFound, count: 10))
+        XCTAssertEqual(result.tries, 5)
+        XCTAssertEqual(result.pauses, UsernameRegistrationRecoveryFlow.identityNotSeenPauses)
+        XCTAssertEqual(result.error.flatMap(PlatformRefusal.of), .identityNotFound)
+    }
+
+    func testOtherFailuresAreNotTriedAgain() async {
+        let others: [Error] = [
+            PlatformWalletError.consensusRejection(PlatformConsensusError(code: 40_105, kind: .state), "Identity 4Ab…9 not found"),
+            PlatformWalletError.identityNotFound("Identity not found: 4Ab…9"),
+            PlatformWalletError.transactionBroadcastUnconfirmed("Identity 4Ab…9 not found"),
+            Failure.insufficientCredits
+        ]
+        for other in others {
+            let result = await register(failingWith: [other])
+            XCTAssertEqual(result.tries, 1, "\(other)")
+            XCTAssertEqual(result.pauses, [], "\(other)")
+            XCTAssertNotNil(result.error, "\(other)")
+        }
+    }
+
+    func testAWalletSwitchDuringThePauseEndsTheTries() async {
+        let result = await register(failingWith: [identityNotFound], validateContext: { throw Failure.contextChanged })
+        XCTAssertEqual(result.tries, 1)
+        guard case Failure.contextChanged? = result.error else { return XCTFail("Unexpected \(String(describing: result.error))") }
+    }
+
+    func testAnUnknownIdentityReadsAsAWaitNotAsPlatformText() {
+        typealias CoordinatorError = DWIdentityRegistrationCoordinator.CoordinatorError
+        let expected = "The network does not see your identity yet. Wait a minute, then try again."
+        for paidFromShielded in [false, true] {
+            XCTAssertEqual(
+                UsernameRegistrationFailureWording.message(
+                    for: CoordinatorError.dpnsRegistration(identityNotFound), username: "alice",
+                    paidFromShielded: paidFromShielded),
+                expected)
+        }
+    }
+
+    // MARK: - The name fields
+
+    /// The fields wrap, so the return key types a line break into them.
+    func testTheReturnKeyEndsTheInputAndLeavesNoLineBreak() {
+        for (input, text, returns) in [("alice\n", "alice", 1), ("ali\r\nce", "alice", 1), ("alice", "alice", 0)] {
+            var stored = ""
+            var returned = 0
+            let field = Binding(get: { stored }, set: { stored = $0 }).onOneLine { returned += 1 }
+            field.wrappedValue = input
+            XCTAssertEqual(stored, text)
+            XCTAssertEqual(field.wrappedValue, text)
+            XCTAssertEqual(returned, returns, input.debugDescription)
+        }
+    }
+
     /// Wallet deletion drops that wallet's drafts under every network scope —
     /// a devnet scope name may itself contain dots — and no other wallet's.
     func testClearingAWalletsDraftsLeavesOtherWalletsAlone() throws {

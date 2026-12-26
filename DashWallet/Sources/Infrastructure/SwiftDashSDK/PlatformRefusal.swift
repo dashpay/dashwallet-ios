@@ -34,6 +34,8 @@ enum PlatformConsensusCode {
     static let temporaryIdentityPublicKeyBudget: UInt32 = 10542
     /// `DeprecatedPlatformAddressTypeError`
     static let deprecatedPlatformAddressType: UInt32 = 10830
+    /// `IdentityNotFoundError`
+    static let identityNotFound: UInt32 = 20000
     /// `InvalidStateTransitionSignatureError`
     static let invalidStateTransitionSignature: UInt32 = 20002
     /// `DocumentNotFoundError`
@@ -82,6 +84,8 @@ enum PlatformRefusal: Equatable {
     /// A temporary classical key with a budget or an expiry outside what the
     /// network allows such a key.
     case temporaryKeyLimitOutOfBounds
+    /// The node knows no identity with an id the transition names.
+    case identityNotFound
     /// The signature on the transition does not verify.
     case signatureInvalid
     /// The network has this kind of transition switched off for now.
@@ -125,6 +129,7 @@ enum PlatformRefusal: Equatable {
         case PlatformConsensusCode.classicalIdentityPublicKeyNotAllowed: self = .classicalKeyNotAllowed
         case PlatformConsensusCode.temporaryIdentityPublicKeyBudget,
              PlatformConsensusCode.temporaryIdentityPublicKeyLimitExceeded: self = .temporaryKeyLimitOutOfBounds
+        case PlatformConsensusCode.identityNotFound: self = .identityNotFound
         case PlatformConsensusCode.invalidStateTransitionSignature: self = .signatureInvalid
         case PlatformConsensusCode.refusedByEmergencySwitch: self = .switchedOff
         case PlatformConsensusCode.deprecatedPlatformAddressType: self = .platformAddressTypeRetired

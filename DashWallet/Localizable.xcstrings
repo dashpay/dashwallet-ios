@@ -542380,6 +542380,9 @@
     "The network does not accept this expiry or spending limit for a temporary key." : {
       "comment" : "Platform refusal: a temporary key's limits are outside what the network allows"
     },
+    "The network does not see your identity yet. Wait a minute, then try again." : {
+      "comment" : "Usernames: the identity was just created and the node asked does not know it yet"
+    },
     "The network doesn't support this type of address yet. Ask the recipient for an address that starts with %@." : {
       "comment" : "Send: post-quantum Platform address before the network accepts it; the placeholder is an address prefix such as dash1k"
     },

@@ -19,6 +19,7 @@ final class PlatformRefusalTests: XCTestCase {
             (10_541, .classicalKeyNotAllowed),
             (10_542, .temporaryKeyLimitOutOfBounds),
             (10_830, .platformAddressTypeRetired),
+            (20_000, .identityNotFound),
             (20_002, .signatureInvalid),
             (40_101, .documentNotFound),
             (40_105, .duplicateUniqueIndex),
