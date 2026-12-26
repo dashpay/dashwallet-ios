@@ -199997,7 +199997,7 @@
       }
     },
     "Enter a valid email address." : {
-      "comment" : "Error under the email field of the DashSpend sign-in when CardsRelay refused the typed email"
+      "comment" : "Error on the DashSpend sign-in when CardsRelay refused the typed email address"
     },
     "Enter address" : {
       "comment" : "Dash DEX",

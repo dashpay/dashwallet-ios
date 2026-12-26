@@ -298,7 +298,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
             return noLongerWorks
         case .invalidInput(let inputs):
             if inputs.contains("email") {
-                return String(localized: "Enter a valid email address.", comment: "Error under the email field of the DashSpend sign-in when CardsRelay refused the typed email")
+                return String(localized: "Enter a valid email address.", comment: "Error on the DashSpend sign-in when CardsRelay refused the typed email address")
             }
             return generic
         case .authInvalid, .noSession, .renewalAbandoned,
