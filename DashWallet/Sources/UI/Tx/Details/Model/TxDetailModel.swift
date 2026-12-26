@@ -716,6 +716,14 @@ extension TxDetailModel {
                 DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
             ]
         }
+        if transaction.isIdentityWithdrawalReceipt {
+            return [
+                DWTitleDetailCellModel(
+                    style: .default, title: String(localized: "From", comment: ""),
+                    plainDetail: String(localized: "Your identity", comment: "")),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
+            ]
+        }
         if transaction.isPlatformFundingTransfer {
             var rows: [DWTitleDetailItem] = [
                 DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),

@@ -121,6 +121,16 @@ final class IdentitiesViewModel: ObservableObject {
     /// identities" / none found) — presented as an informational alert.
     @Published var infoMessage: String?
 
+    private var identityChange: AnyCancellable?
+
+    /// The sheet that signs an app's request opens over these screens, which
+    /// do not appear anew when it closes.
+    init(notificationCenter: NotificationCenter = .default) {
+        identityChange = notificationCenter.publisher(for: AppConnectIdentityChange.notification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reload() }
+    }
+
     /// Reload the row models from SwiftData. Cheap; called on appear and
     /// after every network refresh.
     func reload() {
@@ -160,8 +170,7 @@ final class IdentitiesViewModel: ObservableObject {
             return
         }
 
-        DWCurrentUserIdentityInfo.setMainIdentityId(row.identityId, walletId: activeWalletId)
-        _ = DWCurrentUserIdentityInfo.shared.reconcileRecoveredIdentity()
+        DWCurrentUserIdentityInfo.shared.selectMainIdentity(row.identityId, walletId: activeWalletId)
         reload()
     }
 

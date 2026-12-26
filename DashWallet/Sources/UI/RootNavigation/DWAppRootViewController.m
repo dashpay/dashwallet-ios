@@ -128,10 +128,12 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     // or start a second payment. It is refused; the wait is usually under a second.
     if (DWSendInFlight.isActive) {
         DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
+        [[DWDashConnectInbox shared] noteMissedLink:url];
         return;
     }
 
-    // Defer URL until unlocked. Only the first one is kept; any later URL
+    // Defer URL until unlocked. Only the first one is kept, and a later
+    // DashConnect one, which the first one's sheet refuses; any other later URL
     // that arrives while locked is dropped, never handled behind the lock.
     // This also prevents an issue with too fast unlocking via Face ID.
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
@@ -141,7 +143,8 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             DWLog(@"URL: deferred until unlock (scheme %@)", url.scheme);
         }
         else {
-            DWLog(@"URL: dropped, another one is already waiting for unlock (scheme %@)", url.scheme);
+            DWLog(@"URL: not first, another one is already waiting for unlock (scheme %@)", url.scheme);
+            [[DWDashConnectInbox shared] holdLink:url];
         }
         return;
     }
@@ -384,6 +387,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     // Nothing received before the wipe may be acted on after it.
     self.showsInvitationAfterUnlock = NO;
     self.deferredURLToProcess = nil;
+    [[DWDashConnectInbox shared] discard];
 #if DASHPAY
     [DWInvitationEntry discardHeldNotice];
 #endif
@@ -516,6 +520,9 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             // network: the held link is then dropped like one that arrives during the wait.
             if (DWSendInFlight.isActive && (self.deferredURLToProcess || self.showsInvitationAfterUnlock)) {
                 DWLog(@"URL: held link dropped at unlock, a send is waiting for the network");
+                if (self.deferredURLToProcess) {
+                    [[DWDashConnectInbox shared] noteMissedLink:self.deferredURLToProcess];
+                }
                 self.deferredURLToProcess = nil;
                 self.showsInvitationAfterUnlock = NO;
             }
@@ -540,6 +547,14 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
             if (!showsInvitation && deferredURL) {
                 [self processURL:deferredURL];
             }
+            else if (deferredURL) {
+                [[DWDashConnectInbox shared] noteMissedLink:deferredURL];
+            }
+            // Codes scanned from the lock screen, and links after the first.
+            [[DWDashConnectInbox shared] openHeld];
+            if (!DWSendInFlight.isActive) {
+                [[DWDashConnectInbox shared] presentMissedNoticeFrom:self];
+            }
 
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];
@@ -549,7 +564,6 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 #pragma mark - Send in flight
 
 - (void)sendInFlightDidEndNotification {
-#if DASHPAY
     // An invitation refused during the wait, once unlocked, is explained after the outcome:
     // late enough for the outcome's own presentation to have settled. While locked it stays
     // held for the unlock.
@@ -560,9 +574,11 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                        if (strongSelf == nil || DWSendInFlight.isActive || strongSelf.displayedLockNavigationController) {
                            return;
                        }
+#if DASHPAY
                        [DWInvitationEntry presentHeldNoticeFrom:strongSelf];
-                   });
 #endif
+                       [[DWDashConnectInbox shared] presentMissedNoticeFrom:strongSelf];
+                   });
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {

@@ -131,6 +131,7 @@ struct EvonodeWithdrawalScreen: View {
         }) {
             QRScannerView(
                 mode: .addressInput(expectsDashAddress: true),
+                readsDashConnect: false,
                 onResult: { result in
                     showScanner = false
                     if case .text(let value) = result {

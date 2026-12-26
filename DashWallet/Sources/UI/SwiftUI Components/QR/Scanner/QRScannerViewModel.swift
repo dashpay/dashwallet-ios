@@ -60,8 +60,10 @@ final class QRScannerViewModel: ObservableObject {
     private static let declineCooldown: Duration = .seconds(2.5)
 
     let mode: QRScannerMode
-    /// Whether a payment scanner hands a DashConnect code over instead of
-    /// calling it "Not a Dash QR code". Only Home's scanner does.
+    /// Whether a DashConnect code is handed over, to open its own sheet.
+    /// Every scanner does, but one for a masternode's address and the
+    /// Connections page's, which takes the text itself. A `.rawText` scanner
+    /// never looks at what it reads.
     let readsDashConnect: Bool
     @Published private(set) var status: Status = .searching
     @Published var torchOn = false
@@ -91,7 +93,7 @@ final class QRScannerViewModel: ObservableObject {
 
     /// The closures are for tests; the app reads the real wallet state.
     init(mode: QRScannerMode,
-         readsDashConnect: Bool = false,
+         readsDashConnect: Bool = true,
          isWalletLocked: (@MainActor () -> Bool)? = nil,
          hasDashPayIdentity: (@MainActor () -> Bool)? = nil,
          checkInvitation: (@MainActor (URL) -> QRScanResultRouter.InvitationCheck)? = nil) {
@@ -148,15 +150,11 @@ final class QRScannerViewModel: ObservableObject {
         case .rawText:
             finish(.text(value))
 
+        case _ where handsOverDashConnect(value):
+            break
+
         case .payment:
-            // A DashConnect code is not a payment: it goes over whole, before the payment
-            // parse rejects it. The Connections screen reports a malformed or refused one, as
-            // for a link.
-            if readsDashConnect, let uri = DashConnectDeepLink.uri(from: value) {
-                if !refusesWhileLocked() { finish(.dashConnect(uri)) }
-            } else {
-                processForPayment(QRPayload.classify(value))
-            }
+            processForPayment(QRPayload.classify(value))
 
         #if DASHPAY
         case .dashPayUser:
@@ -215,6 +213,22 @@ final class QRScannerViewModel: ObservableObject {
                 finish(.text(value))
             }
         }
+    }
+
+    /// A DashConnect code goes over whole, before anything else reads it; its
+    /// sheet reports a malformed or refused one, as for a link. Behind the lock
+    /// screen the router asks to unlock first (`DashConnectInbox`).
+    private func handsOverDashConnect(_ value: String) -> Bool {
+        guard readsDashConnect else { return false }
+        if let uri = DashConnectDeepLink.uri(from: value) {
+            finish(.dashConnect(uri))
+            return true
+        }
+        guard DashConnectUri.isUnsupportedDashpayVerb(value.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return false
+        }
+        if !refusesWhileLocked() { finish(.needsNewerApp) }
+        return true
     }
 
     // MARK: Payment mode (port of DWQRScanModel)

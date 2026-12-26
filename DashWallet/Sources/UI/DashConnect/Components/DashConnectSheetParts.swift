@@ -25,21 +25,32 @@ import UIKit
 struct DashConnectDetailLine: View {
     let title: String
     let value: String
+    /// Selecting text takes the taps of a button this line is in.
+    var isSelectable = true
+    /// The title is a name, and `value` what it stands for.
+    var isProminent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .dashFont(.caption1)
-                .foregroundColor(Color.dash.tertiaryText)
-            Text(value)
-                .dashFont(.callout)
-                .foregroundColor(Color.dash.primaryText)
-                .textSelection(.enabled)
+                .dashFont(isProminent ? .callout : .caption1)
+                .foregroundColor(isProminent ? Color.dash.primaryText : Color.dash.tertiaryText)
+            if isSelectable {
+                valueText.textSelection(.enabled)
+            } else {
+                valueText
+            }
         }
         .accessibilityElement(children: .combine)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var valueText: some View {
+        Text(value)
+            .dashFont(isProminent ? .footnote : .callout)
+            .foregroundColor(isProminent ? Color.dash.secondaryText : Color.dash.primaryText)
     }
 }
 

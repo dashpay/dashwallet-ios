@@ -747,13 +747,13 @@ extension DashConnectUriTests {
     }
 
     func testUnknownVerbsAreNamedAsNeedingANewerWallet() {
-        for uri in ["dashpay://sign?v=2&n=t&exp=1&st=AAAA", "DASHPAY://SIGN?v=2", "dashpay://sign", "dashpay://future/",
-                    "dashpay://x@sign?v=2"] {
+        for uri in ["dashpay://future?v=2&n=t&exp=1&st=AAAA", "DASHPAY://FUTURE?v=2", "dashpay://future", "dashpay://future/",
+                    "dashpay://x@future?v=2", "dashpay://signs?v=2"] {
             XCTAssertTrue(DashConnectUri.isUnsupportedDashpayVerb(uri), uri)
             XCTAssertFalse(DashConnectUri.isConnectUri(uri), uri)
         }
         // Verbs the wallet reads elsewhere, links of another shape, and other schemes.
-        for uri in [Self.connectVectorUri, "dashpay://invite?assetlocktx=00", "DashPay://Invite?x=1", "dashpay://user?id=1",
+        for uri in [Self.connectVectorUri, "dashpay://sign?v=2", "DASHPAY://SIGN", "dashpay://invite?assetlocktx=00", "DashPay://Invite?x=1", "dashpay://user?id=1",
                     "dashpay://", "dashpay:sign", "dash://sign", "https://sign/", "dash-key:abc?n=t&v=2", "dash-st:abc?n=t&v=1", ""] {
             XCTAssertFalse(DashConnectUri.isUnsupportedDashpayVerb(uri), uri)
         }
@@ -772,9 +772,9 @@ extension DashConnectUriTests {
             XCTAssertFalse(DashConnectDeepLink.canHandle(url), invite)
             XCTAssertFalse(DashConnectDeepLink.isUnsupportedDashpayVerb(url), invite)
         }
-        let sign = try XCTUnwrap(URL(string: "dashpay://sign?v=2&n=t"))
-        XCTAssertNil(DashConnectDeepLink.uri(from: sign))
-        XCTAssertTrue(DashConnectDeepLink.isUnsupportedDashpayVerb(sign))
+        let future = try XCTUnwrap(URL(string: "dashpay://future?v=2&n=t"))
+        XCTAssertNil(DashConnectDeepLink.uri(from: future))
+        XCTAssertTrue(DashConnectDeepLink.isUnsupportedDashpayVerb(future))
 
         XCTAssertFalse(DashConnectDeepLink.canHandle(try XCTUnwrap(URL(string: "dash:XyZ?amount=1"))))
     }

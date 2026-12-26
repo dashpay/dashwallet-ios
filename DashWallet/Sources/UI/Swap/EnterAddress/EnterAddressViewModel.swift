@@ -138,7 +138,7 @@ class EnterAddressViewModel: ObservableObject {
             hasRevealedClipboard = true
             refreshClipboardAddress()
         }
-        guard let content = clipboardContent else { return }
+        guard let content = clipboardContent, !DashConnectInbox.takesPasted(content) else { return }
         addressText = extractAddressFromURI(content)
         clearValidationError()
     }
@@ -155,6 +155,10 @@ class EnterAddressViewModel: ObservableObject {
         let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed != addressText {
             addressText = trimmed
+            return
+        }
+        if DashConnectInbox.takesPasted(addressText) {
+            addressText = ""
             return
         }
         clearValidationError()

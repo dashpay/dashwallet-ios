@@ -792,7 +792,8 @@ final class SwiftDashSDKContactsService: ObservableObject {
             refresh()
             return label
         } catch {
-            Self.logger.error("👥 CONTACTS :: dpnsGetUsername failed for \(base58.prefix(8), privacy: .public)…: \(error)")
+            // No id, not even a part: requests to sign ask for names too.
+            Self.logger.error("👥 CONTACTS :: dpnsGetUsername failed: \(AppLogMessage.errorSummary(error), privacy: .public)")
             return nil
         }
     }
@@ -927,12 +928,15 @@ final class SwiftDashSDKContactsService: ObservableObject {
             throw ServiceError.noWallet
         }
         do {
-            let upgraded = try await DWIdentityKeyUpgrader.ensureDashPayKeys(
-                wallet: wallet,
-                ownerId: ownerId,
-                modelContainer: modelContainer,
-                sdk: sdk,
-                network: network)
+            // One turn with the other identity updates: each names the next revision.
+            let upgraded = try await DashConnectOperationGate.shared.run(for: wallet.walletId.hexEncodedString()) {
+                try await DWIdentityKeyUpgrader.ensureDashPayKeys(
+                    wallet: wallet,
+                    ownerId: ownerId,
+                    modelContainer: modelContainer,
+                    sdk: sdk,
+                    network: network)
+            }
             if upgraded {
                 Self.logger.info("👥 CONTACTS :: identity upgraded with DashPay keys before contact action")
             }

@@ -201,6 +201,7 @@ final class ConnectionsViewModel: ObservableObject {
     private let usernameReadTimeout: Duration
     @Published var pendingRequest: ConnectionRequest? {
         didSet {
+            DashConnectInbox.shared.isConnecting = pendingRequest != nil
             // Terms belong to one request, by its ephemeral key: a sheet for
             // another request starts from its defaults; the same request
             // rebuilt keeps what the user chose, also across a rebuild that
@@ -433,6 +434,11 @@ final class ConnectionsViewModel: ObservableObject {
                 }
                 .store(in: &cancellables)
         }
+        // A request the user signed can turn off or limit the key of a connection.
+        notificationCenter.publisher(for: AppConnectIdentityChange.notification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.refreshConnections() } }
+            .store(in: &cancellables)
         #if DASHPAY
         notificationCenter.publisher(for: DWSameSeedIdentityRecoveryCoordinator.didSettleNotification)
             .receive(on: DispatchQueue.main)
@@ -891,6 +897,11 @@ final class ConnectionsViewModel: ObservableObject {
             anotherRequestNote = Self.anotherRequestArrivedText
             return
         }
+        guard pendingReturn == nil else {
+            DWLogger.log("🔗 DASHCONNECT :: request not taken: the last one still asks about its return")
+            returnStepNote = Self.anotherRequestArrivedText
+            return
+        }
 
         // Without a username a request is not approved
         // (`answerWithoutUsername`), or waits while the names are unread.
@@ -938,10 +949,6 @@ final class ConnectionsViewModel: ObservableObject {
                 // still resolving from publishing one.
                 let request = try await dataSource.parseQR(content)
                 guard generation == requestGeneration else { return }
-                // A request that reads ends the return step of the one
-                // before: its return is not opened. One that does not read
-                // leaves that choice on screen.
-                pendingReturn = nil
                 // Resolve first, publish second, and publish the pair
                 // together. Between these two lines a newer request may
                 // have arrived; if it has, this one is stale and must
@@ -1045,6 +1052,25 @@ final class ConnectionsViewModel: ObservableObject {
         } else {
             message = note
         }
+    }
+
+    /// Refuses a `dashpay://sign` request that came while a sheet of this page
+    /// is up, on that sheet. False when none is, and the request may show.
+    func refusesSignRequest() -> Bool {
+        guard showsOwnSheet else { return false }
+        if pendingRequest != nil {
+            anotherRequestNote = Self.anotherRequestArrivedText
+        } else {
+            answerWhereShown(ConnectionsScreenMessage(kind: .error, text: Self.anotherRequestArrivedText))
+        }
+        return true
+    }
+
+    /// Drops a request that is held or still resolving, for a newer one that
+    /// shows elsewhere: its sheet would come up over that one's.
+    func dropWaitingRequest() {
+        _ = takeHeldRequest()
+        cancelPendingResolution()
     }
 
     static var anotherRequestArrivedText: String {
