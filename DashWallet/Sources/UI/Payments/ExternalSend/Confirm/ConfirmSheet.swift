@@ -228,7 +228,12 @@ struct CappedSheetBody<Content: View>: View {
             // More room (an iPad rotation, a wider Split View): start again from DashUIKit's cap.
             fittedHeight = nil
         }))
-        .onDisappear { overflowCheck?.cancel() }
+        .onDisappear {
+            // A wait that cannot fire any more ends with it, so the sheet shown again starts a new one.
+            overflowCheck?.cancel()
+            overflowCheck = nil
+            settle.reset()
+        }
     }
 
     /// DashUIKit's cap (95% of the window, measured without the home-indicator inset), less what `BottomSheet` puts
@@ -269,6 +274,11 @@ struct OverflowSettle: Equatable {
         }
         defer { pendingOverflow = overflow }
         return pendingOverflow == nil ? .start : .keep
+    }
+
+    /// Ends a wait that will not fire (the body left the screen).
+    mutating func reset() {
+        pendingOverflow = nil
     }
 
     /// The overflow to apply when the wait ends, which also ends it; nil when the body came to fit meanwhile.

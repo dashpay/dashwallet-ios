@@ -861,6 +861,12 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(settle.report(30), .start)
         XCTAssertEqual(settle.report(0.2), .cancel, "the body came to fit")
         XCTAssertNil(settle.fire())
+
+        // The sheet left the screen while a wait ran: shown again, the first overflow starts a new wait.
+        XCTAssertEqual(settle.report(25), .start)
+        settle.reset()
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(26), .start)
     }
 
     // MARK: - Cancel (ADR-0039)

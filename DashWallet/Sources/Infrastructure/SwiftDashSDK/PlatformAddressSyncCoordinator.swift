@@ -2745,7 +2745,7 @@ final class ShieldedTxLookup {
 
         guard let built = result.map else { return }
         if answersContainer != ObjectIdentifier(container) {
-            resetCachedAnswers()
+            clearCachedAnswers()
             answersContainer = ObjectIdentifier(container)
         }
         // One cache for every recorded recipient: the keys cannot collide, as a raw Orchard address (43 bytes), an
@@ -2766,7 +2766,7 @@ final class ShieldedTxLookup {
         where info.fundingTypeRaw == Self.platformFundingType && info.hasPlatformAddressRecipients {
             let key = "\(txidHex):\(info.vout)"
             guard recordedPlatformRecipientsByOutPoint[key] == nil else { continue }
-            if let recipients = await source.platformRecipients(txidHex, info.vout) {
+            if let recipients = await source.platformRecipients(txidHex, info.vout), generation == refreshGeneration {
                 recordedPlatformRecipientsByOutPoint[key] = recipients
             }
         }
@@ -2937,14 +2937,15 @@ final class ShieldedTxLookup {
     /// follows a network switch and a wipe), when the lookup reads another store, and after a removal of history.
     @MainActor
     func resetCachedAnswers() {
-        ownRecipientAnswers = [:]
-        recordedPlatformRecipientsByOutPoint = [:]
+        clearCachedAnswers()
+        // A refresh still running read for the old wallet or store: it must not publish, nor cache what it read.
+        refreshGeneration &+= 1
     }
 
-    /// The recipients a Platform-address funding recorded, as the last snapshot read them; nil when the lock is not
-    /// in the snapshot or its recipients have not been read. Thread-safe; touches no SDK.
-    func recordedPlatformRecipients(forTxidHex txidHex: String) -> [RecordedPlatformRecipient]? {
-        platformFundingInfo(forTxidHex: txidHex)?.recordedPlatformRecipients
+    @MainActor
+    private func clearCachedAnswers() {
+        ownRecipientAnswers = [:]
+        recordedPlatformRecipientsByOutPoint = [:]
     }
 
     private static func recipient(address: String, isOwn: Bool?) -> ShieldedLockInfo.Recipient {

@@ -405,6 +405,34 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         XCTAssertEqual(counts.reads, 3, "a lock's recipients are not read again")
     }
 
+    /// A refresh still reading when its answers are reset (a wallet switch, a store change) publishes nothing: what it
+    /// read belongs to the old wallet or store.
+    @MainActor
+    func testARefreshRunningAcrossAResetPublishesNothing() async throws {
+        let schema = DashModelContainer.schema
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        container.mainContext.insert(PersistentAssetLock(
+            outPointHex: "\(String(repeating: "e1", count: 32)):0", walletId: walletId, transactionBytes: Data(),
+            fundingTypeRaw: 2, identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 1, identityRecipient: identityId))
+        try container.mainContext.save()
+        final class Gate: @unchecked Sendable { var open: CheckedContinuation<Void, Never>? }
+        let gate = Gate()
+        let lookup = ShieldedTxLookup(source: .init(
+            activeContainer: { container },
+            buildSnapshot: { container in
+                await withCheckedContinuation { gate.open = $0 }
+                return await ShieldedTxLookup.RefreshSource.live.buildSnapshot(container)
+            }))
+        let refresh = Task { await lookup.refresh(reason: "old wallet") }
+        while gate.open == nil { await Task.yield() }
+        lookup.resetCachedAnswers()
+        gate.open?.resume()
+        await refresh.value
+        XCTAssertTrue(lookup.allEntries().isEmpty, "the stale refresh published nothing")
+    }
+
     // MARK: - The remainder expectation (PLAN-1519 matrix)
 
     /// The remainder lands: no Received row, and the expectation explains it once.
