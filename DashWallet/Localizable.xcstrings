@@ -124795,7 +124795,7 @@
       }
     },
     "Completed" : {
-      "comment" : "Home › transaction list / details: status of a Dash DEX swap that finished. Adjective (past participle).\nTransaction details: status of a transfer to the Shielded balance that finished. Adjective (past participle).",
+      "comment" : "Home › transaction list / details: status of a Dash DEX swap that finished. Adjective (past participle).\nTransaction details: status of a finished transfer to the Shielded or Platform balance or to identity credits. Adjective (past participle).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -307811,7 +307811,7 @@
       }
     },
     "Max %@" : {
-      "comment" : "Dash DEX › Convert screen: error under the amount when it is above the maximum. Max = maximum. %@ = the maximum amount with its currency (e.g. $205.32).",
+      "comment" : "Dash DEX › Convert: error under an amount above the maximum. Max = maximum. %@ = the maximum in the entered currency (e.g. $205.32, 1.25 DASH, 0.5 BTC).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

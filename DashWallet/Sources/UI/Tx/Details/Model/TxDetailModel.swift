@@ -800,7 +800,8 @@ extension TxDetailModel {
         case 2, 3:
             return String(localized: "Funds locked — finishing transfer", comment: "Shielded transfer status")
         case 4, 6: // Consumed, or a Max drain recorded as completed
-            return String(localized: "Completed", comment: "Transaction details: status of a transfer to the Shielded balance that finished. Adjective (past participle).")
+            return String(localized: "Completed",
+                comment: "Transaction details: status of a finished transfer to the Shielded or Platform balance or to identity credits. Adjective (past participle).")
         case 5:
             // RecoveredFromChain: the lock is final on Core, but whether it
             // completed on Platform is unknown after a restore or an
