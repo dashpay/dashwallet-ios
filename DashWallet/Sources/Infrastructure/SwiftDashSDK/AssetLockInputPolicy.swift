@@ -56,6 +56,13 @@ enum AssetLockInputPolicy {
     /// and its length prefix) on top of a regular two-output transaction.
     static let payloadAllowanceBytes: UInt64 = 40
 
+    /// A Core lock's Max ceiling over `inputCount` inputs: the lock's own size (`noChangeBaseBytes` plus 148 bytes an
+    /// input) and one P2PKH change output (34 bytes), at the SDK's Core fee rate. The SDK builds the lock from these
+    /// inputs with or without change, so it never pays more; what it does not spend returns as change.
+    static func maxLockFeeDuffs(inputCount: Int) -> UInt64 {
+        SwiftDashSDKTransactionSender.fee(forBytes: noChangeBaseBytes + UInt64(inputCount) * 148 + 34)
+    }
+
     /// The size of a one-credit asset lock without inputs and without change:
     /// key-wallet's base (version, type, locktime, counts, the burn output)
     /// plus the payload. A selection that needs no change pays only this and
@@ -404,6 +411,54 @@ enum AssetLockFeeQuote {
         reported = Reported(lockDuffs: lockDuffs, finalCoinValues: finalCoinValues.sorted(by: >), feeDuffs: feeDuffs)
     }
 
+    /// What a lock costs on the pooled coins now: the one answer Confirm and Send's Max read for a Core lock.
+    enum Answer: Equatable {
+        case priced(feeDuffs: UInt64)
+        /// No coins, final or not, fund the lock.
+        case cannotCover
+        /// Only coins still waiting for their confirmations would fund it.
+        case coversOnceFinal
+        /// The coins could not be read.
+        case unreadable
+    }
+
+    static func quote(lockDuffs: UInt64) -> Answer {
+        guard let coins = pooledCoins() else { return .unreadable }
+        if let fee = feeDuffs(lockDuffs: lockDuffs, finalCoinValues: coins.finalValues) { return .priced(feeDuffs: fee) }
+        return coins.fundsOnceFinal(lockDuffs: lockDuffs) ? .coversOnceFinal : .cannotCover
+    }
+
+    /// A Core lock's Max after `platformFeeDuffs`, by one model for Send, Confirm and the ceiling: every final coin,
+    /// less the Platform fee and `AssetLockInputPolicy.maxLockFeeDuffs` for that many inputs.
+    enum MaxAnswer: Equatable {
+        case max(amountDuffs: UInt64, feeDuffs: UInt64)
+        /// Coins still confirming would fund a larger Max (or the only one): no Max until they are final.
+        case coversOnceFinal(confirmingDuffs: UInt64, nothingUsableYet: Bool)
+        case cannotCover
+        case unreadable
+    }
+
+    nonisolated static func maxLock(coins: PooledCoins?, platformFeeDuffs: UInt64) -> MaxAnswer {
+        guard let coins else { return .unreadable }
+        func amount(_ values: [UInt64]) -> (amount: UInt64, fee: UInt64)? {
+            let fee = AssetLockInputPolicy.maxLockFeeDuffs(inputCount: values.count)
+            let total = values.reduce(UInt64(0)) { $0.addingReportingOverflow($1).partialValue }
+            let (cost, overflow) = fee.addingReportingOverflow(platformFeeDuffs)
+            guard !values.isEmpty, !overflow, total > cost else { return nil }
+            return (total - cost, fee)
+        }
+        let final = amount(coins.finalValues)
+        // While coins still confirming would make the Max larger, no Max is offered: waiting is why, as on the old
+        // Send. A Max counts final coins only when every coin that adds to it is final.
+        if let all = amount(coins.allValues), all.amount > final?.amount ?? 0 {
+            return .coversOnceFinal(
+                confirmingDuffs: coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +),
+                nothingUsableYet: final == nil)
+        }
+        guard let final else { return .cannotCover }
+        return .max(amountDuffs: final.amount, feeDuffs: final.fee)
+    }
+
     /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.
     nonisolated static func refusedFeeDuffs(_ error: Error) -> UInt64? {
         guard case PlatformWalletError.assetLockFeeAboveCeiling(let feeDuffs, _, _) = error else { return nil }
@@ -445,7 +500,9 @@ enum AssetLockFeeQuote {
 /// (`PlatformPaymentDelivery` other than `.notSent`) never does, whenever it
 /// came: Rust's class outranks the app's own reading of where the attempt was.
 /// Otherwise, before the spend call nothing can have. After it, only the class
-/// Rust gave the failure proves it (`.notSent`), never a list of error cases;
+/// Rust gave the failure proves it (`.notSent`), never a list of error cases,
+/// or the app's own refusal raised before its SDK call
+/// (`PlatformAddressSyncCoordinator.SendError.isRaisedBeforeItsSDKCall`);
 /// an unclassified failure may have sent. Neither does a not-sent refusal that
 /// another payment may have caused (`PlatformWalletError.mayBeBlockedByAnotherPayment`):
 /// that payment may be this same one and may still pay the recipient, so every
@@ -459,6 +516,9 @@ enum SpendFailureProof {
             return refusal.delivery == .notSent && !refusal.mayBeBlockedByAnotherPayment
         case let refusal as AssetLockInputLimit.TooManyInputsError:
             return refusal.delivery == .notSent
+        // The app's own refusal, raised before its SDK call (an unready coordinator, an address it cannot resolve).
+        case let refusal as PlatformAddressSyncCoordinator.SendError:
+            return refusal.isRaisedBeforeItsSDKCall
         default:
             return false
         }

@@ -573,6 +573,26 @@ final class ShieldedAssetLocksInFlightTests: XCTestCase {
         XCTAssertFalse(ShieldedAssetLocksInFlight.shared.contains(resumedLock, drainOperation: nil))
     }
 
+    /// An "already spent" report is unverified on the Shielded route too: a resume ending with it marks nothing
+    /// consumed, Max drain or not (a drain the lagging snapshot does not show included), and the row reads what the SDK
+    /// stores (RecoveredFromChain), the same in session as after a relaunch.
+    @MainActor
+    func testAnAlreadySpentShieldedResumeMarksNothingAndReadsAsAfterARelaunch() {
+        let recovered = AssetLockStatus.recoveredFromChain.rawValue
+        let (coordinator, lookup) = resumeHoldingTheLock(drain: nil)
+        coordinator.finishResumedAssetLock(.submittedUnconfirmed, drainOperation: nil, lookup: lookup)
+        XCTAssertEqual(lookup.info(forTxidHex: drainTxidHex)?.statusRaw, AssetLockStatus.instantSendLocked.rawValue,
+                       "not marked consumed, though the snapshot shows no drain")
+        lookup.store([drainTxidHex: lockInfo(status: recovered, drain: nil)])
+        let relaunched = ShieldedTxLookup()
+        relaunched.store([drainTxidHex: lockInfo(status: recovered, drain: nil)])
+        XCTAssertEqual(lookup.info(forTxidHex: drainTxidHex), relaunched.info(forTxidHex: drainTxidHex))
+        XCTAssertEqual(lookup.info(forTxidHex: drainTxidHex)?.statusRaw, recovered)
+        while ShieldedAssetLocksInFlight.shared.contains(resumedLock, drainOperation: nil) {
+            ShieldedAssetLocksInFlight.shared.release(resumedLock)
+        }
+    }
+
     /// A Max resume that ends without a verified success (an already-consumed
     /// report) releases its operation claim at once, so the lock offers
     /// Finish now again.

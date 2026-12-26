@@ -16,6 +16,7 @@
 //
 
 import Combine
+import CoreData
 import Foundation
 import SwiftData
 import SwiftDashSDK
@@ -31,7 +32,7 @@ extension ObservedTransaction {
     /// row (`HomeViewModel`'s reload already builds `Transaction` off the main
     /// thread the same way). Not `@MainActor`: the scanner owns its context,
     /// and decoding a large window on the main actor stalls it for seconds.
-    init?(row: PersistentTransaction, network: Network) {
+    init?(row: PersistentTransaction, walletId: Data, network: Network) {
         let decoded: DecodedTransaction
         do {
             decoded = try TransactionDecoder.decode(row.transactionData, network: network)
@@ -49,8 +50,8 @@ extension ObservedTransaction {
         txid = row.txid
         txidHexDisplay = row.txidHex
         outputs = decoded.outputs.map { Output(address: $0.address, amount: $0.valueDuffs) }
-        // The row's TXOs are exactly the wallet's own outputs of this tx.
-        let ownAddresses = Set(row.outputs.map(\.address))
+        // The row is shared. Only this wallet's outputs can match a receipt.
+        let ownAddresses = Set(row.outputs.filter { $0.walletId == walletId }.map(\.address))
         ownOutputAddresses = decoded.outputs.compactMap { $0.address }.filter { ownAddresses.contains($0) }
         context = row.context
         // firstSeen first (device-clock stamp at first observation — the
@@ -61,7 +62,7 @@ extension ObservedTransaction {
         blockHeight = row.blockHeight
         let mined = UInt64(row.blockTimestamp)
         minedAt = mined == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(mined))
-        wrapped = Transaction(persistentTransaction: row)
+        wrapped = Transaction(persistentTransaction: row, walletId: walletId)
     }
 }
 
@@ -105,6 +106,13 @@ public final class TransactionObserver {
         let container: ModelContainer
         let walletId: Data
         let network: Network
+    }
+
+    static func saveTouchesAccounting(_ notification: Notification) -> Bool {
+        [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey].contains { key in
+            guard let objects = notification.userInfo?[key] as? Set<NSManagedObject> else { return false }
+            return objects.contains { $0.entity.name == "PersistentTransactionAccounting" }
+        }
     }
 
     // MARK: Shared row scanner
@@ -266,12 +274,14 @@ public final class TransactionObserver {
         // Paged by a catch-up sweep walking a window wider than one fetch;
         // the sort above is what makes the offset stable across calls.
         descriptor.fetchOffset = fetchOffset
+        // Each row is read through its wallet accounting and TXOs below.
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         do {
             let fetchStart = Date()
             let rows = try context.fetch(descriptor)
             let fetchMs = Int(Date().timeIntervalSince(fetchStart) * 1000)
             let decodeStart = Date()
-            let observed = rows.compactMap { ObservedTransaction(row: $0, network: network) }
+            let observed = rows.compactMap { ObservedTransaction(row: $0, walletId: walletId, network: network) }
             let decodeMs = Int(Date().timeIntervalSince(decodeStart) * 1000)
             // Only when it actually costs something: a live watch rescans on
             // every SwiftData save, so an unconditional line here is sync-time

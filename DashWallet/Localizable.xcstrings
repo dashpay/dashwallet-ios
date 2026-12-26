@@ -67397,7 +67397,7 @@
       }
     },
     "Amount locked" : {
-      "comment" : "Transaction details: the Core asset lock of a send to a Shielded address, pool fee included"
+      "comment" : "Transaction details: the Core asset lock of a send to someone else, Platform fee included"
     },
     "Amount received" : {
       "localizations" : {
@@ -68448,6 +68448,9 @@
           }
         }
       }
+    },
+    "Amount unavailable" : {
+
     },
     "Amounts and addresses are public on the blockchain" : {
       "comment" : "Balance info sheet",
@@ -142579,10 +142582,7 @@
         }
       }
     },
-    "Core can't pay a Platform address yet" : {
-      "comment" : "External send"
-    },
-    "Core can't pay someone else's identity" : {
+    "Core can't pay this kind of Platform address" : {
       "comment" : "External send"
     },
     "Core chain-locked height" : {
@@ -249564,6 +249564,9 @@
           }
         }
       }
+    },
+    "Identity → Shielded" : {
+      "comment" : "Transfer of the wallet's identity credits into its private shielded balance"
     },
     "Identity Account Balance" : {
       "comment" : "SDK identity profile sheet — the identity's credit balance",
@@ -481517,6 +481520,9 @@
         }
       }
     },
+    "Shielded → Identity" : {
+      "comment" : "Transfer of own funds from the private shielded balance to the wallet's identity"
+    },
     "Shielded → Platform" : {
       "comment" : "Transfer of own funds from the private shielded balance to the Platform balance",
       "localizations" : {
@@ -494732,6 +494738,9 @@
           }
         }
       }
+    },
+    "Someone else" : {
+      "comment" : "Recipient of a payment whose address cannot be read now"
     },
     "Something went wrong" : {
       "comment" : "Uphold",
@@ -547330,6 +547339,9 @@
         }
       }
     },
+    "The payment's recipient could not be read yet. Nothing was sent. Try again in a moment." : {
+      "comment" : "Finishing a Core payment to a Platform address stopped before it started"
+    },
     "The pending Max transfer completed." : {
       "comment" : "Send: Core drain recovery success",
       "localizations" : {
@@ -585408,6 +585420,9 @@
     },
     "This payment was not started. Try again once the other one finishes." : {
       "comment" : "External send"
+    },
+    "This payment went to someone else's Platform address, but its lock no longer says whose. It was not finished, and nothing was sent." : {
+      "comment" : "Finishing a Core payment to someone else's Platform address was refused"
     },
     "This permanently removes all wallets, private keys, and recovery phrases stored by this app on this device. They can only be restored from backups. This cannot be undone." : {
       "localizations" : {
@@ -709813,7 +709828,7 @@
       }
     },
     "Your identity" : {
-      "comment" : "External send"
+      "comment" : "External send\nShielded activity: the wallet's identity as the destination of an internal move"
     },
     "Your Identity balance can't cover this amount plus the network fee. Enter a smaller amount and try again." : {
       "comment" : "Identity withdrawal — Platform refused the amount as more than the balance can cover",

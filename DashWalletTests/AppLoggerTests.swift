@@ -10,7 +10,7 @@
 import Combine
 import Moya
 import SQLite
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
@@ -1316,7 +1316,7 @@ final class AppLoggerTests: XCTestCase {
         DDLog.add(capture, with: .all)
         defer { DDLog.remove(capture) }
 
-        XCTAssertNil(ObservedTransaction(row: row, network: .testnet))
+        XCTAssertNil(ObservedTransaction(row: row, walletId: Data(repeating: 1, count: 32), network: .testnet))
         DDLog.flushLog()
 
         XCTAssertEqual(capture.flags, [.error], "\(capture.texts)")

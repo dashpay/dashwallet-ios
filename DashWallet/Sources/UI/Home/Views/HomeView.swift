@@ -834,6 +834,16 @@ struct HomeViewContent<Content: View>: View {
             }
             .frame(height: 80)
             
+        case .tx(let txItem, _) where txItem.isAwaitingAccounting:
+            Button { self.selectedTxDataItem = txDataItem } label: {
+                HStack {
+                    Text(txItem.stateTitle)
+                    Spacer()
+                    Text(txItem.shortTimeString).foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 66)
+            }
+
         case .tx(let txItem, let metadata):
             let icons = transactionRowIcons(txItem: txItem, metadata: metadata)
             // The metadata names its own badge; a route or direction badge repeats the row's text.
@@ -883,8 +893,9 @@ struct HomeViewContent<Content: View>: View {
                     : txItem.isPendingIdentityRegistration
                         ? String(localized: "Pending — tap to finish", comment: "DashPay registration recovery")
                     // A pending top-up has nothing to "finish" in another
-                    // flow — it recovers from the tx detail sheet.
-                    : txItem.isPendingIdentityFunding || txItem.isPendingPlatformFunding
+                    // flow — it recovers from the tx detail sheet. A pending
+                    // payment to someone else names its recipient instead.
+                    : txItem.isPendingOwnFunding
                         ? String(localized: "Pending", comment: "")
                         : (metadata?.details?.isEmpty == false
                             ? metadata?.details
@@ -1288,10 +1299,11 @@ enum HomeTransactionRoute {
     /// Platform"), shown in the small badge next to the time. Nil for plain
     /// self-sends and non-transfers.
     static func details(of txItem: Transaction) -> String? {
-        // A lock paying someone else's Shielded address, proven, names where
-        // the money went, as the Shielded history's Sent rows do; an own or
-        // undecided recipient keeps the route.
-        if let recipient = txItem.shieldedRecipientAddress {
+        // A lock paying someone else's Shielded or Platform address or
+        // identity, proven, names where the money went, as the Shielded
+        // history's Sent rows do; an own or undecided recipient keeps the route.
+        if let recipient = txItem.assetLockRecipientAddress {
+            if case .externalUnnamed? = txItem.assetLockRecipient { return recipient }
             return ShieldedActivityItem.shortAddress(recipient)
         }
         switch txItem.internalTransferRoute {

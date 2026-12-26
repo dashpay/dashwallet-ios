@@ -137,7 +137,8 @@ final class SendMaxPlannerTests: XCTestCase {
     private func livePlanner() -> LiveSendMaxPlanner {
         LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
                            platformFunding: platformFunding, shieldedPlans: shieldedPlans,
-                           shieldedSpendWaiting: { [unowned self] in shieldedWaiting })
+                           shieldedSpendWaiting: { [unowned self] in shieldedWaiting },
+                           pooledCoins: { [balances] in balances.table[.core].map { .init(finalValues: [$0], allValues: [$0]) } })
     }
 
     private static func planned(_ credits: UInt64, fee: UInt64 = 1) -> PlannedShieldedSpend {
@@ -163,7 +164,99 @@ final class SendMaxPlannerTests: XCTestCase {
         estimator.results = [.coreToIdentity: .fee(2_250, assetLockMinerFee: 2_250)]
         let live = livePlanner()
         let coreToIdentity = await live.maxPlan(route: .coreToIdentity).plan?.duffs
-        XCTAssertEqual(coreToIdentity, 5_000_000 - 2_250)
+        // One final coin: the lock's 81 bytes, one 148-byte input and a 34-byte change output.
+        XCTAssertEqual(coreToIdentity, 5_000_000 - SwiftDashSDKTransactionSender.fee(forBytes: 263))
+    }
+
+    /// A Core lock's Max ceiling is at least what the SDK's lock over those inputs pays, with or without a change
+    /// output: n = 1, 2 and 10 inputs, by the lock's literal sizes (81 bytes, 148 an input, 34 for change).
+    func testACoreLockMaxCeilingCoversTheLockWithOrWithoutChange() {
+        for (inputs, noChangeBytes, withChangeBytes) in [(1, 229, 263), (2, 377, 411), (10, 1_561, 1_595)] {
+            let ceiling = AssetLockInputPolicy.maxLockFeeDuffs(inputCount: inputs)
+            XCTAssertGreaterThanOrEqual(ceiling, SwiftDashSDKTransactionSender.fee(forBytes: UInt64(noChangeBytes)))
+            XCTAssertGreaterThanOrEqual(ceiling, SwiftDashSDKTransactionSender.fee(forBytes: UInt64(withChangeBytes)))
+        }
+        // The Max spends every final coin: 3 coins of 1 DASH leave 3 DASH less the 3-input ceiling (81 + 3 × 148 + 34).
+        XCTAssertEqual(
+            AssetLockFeeQuote.maxLock(
+                coins: .init(finalValues: [100_000_000, 100_000_000, 100_000_000],
+                             allValues: [100_000_000, 100_000_000, 100_000_000]),
+                platformFeeDuffs: 50_000),
+            .max(amountDuffs: 300_000_000 - 50_000 - SwiftDashSDKTransactionSender.fee(forBytes: 559),
+                 feeDuffs: SwiftDashSDKTransactionSender.fee(forBytes: 559)))
+        XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: nil, platformFeeDuffs: 0), .unreadable)
+    }
+
+    /// A Core lock's Max that only coins still confirming would fund says so, never that the fee eats the balance.
+    func testACoreLockMaxFundedOnlyOnceFinalSaysTheCoinsAreConfirming() async {
+        balances.table = [.core: 5_000_000]
+        estimator.results = [.coreToIdentity: .fee(2_250, assetLockMinerFee: 2_250),
+                             .coreToPlatform: .fee(2_250, assetLockMinerFee: 2_250)]
+        let confirming = SendAmountError.fundsStillConfirming(6_000_000, nothingUsableYet: true).errorDescription
+        for finalValues in [[UInt64](), [10_000]] {
+            let live = LiveSendMaxPlanner(
+                fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
+                platformFunding: platformFunding,
+                pooledCoins: { .init(finalValues: finalValues, allValues: finalValues + [6_000_000]) })
+            for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+                let plan = await live.maxPlan(route: route)
+                guard case .unavailable(let reason) = plan else { return XCTFail("\(route): \(plan)") }
+                XCTAssertNotEqual(reason, InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+                if finalValues.isEmpty { XCTAssertEqual(reason, confirming, "\(route)") }
+                XCTAssertTrue(reason?.isEmpty == false, "\(route)")
+            }
+        }
+        // Final coins that fund it: the Max is planned.
+        let funded = LiveSendMaxPlanner(
+            fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates, platformFunding: platformFunding,
+            pooledCoins: { .init(finalValues: [5_000_000], allValues: [5_000_000]) })
+        let fundedPlan = await funded.maxPlan(route: .coreToIdentity)
+        XCTAssertNotNil(fundedPlan.plan)
+    }
+
+    /// Owner decision (pass 5): 1.0 DASH, of which 0.7 DASH is still confirming, offers no Max from the 0.3 DASH that
+    /// is final; it says 0.7 DASH is still confirming, as the old Send did. Prepare reads the same answer.
+    func testACoreLockMaxWithCoinsStillConfirmingIsNotOffered() async {
+        let coins = AssetLockFeeQuote.PooledCoins(finalValues: [30_000_000], allValues: [30_000_000, 70_000_000])
+        XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: coins, platformFeeDuffs: 50_000),
+                       .coversOnceFinal(confirmingDuffs: 70_000_000, nothingUsableYet: false))
+        balances.table = [.core: 100_000_000]
+        estimator.results = [.coreToIdentity: .fee(52_250, assetLockMinerFee: 2_250),
+                             .coreToPlatform: .fee(52_250, assetLockMinerFee: 2_250)]
+        let live = LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
+                                      platformFunding: platformFunding, pooledCoins: { coins })
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            let plan = await live.maxPlan(route: route)
+            XCTAssertNil(plan.plan, "\(route)")
+            XCTAssertEqual(plan, .unavailable(
+                reason: SendAmountError.fundsStillConfirming(70_000_000, nothingUsableYet: false).errorDescription))
+        }
+    }
+
+    /// A planned Max is never an amount its route refuses: a Core → Platform Max below Platform's minimum output is
+    /// unavailable with Send's minimum reason, and one whose minimum cannot be read has no Max (the fee failure, Try
+    /// again). Every other route's Max goes through the same check of its minimum.
+    @MainActor
+    func testAMaxBelowTheRouteMinimumOrWithAnUnreadableMinimumIsNotPlanned() throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        let minimum = try XCTUnwrap(SendAmountViewModel.minimumDuffs(.coreToPlatform))
+        func max(_ duffs: UInt64) -> SendMaxPlanResult { .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil)) }
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(minimum - 1), route: .coreToPlatform),
+                       .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum)))
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(minimum), route: .coreToPlatform), max(minimum))
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(minimum * 10), route: .coreToPlatform),
+                       .unavailable(reason: nil), "an unreadable minimum: Try again")
+        // The other routes with a minimum: Core → Core and the withdrawals.
+        for route in [SendRoute.coreToCore, .shieldedToCore, .platformToCore] {
+            guard let routeMinimum = SendAmountViewModel.minimumDuffs(route), routeMinimum > 1 else { continue }
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(routeMinimum - 1), route: route),
+                           .unavailable(reason: SendAmountViewModel.minimumAmountText(routeMinimum)), "\(route)")
+        }
+        let unavailable = SendMaxPlanResult.unavailable(reason: "why")
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(unavailable, route: .coreToPlatform), unavailable)
     }
 
     /// The real estimate: a Core → Identity Max pays the top-up's Platform fee and the lock's miner fee out of the
@@ -176,16 +269,19 @@ final class SendMaxPlannerTests: XCTestCase {
             func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64 {
                 throw CancellationError()
             }
+            func addressFundingFeeCredits() async throws -> UInt64 { throw CancellationError() }
         }
         balances.table = [.core: 5_000_000]
         let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), coreRead: coreRead,
-                                      fundingCandidates: fundingCandidates, platformFunding: platformFunding)
+                                      fundingCandidates: fundingCandidates, platformFunding: platformFunding,
+                                      pooledCoins: { .init(finalValues: [5_000_000], allValues: [5_000_000]) })
         let plan = await live.maxPlan(route: .coreToIdentity)
         let max = try XCTUnwrap(plan.plan?.duffs)
         let platformFee = ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs
-        XCTAssertEqual(max, 5_000_000 - platformFee - 2_250)
+        let ceiling = SwiftDashSDKTransactionSender.fee(forBytes: 263)
+        XCTAssertEqual(max, 5_000_000 - platformFee - ceiling, "the lock's own ceiling, not the 2_250 pool estimate")
         let lock = LiveCoreTwoStepSend.identityTopUpLockDuffs(amountDuffs: max, platformFeeDuffs: platformFee)
-        XCTAssertEqual(lock.map { $0 + 2_250 }, 5_000_000)
+        XCTAssertEqual(lock.map { $0 + ceiling }, 5_000_000)
     }
 
     /// Shielded to an Identity ID is sized like the other Shielded routes, by the sweep plan of the pool top-up, so

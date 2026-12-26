@@ -108,11 +108,17 @@ enum TaxReportGenerator {
             .sorted(by: { $0.date < $1.date })
     }
 
-    /// Whether the CSV lists `transaction`: a payment to someone else's Shielded address, proven, whatever account
-    /// funded its lock (a lock that drew on CoinJoin funds and returned no change to Standard carries the mixing
-    /// flag); otherwise a transaction whose direction is not `.moved` and that carries no mixing flag.
+    /// Whether the CSV lists `transaction`: a payment to someone else's Shielded or Platform address or identity
+    /// through an asset lock, proven, whatever account funded its lock (a lock that drew on CoinJoin funds and
+    /// returned no change to Standard carries the mixing flag); otherwise a transaction whose direction is not
+    /// `.moved` and that carries no mixing flag.
+    /// A row still awaiting the wallet's accounting has no direction or amount yet, so it is left out, as Home and the
+    /// details read it (`isAwaitingAccounting`).
     static func isReported(_ transaction: Transaction) -> Bool {
-        if transaction.isExternalShieldedSend { return true }
+        if transaction.isAwaitingAccounting { return false }
+        // A payment to someone else whose lock is neither paid nor pending is no payment yet.
+        if transaction.isUnsettledExternalLock { return false }
+        if transaction.isExternalAssetLockSend { return true }
         return transaction.direction != .moved && !transaction.sdkCoinJoinMixing
     }
 

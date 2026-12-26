@@ -77,7 +77,7 @@ this section describes the flow as it works once all three are in.
 
 | Source ↓ / Destination → | Core address | Platform address | Shielded address | Identity ID |
 |---|---|---|---|---|
-| Core | send (a payment request: Core only) | unavailable until [dashpay/platform#5824](https://github.com/dashpay/platform/issues/5824); the holder's own Platform address is funded from Internal Transfer | shield | own Current identity: top-up; others unavailable |
+| Core | send (a payment request: Core only) | asset lock that records its recipients ([dashpay/platform#5930](https://github.com/dashpay/platform/pull/5930)); key-form addresses only, a script-form one is unavailable | shield | own Current identity: top-up; someone else's: top-up through a lock that records the identity ([dashpay/platform#5931](https://github.com/dashpay/platform/pull/5931)) |
 | Shielded | unshield to Core (withdrawal) | unshield | shielded transfer | top-up in one step ([ADR-0044](../../adr/0044-top-up-an-identity-from-shielded-in-one-step.md)) |
 | Platform | withdrawal | transfer; script form unavailable | shield | top-up of any existing identity ([ADR-0045](../../adr/0045-add-an-external-identity-top-up-and-a-non-blocking-identity-read-to-the-sdk.md)) |
 | Identity | withdrawal | credit transfer | unavailable (ADR-0041) | credit transfer; own Current identity unavailable |
@@ -139,10 +139,29 @@ Code comments name the screens by these ids.
 
 ## Known limits
 
-- **Core → a Platform address is unavailable** until the SDK stores who an asset lock pays with
-  the lock before broadcast ([dashpay/platform#5824](https://github.com/dashpay/platform/issues/5824)):
-  without that record, a payment interrupted after its lock was broadcast cannot be finished to its
-  recipient. The holder's own Platform address is funded from Internal Transfer.
+- **Core → a script-form Platform address is unavailable**: the Core route pays key-form addresses
+  only.
+- **No fee ceiling for a Core top-up of the Current identity**: the SDK's bound top-up
+  (`topUpIdentityWithFunding`) takes no miner-fee ceiling, so its lock can pay more than Confirm
+  showed ([dashpay/platform#7893](https://github.com/dashpay/platform/issues/7893)). A payment to
+  someone else's identity or Platform address is held to the fee Confirm showed.
+- **Protocol version 16 and classical Platform addresses**: from protocol 16 Platform credits no
+  P2PKH address, which the Core routes to a Platform address pay, and a lock held for one has no
+  refund in the SDK at this pin. Handled with the post-quantum addresses in feature/pv16
+  ([#1844](https://github.com/dashpay/dashwallet-ios/issues/1844)).
+- **A Core payment to someone else's identity whose lock records no identity** (a lock rebuilt from
+  the chain after a restore) cannot be finished from the app yet: the SDK needs a recipient assigned
+  first (`assignTopUpRecipient`), and the app has no screen for that.
+- **A second Core payment to a recipient whose earlier lock is unfinished is possible**: Send does not
+  refuse a Core payment to someone else's identity or Platform address while an earlier lock to the same
+  recipient waits to be finished, so finishing that lock later pays the recipient twice
+  ([#1855](https://github.com/dashpay/dashwallet-ios/issues/1855)).
+- **History shows the lock amount** of a Core payment to someone else (the amount plus the Platform
+  fee reserve), as for a Shielded recipient. For a Platform address the unused reserve returns to the
+  holder's own Platform address.
+- **The remainder of a Core payment to someone else's Platform address shows as Received** on the
+  wallet's own Platform address: the SDK does not say where an address's increase came from
+  ([dashpay/platform#7894](https://github.com/dashpay/platform/issues/7894)).
 - No progress view while a Core payment locks, and no pending or failed sends in History; deferred
   like on Android.
 - The old Send screen (`SendScreenViewController`) has no entry point left: every Send entry opens the new flow,

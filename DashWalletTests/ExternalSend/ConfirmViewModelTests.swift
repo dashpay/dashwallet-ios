@@ -98,7 +98,7 @@ final class ConfirmViewModelTests: XCTestCase {
             return shieldedDestination
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")
-        case .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
+        case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
             return Destination(type: .platformAddress, text: "dash1platformaddressabcdefghijklmnop")
         case .coreToCore, .shieldedToCore, .platformToCore, .identityToCore:
             return coreDestination
@@ -194,7 +194,7 @@ final class ConfirmViewModelTests: XCTestCase {
     // MARK: - Exact or estimated fee (ADR-0043)
 
     private let estimateRoutes: [SendRoute] = [
-        .coreToShielded, .coreToIdentity,
+        .coreToShielded, .coreToIdentity, .coreToPlatform,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -833,7 +833,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     func testNoOtherRouteMentionsTheUnusedPlatformFee() async {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
             .identityToCore, .identityToPlatform, .identityToIdentity
         ]
@@ -842,6 +842,31 @@ final class ConfirmViewModelTests: XCTestCase {
             XCTAssertFalse(vm.warnings.contains { $0.contains("unused part of the Platform fee") },
                            "\(route): \(vm.warnings)")
         }
+    }
+
+    // MARK: - The sheet's bound
+
+    /// The sheet lowers its bound only for an overflow that lasts: the first report starts one wait, reports that keep
+    /// coming (every layout) do not restart it and only update the overflow it applies, and a report that the body
+    /// fits ends it.
+    func testTheSheetsOverflowWaitSettlesWhileReportsKeepComing() {
+        var settle = OverflowSettle()
+        XCTAssertEqual(settle.report(0), .keep, "fits: nothing to wait for")
+        XCTAssertEqual(settle.report(40), .start)
+        for overflow in [41, 42, 43] as [CGFloat] {
+            XCTAssertEqual(settle.report(overflow), .keep, "a later report never restarts the wait")
+        }
+        XCTAssertEqual(settle.fire(), 43, "the latest overflow is applied")
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(30), .start)
+        XCTAssertEqual(settle.report(0.2), .cancel, "the body came to fit")
+        XCTAssertNil(settle.fire())
+
+        // The sheet left the screen while a wait ran: shown again, the first overflow starts a new wait.
+        XCTAssertEqual(settle.report(25), .start)
+        settle.reset()
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(26), .start)
     }
 
     // MARK: - Cancel (ADR-0039)

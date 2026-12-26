@@ -1433,9 +1433,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
             }
             logResumeOutcome("outcome=alreadyConsumed")
             // A DAPI endpoint reported this exact outpoint as consumed, but
-            // rejection responses are not quorum-authenticated. Rust retains
-            // the ChainLock proof and records nonterminal consumption-unknown
-            // state, so suppress bulk retries without claiming verified success.
+            // rejection responses are not quorum-authenticated. Rust records
+            // consumption-unknown (RecoveredFromChain) only when a ChainLock
+            // proof arrives in time, else keeps the pending status; the probe
+            // below is the durable record either way, so suppress bulk retries
+            // without claiming verified success.
             // A later explicit action can authorize another probe of this outpoint.
             terminalPhase = mappedPhase
             lastResumeReport = .alreadyConsumed
@@ -2173,10 +2175,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Resume of route 5 after its asset lock committed but the address-
     /// funding ST never landed — drives the remaining stages on the SAME
     /// outpoint. Mirrors `resumeAssetLock` on the shielded route.
+    /// `recipientAmountDuffs` is what an own funding pays its recipient address; nil when it cannot be read, which a
+    /// lock paying its recorded recipients does not need (`PlatformAddressSyncCoordinator.resumeFundFromCore`).
     func resumeFundPlatform(
         outPointTxidWire: Data,
         outPointVout: UInt32,
-        recipientAmountDuffs: UInt64,
+        recipientAmountDuffs: UInt64?,
         retryUnverifiedConsumption: Bool = true
     ) async {
         let statusBeforeRaw = ShieldedTxLookup.shared
@@ -2191,7 +2195,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastAssetLockOutPoint = .init(txidWire: outPointTxidWire, vout: outPointVout)
         Self.logger.info("🛡️ SHIELD-TX :: resume core→platform fund vout=\(outPointVout)")
 
-        guard recipientAmountDuffs > 0 else {
+        guard recipientAmountDuffs.map({ $0 > 0 }) ?? true else {
             handleFailure(CoordinatorError.addressFundingFeeUnavailable)
             return
         }
@@ -2239,6 +2243,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 lastResumeReport = .alreadyConsumed
                 AssetLockProbeStore.shared.record(
                     txid: outPointTxidWire, vout: outPointVout, walletIdHex: probeWalletIdHex)
+                // Unverified: never consumed. The SDK moves the row to RecoveredFromChain when a ChainLock proof
+                // arrives in time, else leaves it pending; the probe above is durable either way
+                // (`AssetLockRecoveryService.reading`). Read the row now, as a relaunch will.
+                await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-already-spent")
                 phase = consumedPhase
                 schedulePlatformResync()
                 return

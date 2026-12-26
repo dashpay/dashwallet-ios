@@ -178,8 +178,9 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToShielded:
             // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
             return isMax
-        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
-             .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform,
+             .identityToIdentity:
             // The amount shown is the recipient's, the fee paid apart; a Shielded → Core quote below the amount is
             // this sheet's own (`quotedRecipientDuffs`).
             return false
@@ -374,7 +375,9 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToIdentity:
             return String(localized: "Any unused part of the Platform fee goes to the identity.",
                                      comment: "External send")
-        case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+        // A Core asset lock to a Platform address pays the amount exactly; the unused reserve returns to one of this
+        // wallet's own Platform addresses.
+        case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil

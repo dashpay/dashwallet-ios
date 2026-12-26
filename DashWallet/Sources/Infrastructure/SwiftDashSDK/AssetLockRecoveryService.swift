@@ -163,9 +163,16 @@ struct AssetLockRecoveryService {
         Self.logger.info("🔁 LOCK-RETRY :: type=\(fundingTypeRaw, privacy: .public) vout=\(vout, privacy: .public)")
         let outcome: Outcome
         switch fundingTypeRaw {
-        case 1, 2:
-            outcome = try await retryIdentityTopUp(
-                txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
+        case 1:
+            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout, consumed: Self.consumesLock) {
+                try await retryIdentityTopUp(
+                    txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
+            }
+        case 2:
+            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout, consumed: Self.consumesLock) {
+                try await retryUnboundIdentityTopUp(
+                    txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
+            }
         case 4, 5:
             // Both coordinator routes report their outcome through the
             // terminal phase rather than throwing, so the resume call and
@@ -173,9 +180,12 @@ struct AssetLockRecoveryService {
             // can't forget the check.
             let coordinator = ShieldedTransferCoordinator(failureStore: failureStore)
             if fundingTypeRaw == 4 {
-                let recipientAmountDuffs = try Self.coreToPlatformRecipientAmountDuffs(
-                    txidWire: txidWire,
-                    vout: vout)
+                // Only an own funding needs the amount its own recipient gets (the lock less the current reserve); a
+                // lock that paid someone else resumes to its recorded recipients without it, so the reserve check does
+                // not stop it.
+                let recipientAmountDuffs = Self.isExternalLock(txidWire: txidWire, vout: vout)
+                    ? nil
+                    : try Self.coreToPlatformRecipientAmountDuffs(txidWire: txidWire, vout: vout)
                 await coordinator.resumeFundPlatform(
                     outPointTxidWire: txidWire,
                     outPointVout: vout,
@@ -636,7 +646,7 @@ struct AssetLockRecoveryService {
     /// Not private: a byte-order slip here makes every bulk resume fail with
     /// "not tracked by this wallet" and the pass reports a network problem it
     /// never had, so it is pinned by a test.
-    static func txidWire(fromDisplayHex hex: String) -> Data? {
+    nonisolated static func txidWire(fromDisplayHex hex: String) -> Data? {
         guard hex.count == 64 else { return nil }
         var display = Data(capacity: 32)
         var idx = hex.startIndex
@@ -665,6 +675,33 @@ struct AssetLockRecoveryService {
         return try context.fetch(descriptor).first
     }
 
+    /// Whether the lock at the outpoint paid someone else, by the app's record (`ExternalAssetLockRecords`) or by
+    /// its row (recipients recorded with it). Such a lock is never resumed to this wallet's own identity or addresses.
+    static func isExternalLock(txidWire: Data, vout: UInt32) -> Bool {
+        let container = SwiftDashSDKHost.shared.modelContainer
+        return isExternalLock(
+            walletId: SwiftDashSDKHost.shared.wallet?.walletId, txidWire: txidWire, vout: vout,
+            records: .shared, row: container.map { container in
+                { try persistedLock(txidWire: txidWire, vout: vout, in: container.mainContext) }
+            })
+    }
+
+    /// `row` reads the lock's row, nil when there is no store to read. What cannot be read (no wallet, no store, a
+    /// read that throws) cannot say the lock is the wallet's own: it counts as external, so no resume pays the wallet.
+    static func isExternalLock(
+        walletId: Data?, txidWire: Data, vout: UInt32, records: ExternalAssetLockRecords,
+        row: (() throws -> PersistentAssetLock?)?
+    ) -> Bool {
+        guard let walletId, let row else { return true }
+        if records.contains(walletId: walletId, txidWire: txidWire, vout: vout) { return true }
+        do {
+            guard let lock = try row() else { return false }
+            return lock.platformAddressRecipients != nil || lock.identityRecipient != nil
+        } catch {
+            return true
+        }
+    }
+
     private static func coreToPlatformRecipientAmountDuffs(
         txidWire: Data,
         vout: UInt32
@@ -687,8 +724,8 @@ struct AssetLockRecoveryService {
         return lockValueDuffs - reserveDuffs
     }
 
-    /// Identity top-up resume: the lock's credit output funds the
-    /// wallet's own identity — the only identity this app tops up.
+    /// Bound identity top-up resume (type 1): the lock's credit output
+    /// funds the wallet's own identity; someone else's is a type-2 lock.
     /// `consumeInvitationVoucher` stays false: a generic retry surface
     /// must never silently consume an invitation lock (the SDK resolver
     /// refuses them).
@@ -702,6 +739,11 @@ struct AssetLockRecoveryService {
         guard let identityId = DWCurrentUserIdentityInfo.shared.identityId else {
             Self.logger.error("🔁 LOCK-RETRY :: top-up aborted — wallet has no identity")
             throw RecoveryError.noIdentity
+        }
+        // A lock that paid someone else is never resumed into this wallet's identity.
+        guard !Self.isExternalLock(txidWire: txidWire, vout: vout) else {
+            DWLogger.log("LOCK-RETRY: bound top-up refused, the lock paid someone else's identity")
+            throw RecoveryError.unsupportedRoute
         }
         let walletIdHex = wallet.walletId.map { String(format: "%02x", $0) }.joined()
         try await DWIdentityAuthorizer().authorize()
@@ -730,6 +772,110 @@ struct AssetLockRecoveryService {
         }
         DWCurrentUserIdentityInfo.shared.refreshFromSDK()
         return outcome
+    }
+
+    /// Whether the resume of an unbound top-up lock (type 2) pays `identityId`: it pays the identity the lock recorded
+    /// and nothing else, and refuses a lock that records none (`assetLockRecipientUnknown`). Readers that ask whether
+    /// such a lock is an identity's unfinished top-up read it the same way.
+    nonisolated static func unboundTopUpResumePays(_ identityId: Data?, recordedIdentity: Data?) -> Bool {
+        guard let identityId, let recordedIdentity else { return false }
+        return recordedIdentity == identityId
+    }
+
+    /// Runs an identity top-up resume while it holds the lock's claim in `registry`, as the coordinator's resumes do
+    /// (`beginTransfer`): every surface that resumes (Send's Finish, the details' Retry, Sync Info's recover-all) goes
+    /// through `retry`, so a second resume of the same lock is refused as in progress while this one runs.
+    /// A resume that ends with the lock consumed (`consumed`) marks it so in `lookup` before the claim goes, as the
+    /// coordinator's resumes and the Core sends end (`markInFlightLockConsumed`), so no surface offers to finish it
+    /// again before the next snapshot.
+    static func claimingLock<T>(
+        txidWire: Data, vout: UInt32, registry: ShieldedAssetLocksInFlight = .shared,
+        lookup: ShieldedTxLookup = .shared, consumed: (T) -> Bool = { _ in false },
+        _ resume: () async throws -> T
+    ) async throws -> T {
+        let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
+        switch registry.admitResume(outPoint, drainOperation: nil) {
+        case .walletReloading:
+            throw RecoveryError.inProgress(ShieldedAssetLocksInFlight.walletReloadingMessage)
+        case .claimedElsewhere:
+            DWLogger.log("LOCK-RETRY: identity top-up resume refused, the lock is being consumed by another attempt")
+            throw RecoveryError.inProgress(
+                ShieldedTransferCoordinator.CoordinatorError.assetLockInFlight.localizedDescription)
+        case .admitted:
+            break
+        }
+        defer { registry.release(outPoint) }
+        let result = try await resume()
+        if consumed(result) { lookup.markConsumed(txidWire: txidWire) }
+        return result
+    }
+
+    /// Whether a resume's outcome proves the lock consumed: only a transfer this call finished. An "already spent"
+    /// report (`completionUnconfirmed`) is unverified: the SDK moves the row to RecoveredFromChain only when a ChainLock
+    /// proof arrives in time, else leaves it at its pending status, and the app records the report durably
+    /// (`AssetLockProbeStore`). `reading(statusRaw:reportedAlreadySpent:)` reads both as unsettled.
+    nonisolated static func consumesLock(_ outcome: Outcome) -> Bool {
+        switch outcome {
+        case .completed, .addedToOwnShielded: return true
+        case .completionUnconfirmed, .submittedAwaitingSync: return false
+        }
+    }
+
+    /// A funding lock's state, read one way everywhere: consumed (a verified finish, or a proven Max drain), unsettled
+    /// (neither paid nor pending: RecoveredFromChain, or Platform reported it already spent, recorded durably in
+    /// `AssetLockProbeStore`, whatever status its row still shows), or pending.
+    enum LockReading: Equatable {
+        case consumed
+        case unsettled
+        case pending
+    }
+
+    nonisolated static func reading(statusRaw: Int, reportedAlreadySpent: Bool) -> LockReading {
+        if AssetLockStatus(rawValue: statusRaw)?.isComplete == true { return .consumed }
+        if statusRaw == recoveredFromChainStatus || reportedAlreadySpent { return .unsettled }
+        return .pending
+    }
+
+    /// The reading of the lock at (`txidWire`, `vout`) of `walletId` at `statusRaw`, with the wallet's durable
+    /// already-spent reports.
+    nonisolated static func reading(statusRaw: Int, walletId: Data, txidWire: Data, vout: UInt32,
+                        probes: AssetLockProbeStore = .shared) -> LockReading {
+        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+        return reading(statusRaw: statusRaw,
+                       reportedAlreadySpent: probes.contains(txidWire, vout: vout, walletIdHex: walletIdHex))
+    }
+
+    /// The same reading for a lock's row (`outPointHex` "<display txid>:<vout>").
+    nonisolated static func reading(of row: PersistentAssetLock, probes: AssetLockProbeStore = .shared) -> LockReading {
+        let parts = row.outPointHex.split(separator: ":")
+        guard parts.count == 2, let txidWire = txidWire(fromDisplayHex: String(parts[0])),
+              let vout = UInt32(parts[1]) else {
+            return reading(statusRaw: row.statusRaw, reportedAlreadySpent: false)
+        }
+        return reading(statusRaw: row.statusRaw, walletId: row.walletId, txidWire: txidWire, vout: vout, probes: probes)
+    }
+
+    /// Unbound identity top-up resume (type 2, a top-up of someone else's identity from Core): the lock pays the
+    /// identity its row recorded (dashpay/platform#5931), which the caller does not name, so a recovery never pays
+    /// it into this wallet's identity. A lock that records no identity is refused by the SDK
+    /// (`assetLockRecipientUnknown`), and logged here.
+    private func retryUnboundIdentityTopUp(
+        txidWire: Data, vout: UInt32, retryUnverifiedConsumption: Bool
+    ) async throws -> Outcome {
+        guard let wallet = SwiftDashSDKHost.shared.wallet else { throw RecoveryError.notReady }
+        let walletIdHex = wallet.walletId.map { String(format: "%02x", $0) }.joined()
+        try await DWIdentityAuthorizer().authorize()
+        return try await identityTopUpResumeOutcome(
+            txidWire: txidWire, vout: vout, walletIdHex: walletIdHex,
+            retryUnverifiedConsumption: retryUnverifiedConsumption
+        ) {
+            do {
+                _ = try await wallet.resumeTopUpToRecordedRecipient(outPointTxid: txidWire, outPointVout: vout)
+            } catch PlatformWalletError.assetLockRecipientUnknown(let detail, let payment) {
+                DWLogger.log("LOCK-RETRY: unbound top-up refused, the lock records no identity to pay")
+                throw PlatformWalletError.assetLockRecipientUnknown(detail, payment: payment)
+            }
+        }
     }
 
     /// Classify the network call separately from authorization and readiness refusals.

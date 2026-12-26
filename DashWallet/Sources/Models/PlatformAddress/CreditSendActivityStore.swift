@@ -171,6 +171,14 @@ enum CreditSendDestinationOwner: Equatable {
     case someoneElse
     /// The site does not know: the ledger reads the spending wallet's store.
     case unknownToSite
+
+    /// The wallet a `.spendingWallet` hint names; nil for the other cases.
+    var spendingWalletId: Data? {
+        switch self {
+        case .spendingWallet(let walletId): return walletId
+        case .someoneElse, .unknownToSite: return nil
+        }
+    }
 }
 
 /// How a send's row ends once its SDK call is over.

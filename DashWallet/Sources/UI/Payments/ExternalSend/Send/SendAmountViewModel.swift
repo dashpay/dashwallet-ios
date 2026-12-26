@@ -405,7 +405,7 @@ final class SendAmountViewModel: ObservableObject {
             }
             return Self.balanceNotEnoughText
         case .belowMinimum:
-            return String(localized: "The minimum amount you can send is \((route.flatMap(Self.minimumDuffs) ?? 0).formattedDashAmount)", comment: "External send")
+            return Self.minimumAmountText(route.flatMap(Self.minimumDuffs) ?? 0)
         // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it (above).
         case .feeFailed:
             return nil
@@ -448,6 +448,8 @@ final class SendAmountViewModel: ObservableObject {
         if facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee),
            !(facts.confirmRefusal?.waitsForEarlierPayment == true && !isMax && amountDuffs > 0) { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
+        // A Core payment to a Platform address whose minimum output cannot be read is not checked, so it does not go.
+        if route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil { return .feeFailed }
         if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
         return isAffordable && facts.confirmRefusal?.blocksContinue != true ? .ready : .notEnough
@@ -931,10 +933,20 @@ final class SendAmountViewModel: ObservableObject {
 
     /// The smallest amount the send path takes on `route`, in duffs: a Core output's minimum (the build refuses one
     /// below it, `SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum`), a Core top-up's floor, Platform's minimum
+    /// address-funds output for a Core payment to a Platform address, Platform's minimum
     /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
-    private static func minimumDuffs(_ route: SendRoute) -> UInt64? {
+    /// Why an amount below `minimum` cannot be sent: Send's words for a typed amount and the Max planner's for a Max.
+    static func minimumAmountText(_ minimum: UInt64) -> String {
+        String(localized: "The minimum amount you can send is \(minimum.formattedDashAmount)", comment: "External send")
+    }
+
+    /// The smallest amount the send path takes on `route`; nil where it takes any (or, for Core to Platform, where
+    /// Platform's minimum cannot be read now).
+    @MainActor
+    static func minimumDuffs(_ route: SendRoute) -> UInt64? {
         if route == .coreToCore { return CoreTxConstants.minOutputAmount }
         if route == .coreToIdentity { return ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() }
+        if route == .coreToPlatform { return ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() }
         return ExternalSendExecutor.minimumWithdrawalCredits(route).map(PlatformWithdrawalAmountPolicy.minimumDuffs)
     }
 
@@ -1141,19 +1153,21 @@ final class SendAmountViewModel: ObservableObject {
                 DWLogger.log("External send: no Identity Max, the DashPay reserve is spent")
                 return
             }
-            let result: SendMaxPlanResult
+            let planned: SendMaxPlanResult
             if self.source == .identity {
-                result = self.identityMax()
+                planned = self.identityMax()
             } else if route.isDecidedBySDKPreflight {
                 // The SDK's Max lookup, one SDK call at a time.
                 let planner = self.maxPlanner
                 guard let answer = await self.serializedSDKCall({ await planner.maxPlan(route: route, limit: .none) })
                 else { return }
-                result = answer
+                planned = answer
             } else {
-                result = await self.maxPlanner.maxPlan(route: route, limit: await self.fundingLimit())
+                planned = await self.maxPlanner.maxPlan(route: route, limit: await self.fundingLimit())
             }
             guard !Task.isCancelled else { return }
+            // The one check of every source's Max against the route's minimum (Identity to Core's included).
+            let result = LiveSendMaxPlanner.checkingMinimum(planned, route: route)
             let reason: String?
             switch result {
             case .planned(let plan) where plan.duffs > 0:
