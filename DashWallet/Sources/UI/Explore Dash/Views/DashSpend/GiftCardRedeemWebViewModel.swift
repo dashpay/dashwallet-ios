@@ -242,12 +242,14 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
             message: message,
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "OK",
+            comment: "Button that closes an alert or message after the user has read it."), style: .default) { [weak self] _ in
             self?.scriptDialog = nil
             reply.send(true)
         })
         if canDecline {
-            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel) { [weak self] _ in
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel",
+                comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { [weak self] _ in
                 self?.scriptDialog = nil
                 reply.send(false)
             })

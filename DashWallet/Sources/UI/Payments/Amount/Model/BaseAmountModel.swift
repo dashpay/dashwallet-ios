@@ -279,7 +279,8 @@ extension BaseAmountModel {
         Self.fiatFormatted(duffs: walletBalance,
                            currencyCode: localCurrencyCode,
                            exchanger: Coinbase.shared.currencyExchanger,
-                           formatter: supplementaryNumberFormatter) ?? String(localized: "Not available", comment: "Fiat amount")
+                           formatter: supplementaryNumberFormatter) ?? String(localized: "Not available",
+                               comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
     }
 
     /// `duffs` converted to `currencyCode` and formatted by `formatter`,

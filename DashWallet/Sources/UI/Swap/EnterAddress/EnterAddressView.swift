@@ -135,7 +135,7 @@ struct EnterAddressView: View {
         Button(action: { viewModel.pasteFromClipboard() }) {
             DashUIKit.MenuItem(
                 leadingIcon: .custom("masternode-keys"),
-                title: String(localized: "Clipboard", comment: "Dash DEX"),
+                title: String(localized: "Clipboard", comment: "Dash DEX › Enter address › Paste address from: menu item, a noun: paste the address copied to the clipboard."),
                 helpText: String(localized: "Show content in the clipboard", comment: "Dash DEX › Enter address › Paste address from: help text under the Clipboard item."),
                 accessory: .none
             )
@@ -186,7 +186,8 @@ struct EnterAddressView: View {
         case .available(let address):
             guard address.count > 20 else { return address }
             return "\(address.prefix(10))…\(address.suffix(8))"
-        case .notAvailable: return String(localized: "Not available", comment: "Dash DEX")
+        case .notAvailable: return String(localized: "Not available",
+            comment: "Dash DEX › Enter address › Paste address from: shown instead of the address when this source has none. Adjective phrase.")
         case .loading:      return String(localized: "Loading...",
             comment: "Dash DEX › Enter address › Paste address from: shown in place of the address of a linked Coinbase or Uphold account while it loads.")
         case .loggedOut:    return nil
@@ -215,7 +216,7 @@ struct EnterAddressView: View {
 
     private var continueButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Continue", comment: ""),
+            text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             isEnabled: viewModel.isContinueEnabled && viewModel.isOnline,
             fillsWidth: true,
             size: .large,

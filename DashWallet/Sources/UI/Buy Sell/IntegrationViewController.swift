@@ -198,7 +198,8 @@ extension IntegrationViewController {
             comment: "Label next to a Coinbase or Uphold balance that could not be updated; the amount shown may be out of date.")
         lastKnownBalanceLabel.isHidden = true
         networkUnavailableView.isHidden = true
-        networkUnavailableTitleLabel.text = String(localized: "Network Unavailable", comment: "Integration Entry Point")
+        networkUnavailableTitleLabel.text = String(localized: "Network Unavailable",
+            comment: "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
         networkUnavailableSubtitleLabel.text = String(localized: "Please check your network connection",
             comment: "Subtitle under 'Network Unavailable' when the device is offline (Coinbase, Uphold and other screens).")
 
@@ -230,7 +231,7 @@ extension IntegrationViewController {
             alert.addAction(confirmAction)
         }
 
-        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel)
+        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel)
         alert.addAction(cancelAction)
         present(alert, animated: true)
     }

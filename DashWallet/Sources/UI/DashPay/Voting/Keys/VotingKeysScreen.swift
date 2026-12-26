@@ -208,7 +208,7 @@ private struct VotingKeysScreen: View {
                 comment: "Voting › voting keys: button, a verb, in the question that removes an imported masternode voting key from this wallet."), role: .destructive) {
                 removalError = voting.removeImportedVotingKey(for: node)
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: { _ in
             Text(String(
                 localized: "This node will no longer vote from this wallet. You can add its voting key again at any time.",

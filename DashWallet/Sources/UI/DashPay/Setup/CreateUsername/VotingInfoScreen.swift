@@ -31,7 +31,7 @@ public struct VotingInfoScreen: View {
     var action: () -> Void
     /// Button label, so the explainer can say "Close" where the flow says
     /// "Continue".
-    var buttonLabel: String = String(localized: "Continue", comment: "")
+    var buttonLabel: String = String(localized: "Continue", comment: "Button, a verb: go on to the next step.")
 
     public var body: some View {
         VStack(spacing: 0) {

@@ -56,7 +56,7 @@ enum TaxReportGenerator {
             let error = NSError(domain: "DashWallet",
                                 code: 500,
                                 userInfo: [NSLocalizedDescriptionKey: String(localized: "Please wait until the wallet is fully synced before exporting your transaction history",
-                                                                                        comment: "")])
+                                                                                        comment: "Tax report export: error when the wallet has not finished syncing.")])
             errorHandler(error)
             return
         }
@@ -80,7 +80,7 @@ enum TaxReportGenerator {
                                      code: 500,
                                      userInfo: [NSLocalizedDescriptionKey: String(
                                          localized: "Unable to locate document directory",
-                                         comment: "Tax report export error")]))
+                                         comment: "Tools › tax report export: error when the app cannot find its folder for the exported file.")]))
                 return
             }
 

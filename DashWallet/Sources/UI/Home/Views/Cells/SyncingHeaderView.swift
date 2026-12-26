@@ -36,7 +36,7 @@ struct SyncingHeaderView: View {
     
     var body: some View {
         HStack {
-            Text(String(localized: "History", comment: ""))
+            Text(String(localized: "History", comment: "Home: title of the transaction list section. Noun."))
                 .font(.subheadline)
                 .foregroundColor(.dash.secondaryText)
             
@@ -45,7 +45,8 @@ struct SyncingHeaderView: View {
             if model.state == .syncing {
                 Button(action: onSyncTap) {
                     HStack(spacing: 4) {
-                        Text(String(localized: "Syncing", comment: ""))
+                        Text(String(localized: "Syncing",
+                            comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle."))
                             .font(.subheadline)
                         
                         if model.progress > 0 {

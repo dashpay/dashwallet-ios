@@ -43,9 +43,9 @@ enum ConvertCryptoOrderItem: PreviewOrderItem {
         case .origin:
             return String(localized: "You send", comment: "Coinbase › Convert Crypto › Order preview: row title for the amount the user gives.")
         case .destination:
-            return String(localized: "You receive", comment: "Coinbase")
+            return String(localized: "You receive", comment: "Coinbase › Convert Crypto › Order preview: row title for the amount the user gets.")
         case .purchaseAmount:
-            return String(localized: "Purchase", comment: "Coinbase/Buy Dash")
+            return String(localized: "Purchase", comment: "Order preview (Coinbase, Dash DEX): row title, the amount being bought. Noun.")
         case .feeAmount:
             return String(localized: "Coinbase Fee", comment: "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.")
         case .totalAmount:

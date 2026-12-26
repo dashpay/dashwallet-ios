@@ -285,7 +285,8 @@ struct MenuItem: View {
     
     @ViewBuilder
     private func FormattedFiatText(from dashAmount: Int64) -> some View {
-        let text = (try? CurrencyExchanger.shared.convertDash(amount: abs(dashAmount.dashAmount), to: App.fiatCurrency).formattedFiatAmount) ?? String(localized: "Not available", comment: "")
+        let text = (try? CurrencyExchanger.shared.convertDash(amount: abs(dashAmount.dashAmount), to: App.fiatCurrency).formattedFiatAmount) ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
             
         Text(text)
             .font(.caption)

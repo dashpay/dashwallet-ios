@@ -463,7 +463,7 @@ struct HomeViewContent<Content: View>: View {
                             // not "no transactions" — the tail sentinel below
                             // renders and keeps paging instead.
                             if !viewModel.canLoadMoreHistory {
-                                Text(String(localized: "There are no transactions to display", comment: ""))
+                                Text(String(localized: "There are no transactions to display", comment: "Home › transaction list: empty state."))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                                     .padding(.top, 20)
@@ -473,7 +473,7 @@ struct HomeViewContent<Content: View>: View {
                                 SwiftUI.ProgressView()
                                     .progressViewStyle(CircularProgressViewStyle())
 
-                                Text(String(localized: "Loading transactions", comment: "Home"))
+                                Text(String(localized: "Loading transactions", comment: "Home › transaction list: status while the transaction list loads."))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                             }
@@ -512,7 +512,8 @@ struct HomeViewContent<Content: View>: View {
                             SwiftUI.ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle())
 
-                            Text(String(localized: "Loading more transactions", comment: "Home"))
+                            Text(String(localized: "Loading more transactions",
+                                comment: "Home › transaction list: status at the bottom of the list while older transactions load."))
                                 .font(.caption)
                                 .foregroundColor(Color.primary.opacity(0.5))
                         }
@@ -846,8 +847,10 @@ struct HomeViewContent<Content: View>: View {
             let firstTx = set.transactionMap.values.first
             DashUIKit.TransactionView(
                 icon: IconName.custom("tx.item.coinjoin.icon").dashIconSource,
-                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
-                title: String(localized: "Mixing Transactions", comment: "CoinJoin"),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)",
+                    comment: "Home › transaction list: count shown on a row that groups several CoinJoin transactions. %lld = the number of transactions."),
+                title: String(localized: "Mixing Transactions",
+                    comment: "Home › transaction list: title of a row that groups CoinJoin mixing transactions. Mixing = mixing coins for privacy (CoinJoin)."),
                 subtitle: firstTx?.shortTimeString ?? "",
                 dashAmount: set.amount,
                 amountSign: .none,
@@ -859,9 +862,11 @@ struct HomeViewContent<Content: View>: View {
         case .coinjoinWithdrawal(let set):
             let firstTx = set.transactionMap.values.first
             TransactionPreview(
-                title: String(localized: "CoinJoin Withdrawals", comment: "CoinJoin"),
+                title: String(localized: "CoinJoin Withdrawals",
+                    comment: "Home › transaction list: title of a row that groups transactions moving coins out of CoinJoin mixing. CoinJoin = a coin mixing feature, keep as is."),
                 subtitle: firstTx?.shortTimeString ?? "",
-                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)",
+                    comment: "Home › transaction list: count shown on a row that groups several CoinJoin transactions. %lld = the number of transactions."),
                 icon: .custom("tx.item.internal.icon"),
                 dashAmount: set.amount
             ) {
@@ -914,13 +919,15 @@ struct HomeViewContent<Content: View>: View {
                 title: metadata?.title ?? txItem.stateTitle,
                 subtitle: txItem.shortTimeString,
                 details: offersShieldedFinish
-                    ? String(localized: "Pending — tap to finish", comment: "InternalTransfer recovery")
+                    ? String(localized: "Pending — tap to finish",
+                        comment: "Home › transaction list: status line of an unfinished transfer or username registration; tapping the row finishes it.")
                     : txItem.isPendingIdentityRegistration
-                        ? String(localized: "Pending — tap to finish", comment: "DashPay registration recovery")
+                        ? String(localized: "Pending — tap to finish",
+                            comment: "Home › transaction list: status line of an unfinished transfer or username registration; tapping the row finishes it.")
                     // A pending top-up has nothing to "finish" in another
                     // flow — it recovers from the tx detail sheet.
                     : txItem.isPendingIdentityFunding || txItem.isPendingPlatformFunding
-                        ? String(localized: "Pending", comment: "")
+                        ? String(localized: "Pending", comment: "Home › transaction list / details: status of a transaction or swap that has not finished yet. Adjective.")
                         : (metadata?.details?.isEmpty == false
                             ? metadata?.details
                             // Alias-titled contact payments show the

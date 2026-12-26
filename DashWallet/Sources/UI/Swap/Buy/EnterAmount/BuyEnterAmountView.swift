@@ -135,7 +135,7 @@ struct BuyEnterAmountView: View {
                 set: { viewModel.setInput($0) }
             ),
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Continue", comment: ""),
+            actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.isActionEnabled,
             inProgress: viewModel.isLoading || viewModel.isValidating,
             actionHandler: {

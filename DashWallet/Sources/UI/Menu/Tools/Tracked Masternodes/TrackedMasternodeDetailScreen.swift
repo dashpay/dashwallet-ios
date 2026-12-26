@@ -648,7 +648,7 @@ private struct TrackedWithdrawalSheet: View {
             List {
                 Section {
                     MasternodeDetailRow(
-                        label: String(localized: "Available", comment: "Evonode withdrawal"),
+                        label: String(localized: "Available", comment: "Masternode detail › Withdraw: row title, the amount that can be withdrawn now. Adjective."),
                         value: viewModel.maxWithdrawText)
                     TextField(
                         String(localized: "Amount (DASH)", comment: "Masternodes › tracked node › Withdraw: placeholder of the amount field; the amount is in Dash."),

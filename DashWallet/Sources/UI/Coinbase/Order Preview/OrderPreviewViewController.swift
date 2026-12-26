@@ -216,7 +216,7 @@ extension OrderPreviewViewController {
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
         cancelButton.backgroundColor = .clear
         cancelButton.layer.cornerRadius = 6
-        cancelButton.setTitle(String(localized: "Cancel", comment: "Coinbase"), for: .normal)
+        cancelButton.setTitle(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), for: .normal)
         cancelButton.setTitleColor(.dw_label(), for: .normal)
         cancelButton.addTarget(self, action: #selector(cancelAction), for: .touchUpInside)
         buttonsStackView.addArrangedSubview(cancelButton)
@@ -232,7 +232,7 @@ extension OrderPreviewViewController {
         retryButton.translatesAutoresizingMaskIntoConstraints = false
         retryButton.addTarget(self, action: #selector(retryAction), for: .touchUpInside)
         retryButton.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
-        retryButton.setTitle(String(localized: "Retry", comment: "Coinbase"), for: .normal)
+        retryButton.setTitle(String(localized: "Retry", comment: "Button, a verb: try the failed action again."), for: .normal)
         retryButton.isHidden = !model.showCountdown
         buttonsStackView.addArrangedSubview(retryButton)
 

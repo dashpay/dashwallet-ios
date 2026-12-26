@@ -45,7 +45,7 @@ struct OrderPreviewView: View {
                 String(localized: "Swap in progress", comment: "Dash DEX › Order preview: title of the alert shown when another swap is still running."),
                 isPresented: pendingSwapAlertIsPresented
             ) {
-                Button(String(localized: "OK", comment: "Dash DEX")) {
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) {
                     viewModel.pendingSwapAlertMessage = nil
                 }
             } message: {
@@ -148,7 +148,8 @@ struct OrderPreviewView: View {
                     .frame(width: Layout.coinLogoSize, height: Layout.coinLogoSize)
                     .clipShape(.rect(cornerRadius: Layout.coinLogoCornerRadius))
 
-                Text(String(localized: "Dash Wallet", comment: "Dash DEX"))
+                Text(String(localized: "Dash Wallet",
+                    comment: "Dash DEX and DashSpend: label of the source of the funds, the user's main Dash balance in this app. Dash Wallet is the app's name."))
                     .dashFont(.subhead)
                     .foregroundColor(Color.dash.primaryText)
             }
@@ -186,7 +187,8 @@ struct OrderPreviewView: View {
 
     private var addressRow: some View {
         OrderPreviewTableRow(
-            leading: String(localized: "\(viewModel.coin.name) address", comment: "Dash DEX"),
+            leading: String(localized: "\(viewModel.coin.name) address",
+                comment: "Dash DEX › Order preview: row title for the address the coins go to. %@ = the coin's name (e.g. Bitcoin)."),
             trailing: viewModel.address,
             rowHPadding: Layout.rowHPadding,
             rowVPadding: Layout.rowVPadding,
@@ -197,7 +199,7 @@ struct OrderPreviewView: View {
 
     private var purchaseRow: some View {
         OrderPreviewTableRow(
-            leading: String(localized: "Purchase", comment: "Dash DEX"),
+            leading: String(localized: "Purchase", comment: "Order preview (Coinbase, Dash DEX): row title, the amount being bought. Noun."),
             trailing: viewModel.purchaseAmount,
             trailingSecondary: viewModel.purchaseFiatAmount,
             rowHPadding: Layout.rowHPadding,

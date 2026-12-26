@@ -446,7 +446,7 @@ extension TXDetailViewController {
             title: String(localized: "Couldn't complete the transfer", comment: "Asset-lock retry failed"),
             message: error.localizedDescription,
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel))
         present(alert, animated: true)
     }
 
@@ -464,7 +464,7 @@ extension TXDetailViewController {
             style: .destructive) { [weak self] _ in
                 self?.performRemoveUnconfirmed()
             })
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel))
         present(alert, animated: true)
     }
 
@@ -511,7 +511,7 @@ extension TXDetailViewController {
                     title: String(localized: "Couldn't remove the transaction", comment: "Remove never-accepted transaction: failure title"),
                     message: error.localizedDescription,
                     preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+                alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel))
                 self?.present(alert, animated: true)
             }
         }
@@ -528,7 +528,8 @@ extension TXDetailViewController {
             title: String(localized: "Transaction removed, but the wallet stopped", comment: "Remove never-accepted transaction: removed but the runtime reload left the wallet stopped"),
             message: String(localized: "The transaction was deleted from this device. Reloading the wallet didn't finish, so the wallet is stopped and the rescan that double-checks the blockchain never ran.\n\nRestart the wallet — reopen the app, or tap Sync Now in Sync Info — and then run Rescan Filters in Core Sync Status. Restarting alone does not repeat the rescan.", comment: "Remove never-accepted transaction: both recovery steps after a failed runtime reload"),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "OK",
+            comment: "Button that closes an alert or message after the user has read it."), style: .cancel) { [weak self] _ in
             // The row this sheet describes no longer exists.
             self?.closeAction()
         })
@@ -542,7 +543,7 @@ extension TXDetailViewController {
             title: String(localized: "Transaction is known to the network", comment: "Remove never-accepted transaction: refused because the explorer found it"),
             message: String(localized: "A block explorer reports that this transaction is known to the Dash network. It may still be waiting in the mempool or may already be included in a block, so it wasn't removed. The wallet will update its confirmation automatically once it is included in a synchronized block.", comment: "Remove never-accepted transaction: refusal body"),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel))
         present(alert, animated: true)
         reloadDataSource()
     }

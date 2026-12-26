@@ -190,7 +190,7 @@ extension ConfirmPaymentModel: BalanceViewDataSource {
             let nf = NumberFormatter.fiatFormatter(currencyCode: fiatCurrency)
             fiat = nf.string(from: fiatAmount as NSNumber)!
         } else {
-            fiat = String(localized: "Syncing...", comment: "Balance")
+            fiat = String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         }
 
         return fiat

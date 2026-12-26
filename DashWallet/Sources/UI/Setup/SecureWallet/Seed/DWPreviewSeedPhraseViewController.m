@@ -73,7 +73,7 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma mark - Private
 
 - (void)setupView {
-    self.title = NSLocalizedString(@"Recovery Phrase", nil);
+    self.title = NSLocalizedString(@"Recovery Phrase", @"Back up wallet: screen title showing the recovery phrase, the secret words that restore the wallet.");
     self.actionButton.enabled = YES;
 
     DWPreviewSeedPhraseContentView *contentView = [[DWPreviewSeedPhraseContentView alloc] initWithFrame:CGRectZero];
@@ -168,7 +168,7 @@ NS_ASSUME_NONNULL_BEGIN
 
     DWAlertController *alert = [DWAlertController alertControllerWithContentController:warningController];
     __weak typeof(alert) weakAlert = alert;
-    DWAlertAction *okAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+    DWAlertAction *okAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                                        style:DWAlertActionStyleCancel
                                                      handler:^(DWAlertAction *_Nonnull action) {
                                                          [weakAlert dismissViewControllerAnimated:YES

@@ -50,7 +50,7 @@ struct VoteAttemptDialog: View {
                     comment: "Username voting › One vote left dialog: text. Masternodes may vote on one username 5 times at most."),
                 positiveButtonText: String(localized: "Vote", comment: "Username voting: dialog button, a verb: cast the vote."),
                 positiveButtonAction: onConfirm,
-                negativeButtonText: String(localized: "Cancel", comment: ""),
+                negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                 negativeButtonAction: onDismiss)
         case .noVotesLeft:
             LegacyModalDialog(
@@ -60,7 +60,7 @@ struct VoteAttemptDialog: View {
                 textBlock1: String(
                     localized: "You have already voted for this username 5 times. You cannot vote on it any more.",
                     comment: "Username voting › No votes left dialog: text. Masternodes may vote on one username 5 times at most."),
-                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: onDismiss)
         case .confirmBlock(let username, let isLastVote):
             LegacyModalDialog(
@@ -76,7 +76,7 @@ struct VoteAttemptDialog: View {
                         comment: "Username voting › Block dialog: text. Block = the vote option to lock the name for everyone; cancel your vote = take it back."),
                 positiveButtonText: String(localized: "Block (vote)", defaultValue: "Block", comment: "Voting: the button that casts a vote to block a username"),
                 positiveButtonAction: onConfirm,
-                negativeButtonText: String(localized: "Cancel", comment: ""),
+                negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                 negativeButtonAction: onDismiss,
                 buttonsStyle: .danger)
         case .lastVotes(let usernames):
@@ -118,7 +118,7 @@ private struct LastVotesDialog: View {
             smallButtonAction: { showsUsernames = true },
             positiveButtonText: String(localized: "Vote", comment: "Username voting: dialog button, a verb: cast the vote."),
             positiveButtonAction: onConfirm,
-            negativeButtonText: String(localized: "Cancel", comment: ""),
+            negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
             negativeButtonAction: onDismiss)
     }
 }

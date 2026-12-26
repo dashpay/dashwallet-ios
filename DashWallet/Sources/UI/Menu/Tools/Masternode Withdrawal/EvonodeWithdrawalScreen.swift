@@ -270,7 +270,8 @@ struct EvonodeWithdrawalScreen: View {
                             comment: "Masternodes › Withdraw: label above the fixed address the withdrawal goes to: the payout address registered for the evonode."))
                             .font(.system(size: 12))
                             .foregroundColor(Color.dash.secondaryText)
-                        Text(viewModel.payoutAddress ?? String(localized: "Not available", comment: ""))
+                        Text(viewModel.payoutAddress ?? String(localized: "Not available",
+                            comment: "Tools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase."))
                             .font(.system(.footnote, design: .monospaced))
                             .foregroundColor(Color.dash.primaryText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -331,7 +332,7 @@ struct EvonodeWithdrawalScreen: View {
         HardwareNumericKeyboardView(
             value: keypadBinding,
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Continue", comment: ""),
+            actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
             inProgress: false,
             actionHandler: { showConfirmation = true }
@@ -380,7 +381,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Confirm withdrawal", comment: "Evonode withdrawal"),
+            title: String(localized: "Confirm withdrawal", comment: "Masternode detail › Withdraw: title of the confirmation sheet, a verb phrase."),
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(!(isInFlight || isUnconfirmed)),
             // Supplying `onClose` makes the close button live regardless of
@@ -471,7 +472,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
                     size: .large,
                     positiveButtonText: String(localized: "Confirm", comment: ""),
                     positiveButtonAction: { Task { await viewModel.submit() } },
-                    negativeButtonText: String(localized: "Cancel", comment: ""),
+                    negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onCancel)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)

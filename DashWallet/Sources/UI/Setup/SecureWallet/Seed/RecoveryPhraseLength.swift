@@ -43,7 +43,8 @@ enum RecoveryPhraseLength: Int, CaseIterable, Identifiable {
 
     /// Segment label: "12 words" / "24 words".
     var title: String {
-        String(localized: "\(rawValue) words", comment: "Recovery phrase length (plural-aware)")
+        String(localized: "\(rawValue) words",
+            comment: "Recovery phrase length picker: segment label. %lld = the number of words in the recovery phrase (12 or 24). Keep it short.")
     }
 }
 
@@ -57,12 +58,12 @@ struct RecoveryPhraseLengthPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Recovery phrase length", comment: "Recovery phrase length"))
+            Text(String(localized: "Recovery phrase length", comment: "Create wallet › Advanced: title of the picker of the number of words (12 or 24)."))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(.dash.secondaryText)
 
             Picker(
-                String(localized: "Recovery phrase length", comment: "Recovery phrase length"),
+                String(localized: "Recovery phrase length", comment: "Create wallet › Advanced: title of the picker of the number of words (12 or 24)."),
                 selection: $selection
             ) {
                 ForEach(RecoveryPhraseLength.allCases) { length in
@@ -73,7 +74,7 @@ struct RecoveryPhraseLengthPicker: View {
 
             Text(String(
                 localized: "12 words is the standard. 24 words is longer to write down and restore, but significantly harder for advanced computer systems in the distant future to break.",
-                comment: "Recovery phrase length"))
+                comment: "Create wallet › Recovery phrase length › Advanced: explanation under the 12/24 words picker."))
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -113,7 +114,8 @@ struct RecoveryPhraseLengthPickerHost: View {
                     withAnimation(.easeInOut(duration: 0.2)) { showsAdvanced.toggle() }
                 }) {
                     HStack(spacing: 5) {
-                        Text(String(localized: "Advanced", comment: ""))
+                        Text(String(localized: "Advanced",
+                            comment: "Create wallet › Recovery phrase length: button that shows the advanced options (the 12/24 words picker). Adjective used as a noun."))
                             .font(.system(size: 14, weight: .semibold))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 11, weight: .semibold))

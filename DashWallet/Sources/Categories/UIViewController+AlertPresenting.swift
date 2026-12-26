@@ -20,7 +20,7 @@ import UIKit
 extension UIViewController {
     func showAlert(with title: String?, message: String?, presentingViewController: UIViewController? = nil) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        let okAction = UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel)
+        let okAction = UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel)
         alert.addAction(okAction)
 
         let presentingViewController = presentingViewController ?? self

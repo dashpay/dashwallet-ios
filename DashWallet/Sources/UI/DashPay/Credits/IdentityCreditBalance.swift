@@ -89,7 +89,7 @@ extension UIViewController {
                 textBlock1: String(
                     localized: "Your credit balance could not be read. Check your connection and try again.",
                     comment: "DashPay › Edit profile › Save, credits warning: text of the error 'Platform credits error'."),
-                positiveButtonText: String(localized: "OK", comment: ""))
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."))
             return .stop
         }
 

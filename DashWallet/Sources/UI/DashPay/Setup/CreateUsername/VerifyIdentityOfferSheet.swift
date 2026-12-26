@@ -56,7 +56,7 @@ struct VerifyIdentityOfferSheet: View {
             .padding(.top, 28)
 
             DashUIKit.DashButton(
-                text: String(localized: "Skip", comment: ""),
+                text: String(localized: "Skip", comment: "Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check)."),
                 fillsWidth: true,
                 size: .large,
                 style: .tintedGray,

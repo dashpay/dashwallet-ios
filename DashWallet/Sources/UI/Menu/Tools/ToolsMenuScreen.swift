@@ -139,9 +139,9 @@ struct ToolsMenuScreen: View {
                 Button(String(localized: "Move funds", comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance.")) {
                     Task { await viewModel.performCoinJoinSweep() }
                 }
-                Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+                Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
             } else {
-                Button(String(localized: "OK", comment: ""), role: .cancel) { }
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) { }
             }
         } message: {
             Text(String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.",
@@ -156,7 +156,7 @@ struct ToolsMenuScreen: View {
             ),
             presenting: viewModel.coinJoinSweepErrorMessage
         ) { _ in
-            Button(String(localized: "OK", comment: "")) { viewModel.coinJoinSweepErrorMessage = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { viewModel.coinJoinSweepErrorMessage = nil }
         } message: { message in
             Text(message)
         }
@@ -183,7 +183,7 @@ struct ToolsMenuScreen: View {
             ),
             presenting: viewModel.logExportErrorMessage
         ) { _ in
-            Button(String(localized: "OK", comment: "")) { viewModel.logExportErrorMessage = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { viewModel.logExportErrorMessage = nil }
         } message: { message in
             Text(message)
         }

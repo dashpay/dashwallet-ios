@@ -24,8 +24,9 @@ enum DashSpendMode: CaseIterable, Hashable {
 
     var localizedTitle: String {
         switch self {
-        case .single: return String(localized: "Single", comment: "DashSpend")
-        case .multiple: return String(localized: "Multiple", comment: "DashSpend")
+        case .single: return String(localized: "Single", comment: "DashSpend › gift card purchase: option to buy one gift card, the opposite of 'Multiple'. Adjective.")
+        case .multiple: return String(localized: "Multiple",
+            comment: "DashSpend › gift card purchase: option to buy several gift cards at once, the opposite of 'Single'. Adjective.")
         }
     }
 }

@@ -344,8 +344,10 @@ static CGFloat const SCALE_FACTOR = 0.5;
     self.pageControl.pageIndicatorTintColor = [UIColor dw_disabledButtonColor];
     self.pageControl.currentPageIndicatorTintColor = [UIColor dw_dashBlueColor];
 
-    [self.skipButton setTitle:NSLocalizedString(@"Skip", nil) forState:UIControlStateNormal];
-    [self.finishButton setTitle:NSLocalizedString(@"Get Started", nil) forState:UIControlStateNormal];
+    [self.skipButton setTitle:NSLocalizedString(@"Skip",
+        @"Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check).") forState:UIControlStateNormal];
+    [self.finishButton setTitle:NSLocalizedString(@"Get Started",
+        @"Onboarding: button on the last page that closes the introduction and opens the app.") forState:UIControlStateNormal];
     self.skipButton.accessibilityIdentifier = @"onboarding_skip_button";
     self.finishButton.accessibilityIdentifier = @"onboarding_get_started_button";
     self.finishButton.alpha = 0.0;

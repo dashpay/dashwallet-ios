@@ -43,7 +43,7 @@ class EnterAddressViewModel: ObservableObject {
     // MARK: - Computed Properties
 
     var addressLabel: String {
-        String(localized: "\(coin.code) address", comment: "Dash DEX")
+        String(localized: "\(coin.code) address", comment: "Dash DEX › Enter address: label of the address field. %@ = the coin's ticker (e.g. BTC).")
     }
 
     var placeholderText: String {

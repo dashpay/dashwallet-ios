@@ -200,11 +200,12 @@ final class OrderPreviewViewModel: ObservableObject {
     /// SwapKit uses a generic "Fee" label.
     var feeLabel: String {
         swapProvider.usesGenericFeeLabel
-            ? String(localized: "Fee", comment: "Swap order preview")
+            ? String(localized: "Fee", comment: "Dash DEX › Order preview: row title, the fee for the swap. Noun: a charge, not a tip.")
             : (
                 executionNetwork == "—"
                     ? String(localized: "Swap fee", comment: "Dash DEX › Order preview: row title, the fee charged for the swap, used when the network name is unknown.")
-                    : String(localized: "\(executionNetwork) fee", comment: "Dash DEX")
+                    : String(localized: "\(executionNetwork) fee",
+                        comment: "Dash DEX › Order preview: row title, the network fee for the swap. %@ = the blockchain network's name (e.g. Ethereum).")
             )
     }
 
@@ -213,7 +214,8 @@ final class OrderPreviewViewModel: ObservableObject {
     }
 
     var timerText: String {
-        String(localized: "\(CLong(remainingSubmitSeconds)) sec", comment: "Dash DEX")
+        String(localized: "\(CLong(remainingSubmitSeconds)) sec",
+            comment: "Dash DEX › Order preview: countdown next to the Confirm button, time left before the quote expires. %lld = a number of seconds. Keep it short.")
     }
 
     var confirmButtonText: String {

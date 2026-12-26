@@ -30,16 +30,18 @@ struct ConfirmSpendDialog: View {
             FormattedFiatText(from: amount)
             
             VStack(spacing: 4) {
-                Text(String(localized: "You chose “\(username)” as your username.", comment: "Usernames"))
+                Text(String(localized: "You chose “\(username)” as your username.",
+                    comment: "DashPay › username request confirmation: text above the warning. %@ = the username the user typed."))
                     .font(.subhead)
-                Text(String(localized: "Please note that the username can NOT be changed once it is registered.", comment: "Usernames"))
+                Text(String(localized: "Please note that the username can NOT be changed once it is registered.",
+                    comment: "DashPay › username request confirmation: warning that a registered username cannot be changed; keep 'NOT' emphasized."))
                     .font(.subhead)
                     .multilineTextAlignment(.center)
             }
             .padding(.top, 15)
             
             Toggle(isOn: $isAccepted) {
-                Text(String(localized: "I accept", comment: ""))
+                Text(String(localized: "I accept", comment: "Checkbox or switch label confirming the user accepts the terms just shown (spending confirmation, username request)."))
                     .font(.system(size: 15))
                     .padding(.leading, 4)
             }
@@ -61,7 +63,7 @@ struct ConfirmSpendDialog: View {
                         onConfirm()
                     }
                 },
-                negativeButtonText: String(localized: "Cancel", comment: ""),
+                negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                 negativeButtonAction: {
                     onCancel()
                 }
@@ -74,7 +76,8 @@ struct ConfirmSpendDialog: View {
     
     @ViewBuilder
     private func FormattedFiatText(from dashAmount: Int64) -> some View {
-        let text = (try? CurrencyExchanger.shared.convertDash(amount: abs(dashAmount.dashAmount), to: App.fiatCurrency).formattedFiatAmount) ?? String(localized: "Not available", comment: "")
+        let text = (try? CurrencyExchanger.shared.convertDash(amount: abs(dashAmount.dashAmount), to: App.fiatCurrency).formattedFiatAmount) ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
         Text(text)
             .font(.subhead)
             .foregroundStyle(Color.dash.secondaryText)

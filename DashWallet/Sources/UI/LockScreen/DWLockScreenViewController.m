@@ -174,17 +174,19 @@ static CGFloat ActionButtonsHeight(void) {
         UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil
                                                                        message:nil
                                                                 preferredStyle:style];
-        [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Reset PIN", nil)
+        [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Reset PIN",
+            @"Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase.")
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     [self presentPinResetRecovery];
                                                 }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Wipe All Wallets", nil)
+        [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Wipe All Wallets",
+            @"Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device.")
                                                   style:UIAlertActionStyleDestructive
                                                 handler:^(UIAlertAction *action) {
                                                     [self confirmWipeWallet];
                                                 }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Cancel", nil)
+        [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.")
                                                   style:UIAlertActionStyleCancel
                                                 handler:^(UIAlertAction *action) {
                                                     [self.model startCheckingAuthState];
@@ -366,12 +368,13 @@ static CGFloat ActionButtonsHeight(void) {
         self.keyboarView.isEnabled = NO;
         self.scanToPayButton.enabled = NO;
         [self hideLoginButtonIfNeeded];
-        [self.pinInputView setTitleText:NSLocalizedString(@"PIN Not Set", nil)];
+        [self.pinInputView setTitleText:NSLocalizedString(@"PIN Not Set", @"Lock screen: title above the keypad when the app has no PIN yet.")];
         // Keep this to one action phrase: the pin-input container is centered
         // without a width cap (LockScreen.storyboard), so an overlong single
         // line renders past the screen edges instead of wrapping.
         [self.pinInputView setAttemptsText:nil
-                                 errorText:NSLocalizedString(@"Verify your recovery phrase to set a new PIN.", nil)];
+                                 errorText:NSLocalizedString(@"Verify your recovery phrase to set a new PIN.",
+                                     @"Lock screen: error text when the PIN can no longer be used and the user must enter the recovery phrase.")];
         return;
     }
 
@@ -381,7 +384,7 @@ static CGFloat ActionButtonsHeight(void) {
     [self hideLoginButtonIfNeeded];
 
     if (shouldContinueAuthentication) {
-        [self.pinInputView setTitleText:NSLocalizedString(@"Enter PIN", nil)];
+        [self.pinInputView setTitleText:NSLocalizedString(@"Enter PIN", @"PIN prompt and lock screen: title above the PIN keypad, a verb phrase: type the app PIN.")];
         [self.pinInputView setAttemptsText:attemptsMessage errorText:nil];
     }
     else {
@@ -392,14 +395,16 @@ static CGFloat ActionButtonsHeight(void) {
         else if (!authenticated) {
             // error reading from the Keychain
             [self.pinInputView setAttemptsText:nil
-                                     errorText:NSLocalizedString(@"Authentication is unvailable", nil)];
+                                     errorText:NSLocalizedString(@"Authentication is unvailable",
+                                         @"Lock screen: error under the PIN field when the stored PIN could not be read from the device.")];
         }
 
         if (authenticated) {
             [self.delegate lockScreenViewControllerDidUnlock:self];
         }
         else {
-            [self.pinInputView setTitleText:NSLocalizedString(@"Wallet disabled", nil)];
+            [self.pinInputView setTitleText:NSLocalizedString(@"Wallet disabled",
+                @"Lock screen: title above the keypad after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")];
         }
     }
 }
@@ -456,26 +461,28 @@ static CGFloat ActionButtonsHeight(void) {
     // title never needs to flip back.
     const BOOL hasPinSet = self.model.hasPinSet;
     NSString *escapeTitle = hasPinSet
-                                ? NSLocalizedString(@"Forgot PIN?", nil)
-                                : NSLocalizedString(@"Set PIN", nil);
+                                ? NSLocalizedString(@"Forgot PIN?", @"Lock screen: button under the PIN keypad that starts resetting the PIN with the recovery phrase.")
+                                : NSLocalizedString(@"Set PIN", @"Lock screen: button when the app has no PIN, a verb phrase: set an app PIN using the recovery phrase.");
     [self.forgotPinButton setTitle:escapeTitle forState:UIControlStateNormal];
     self.forgotPinButton.accessibilityIdentifier = hasPinSet ? @"lock_forgot_pin_button" : @"lock_set_pin_button";
     self.quickReceiveButton.accessibilityIdentifier = @"lock_quick_receive_button";
     self.loginButton.accessibilityIdentifier = @"lock_biometric_login_button";
     self.scanToPayButton.accessibilityIdentifier = @"lock_scan_to_send_button";
 
-    self.quickReceiveButton.title = NSLocalizedString(@"Quick Receive", nil);
+    self.quickReceiveButton.title = NSLocalizedString(@"Quick Receive", @"Lock screen: button that shows a receiving address QR code without unlocking the app.");
     self.quickReceiveButton.image = [UIImage imageNamed:@"icon_lock_receive"];
 
     switch (self.model.biometryType) {
         case LABiometryTypeFaceID: {
-            self.loginButton.title = NSLocalizedString(@"Login with Face ID", nil);
+            self.loginButton.title = NSLocalizedString(@"Login with Face ID",
+                @"Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is.");
             self.loginButton.image = [UIImage imageNamed:@"icon_lock_faceid"];
 
             break;
         }
         case LABiometryTypeTouchID: {
-            self.loginButton.title = NSLocalizedString(@"Login with Touch ID", nil);
+            self.loginButton.title = NSLocalizedString(@"Login with Touch ID",
+                @"Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is.");
             self.loginButton.image = [UIImage imageNamed:@"icon_lock_touchid"];
 
             break;
@@ -488,7 +495,7 @@ static CGFloat ActionButtonsHeight(void) {
     }
     [self hideLoginButtonIfNeeded];
 
-    self.scanToPayButton.title = NSLocalizedString(@"Scan to Send", nil);
+    self.scanToPayButton.title = NSLocalizedString(@"Scan to Send", @"Lock screen: button that opens the QR scanner to pay, a verb phrase.");
     self.scanToPayButton.image = [UIImage imageNamed:@"icon_lock_scan_to_pay"];
 
     [self.keyboarView configureFunctionButtonAsHidden];

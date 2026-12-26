@@ -42,15 +42,15 @@ NS_ASSUME_NONNULL_BEGIN
     DWSetPinViewController *controller = [storyboard instantiateInitialViewController];
     switch (intent) {
         case DWSetPinIntent_CreateNewWallet: {
-            controller.title = NSLocalizedString(@"Create a New Wallet", nil);
+            controller.title = NSLocalizedString(@"Create a New Wallet", @"Set PIN screen when creating a wallet: screen title, a verb phrase: create a new wallet.");
             break;
         }
         case DWSetPinIntent_ChangePin: {
-            controller.title = NSLocalizedString(@"Change PIN", nil);
+            controller.title = NSLocalizedString(@"Change PIN", @"Settings › Security › Change PIN: screen title, a verb phrase: replace the app PIN with a new one.");
             break;
         }
         case DWSetPinIntent_SetPin: {
-            controller.title = NSLocalizedString(@"Set PIN", nil);
+            controller.title = NSLocalizedString(@"Set PIN", @"Set PIN screen: title, a verb phrase: choose the app PIN.");
             break;
         }
     }
@@ -95,7 +95,8 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma mark - Private
 
 - (void)setupView {
-    self.descriptionLabel.text = NSLocalizedString(@"This PIN will be required to unlock your app every time when you use it.", nil);
+    self.descriptionLabel.text = NSLocalizedString(@"This PIN will be required to unlock your app every time when you use it.",
+        @"Set PIN screen: description under the PIN keypad.");
     self.descriptionLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleCallout];
 
     [self.pinView configureWithKeyboard:self.keyboardView];

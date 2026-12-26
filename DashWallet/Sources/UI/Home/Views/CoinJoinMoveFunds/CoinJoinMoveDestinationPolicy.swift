@@ -118,11 +118,11 @@ enum CoinJoinMoveDestinationPolicy {
         let fee = dashText(quote.feeDuffs)
         let received = dashText(quote.receivedDuffs)
         let text = String(localized: "Network fee ≈ \(fee). You receive ≈ \(received).",
-                          comment: "CoinJoin move to the spendable balance")
+                          comment: "Home › Move your mixed coins sheet: estimate under an option. First %@ = the network fee in Dash, second %@ = the Dash amount received.")
         guard quote.leftBehindDuffs > 0 else { return text }
         let left = dashText(quote.leftBehindDuffs)
         return text + " " + String(localized: "\(left) in coins too small to move stays in CoinJoin.",
-                                   comment: "CoinJoin move: value of the coins the move leaves behind")
+                                   comment: "Home › Move your mixed coins sheet: note after the fee line. %@ = a Dash amount (e.g. 0.0001 DASH) of coins too small to move.")
     }
 
     /// A CoinJoin amount as the move surfaces show it: six decimals and "DASH".

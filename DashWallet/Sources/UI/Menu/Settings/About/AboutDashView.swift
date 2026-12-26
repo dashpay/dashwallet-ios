@@ -119,7 +119,7 @@ struct AboutDashView: View {
                 viewModel.techInfo = nil
                 viewModel.exportLogs()
             }
-            Button(String(localized: "OK", comment: ""), role: .cancel) {
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {
                 viewModel.techInfo = nil
             }
         } message: { techInfo in
@@ -143,7 +143,7 @@ struct AboutDashView: View {
             ),
             presenting: viewModel.logExportErrorMessage
         ) { _ in
-            Button(String(localized: "OK", comment: "")) { viewModel.logExportErrorMessage = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { viewModel.logExportErrorMessage = nil }
         } message: { message in
             Text(message)
         }

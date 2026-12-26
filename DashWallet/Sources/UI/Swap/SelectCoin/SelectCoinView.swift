@@ -206,7 +206,7 @@ struct SelectCoinView: View {
         Button(action: {
             Task { await viewModel.loadCoins(force: true) }
         }) {
-            Text(String(localized: "Retry", comment: ""))
+            Text(String(localized: "Retry", comment: "Button, a verb: try the failed action again."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(Color.dash.whiteText)
                 .padding(.horizontal, 24)

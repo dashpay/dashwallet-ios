@@ -145,13 +145,14 @@ struct WalletsScreen: View {
         }
         // Switch confirmation
         .alert(
-            String(localized: "Switch Wallet", comment: "Wallets"),
+            String(localized: "Switch Wallet",
+                comment: "Switch wallet alert and sheet title, and a Home shortcut label, a verb phrase: open another wallet on this device. Keep it short: 24 characters max."),
             isPresented: Binding(
                 get: { pendingSwitch != nil },
                 set: { if !$0 { pendingSwitch = nil } })
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { pendingSwitch = nil }
-            Button(String(localized: "Switch", comment: "Wallets")) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { pendingSwitch = nil }
+            Button(String(localized: "Switch", comment: "Switch wallet confirmation alert: button, a verb: open the selected wallet instead of the current one.")) {
                 if let target = pendingSwitch { viewModel.switchWallet(to: target.walletId) }
                 pendingSwitch = nil
             }
@@ -166,9 +167,11 @@ struct WalletsScreen: View {
                 get: { renameTarget != nil },
                 set: { if !$0 { renameTarget = nil } })
         ) {
-            TextField(String(localized: "Wallet name", comment: "Wallets › Rename Wallet dialog: placeholder of the text field for the wallet's new name."), text: $renameText)
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { renameTarget = nil }
-            Button(String(localized: "Save", comment: "Wallets › Rename Wallet dialog: button, a verb: save the new wallet name.")) {
+            TextField(String(localized: "Wallet name",
+                comment: "Wallets › Rename Wallet dialog: placeholder of the text field for the wallet's new name."), text: $renameText)
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { renameTarget = nil }
+            Button(String(localized: "Save",
+                comment: "Wallets › Rename Wallet dialog: button, a verb: save the new wallet name.")) {
                 if let target = renameTarget { viewModel.rename(walletId: target.walletId, to: renameText) }
                 renameTarget = nil
             }
@@ -201,12 +204,12 @@ struct WalletsScreen: View {
         }
         // Errors
         .alert(
-            String(localized: "Error", comment: ""),
+            String(localized: "Error", comment: "Title of an error alert. Noun."),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }

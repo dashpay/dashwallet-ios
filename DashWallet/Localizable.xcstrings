@@ -2,6 +2,7 @@
   "sourceLanguage" : "en",
   "strings" : {
     " " : {
+      "comment" : "Not visible: a space between texts or an empty button title. Keep a single space.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1895,6 +1896,7 @@
       }
     },
     "\"%@\" is not a recovery phrase word" : {
+      "comment" : "Recover Wallet › Enter recovery phrase: error message. %@ = the typed word that is not a recovery phrase word.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -2157,6 +2159,7 @@
       }
     },
     "\"%@\" is not a recovery phrase word. Would you like to try to recover the correct word that should be in its place?" : {
+      "comment" : "Recover Wallet › Enter recovery phrase: alert offering to repair the phrase. %@ = the typed word that is not a recovery phrase word.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -3524,6 +3527,7 @@
       }
     },
     "(1/3) Processing Payment" : {
+      "comment" : "Home › DashPay username registration banner: progress status, step 1 of 3, paying for the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -3786,6 +3790,7 @@
       }
     },
     "(1/3) Unable to process payment" : {
+      "comment" : "Home › DashPay username registration banner: failure status, step 1 of 3, the payment for the username failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -4048,6 +4053,7 @@
       }
     },
     "(2/3) Creating Dash Identity" : {
+      "comment" : "Home › DashPay username registration banner: progress status, step 2 of 3. Identity = the user's Dash Platform account.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -4310,6 +4316,7 @@
       }
     },
     "(2/3) Unable to create Dash Identity" : {
+      "comment" : "Home › DashPay username registration banner: failure status, step 2 of 3. Identity = the user's Dash Platform account.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -4572,6 +4579,7 @@
       }
     },
     "(3/3) Can't register username" : {
+      "comment" : "Home › DashPay username registration banner: failure status, step 3 of 3, the username could not be registered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -4834,6 +4842,7 @@
       }
     },
     "(3/3) Registering Username" : {
+      "comment" : "Home › DashPay username registration banner: progress status, step 3 of 3, registering the chosen username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -7768,7 +7777,7 @@
       }
     },
     "%@ address" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX › Enter address: label of the address field. %@ = the coin's ticker (e.g. BTC).\nDash DEX › Order preview: row title for the address the coins go to. %@ = the coin's name (e.g. Bitcoin).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -8294,7 +8303,7 @@
       }
     },
     "%@ at %@" : {
-      "comment" : "A date followed by a time of day",
+      "comment" : "Date and time shown together, e.g. a voting deadline: 'Dec 26, 2026 at 3:40 PM'. First %@ = the date, second %@ = the time of day.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11095,7 +11104,7 @@
       }
     },
     "%@ fee" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX › Order preview: row title, the network fee for the swap. %@ = the blockchain network's name (e.g. Ethereum).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -12147,7 +12156,7 @@
       }
     },
     "%@ in coins too small to move stays in CoinJoin." : {
-      "comment" : "CoinJoin move: value of the coins the move leaves behind",
+      "comment" : "Home › Move your mixed coins sheet: note after the fee line. %@ = a Dash amount (e.g. 0.0001 DASH) of coins too small to move.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -14852,7 +14861,7 @@
       }
     },
     "%@ tDash requested — it will arrive shortly" : {
-      "comment" : "Testnet faucet",
+      "comment" : "Home › testnet faucet shortcut: toast after free test coins were requested. tDash = testnet Dash, keep as is. %@ = a number (e.g. 10).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -31683,7 +31692,7 @@
       }
     },
     "%lld sec" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX › Order preview: countdown next to the Confirm button, time left before the quote expires. %lld = a number of seconds. Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -31946,6 +31955,7 @@
       }
     },
     "%lld second(s)" : {
+      "comment" : "A duration, used when the system formatter fails. %lld = a number of seconds.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -32770,7 +32780,7 @@
       }
     },
     "%lld transaction(s)" : {
-      "comment" : "Number of transactions in a group of transactions",
+      "comment" : "Home › transaction list: count shown on a row that groups several CoinJoin transactions. %lld = the number of transactions.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -35358,7 +35368,7 @@
       }
     },
     "%lld UTXOs" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › CoinJoin withdrawals group: part of the subtitle. UTXOs = unspent coins, a technical term, usually kept as is. %lld = the number of coins.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -36458,7 +36468,7 @@
       }
     },
     "%lld words" : {
-      "comment" : "Recovery phrase length (plural-aware)",
+      "comment" : "Recovery phrase length picker: segment label. %lld = the number of words in the recovery phrase (12 or 24). Keep it short.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -41152,7 +41162,7 @@
       }
     },
     "12 words is the standard. 24 words is longer to write down and restore, but significantly harder for advanced computer systems in the distant future to break." : {
-      "comment" : "Recovery phrase length",
+      "comment" : "Create wallet › Recovery phrase length › Advanced: explanation under the 12/24 words picker.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -42993,7 +43003,7 @@
       }
     },
     "A credit balance on Dash Platform used for instant payments between Platform addresses and for features like usernames." : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet: summary of the Platform balance. Credit = Dash Platform's unit of balance, not a loan.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -43256,6 +43266,7 @@
       }
     },
     "A device passcode is needed to safeguard your wallet. Go to settings and turn passcode on to continue." : {
+      "comment" : "App launch: alert message shown when the device has no passcode set; the wallet does not open without one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -46149,6 +46160,7 @@
       }
     },
     "A single wallet's recovery phrase cannot authorize deleting multiple different wallets." : {
+      "comment" : "Recover Wallet › wipe shortcut: alert message; the wipe is refused because several wallets are stored on this device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -47295,6 +47307,7 @@
       }
     },
     "A zero testnet balance cannot prove this wallet is empty on mainnet. Enter the recovery phrase to continue." : {
+      "comment" : "Recover Wallet › wipe shortcut: alert message on testnet. Testnet = the test network, mainnet = the real Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -53080,7 +53093,7 @@
       }
     },
     "Activity is public but not easy to trace" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Platform balance: an item in the Cons list (a disadvantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -53343,7 +53356,7 @@
       }
     },
     "Add" : {
-      "comment" : "Coinbase\nCoinbase/Buy Dash",
+      "comment" : "Coinbase › Buy Dash: button in the 'no payment method' alert, a verb: add a payment method in Coinbase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -59677,6 +59690,7 @@
       }
     },
     "Advanced" : {
+      "comment" : "Create wallet › Recovery phrase length: button that shows the advanced options (the 12/24 words picker). Adjective used as a noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -61516,7 +61530,7 @@
       }
     },
     "ahead" : {
-      "comment" : "TimeSkew",
+      "comment" : "Home › device time warning: the word inserted into 'Your device time is … by … seconds': the clock is ahead of network time. Adverb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -63423,7 +63437,7 @@
       }
     },
     "All shortcuts are already in use" : {
-      "comment" : "Shortcut selection empty state",
+      "comment" : "Home › Customize shortcuts › pick a shortcut: empty state when every available shortcut is already on the shortcut bar.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -63949,6 +63963,7 @@
       }
     },
     "Allow camera access in Settings" : {
+      "comment" : "QR scanner: alert message when the app has no camera permission; Settings = the iOS Settings app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -64474,7 +64489,7 @@
       }
     },
     "Almost instantaneous to sync balances" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Platform balance: an item in the Pros list (an advantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -68418,7 +68433,7 @@
       }
     },
     "Amounts and addresses are public on the blockchain" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Cons list (a disadvantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -69470,7 +69485,7 @@
       }
     },
     "an evonode has no blocks this epoch" : {
-      "comment" : "Nodes shortcut accessibility",
+      "comment" : "Home shortcut bar: end of the Nodes shortcut VoiceOver label, after a comma. Evonode = a kind of masternode; epoch = a reward period of the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -69733,7 +69748,7 @@
       }
     },
     "an evonode has not proposed a block in 2 days" : {
-      "comment" : "Nodes shortcut accessibility",
+      "comment" : "Home shortcut bar: end of the Nodes shortcut VoiceOver label, after a comma. Evonode = a kind of masternode.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -69996,6 +70011,7 @@
       }
     },
     "An intuitive and familiar experience across all your devices" : {
+      "comment" : "Onboarding: description under the first page's title (Welcome / We Upgraded).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -71313,7 +71329,7 @@
       }
     },
     "Another wallet operation is already in progress." : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Wallet switch, delete or wipe: error when another wallet operation is still running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -72628,7 +72644,7 @@
       }
     },
     "Anyone who knows an address can view its history" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Cons list (a disadvantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -74469,6 +74485,7 @@
       }
     },
     "Application %@ is requesting a payment to" : {
+      "comment" : "Send › payment request from another app: label above the recipient address. %@ = the name of the app that sent the request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -74731,6 +74748,7 @@
       }
     },
     "Application %@ is requesting an address so it can pay you.  Would you like to authorize this?" : {
+      "comment" : "Alert when another app asks this wallet for a receiving address. %@ = the name of the app that asks.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -81570,6 +81588,7 @@
       }
     },
     "Authentication is unvailable" : {
+      "comment" : "Lock screen: error under the PIN field when the stored PIN could not be read from the device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -82358,6 +82377,7 @@
       }
     },
     "Authorizing" : {
+      "comment" : "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -83146,7 +83166,7 @@
       }
     },
     "Available" : {
-      "comment" : "Evonode withdrawal",
+      "comment" : "Masternode detail › Withdraw: row title, the amount that can be withdrawn now. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -85516,6 +85536,7 @@
       }
     },
     "Back Up Now" : {
+      "comment" : "Home › removing the backup shortcut: alert button, a verb phrase: back up the recovery phrase now.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -85778,6 +85799,7 @@
       }
     },
     "Back Up Your Wallet" : {
+      "comment" : "Home › removing the backup shortcut: alert title, asking the user to back up the recovery phrase first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -86829,7 +86851,7 @@
       }
     },
     "Backup recovery phrase" : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation (the wallet cannot open): button and PIN prompt title, a verb phrase: view and write down the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -87355,7 +87377,7 @@
       }
     },
     "Backup your recovery phrase" : {
-      "comment" : "Back up wallet",
+      "comment" : "Back up wallet › info screen: screen title, a verb phrase asking the user to back up the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -87618,6 +87640,7 @@
       }
     },
     "Bad recovery phrase" : {
+      "comment" : "Recover Wallet › Enter recovery phrase: alert message when the entered phrase is not a valid recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -88143,7 +88166,7 @@
       }
     },
     "Balance after" : {
-      "comment" : "Platform address payment detail",
+      "comment" : "Home › Platform address payment detail: label of the address's balance after this payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -88932,7 +88955,7 @@
       }
     },
     "Balances and transfers are not publicly visible" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Shielded balance: an item in the Pros list (an advantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -89984,7 +90007,7 @@
       }
     },
     "behind" : {
-      "comment" : "TimeSkew",
+      "comment" : "Home › device time warning: the word inserted into 'Your device time is … by … seconds': the clock is behind network time. Adverb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -92936,6 +92959,7 @@
       }
     },
     "block #%d of %d" : {
+      "comment" : "Home › sync status: sync progress line. First %d = the block number reached, second %d = the latest block number.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -97668,7 +97692,7 @@
       }
     },
     "Building the privacy proof can take up to a minute. Keep the app open." : {
-      "comment" : "InternalTransfer recovery",
+      "comment" : "Transfer to the Shielded balance › progress sheet: note under the steps. Privacy proof = the zero-knowledge proof of a private transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -104243,6 +104267,7 @@
       }
     },
     "Camera Unavailable" : {
+      "comment" : "QR scanner: alert title when the app has no camera permission.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -105820,7 +105845,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Coinbase\nDashSpend\nPayment confirmation\nPayments\nUsernames",
+      "comment" : "Button, a verb: cancel the action and close the alert, sheet or screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -110403,7 +110428,7 @@
       }
     },
     "Change peers" : {
-      "comment" : "SPV sync",
+      "comment" : "Home › sync status sheet: button, a verb phrase: connect to other network nodes (peers) instead of the current ones.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -110666,6 +110691,7 @@
       }
     },
     "Change PIN" : {
+      "comment" : "Settings › Security › Change PIN: screen title, a verb phrase: replace the app PIN with a new one.\nSettings › Security: menu row, a verb phrase: replace the app PIN with a new one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -111980,7 +112006,7 @@
       }
     },
     "Check date & time settings" : {
-      "comment" : "TimeSkew",
+      "comment" : "Home: warning dialog title when the device clock differs from network time; asks the user to check the iOS date and time settings.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -112243,7 +112269,7 @@
       }
     },
     "Check for available updates" : {
-      "comment" : "Protocol version update",
+      "comment" : "Home › protocol update banner: button that opens the App Store page of the app to look for a newer version.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -113348,6 +113374,7 @@
       }
     },
     "Check your connection" : {
+      "comment" : "Home › sync status: description under 'Unable to connect', asking the user to check the internet connection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -116872,7 +116899,7 @@
       }
     },
     "Claim Invitation" : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: button shown after scanning a DashPay invitation QR code, a verb phrase: accept the invitation."
     },
     "Claimable balance" : {
       "comment" : "Masternodes › node details: section title: the evonode's balance on Dash Platform that can be withdrawn. Claimable = available to withdraw.",
@@ -117927,7 +117954,7 @@
       }
     },
     "Clipboard" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX › Enter address › Paste address from: menu item, a noun: paste the address copied to the clipboard.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -118979,6 +119006,7 @@
       }
     },
     "Close App" : {
+      "comment" : "Security alert (jailbroken device or no device passcode): button, a verb phrase: quit the app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -119507,7 +119535,7 @@
       "comment" : "DashSpend › Redeem gift card web page: label before the gift card's challenge code, a noun. A code follows the colon."
     },
     "Coinbase" : {
-      "comment" : "Buy Sell Dash\nDash Portal\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "Buy & Sell Dash and the Home shortcut bar: name of the Coinbase exchange service. Brand name, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -121348,7 +121376,7 @@
       }
     },
     "CoinJoin is no longer supported — choose where to move your mixed coins." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: description under the title. CoinJoin = a coin mixing feature, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -122137,7 +122165,7 @@
       }
     },
     "CoinJoin Withdrawals" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › transaction list: title of a row that groups transactions moving coins out of CoinJoin mixing. CoinJoin = a coin mixing feature, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -124767,7 +124795,7 @@
       }
     },
     "Completed" : {
-      "comment" : "Dash DEX\nShielded transfer status",
+      "comment" : "Home › transaction list / details: status of a Dash DEX swap that finished. Adjective (past participle).\nTransaction details: status of a transfer to the Shielded balance that finished. Adjective (past participle).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -126608,6 +126636,7 @@
       }
     },
     "Confirm PIN" : {
+      "comment" : "Set PIN screen: title of the second step, a verb phrase: enter the new PIN again to confirm it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -127133,7 +127162,7 @@
       }
     },
     "Confirm withdrawal" : {
-      "comment" : "Evonode withdrawal",
+      "comment" : "Masternode detail › Withdraw: title of the confirmation sheet, a verb phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -128974,7 +129003,7 @@
       }
     },
     "Connect your crypto wallets to the ZenLedger platform. Learn more and get started with your Dash Wallet transactions." : {
-      "comment" : "ZenLedger",
+      "comment" : "Tools › ZenLedger info sheet: description. ZenLedger is a crypto tax service, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -129763,7 +129792,7 @@
       }
     },
     "Connected peers" : {
-      "comment" : "SPV sync",
+      "comment" : "Home › sync status sheet: section title, the network nodes (peers) the wallet is connected to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -130868,6 +130897,7 @@
       }
     },
     "Connecting to payment server" : {
+      "comment" : "QR scanner: progress text under 'Please Wait' while a scanned payment request is fetched from the merchant's server.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -132971,7 +133001,7 @@
       }
     },
     "Cons" : {
-      "comment" : "Balance info sheet section",
+      "comment" : "Home › Balance info sheet: title of the list of disadvantages of this balance. Noun, the opposite of 'Pros'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -136127,7 +136157,7 @@
       }
     },
     "Contact Support" : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: button, a verb phrase: write a message to the support team.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -136653,7 +136683,7 @@
       }
     },
     "Continue" : {
-      "comment" : "Buy Dash\nContinue\nDashPay registration recovery\nDashSpend",
+      "comment" : "Button, a verb: go on to the next step.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -138537,7 +138567,7 @@
       }
     },
     "Convert" : {
-      "comment" : "Dash Dex",
+      "comment" : "Dash DEX › Convert screen: button under the amount keypad, a verb: start the swap of one coin into another.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -139589,7 +139619,7 @@
       }
     },
     "Converted · %@" : {
-      "comment" : "Dash DEX / tx history row title",
+      "comment" : "Home › transaction list: row title of a finished Dash DEX swap. Converted = exchanged for another coin. %@ = the coin pair (e.g. USDT/DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -139852,7 +139882,7 @@
       }
     },
     "Converting · %@" : {
-      "comment" : "Dash DEX / tx history row title",
+      "comment" : "Home › transaction list: row title of a Dash DEX swap in progress. Converting = exchanging for another coin. %@ = the coin pair (e.g. USDT/DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -143858,6 +143888,7 @@
       }
     },
     "Could not automatically recover missing or incorrect words" : {
+      "comment" : "Recover Wallet › repair phrase: result title when no correct words could be found for the entered recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -152285,6 +152316,7 @@
       }
     },
     "Couldn’t Delete All Wallets" : {
+      "comment" : "Wipe all wallets: alert title, some wallets could not be deleted.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -152547,7 +152579,7 @@
       }
     },
     "Couldn’t Delete Wallet" : {
-      "comment" : "Wallets",
+      "comment" : "Delete wallet: alert title when the wallet could not be deleted.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -154124,7 +154156,7 @@
       }
     },
     "Couldn't move your CoinJoin funds. Please try again." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins: error message when moving the CoinJoin coins failed. CoinJoin = a coin mixing feature, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -154913,7 +154945,7 @@
       }
     },
     "Couldn't prepare the support message" : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: alert title when the message for the support team could not be prepared.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -155965,6 +155997,7 @@
       }
     },
     "Couldn’t Read Wallets" : {
+      "comment" : "App launch › wallets found on this device: alert title when the stored wallets could not be read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -158121,6 +158154,7 @@
       }
     },
     "Create a New Wallet" : {
+      "comment" : "Set PIN screen when creating a wallet: screen title, a verb phrase: create a new wallet.\nWelcome screen: button, a verb phrase: create a new wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -161540,7 +161574,7 @@
       }
     },
     "Creating wallet…" : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Wallets: progress title while a new wallet is created.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -164959,7 +164993,7 @@
       }
     },
     "Customize shortcut bar" : {
-      "comment" : "Shortcut banner",
+      "comment" : "Home › shortcut bar banner: title, a verb phrase: change which shortcuts the bar shows.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -165485,7 +165519,7 @@
       }
     },
     "Dash" : {
-      "comment" : "Dash DEX\nExplore Dash: Filters",
+      "comment" : "Dash DEX › Convert screen: title of the source coin card, the Dash currency. Name of the currency, keep as is.\nExplore › Merchants › Filters: option of the payment type filter, merchants that accept Dash. Name of the currency, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -167063,7 +167097,7 @@
       }
     },
     "Dash DEX" : {
-      "comment" : "Dash DEX Portal\nDash Portal\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "Name of the in-app coin swap service: portal title and Home shortcut label. Product name, usually kept as is. Keep it short: 24 characters max.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -168904,7 +168938,7 @@
       }
     },
     "Dash Wallet" : {
-      "comment" : "Balance breakdown, simple mode\nDash DEX\nDashSpend\nMain tab bar: Home",
+      "comment" : "Dash DEX and DashSpend: label of the source of the funds, the user's main Dash balance in this app. Dash Wallet is the app's name.\nMain tab bar: VoiceOver label of the Home tab. Dash Wallet is the app's name.\nSend › balance picker in simple mode: name of the main Dash balance (on the Core blockchain), as opposed to Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -169167,7 +169201,7 @@
       }
     },
     "Dash Wallet — unable to move wallet" : {
-      "comment" : "Wallet support message subject",
+      "comment" : "Wallet preparation › Help: subject of the email to support, the wallet could not be moved from the old app version. Dash Wallet = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -169430,7 +169464,7 @@
       }
     },
     "Dash Wallet — unable to open wallet" : {
-      "comment" : "Wallet support message subject",
+      "comment" : "Wallet preparation › Help: subject of the email to support when the wallet could not be opened. Dash Wallet is the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -169693,7 +169727,7 @@
       }
     },
     "Dash Wallet — unable to read wallet keys" : {
-      "comment" : "Wallet support message subject",
+      "comment" : "Wallet preparation › Help: subject of the email to support when the wallet keys could not be read from the device. Dash Wallet is the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -169956,7 +169990,7 @@
       }
     },
     "Dash Wallet balance" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: title of the destination option, the main Dash balance that is spent normally.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -176272,6 +176306,7 @@
       }
     },
     "Date" : {
+      "comment" : "Transaction details: row title, the date and time of the transaction. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -177586,7 +177621,7 @@
       }
     },
     "Decrease quantity" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › gift card amount stepper: VoiceOver label of the minus button, lowers the number of gift cards.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -178112,6 +178147,7 @@
       }
     },
     "Delete All" : {
+      "comment" : "Alert about wallets stored on this device: destructive button, a verb phrase: delete every wallet stored on this device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -178374,6 +178410,7 @@
       }
     },
     "Delete All Wallets?" : {
+      "comment" : "App launch › wallets found on this device: confirmation alert title before every stored wallet is deleted.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -178899,6 +178936,7 @@
       }
     },
     "Deleting All Wallets…" : {
+      "comment" : "Progress text while every wallet stored on this device is being deleted.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -179161,7 +179199,7 @@
       }
     },
     "Deleting Wallet…" : {
-      "comment" : "Wallets",
+      "comment" : "Progress text while the wallet is being deleted from this device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -181527,6 +181565,7 @@
       }
     },
     "DEVICE SECURITY COMPROMISED\nAny 'jailbreak' app can access any other app's keychain data (and steal your Dash)." : {
+      "comment" : "Home: security alert on a jailbroken device, wallet empty. Jailbreak = removing iOS restrictions; keychain = iOS secure storage. First line in capitals.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -181789,6 +181828,7 @@
       }
     },
     "DEVICE SECURITY COMPROMISED\nAny 'jailbreak' app can access any other app's keychain data (and steal your Dash). Move your funds to a wallet on a secure device, then reset this wallet using Reset Wallet in the Security menu." : {
+      "comment" : "Home: alert on a jailbroken device that holds funds. Keychain = iOS secure storage; 'Reset Wallet', 'Security' = menu names. First line in capitals.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -187627,7 +187667,7 @@
       }
     },
     "Do not delete the app. Try moving your wallet again, or contact support if the problem continues." : {
-      "comment" : "Wallet preparation help",
+      "comment" : "Wallet preparation › Help: guidance when the wallet could not be moved from the previous app version; deleting the app would lose the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -187890,6 +187930,7 @@
       }
     },
     "Do not take a screenshot" : {
+      "comment" : "Back up wallet › recovery phrase screen: warning under 'WARNING' above the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -188941,7 +188982,7 @@
       }
     },
     "Double tap to change quantity" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › gift card amount stepper: VoiceOver hint of the quantity buttons.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -189204,7 +189245,7 @@
       }
     },
     "Double tap to select" : {
-      "comment" : "SegmentedControl",
+      "comment" : "Segmented control (a row of options): VoiceOver hint of an option.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -196604,7 +196645,7 @@
       }
     },
     "Email" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › sign in to the gift card provider: placeholder of the email address field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -197393,6 +197434,7 @@
       }
     },
     "Enable Face ID" : {
+      "comment" : "Set up › biometric login screen: button and system prompt reason, a verb phrase: use Face ID to unlock the app. Face ID is an Apple name, keep as is.\nSettings › Security: menu row with a switch, a verb phrase: use Face ID to unlock the app. Face ID is an Apple name, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -197655,6 +197697,7 @@
       }
     },
     "Enable Touch ID" : {
+      "comment" : "Set up › biometric login screen: button and system prompt reason, a verb phrase: use Touch ID to unlock the app. Touch ID is an Apple name, keep as is.\nSettings › Security: menu row with a switch, a verb phrase: use Touch ID to unlock the app. Touch ID is an Apple name, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -201336,7 +201379,7 @@
       }
     },
     "Enter PIN" : {
-      "comment" : "PIN prompt",
+      "comment" : "PIN prompt and lock screen: title above the PIN keypad, a verb phrase: type the app PIN.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -201599,6 +201642,7 @@
       }
     },
     "Enter Recovery Phrase" : {
+      "comment" : "Recover Wallet: screen title, a verb phrase: type the wallet's recovery phrase (its secret words).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -202653,6 +202697,7 @@
       }
     },
     "Enter the recovery phrase to continue." : {
+      "comment" : "Recover Wallet › wipe shortcut: alert message when the wallet cannot be wiped without its recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -203967,6 +204012,7 @@
       }
     },
     "Enter your recovery phrase to reset your PIN" : {
+      "comment" : "Lock screen › Forgot PIN?: title of the recovery phrase screen used to reset the app PIN.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -204229,6 +204275,7 @@
       }
     },
     "Enter your recovery phrase to set a new PIN" : {
+      "comment" : "Lock screen › Set PIN: title of the recovery phrase screen used to set an app PIN when none is set.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -205017,7 +205064,7 @@
       }
     },
     "Error" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Settings › Sync info: sync state when an error stopped syncing. Noun.\nTitle of an error alert. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -208436,7 +208483,7 @@
       }
     },
     "Export all transactions" : {
-      "comment" : "ZenLedger",
+      "comment" : "Tools › ZenLedger info sheet: button, a verb phrase: send the whole transaction history to ZenLedger, a tax service.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -211332,7 +211379,7 @@
       }
     },
     "Failed to get network time" : {
-      "comment" : "Device time check error",
+      "comment" : "Error when the device clock check could not get the time from the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -213962,7 +214009,7 @@
       }
     },
     "Fee" : {
-      "comment" : "Swap order preview",
+      "comment" : "Dash DEX › Order preview: row title, the fee for the swap. Noun: a charge, not a tip.\nUphold › Transfer › Confirm: row title, the fee for the transfer. Noun: a charge, not a tip.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -216855,7 +216902,7 @@
       }
     },
     "Filter headers" : {
-      "comment" : "SPV sync phase",
+      "comment" : "Home › sync status sheet: name of a blockchain sync phase. Filter headers = a technical kind of block data; noun phrase, not a verb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -226112,6 +226159,7 @@
       }
     },
     "Forgot PIN?" : {
+      "comment" : "Lock screen: button under the PIN keypad that starts resetting the PIN with the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -226912,6 +226960,7 @@
       }
     },
     "Found missing word:\n%@" : {
+      "comment" : "Recover Wallet › repair phrase: result title. %@ = the word that was found.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -227174,6 +227223,7 @@
       }
     },
     "Found missing words:\n%@" : {
+      "comment" : "Recover Wallet › repair phrase: result title. %@ = the words that were found, separated by spaces.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -227436,6 +227486,7 @@
       }
     },
     "Found potential missing words:\n%@" : {
+      "comment" : "Recover Wallet › repair phrase: result title when several candidates fit. %@ = the candidate words, one per line.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -232958,7 +233009,7 @@
       }
     },
     "Funds moved" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: success title after the coins were moved.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -235114,6 +235165,7 @@
       }
     },
     "Get Started" : {
+      "comment" : "Onboarding: button on the last page that closes the introduction and opens the app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -236428,7 +236480,7 @@
       }
     },
     "Gift card · %@" : {
-      "comment" : "DashSpend",
+      "comment" : "Home › transaction list: title of a transaction that bought a DashSpend gift card. %@ = the merchant's name (e.g. Amazon).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -240060,6 +240112,7 @@
       }
     },
     "Have complete control and customize your wallet based on your needs" : {
+      "comment" : "Onboarding: description under the page title 'More Control'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -240322,6 +240375,7 @@
       }
     },
     "header #%d of %d" : {
+      "comment" : "Home › sync status: progress line. Header = a block header. First %d = the header reached, second %d = the latest block number.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -240584,7 +240638,7 @@
       }
     },
     "Headers" : {
-      "comment" : "SPV diagnostics\nSPV sync phase",
+      "comment" : "Sync status (Home sheet and Settings › Sync info): name of the first blockchain sync phase, downloading block headers. Noun, a technical term.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -241110,7 +241164,7 @@
       }
     },
     "Help" : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation (shown when the wallet cannot open): button and screen title, a noun: help and contact support.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -243214,7 +243268,7 @@
       }
     },
     "Higher fees around 7 cents (still lower than other blockchains offering similar privacy)" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Shielded balance: an item in the Cons list (a disadvantage). 7 cents = about 0.07 US dollars.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -244266,6 +244320,7 @@
       }
     },
     "History" : {
+      "comment" : "Home: title of the transaction list section. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -244528,7 +244583,7 @@
       }
     },
     "Hold any button above to replace it with the function you need" : {
-      "comment" : "Shortcut banner",
+      "comment" : "Home › shortcut bar banner: hint under 'Customize shortcut bar'; hold = press and hold a shortcut button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -246369,7 +246424,7 @@
       }
     },
     "I accept" : {
-      "comment" : "Usernames",
+      "comment" : "Checkbox or switch label confirming the user accepts the terms just shown (spending confirmation, username request).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -247158,6 +247213,7 @@
       }
     },
     "I accept that I will lose my coins if I no longer possess the recovery phrase" : {
+      "comment" : "Recover Wallet › wipe shortcut: phrase the user must type exactly to confirm wiping the wallet without its recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -248735,6 +248791,7 @@
       }
     },
     "I wrote it down" : {
+      "comment" : "Back up wallet › recovery phrase screen: checkbox label confirming the user wrote the recovery phrase down on paper.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -258258,7 +258315,7 @@
       }
     },
     "Importing wallet…" : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Wallets: progress title while a wallet is added from its recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -259836,7 +259893,7 @@
       }
     },
     "In progress" : {
-      "comment" : "Dash DEX",
+      "comment" : "Home › transaction list / details: status of a Dash DEX swap that has not finished yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -260888,7 +260945,7 @@
       }
     },
     "Include diagnostic report" : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: switch label, attach a technical report to the message for support.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -261676,7 +261733,7 @@
       }
     },
     "Increase quantity" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › gift card amount stepper: VoiceOver label of the plus button, raises the number of gift cards.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -264832,6 +264889,7 @@
       }
     },
     "Internal" : {
+      "comment" : "Payments screen: tab label, moving Dash between the user's own balances (an internal transfer). Adjective. Keep it short: a tab label.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -265881,7 +265939,7 @@
       }
     },
     "Invalid" : {
-      "comment" : "Invalid transaction",
+      "comment" : "Transaction list and Apple Watch: status of a transaction the network rejected. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -268511,6 +268569,7 @@
       }
     },
     "Invalid Payment Request" : {
+      "comment" : "QR scanner and Send: alert title when a scanned or opened payment request cannot be used.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -269562,6 +269621,7 @@
       }
     },
     "Invalid QR Code" : {
+      "comment" : "QR scanner: alert title when the scanned QR code is not one the wallet can use.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -271928,6 +271988,7 @@
       }
     },
     "iOS Dash Wallet: %@ Reported issue" : {
+      "comment" : "Subject of the email to support when the user reports a problem. %@ = the app's version number (e.g. 9.1.6).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -274084,6 +274145,7 @@
       }
     },
     "It would seem like you are attempting to restore your wallet a using a 12 word recovery phrase, however you have only entered 10 words, would you like to automatically recover missing words? This might take around an hour. We recommend plugging in your device." : {
+      "comment" : "Recover Wallet › Enter recovery phrase: alert message offering to find the 2 missing words; plugging in = connecting the device to a charger.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -274346,6 +274408,7 @@
       }
     },
     "It would seem like you are attempting to restore your wallet a using a 12 word recovery phrase, however you have only entered 11 words, would you like to automatically recover the missing word?" : {
+      "comment" : "Recover Wallet › Enter recovery phrase: alert message offering to find the 1 missing word of the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -276449,10 +276512,10 @@
       }
     },
     "Keep Scanning" : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: button shown after a QR code was recognized, a verb phrase: ignore it and scan another code."
     },
     "Keep these coins private. Network and privacy fees apply." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: description of the Shielded balance option, a balance whose amounts are encrypted.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -276715,6 +276778,7 @@
       }
     },
     "Keep Wallets" : {
+      "comment" : "App launch › wallets found on this device: alert button, a verb phrase: keep the stored wallets and do not delete them.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -279607,7 +279671,7 @@
       }
     },
     "Known balance" : {
-      "comment" : "Total excludes unavailable balances",
+      "comment" : "Home › balance: label under the total when some balances could not be loaded, so the total counts only the known ones.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -282763,7 +282827,7 @@
       }
     },
     "Later" : {
-      "comment" : "CoinJoin",
+      "comment" : "Move your mixed coins (dialog and sheet): button, an adverb: close it now and decide later.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -284078,7 +284142,7 @@
       }
     },
     "Learn more" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX › Order preview › fee info sheet: button, a verb phrase: open a web page about the fees.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -291445,7 +291509,7 @@
       }
     },
     "Loading more transactions" : {
-      "comment" : "Home",
+      "comment" : "Home › transaction list: status at the bottom of the list while older transactions load.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -292234,7 +292298,7 @@
       }
     },
     "Loading transactions" : {
-      "comment" : "Home",
+      "comment" : "Home › transaction list: status while the transaction list loads.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -295126,6 +295190,7 @@
       }
     },
     "Locking funds" : {
+      "comment" : "Shielded transfer progress checklist: step label, the coins are locked on the Core blockchain first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -297755,6 +297820,7 @@
       }
     },
     "Login with Face ID" : {
+      "comment" : "Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -298017,6 +298083,7 @@
       }
     },
     "Login with Touch ID" : {
+      "comment" : "Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -299594,7 +299661,7 @@
       }
     },
     "Low fees for everyday spending" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -302487,7 +302554,7 @@
       }
     },
     "Masternode list" : {
-      "comment" : "SPV sync phase",
+      "comment" : "Home › sync status sheet: name of a blockchain sync phase, downloading the list of masternodes (Dash network servers).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -302750,6 +302817,7 @@
       }
     },
     "masternode list #%d of %d" : {
+      "comment" : "Home › sync status: progress line. Masternode list = a list of Dash network servers. First %d = lists received, second %d = the total.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -307743,7 +307811,7 @@
       }
     },
     "Max %@" : {
-      "comment" : "Dash DEX / maya_max_amount_error",
+      "comment" : "Dash DEX › Convert screen: error under the amount when it is above the maximum. Max = maximum. %@ = the maximum amount with its currency (e.g. $205.32).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -313816,7 +313884,7 @@
       }
     },
     "Mixing Transactions" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › transaction list: title of a row that groups CoinJoin mixing transactions. Mixing = mixing coins for privacy (CoinJoin).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -314868,7 +314936,7 @@
       }
     },
     "More" : {
-      "comment" : "Main tab bar",
+      "comment" : "Main tab bar: label of the tab that opens the menu with settings and other features. Keep it short: a tab label.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -315131,6 +315199,7 @@
       }
     },
     "More Control" : {
+      "comment" : "Onboarding: title of the page about customizing the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -316761,7 +316830,7 @@
       }
     },
     "Move to your regular spendable balance." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: description of the 'Dash Wallet balance' option.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -317287,7 +317356,7 @@
       }
     },
     "Move your mixed coins" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home: title of the dialog and sheet asking the user to move coins out of CoinJoin, which is no longer supported. Mixed coins = coins mixed for privacy.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -318074,7 +318143,7 @@
       }
     },
     "Moving funds" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: progress step label while the coins are moved.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -318600,7 +318669,7 @@
       }
     },
     "Multiple" : {
-      "comment" : "DashSpend\nSwap route provider short",
+      "comment" : "Dash DEX › coin list: shown instead of a swap service name when the coin is available through several services. Adjective.\nDashSpend › gift card purchase: option to buy several gift cards at once, the opposite of 'Single'. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -319126,6 +319195,7 @@
       }
     },
     "Multiple wallets are stored on this device" : {
+      "comment" : "Recover Wallet › wipe shortcut: alert title when the wipe is refused because several wallets are stored on this device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -320966,7 +321036,7 @@
       }
     },
     "My profile, %@" : {
-      "comment" : "Home — persistent username row accessibility label",
+      "comment" : "Home › username row: VoiceOver label of the button that opens the user's DashPay profile. %@ = the user's username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -323596,7 +323666,7 @@
       }
     },
     "Network fee ≈ %@. You receive ≈ %@." : {
-      "comment" : "CoinJoin move to the spendable balance",
+      "comment" : "Home › Move your mixed coins sheet: estimate under an option. First %@ = the network fee in Dash, second %@ = the Dash amount received.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -324180,7 +324250,7 @@
       }
     },
     "Network Unavailable" : {
-      "comment" : "Integration Entry Point\nNetwork Unavailable",
+      "comment" : "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -324969,7 +325039,7 @@
       }
     },
     "Never share your recovery phrase or private keys with anyone, including support." : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: security warning above the button that contacts support.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -345745,7 +345815,7 @@
       }
     },
     "Nodes" : {
-      "comment" : "Shortcut",
+      "comment" : "Home shortcut bar: label of the shortcut to the user's masternodes (Dash network servers). Noun, plural. Keep it short: 24 characters max.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -346008,7 +346078,7 @@
       }
     },
     "Nodes, epoch day %d, %@ blocks proposed this epoch" : {
-      "comment" : "Nodes shortcut accessibility",
+      "comment" : "Home › Nodes shortcut: VoiceOver label. Epoch = a network reward period. %d = the day in the epoch, %@ = a number of blocks.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -348112,6 +348182,7 @@
       }
     },
     "Not a Dash QR code" : {
+      "comment" : "QR scanner: error message when the scanned QR code is not a Dash address or payment request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -348374,6 +348445,7 @@
       }
     },
     "Not a Dash URL" : {
+      "comment" : "Alert title when the app is opened with a link it cannot use. URL = a web link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -349424,7 +349496,7 @@
       }
     },
     "Not all of your mixed coins are confirmed yet. Please try again in a few minutes." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins: error when some coins are not yet confirmed by the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -349687,6 +349759,7 @@
       }
     },
     "Not all wallets could be deleted. Please try again." : {
+      "comment" : "Wipe all wallets: alert message under 'Couldn’t Delete All Wallets'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -349949,7 +350022,7 @@
       }
     },
     "Not available" : {
-      "comment" : "Dash DEX\nFiat amount",
+      "comment" : "Dash DEX › Enter address › Paste address from: shown instead of the address when this source has none. Adjective phrase.\nShown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.\nTools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -351264,7 +351337,7 @@
       }
     },
     "Not confirmed" : {
-      "comment" : "Dash DEX",
+      "comment" : "Home › transaction list / details: status of a Dash DEX swap that expired because the deposit was not confirmed in time.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -351527,7 +351600,7 @@
       }
     },
     "Not converted · %@" : {
-      "comment" : "Dash DEX / tx history row title",
+      "comment" : "Home › transaction list: row title of a failed, expired or refunded Dash DEX swap. Converted = exchanged. %@ = the coin pair (e.g. USDT/DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -356787,7 +356860,7 @@
       }
     },
     "Not widely accepted by merchants" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Shielded balance: an item in the Cons list (a disadvantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -357050,7 +357123,7 @@
       }
     },
     "Not widely accepted by merchants yet" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Platform balance: an item in the Cons list (a disadvantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -360209,7 +360282,7 @@
       }
     },
     "OK" : {
-      "comment" : "Dash DEX\nStale rates\nWallet preparation support",
+      "comment" : "Button that closes an alert or message after the user has read it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -363629,7 +363702,7 @@
       }
     },
     "Only the app and system versions, time and error codes. No wallet data, keys or full logs. Nothing is sent automatically." : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: note under 'Include diagnostic report', what the technical report contains.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -364421,7 +364494,7 @@
       "comment" : "DashSpend › Redeem gift card web page: button (in the header, as a VoiceOver label of an icon), a verb phrase: open this page in Safari."
     },
     "Open Send" : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: button shown after scanning a Dash payment request, a verb phrase: open the Send screen with it."
     },
     "Open Settings" : {
       "comment" : "Settings › Notifications row: link text that opens the iOS Settings app. A verb phrase. Keep it short.",
@@ -372052,7 +372125,7 @@
       }
     },
     "Password" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › sign in to the gift card provider: placeholder of the field for the one-time code sent by email.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -373683,6 +373756,7 @@
       }
     },
     "Pay and get paid instantly with easy to use payment flows" : {
+      "comment" : "Onboarding: description under the page title 'Pay with Ease'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -376312,6 +376386,7 @@
       }
     },
     "Pay with Ease" : {
+      "comment" : "Onboarding: title of the page about sending and receiving payments.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -379993,7 +380068,7 @@
       }
     },
     "Payments confirm in seconds with InstantSend" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage). InstantSend = a Dash feature, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -382886,7 +382961,7 @@
       }
     },
     "Pending" : {
-      "comment" : "Dash DEX\nDashPay Contacts\nWallet accounts",
+      "comment" : "DashPay › Notifications: badge on a contact request that is not answered yet. Adjective.\nHome › transaction list / details: status of a transaction or swap that has not finished yet. Adjective.\nSettings › Wallets › account: label of the balance not yet confirmed by the network. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -383149,7 +383224,7 @@
       }
     },
     "Pending — tap to finish" : {
-      "comment" : "DashPay registration recovery\nInternalTransfer recovery",
+      "comment" : "Home › transaction list: status line of an unfinished transfer or username registration; tapping the row finishes it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -386305,6 +386380,7 @@
       }
     },
     "PIN Not Set" : {
+      "comment" : "Lock screen: title above the keypad when the app has no PIN yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -391038,7 +391114,7 @@
       }
     },
     "Platform payments don't identify the sender. This payment was recorded when the wallet noticed the balance change — it may have arrived earlier." : {
-      "comment" : "Platform address payment detail",
+      "comment" : "Home › Platform address payment detail: note at the bottom. Platform = Dash Platform, a part of the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -395770,7 +395846,7 @@
       }
     },
     "Please keep the app open." : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation: progress subtitle while the wallet is being opened or its data reset.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -396033,7 +396109,7 @@
       }
     },
     "Please note that the username can NOT be changed once it is registered." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › username request confirmation: warning that a registered username cannot be changed; keep 'NOT' emphasized.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -397084,6 +397160,7 @@
       }
     },
     "Please tap on the words from your recovery phrase in the right order" : {
+      "comment" : "Back up wallet › Verify recovery phrase: instruction above the word buttons.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -397346,6 +397423,7 @@
       }
     },
     "Please try again" : {
+      "comment" : "Error description under a failure title (sync failed, authentication failed), asking the user to try again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -397608,6 +397686,7 @@
       }
     },
     "Please try scanning again" : {
+      "comment" : "QR scanner: message under the error title when a scanned code could not be used.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -398659,6 +398738,7 @@
       }
     },
     "Please wait until the wallet is fully synced before exporting your transaction history" : {
+      "comment" : "Tax report export: error when the wallet has not finished syncing.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -398921,6 +399001,7 @@
       }
     },
     "Please write it down" : {
+      "comment" : "Back up wallet › recovery phrase screen: title above the recovery phrase words, write them on paper.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -400761,7 +400842,7 @@
       }
     },
     "Preparing logs…" : {
-      "comment" : "Log export progress",
+      "comment" : "Wallet preparation › Help: progress text while the app logs are being prepared for export.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -401024,7 +401105,7 @@
       }
     },
     "Preparing the wallet on the selected network…" : {
-      "comment" : "Network switch overlay",
+      "comment" : "Settings › Network switch: progress subtitle while the wallet opens on the other network (mainnet or testnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -401287,7 +401368,7 @@
       }
     },
     "Preparing your coins" : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins: progress step label, the coins are combined before they move.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -401550,7 +401631,7 @@
       }
     },
     "Preparing your wallet. This may take a few seconds." : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Wallets: progress subtitle while a wallet is created or added.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -401813,7 +401894,7 @@
       }
     },
     "Preparing your wallet…" : {
-      "comment" : "Wallet preparation",
+      "comment" : "App launch: progress title while the wallet opens or moves from the previous app version.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -402076,7 +402157,7 @@
       }
     },
     "Preview diagnostic report" : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: expandable section label, shows the technical report before it is sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -403181,7 +403262,7 @@
       }
     },
     "Prices are at least 30 minutes old. Fiat values may be incorrect." : {
-      "comment" : "Stale rates",
+      "comment" : "Main screen: warning toast when exchange rates are out of date. Fiat values = amounts in local currency (e.g. USD).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -403444,7 +403525,7 @@
       }
     },
     "Prices have fluctuated more than 50% since the last update." : {
-      "comment" : "Stale rates",
+      "comment" : "Main screen: warning toast when exchange rates changed sharply since they were last loaded.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -403707,7 +403788,7 @@
       }
     },
     "Prices weren't retrieved. Fiat values may be incorrect." : {
-      "comment" : "Stale rates",
+      "comment" : "Main screen: warning toast when exchange rates could not be loaded. Fiat values = amounts in local currency (e.g. USD).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -407651,7 +407732,7 @@
       }
     },
     "Pros" : {
-      "comment" : "Balance info sheet section",
+      "comment" : "Home › Balance info sheet: title of the list of advantages of this balance. Noun, the opposite of 'Cons'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -410596,7 +410677,7 @@
       }
     },
     "Purchase" : {
-      "comment" : "Coinbase/Buy Dash\nDash DEX",
+      "comment" : "Order preview (Coinbase, Dash DEX): row title, the amount being bought. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -412437,6 +412518,7 @@
       }
     },
     "Quick Receive" : {
+      "comment" : "Lock screen: button that shows a receiving address QR code without unlocking the app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -418222,7 +418304,7 @@
       }
     },
     "Receive" : {
-      "comment" : "Specify Amount\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -422953,6 +423035,7 @@
       }
     },
     "Recover" : {
+      "comment" : "Recover Wallet: alert button, a verb: find the missing words of the recovery phrase automatically.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -423215,6 +423298,7 @@
       }
     },
     "Recover Wallet" : {
+      "comment" : "Welcome screen button and screen title, a verb phrase: restore an existing wallet from its recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -423477,6 +423561,7 @@
       }
     },
     "Recovering..." : {
+      "comment" : "Recover Wallet › repair phrase: screen title while the app searches for the missing words.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -423739,6 +423824,7 @@
       }
     },
     "Recovery Phrase" : {
+      "comment" : "Back up wallet: screen title showing the recovery phrase, the secret words that restore the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -424001,6 +424087,7 @@
       }
     },
     "Recovery phrase doesn't match" : {
+      "comment" : "Recover Wallet › wipe: alert message when the entered recovery phrase is not this wallet's phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -424263,7 +424350,7 @@
       }
     },
     "Recovery phrase length" : {
-      "comment" : "Recovery phrase length",
+      "comment" : "Create wallet › Advanced: title of the picker of the number of words (12 or 24).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -424526,6 +424613,7 @@
       }
     },
     "Recovery phrase must have 12, 15, 18, 21 or 24 words" : {
+      "comment" : "Recover Wallet › Enter recovery phrase: alert message when the number of entered words is wrong.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -427158,7 +427246,7 @@
       }
     },
     "Refunded" : {
-      "comment" : "Dash DEX",
+      "comment" : "Home › transaction list / details: status of a Dash DEX swap whose coins were returned to the user. Adjective (past participle).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -436361,7 +436449,7 @@
       }
     },
     "Removing wallet failed" : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Wallets: error title when a wallet could not be removed from this device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -436624,7 +436712,7 @@
       }
     },
     "Removing wallet…" : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Wallets: progress title while a wallet is removed from this device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -441358,7 +441446,7 @@
       }
     },
     "Requesting tDash…" : {
-      "comment" : "Testnet faucet",
+      "comment" : "Home › testnet faucet shortcut: progress text while free test coins are requested. tDash = testnet Dash, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -442989,7 +443077,7 @@
       }
     },
     "Reset and Rescan" : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation: destructive confirmation button, a verb phrase: delete the local wallet data and scan the blockchain again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -443778,6 +443866,7 @@
       }
     },
     "Reset PIN" : {
+      "comment" : "Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -444566,7 +444655,7 @@
       }
     },
     "Reset wallet data and rescan" : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation (the wallet cannot open): button and PIN prompt title, a verb phrase: delete local wallet data and scan the blockchain again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -444829,7 +444918,7 @@
       }
     },
     "Reset wallet data and rescan?" : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation: confirmation alert title before the local wallet data is reset.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -445355,7 +445444,7 @@
       }
     },
     "Resets local wallet data for every network. Your wallet keys stay on this device, and a full rescan restores your funds and transaction history. Custom wallet names and manually tracked masternodes and their labels must be recreated; a recovery phrase backup does not preserve them. The rescan can take a while." : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation: message of the 'Reset wallet data and rescan?' alert. Rescan = reading the blockchain again; masternodes = Dash network servers.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -445618,7 +445707,7 @@
       }
     },
     "Resetting wallet data…" : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation: progress title while the local wallet data is reset.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -446513,7 +446602,7 @@
       }
     },
     "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data." : {
-      "comment" : "Shielded activity",
+      "comment" : "Home › Shielded activity › details: note on an entry rebuilt after a wallet restore. Note = an encrypted Shielded payment record.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -449143,7 +449232,7 @@
       }
     },
     "Retry" : {
-      "comment" : "Coinbase\nDash DEX\nDashSpend\nUsernames",
+      "comment" : "Button, a verb: try the failed action again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -450195,7 +450284,7 @@
       }
     },
     "Review and send the message in your mail app, or choose a sharing option." : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: note under the 'Contact Support' button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -455455,6 +455544,7 @@
       }
     },
     "Scan to Send" : {
+      "comment" : "Lock screen: button that opens the QR scanner to pay, a verb phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -455980,6 +456070,7 @@
       }
     },
     "Screenshot detected. New recovery phrase:" : {
+      "comment" : "Back up wallet › recovery phrase screen: error title after the user took a screenshot; a new recovery phrase is shown below it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -456242,6 +456333,7 @@
       }
     },
     "Screenshots are visible to other apps and devices. Generate a new recovery phrase and keep it secret." : {
+      "comment" : "Back up wallet › screenshot warning screen: description under 'WARNING'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -464395,7 +464487,7 @@
       }
     },
     "Select amount" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › gift card: title of the list of fixed gift card values to choose from.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -466499,6 +466591,7 @@
       }
     },
     "Select option" : {
+      "comment" : "Home › Customize shortcuts: title of the sheet listing the shortcuts to choose from.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -469128,7 +469221,7 @@
       }
     },
     "Send %@ to this address" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX › Buy Dash › Deposit address screen: title. %@ = the coin's ticker (e.g. BTC).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -475017,7 +475110,7 @@
       }
     },
     "Sent" : {
-      "comment" : "Send confirm sheet\nSent transaction",
+      "comment" : "Send › success: title after the payment was sent. Past participle.\nTransaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478697,6 +478790,7 @@
       }
     },
     "Set PIN" : {
+      "comment" : "Lock screen › Set PIN: title of the recovery phrase screen, a verb phrase: set an app PIN.\nLock screen: button when the app has no PIN, a verb phrase: set an app PIN using the recovery phrase.\nSet PIN screen: title, a verb phrase: choose the app PIN.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -487015,7 +487109,7 @@
       }
     },
     "Show Recovery Phrase" : {
-      "comment" : "Back up wallet",
+      "comment" : "Back up wallet › info screen: button, a verb phrase: show the recovery phrase (the secret words) to write it down.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -489125,7 +489219,7 @@
       }
     },
     "Simplify your crypto taxes" : {
-      "comment" : "ZenLedger",
+      "comment" : "Tools: subtitle of the ZenLedger menu row and title of the ZenLedger info sheet. ZenLedger is a crypto tax service.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -489388,7 +489482,7 @@
       }
     },
     "Single" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › gift card purchase: option to buy one gift card, the opposite of 'Multiple'. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -489914,7 +490008,7 @@
       }
     },
     "Skip" : {
-      "comment" : "Back up wallet",
+      "comment" : "Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -493650,7 +493744,7 @@
       }
     },
     "Some of your mixed coins were prepared. Please try again to move them to your Shielded balance." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins: error when only part of the coins were prepared for the Shielded balance (a private balance).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -503645,7 +503739,7 @@
       }
     },
     "Stuck" : {
-      "comment" : "Dash DEX",
+      "comment" : "Home › transaction details: status of a Dash DEX swap that is stuck at the swap provider. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -507590,7 +507684,7 @@
       }
     },
     "Swapping" : {
-      "comment" : "Dash DEX",
+      "comment" : "Home › transaction list / details: status of a Dash DEX swap while the coins are being exchanged. Present participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -508642,7 +508736,7 @@
       }
     },
     "Switch" : {
-      "comment" : "Wallets",
+      "comment" : "Switch wallet confirmation alert: button, a verb: open the selected wallet instead of the current one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -508905,7 +508999,7 @@
       }
     },
     "Switch Back" : {
-      "comment" : "Wallets",
+      "comment" : "Wallet or network switch failure screen: button, a verb phrase: return to the previous wallet or network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -510483,7 +510577,7 @@
       }
     },
     "Switch Wallet" : {
-      "comment" : "Translate it as short as possible! (24 symbols max)\nWallets",
+      "comment" : "Switch wallet alert and sheet title, and a Home shortcut label, a verb phrase: open another wallet on this device. Keep it short: 24 characters max.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -511009,7 +511103,7 @@
       }
     },
     "Switching to %@ failed" : {
-      "comment" : "Network switch overlay",
+      "comment" : "Settings › Network switch: error title. %@ = the network's name (e.g. Mainnet or Testnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -511272,7 +511366,7 @@
       }
     },
     "Switching to %@…" : {
-      "comment" : "Network switch overlay",
+      "comment" : "Settings › Network switch: progress title. %@ = the network's name (e.g. Mainnet or Testnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -511535,7 +511629,7 @@
       }
     },
     "Switching wallet failed" : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Wallets: error title when another wallet could not be opened.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -512061,7 +512155,7 @@
       }
     },
     "Switching wallet…" : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Wallets: progress title while another wallet opens.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -512850,6 +512944,7 @@
       }
     },
     "Sync Failed" : {
+      "comment" : "Home › sync status: title when the wallet could not sync with the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -513901,7 +513996,7 @@
       }
     },
     "Sync too slow?" : {
-      "comment" : "SPV sync",
+      "comment" : "Home › sync status sheet: question next to the 'Change peers' button when syncing is stalled.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -514953,7 +515048,7 @@
       }
     },
     "Syncing" : {
-      "comment" : "Buy Sell Portal\nShielded balance",
+      "comment" : "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -515479,6 +515574,7 @@
       }
     },
     "Syncing Balance" : {
+      "comment" : "Home › balance: label under the balance while the wallet syncs with the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -515741,7 +515837,7 @@
       }
     },
     "Syncing..." : {
-      "comment" : "Balance\nBuy Sell Dash\nBuy and Sell Dash\nExplore Dash\nPrice\nTransaction/Amount",
+      "comment" : "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -517321,6 +517417,7 @@
       }
     },
     "Tap to hide balance" : {
+      "comment" : "Home › balance: hint under the balance; tapping the balance hides it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -521790,6 +521887,7 @@
       }
     },
     "The \"wipe\" shortcut is not available on testnet" : {
+      "comment" : "Recover Wallet: alert title. The wipe shortcut = typing 'wipe' instead of a recovery phrase to delete an empty wallet; testnet = the test network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -540996,7 +541094,7 @@
       }
     },
     "The most private place to hold your Dash" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Shielded balance: an item in the Pros list (an advantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -542996,7 +543094,7 @@
       }
     },
     "The network uses a newer protocol than this version of the app. Check for available updates." : {
-      "comment" : "Protocol version advisory",
+      "comment" : "Home: banner message when the Dash network runs a newer protocol version than this app supports.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -560200,7 +560298,7 @@
       }
     },
     "The wallet data on this device could not be reset. Try again or contact support for help." : {
-      "comment" : "Wallet preparation",
+      "comment" : "Wallet preparation: error message when resetting the local wallet data failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -562041,7 +562139,7 @@
       }
     },
     "The wallet is still stored on this device. Please try again." : {
-      "comment" : "Wallets",
+      "comment" : "Delete wallet: alert message under 'Couldn’t Delete Wallet'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -563935,7 +564033,7 @@
       }
     },
     "The wallets stored on this device could not be verified. Nothing was deleted. Please try again." : {
-      "comment" : "Security — reset wallet",
+      "comment" : "Delete all wallets: alert message when the stored wallets could not be checked, so nothing was deleted.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -564987,6 +565085,7 @@
       }
     },
     "There are no transactions to display" : {
+      "comment" : "Home › transaction list: empty state.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -576794,7 +576893,7 @@
       }
     },
     "This invitation link is not valid." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay invitation: error message when the invitation link is damaged or missing.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -579950,7 +580049,7 @@
       }
     },
     "This isn't an invitation QR code." : {
-      "comment" : "DashPay Invitations"
+      "comment" : "QR scanner › claim invitation: error message when the scanned code is not a DashPay invitation."
     },
     "This kind of code is not accepted on mainnet. Ask the app for a DashPay connect link or code." : {
       "comment" : "DashConnect App Connect: a dash-key code scanned on mainnet",
@@ -580483,7 +580582,7 @@
       "comment" : "DashSpend › Gift card details: short message when the gift card link is not a web page the app can open."
     },
     "This link needs a newer version of the wallet." : {
-      "comment" : "DashConnect",
+      "comment" : "Alert or error when a link or QR code needs a newer app version than this one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -582324,7 +582423,7 @@
       }
     },
     "This merchant sells gift cards at fixed prices" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › gift card: description under 'Select amount'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -585329,6 +585428,7 @@
       }
     },
     "This permanently removes all wallets, private keys, and recovery phrases stored by this app on this device. They can only be restored from backups. This cannot be undone." : {
+      "comment" : "App launch › wallets found on this device: message of the 'Delete All Wallets?' confirmation alert.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -585591,6 +585691,7 @@
       }
     },
     "This PIN will be required to unlock your app every time when you use it." : {
+      "comment" : "Set PIN screen: description under the PIN keypad.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -586116,13 +586217,13 @@
       }
     },
     "This QR code is a Dash payment request." : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: message shown after scanning a Dash payment request, above the 'Open Send' button."
     },
     "This QR code is a DashPay invitation." : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: message shown after scanning a DashPay invitation, above the 'Claim Invitation' button."
     },
     "This QR code is a DashPay user." : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: message shown after scanning a DashPay user's QR code, above the 'View User' button."
     },
     "This QR code is not a DashConnect QR code." : {
       "comment" : "DashConnect: error message after scanning a QR code that is not a DashConnect sign-in code. DashConnect is a feature name.",
@@ -598910,6 +599011,7 @@
       }
     },
     "This wallet is not empty or sync has not finished, you may not wipe it without the recovery phrase" : {
+      "comment" : "Recover Wallet › wipe shortcut: alert title when the wallet cannot be wiped without its recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -602329,7 +602431,7 @@
       }
     },
     "To: %@\n\nI couldn't move my wallet from the previous version of the app.\n\nWhat happened before the error:\n" : {
-      "comment" : "Editable wallet support message",
+      "comment" : "Wallet preparation › Help: editable body of the email to support; the user writes below the last line. %@ = the support email address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -602592,7 +602694,7 @@
       }
     },
     "To: %@\n\nI couldn't open my wallet.\n\nWhat happened before the error:\n" : {
-      "comment" : "Editable wallet support message",
+      "comment" : "Wallet preparation › Help: editable body of the email to support; the user writes below the last line. %@ = the support email address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -602855,7 +602957,7 @@
       }
     },
     "To: %@\n\nI couldn't open my wallet. The app says my wallet keys could not be read.\n\nWhat happened before the error:\n" : {
-      "comment" : "Editable wallet support message",
+      "comment" : "Wallet preparation › Help: editable body of the email to support; the user writes below the last line. %@ = the support email address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -603118,6 +603220,7 @@
       }
     },
     "Today" : {
+      "comment" : "Transaction list: date shown instead of today's date. Adverb/noun, as in 'Today, 10:30'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -606277,7 +606380,7 @@
       }
     },
     "Topper" : {
-      "comment" : "Buy Sell Dash\nDash Portal\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "Topper, a service for buying Dash: Buy & Sell Dash item and Home shortcut label. Brand name, keep as is. 24 characters max.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -609959,7 +610062,7 @@
       }
     },
     "Transaction history isn't available" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Platform balance: an item in the Cons list (a disadvantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -612850,7 +612953,7 @@
       }
     },
     "Transfer" : {
-      "comment" : "Coinbase\nUphold\nUsername marketplace: confirm transfer button",
+      "comment" : "Button, a verb: send the entered amount (Coinbase, Uphold) or confirm a username transfer (Username marketplace).\nTransaction details: type of a transaction whose kind is not known, a noun: a transfer of funds.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -618370,7 +618473,7 @@
       }
     },
     "Transfers take longer — privacy proofs take time to build" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Shielded balance: an item in the Cons list (a disadvantage). Privacy proof = a zero-knowledge proof.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -618633,7 +618736,7 @@
       }
     },
     "Transfers to other platform addresses and shielded addresses are instant and final" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Platform balance: an item in the Pros list (an advantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -620742,6 +620845,7 @@
       }
     },
     "Try Again" : {
+      "comment" : "Wallet preparation (shown when the wallet cannot open): button, a verb phrase: try to open or move the wallet again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621004,7 +621108,7 @@
       }
     },
     "Try again in %@" : {
-      "comment" : "PIN lockout",
+      "comment" : "PIN prompt and lock screen: message after too many wrong PINs. %@ = the waiting time (e.g. 5 minutes).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621267,7 +621371,7 @@
       }
     },
     "Try again or copy the support address and write to us from your mail app." : {
-      "comment" : "Wallet preparation support",
+      "comment" : "Wallet preparation › Help: alert message under 'Couldn't prepare the support message'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621530,7 +621634,7 @@
       }
     },
     "Turn device passcode on" : {
-      "comment" : "Alert title",
+      "comment" : "App launch: alert title when the device has no passcode set.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621793,10 +621897,10 @@
       }
     },
     "Turn off flashlight" : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: VoiceOver label of the flashlight button when the flashlight is on."
     },
     "Turn on flashlight" : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: VoiceOver label of the flashlight button when the flashlight is off."
     },
     "Turned off in iOS Settings" : {
       "comment" : "Settings: subtitle of the Notifications row when notifications for the app are turned off in the iOS Settings app.",
@@ -623640,6 +623744,7 @@
       }
     },
     "Unable to connect" : {
+      "comment" : "Home › sync status: title when the wallet cannot connect to the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -625743,7 +625848,7 @@
       }
     },
     "Unable to locate document directory" : {
-      "comment" : "Tax report export error",
+      "comment" : "Tools › tax report export: error when the app cannot find its folder for the exported file.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -627058,7 +627163,7 @@
       }
     },
     "Unavailable at this limit" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › gift card amount stepper: VoiceOver hint when the quantity is at its minimum or maximum.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -631003,7 +631108,7 @@
       }
     },
     "Unknown" : {
-      "comment" : "Coinbase\nMasternode status\nRestored shielded operation whose original date is not recoverable\nSPV diagnostics",
+      "comment" : "Shown when a value is not known (a status, a date, a network name, an error type). Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -632055,7 +632160,7 @@
       }
     },
     "Unlock with your wallet PIN to continue." : {
-      "comment" : "Wallet preparation",
+      "comment" : "PIN prompt message before a protected wallet action (backup, reset, send).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -632318,7 +632423,7 @@
       }
     },
     "Unlock with your wallet PIN to export logs." : {
-      "comment" : "Log export",
+      "comment" : "Wallet preparation › Help: PIN prompt message before the app logs are exported.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -633370,6 +633475,7 @@
       }
     },
     "Unsupported URL" : {
+      "comment" : "Alert title when the app is opened with a link it does not support. URL = a web link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -635631,7 +635737,7 @@
       }
     },
     "Uphold" : {
-      "comment" : "Buy Sell Dash\nDash Portal\nTranslate it as short as possible! (24 symbols max)\nUphold",
+      "comment" : "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -636946,7 +637052,7 @@
       }
     },
     "URI" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX › Buy Dash › Deposit address screen: row title of the payment link with the address. URI = a link, technical term; usually kept as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -642469,7 +642575,7 @@
       }
     },
     "Username was successfully requested" : {
-      "comment" : "Usernames",
+      "comment" : "Toast after the user sent the request for a DashPay username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -643258,7 +643364,7 @@
       }
     },
     "Uses one of the most audited and tested zero-knowledge libraries (Orchard)" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Shielded balance: an item in the Pros list (an advantage). Orchard is a library's name, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -644047,6 +644153,7 @@
       }
     },
     "Verified Successfully" : {
+      "comment" : "Back up wallet: title of the screen shown after the recovery phrase was verified.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -645361,6 +645468,7 @@
       }
     },
     "Verify your recovery phrase to set a new PIN." : {
+      "comment" : "Lock screen: error text when the PIN can no longer be used and the user must enter the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -646412,7 +646520,7 @@
       }
     },
     "Very efficient with low fees" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Platform balance: an item in the Pros list (an advantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -649830,7 +649938,7 @@
       }
     },
     "View User" : {
-      "comment" : "QR scanner"
+      "comment" : "QR scanner: button shown after scanning a DashPay user's QR code, a verb phrase: open that user's profile."
     },
     "Vote" : {
       "comment" : "Username voting: dialog button, a verb: cast the vote.",
@@ -663215,7 +663323,7 @@
       }
     },
     "Waiting for the provider" : {
-      "comment" : "Dash DEX",
+      "comment" : "Home › transaction details: status of a Dash DEX swap waiting for the swap provider to act. Provider = the company that does the swap.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -665056,6 +665164,7 @@
       }
     },
     "Wallet data from a previous installation is still stored on this device. Keep using these wallets, or delete all wallet data and start fresh? Make sure every recovery phrase is backed up before deleting." : {
+      "comment" : "App launch: message of the 'Wallets found on this device' alert after the app was reinstalled.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -665318,6 +665427,7 @@
       }
     },
     "Wallet disabled" : {
+      "comment" : "Lock screen: title above the keypad after too many wrong PINs; the wallet can only be recovered with the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -665580,7 +665690,7 @@
       }
     },
     "Wallet disabled. Recover with your recovery phrase." : {
-      "comment" : "PIN permanent lockout",
+      "comment" : "PIN prompt and lock screen: message after too many wrong PINs; the wallet can only be recovered with the recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -668998,6 +669108,7 @@
       }
     },
     "Wallets found on this device" : {
+      "comment" : "App launch: alert title after the app was reinstalled and wallet data from the previous installation was found.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -669786,6 +669897,7 @@
       }
     },
     "WARNING" : {
+      "comment" : "Title of a security warning (jailbroken device, screenshot of the recovery phrase). Written in capitals on purpose.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -672941,6 +673053,7 @@
       }
     },
     "We Upgraded" : {
+      "comment" : "Onboarding: title of the first page for users updating from an older app version.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -673729,6 +673842,7 @@
       }
     },
     "Welcome" : {
+      "comment" : "Onboarding: title of the first page for new users.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -678988,6 +679102,7 @@
       }
     },
     "Why I should not take a screenshot?" : {
+      "comment" : "Back up wallet › recovery phrase screen: link button that explains why screenshots of the recovery phrase are unsafe.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -679513,6 +679628,7 @@
       }
     },
     "Wipe" : {
+      "comment" : "Recover Wallet › wipe shortcut: destructive alert button, a verb: delete this wallet from the device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -679775,6 +679891,7 @@
       }
     },
     "Wipe All Wallets" : {
+      "comment" : "Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -680037,6 +680154,7 @@
       }
     },
     "Wipe Wallet" : {
+      "comment" : "Screen title (Settings › Security › Reset wallet, Recover Wallet › wipe), a verb phrase: delete this wallet from the device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -680299,6 +680417,7 @@
       }
     },
     "with Dash blockchain" : {
+      "comment" : "Home › sync status: second line under 'Syncing' (as in 'Syncing with Dash blockchain').",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -681883,7 +682002,7 @@
       }
     },
     "Works with every Dash wallet, exchange, and merchant" : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682672,7 +682791,7 @@
       }
     },
     "Would you like to switch to \"%@\"? You can always switch back later." : {
-      "comment" : "Wallets",
+      "comment" : "Home › Switch Wallet alert: message. %@ = the name of the wallet to switch to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -683999,6 +684118,7 @@
       }
     },
     "Yesterday" : {
+      "comment" : "Transaction list: date shown instead of yesterday's date. Adverb/noun, as in 'Yesterday, 10:30'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -690836,7 +690956,7 @@
       }
     },
     "You chose “%@” as your username." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › username request confirmation: text above the warning. %@ = the username the user typed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -692730,7 +692850,7 @@
       }
     },
     "You have %@ in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins dialog: message. CoinJoin = a coin mixing feature, keep as is. %@ = a Dash amount (e.g. 1.25 DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -695413,6 +695533,7 @@
       }
     },
     "You haven't backed up your recovery phrase yet. Would you like to back up now before removing this shortcut?" : {
+      "comment" : "Home › removing the backup shortcut: alert message under 'Back Up Your Wallet'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -697254,7 +697375,7 @@
       }
     },
     "You receive" : {
-      "comment" : "Coinbase",
+      "comment" : "Coinbase › Convert Crypto › Order preview: row title for the amount the user gets.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -699095,7 +699216,7 @@
       }
     },
     "You will need this recovery phrase to access your funds if this device is lost, damaged or if Dash Wallet is uninstalled from this device." : {
-      "comment" : "Back up wallet",
+      "comment" : "Back up wallet › info screen: description under the title. Dash Wallet is the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -707354,7 +707475,7 @@
       }
     },
     "Your Dash was mixed using these transactions." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › CoinJoin mixing transactions group › details: description above the list of transactions.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -708143,6 +708264,7 @@
       }
     },
     "Your DashPay Username is ready to use" : {
+      "comment" : "Home › DashPay username registration banner: final status after the username was registered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -708405,7 +708527,7 @@
       }
     },
     "Your device time is %@ by %lld seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin." : {
-      "comment" : "TimeSkew",
+      "comment" : "Home: warning when the device clock is off. %@ = 'ahead' or 'behind' (translated apart), %lld = seconds. 'Set time automatically' is an iOS setting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -708690,7 +708812,7 @@
       }
     },
     "Your device time is off by %lld minutes. You probably cannot send or receive Dash due to this problem.\n\nYou should check and if necessary correct your date, time and timezone settings." : {
-      "comment" : "TimeSkew",
+      "comment" : "Home: warning dialog message when the device clock is off. %lld = the number of minutes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -713699,7 +713821,7 @@
       }
     },
     "Your main Dash balance on the Core blockchain — what you send and receive with other wallets, exchanges, and merchants." : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet: summary of the main Dash balance. Core = the main Dash blockchain, keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -714015,7 +714137,7 @@
       }
     },
     "Your mixed coins are being prepared for the Shielded balance. Please try again in a few minutes." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins: error message while an earlier preparation is still running. Shielded balance = the private balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -714278,7 +714400,7 @@
       }
     },
     "Your mixed coins are locked for the Shielded balance. Please try again to finish moving them." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins: error message when the coins are locked but the move did not finish. Shielded balance = the private balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -714647,7 +714769,7 @@
       }
     },
     "Your mixed coins were moved to your Dash Wallet balance." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: success message. Dash Wallet balance = the main balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -714910,7 +715032,7 @@
       }
     },
     "Your mixed coins were moved to your Shielded balance. For best privacy, wait at least 2 hours before using these funds." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move your mixed coins sheet: success message. Shielded balance = the private balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -715173,7 +715295,7 @@
       }
     },
     "Your mixed Dash was moved to your spendable balance using these transactions." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › CoinJoin withdrawals group › details: description above the list of transactions.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -717017,7 +717139,7 @@
       }
     },
     "Your private balance. Amounts and addresses are encrypted on-chain, so your holdings and history stay confidential." : {
-      "comment" : "Balance info sheet",
+      "comment" : "Home › Balance info sheet: summary of the Shielded balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -718332,7 +718454,7 @@
       }
     },
     "Your request was cancelled" : {
-      "comment" : "Usernames",
+      "comment" : "Toast after the user cancelled the DashPay username request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -726278,6 +726400,7 @@
       }
     },
     "Your wallet is secured now. You can use your recovery phrase anytime to recover your account on another device." : {
+      "comment" : "Back up wallet › Verified Successfully screen: description under the title.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -727066,7 +727189,7 @@
       }
     },
     "Your wallet keys are still stored safely on this device. Try opening your wallet again, or contact support if the problem continues." : {
-      "comment" : "Wallet preparation help",
+      "comment" : "Wallet preparation › Help: guidance when the wallet could not be opened but its keys are intact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -727329,7 +727452,7 @@
       }
     },
     "Your wallet keys could not be read from this device. Do not delete the app. Try opening your wallet again, or contact support if the problem continues." : {
-      "comment" : "Wallet preparation help",
+      "comment" : "Wallet preparation › Help: guidance when the wallet keys could not be read; deleting the app would lose the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

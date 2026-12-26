@@ -63,7 +63,7 @@ struct SwapTransactionFailureView: View {
 
             VStack(spacing: 16) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Retry", comment: "Dash DEX"),
+                    text: String(localized: "Retry", comment: "Button, a verb: try the failed action again."),
                     isEnabled: !isRetrying,
                     isLoading: isRetrying,
                     fillsWidth: true,

@@ -740,7 +740,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     localized: "The operation may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your identity and balances before continuing. Do not fund another identity or repeat the payment.",
                     comment: "DashPay registration or purchase result unknown")
             case .missingInvitation:
-                return String(localized: "This invitation link is not valid.", comment: "DashPay Invitations")
+                return String(localized: "This invitation link is not valid.", comment: "DashPay invitation: error message when the invitation link is damaged or missing.")
             case .alreadyInFlight:
                 return String(localized: "Identity registration already in progress", comment: "DashPay")
             case .contextChanged:

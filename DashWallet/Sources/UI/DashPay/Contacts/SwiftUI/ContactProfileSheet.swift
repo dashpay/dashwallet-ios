@@ -96,12 +96,12 @@ struct ContactProfileSheet: View {
             }
             .animation(.easeInOut(duration: 0.3), value: selectedPaymentId)
             .alert(
-                String(localized: "Error", comment: ""),
+                String(localized: "Error", comment: "Title of an error alert. Noun."),
                 isPresented: Binding(
                     get: { errorMessage != nil },
                     set: { if !$0 { errorMessage = nil } })
             ) {
-                Button(String(localized: "OK", comment: ""), role: .cancel) {}
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
             }

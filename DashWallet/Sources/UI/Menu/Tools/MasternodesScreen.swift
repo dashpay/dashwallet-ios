@@ -174,12 +174,13 @@ extension PlatformMasternode {
 
     var statusName: String {
         switch masternodeStatus {
-        case .active: return String(localized: "Active", comment: "More › Tools › Masternodes: status of a masternode that is valid on the network, not banned. An adjective.")
+        case .active: return String(localized: "Active",
+            comment: "More › Tools › Masternodes: status of a masternode that is valid on the network, not banned. An adjective.")
         case .inactive: return String(localized: "PoSe banned",
             comment: "Masternodes: status of a masternode in the list and on its details: banned for failing its service checks. PoSe (Proof of Service) is a term, keep it.")
         case .retired: return String(localized: "Retired",
             comment: "Masternodes: status of a masternode in the list and on its details, an adjective: its registration was replaced or ended, so it no longer serves.")
-        case .unknown: return String(localized: "Unknown", comment: "Masternode status")
+        case .unknown: return String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective.")
         }
     }
 

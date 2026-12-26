@@ -28,7 +28,8 @@ struct SwapKitPortalView: View {
     var body: some View {
         SwapPortalScaffold(
             logoIcon: DashIcon.Illustrations.dashDex.source,
-            title: String(localized: "Dash DEX", comment: "Dash DEX Portal"),
+            title: String(localized: "Dash DEX",
+                comment: "Name of the in-app coin swap service: portal title and Home shortcut label. Product name, usually kept as is. Keep it short: 24 characters max."),
             description: String(
                 localized: "Swap crypto into Dash, or convert Dash to any crypto supported across SwapKit networks",
                 comment: "Dash DEX screen: description under the Dash DEX title. SwapKit is a service name."
