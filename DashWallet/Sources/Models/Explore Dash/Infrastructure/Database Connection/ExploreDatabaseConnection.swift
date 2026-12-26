@@ -73,10 +73,16 @@ class ExploreDatabaseConnection {
         }
     }
     
+    /// The `gift_card_providers` columns `MerchantDAO` selects or filters on, lower case (SQLite names are
+    /// case-insensitive).
+    private static let providerColumns: Set<String> = [
+        "merchantid", "provider", "savingspercentage", "denominationstype", "sourceid", "active",
+    ]
+
     /// Whether the file at `url` lacks something the app reads: no `merchant` table, `merchant.merchantId`
-    /// INTEGER (the old schema; the current one is TEXT), or no `gift_card_providers` table with the `active`
-    /// column (the enabled mark of each provider entry, which `MerchantDAO` selects). A file that cannot be
-    /// read counts as outdated.
+    /// INTEGER (the old schema; the current one is TEXT), or no `gift_card_providers` table with every column
+    /// `MerchantDAO` reads (`active` is the enabled mark of each provider entry). A file that cannot be read
+    /// counts as outdated.
     static func hasOutdatedSchema(at url: URL) -> Bool {
         do {
             // Read-only: the file may be the live one, and a check must not write to it.
@@ -87,11 +93,12 @@ class ExploreDatabaseConnection {
             if sql.contains("merchantId` INTEGER") || sql.contains("merchantId INTEGER") { return true }
 
             // `failableNext()` throws a read error instead of trapping on it, as the iterator would.
+            var found: Set<String> = []
             let columns = try db.prepare("PRAGMA table_info(gift_card_providers)")
             while let column = try columns.failableNext() {
-                if column[1] as? String == "active" { return false }
+                if let name = column[1] as? String { found.insert(name.lowercased()) }
             }
-            return true
+            return !providerColumns.isSubset(of: found)
         } catch {
             logger.warning("ExploreDatabaseConnection: schema not read: \(error)")
             // If we can't check, assume it might be old to be safe

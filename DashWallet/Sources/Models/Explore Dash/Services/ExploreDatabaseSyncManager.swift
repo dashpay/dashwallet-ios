@@ -226,6 +226,13 @@ public class ExploreDatabaseSyncManager {
         return serverVersion > installedVersion ? .downloadNewerVersion : .upToDate
     }
 
+    /// Whether an install that finished is older than what is on disk: the same archive is installed, at
+    /// this version or a newer one.
+    static func isStaleCompletion(installedArchive: String?, archive: String,
+                                  version: TimeInterval, installedVersion: TimeInterval) -> Bool {
+        installedArchive == archive && version <= installedVersion
+    }
+
     deinit {
         timer.invalidate()
         timer = nil
@@ -310,11 +317,19 @@ extension ExploreDatabaseSyncManager {
     /// that two installs never interleave. Order: the marker is dropped first (a kill from here on leaves
     /// "unknown archive", which downloads again), the connection lets go, the file is swapped atomically,
     /// then the version keys and the marker are written for the snapshotted network and the connection
-    /// opens again. Returns false when the chain switched meanwhile (nothing touched) or the swap failed.
+    /// opens again. Returns false, with nothing touched, when the chain switched meanwhile or a newer version of the
+    /// same archive is already installed; false after a failed swap.
     @MainActor
     private func commitInstall(staged: URL, network: String, archive: String, version: TimeInterval,
                                syncTimestamp: TimeInterval) -> Bool {
         guard network == currentNetworkName else { return false }
+
+        // Overlapping syncs of one archive can finish out of order. The one that finishes after a newer
+        // archive was installed must not put its older file over it, nor lower the recorded version.
+        if Self.isStaleCompletion(installedArchive: installedDatabaseArchive, archive: archive,
+                                  version: version, installedVersion: exploreDatabaseLastVersion) {
+            return false
+        }
 
         let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
         installedDatabaseArchive = nil

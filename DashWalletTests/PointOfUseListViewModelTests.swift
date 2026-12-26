@@ -361,7 +361,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.isSyncBannerVisible)
         let db = try Connection(url.path)
         try db.execute("CREATE TABLE merchant (merchantId TEXT NOT NULL)")
-        try db.execute("CREATE TABLE gift_card_providers (merchantId TEXT, provider TEXT, active INTEGER)")
+        try db.execute("CREATE TABLE gift_card_providers (merchantId TEXT, provider TEXT, savingsPercentage INTEGER, denominationsType TEXT, sourceId TEXT, active INTEGER)")
         let hidden = expectation(description: "banner hidden")
         viewModel.$isSyncBannerVisible
             .dropFirst()

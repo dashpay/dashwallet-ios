@@ -96,21 +96,50 @@ final class ExploreDatabaseSyncDecisionTests: XCTestCase {
         XCTAssertEqual(decision(installed: testnet, server: 99, installedVersion: 100), .upToDate)
     }
 
+    // MARK: An install that finishes late
+
+    func testAnOlderCompletionOfTheInstalledArchiveIsStale() {
+        XCTAssertTrue(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: testnet, archive: testnet,
+                                                                   version: 100, installedVersion: 101))
+        XCTAssertTrue(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: testnet, archive: testnet,
+                                                                   version: 100, installedVersion: 100))
+    }
+
+    func testANewerCompletionOrAnotherArchiveIsNotStale() {
+        XCTAssertFalse(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: testnet, archive: testnet,
+                                                                    version: 101, installedVersion: 100))
+        XCTAssertFalse(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: mainnet, archive: testnet,
+                                                                    version: 100, installedVersion: 101))
+        XCTAssertFalse(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: nil, archive: testnet,
+                                                                    version: 100, installedVersion: 101))
+    }
+
     // MARK: A file the app can read
 
     func testAFileWithTextMerchantIdsAndTheEnabledMarkIsCurrent() throws {
-        let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: "merchantId TEXT, provider TEXT, active INTEGER")
+        let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: "merchantId TEXT, provider TEXT, savingsPercentage INTEGER, denominationsType TEXT, sourceId TEXT, active INTEGER")
         XCTAssertFalse(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
     }
 
     func testAFileWithIntegerMerchantIdsIsOutdated() throws {
-        let url = try makeDatabase(merchantIdType: "INTEGER", providerColumns: "merchantId INTEGER, provider TEXT, active INTEGER")
+        let url = try makeDatabase(merchantIdType: "INTEGER", providerColumns: "merchantId INTEGER, provider TEXT, savingsPercentage INTEGER, denominationsType TEXT, sourceId TEXT, active INTEGER")
         XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
     }
 
     func testAFileWhoseProvidersHaveNoEnabledMarkIsOutdated() throws {
         let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: "merchantId TEXT, provider TEXT")
         XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    func testAFileMissingAnyColumnTheDAOReadsIsOutdated() throws {
+        let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: "merchantId TEXT, active INTEGER")
+        XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    func testColumnNamesAreReadCaseInsensitively() throws {
+        let url = try makeDatabase(merchantIdType: "TEXT", providerColumns:
+            "MERCHANTID TEXT, Provider TEXT, SavingsPercentage INTEGER, DenominationsType TEXT, SourceId TEXT, ACTIVE INTEGER")
+        XCTAssertFalse(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
     }
 
     func testAFileWithoutTheProviderRowsTableIsOutdated() throws {
