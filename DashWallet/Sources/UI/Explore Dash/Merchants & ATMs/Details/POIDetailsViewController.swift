@@ -330,7 +330,8 @@ extension POIDetailsViewController {
                 }
             },
             onTermsAndConditions: {
-                UIApplication.shared.open(URL(string: provider.termsUrl)!, options: [:], completionHandler: nil)
+                guard let termsUrl = provider.termsUrl, let url = URL(string: termsUrl) else { return }
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
             }
         )
         let hostingController = UIHostingController(rootView: swiftUIView)
