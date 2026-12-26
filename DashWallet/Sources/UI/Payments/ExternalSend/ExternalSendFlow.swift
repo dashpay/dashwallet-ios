@@ -319,7 +319,16 @@ final class ExternalSendFlow: ObservableObject {
     /// wait for the lock's proof without a deadline: the resume is not cancelled and goes on.
     /// The sheet's Close and its swipe; SwiftUI also writes the sheet closed when a link, a scan or a switch dismisses
     /// the host. Every one ends as `leftHeldLock` (`finish`); a running Finish goes on and reports its result itself.
+    /// An earlier payment's sheet (`SendLockHeldViewModel.isEarlierPayment`) closed while no Finish runs goes back to
+    /// Send instead, the new send not sent, so it can be sent once the earlier one is finished.
     func closeFromLockHeld() {
+        if let lockHeld = lockHeldViewModel, lockHeld.isEarlierPayment, !lockHeld.isFinishing, step == .lockHeld,
+           sendViewModel != nil {
+            DWLogger.log("External send: back to Send from an earlier payment's held lock, the new send not sent")
+            lockHeldViewModel = nil
+            step = .send
+            return
+        }
         if lockHeldViewModel?.isFinishing == true {
             DWLogger.log("External send: left the held-lock sheet while Finish runs")
         }

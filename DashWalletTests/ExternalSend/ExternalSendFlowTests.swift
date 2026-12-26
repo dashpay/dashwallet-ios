@@ -1341,6 +1341,39 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(harness.flow.step, .sent(.sendDetails(details)))
     }
 
+    /// A new send refused while an earlier payment to its recipient is pending: the sheet names that earlier payment by
+    /// its own amount, Finish reports that amount and never the new send's, and the holder goes back to Send with the
+    /// new send not sent.
+    func testFinishingAnEarlierPaymentShowsItsOwnAmountAndGoesBackToSend() async throws {
+        let lock = HeldAssetLock(fundingTypeRaw: 2, txidWire: Data(repeating: 0x0E, count: 32), vout: 0,
+                                 earlierPaymentDuffs: 12_345_678)
+        let resumer = FakeLockResumer()
+        let harness = makeHarness(lockResumer: resumer)
+        harness.executor.sendOutcome = .lockHeld(lock)
+        let confirm = try await openConfirm(harness)
+        await confirm.confirm()
+        let lockHeld = try XCTUnwrap(harness.flow.lockHeldViewModel)
+        XCTAssertTrue(lockHeld.isEarlierPayment)
+        XCTAssertEqual(lockHeld.title, "Earlier payment not finished")
+        XCTAssertTrue(lockHeld.message.contains(UInt64(12_345_678).formattedDashAmount), lockHeld.message)
+        XCTAssertFalse(lockHeld.message.contains(confirm.amountText), "never the new send's amount")
+
+        await lockHeld.finish()
+
+        XCTAssertEqual(resumer.resumed, [lock])
+        XCTAssertTrue(harness.finishes.all.isEmpty, "no success screen of the new send: \(harness.finishes.all)")
+        XCTAssertEqual(lockHeld.title, "Earlier payment sent")
+        XCTAssertTrue(lockHeld.earlierPaymentEnding?.contains(UInt64(12_345_678).formattedDashAmount) == true)
+        XCTAssertEqual(harness.flow.step, .lockHeld)
+
+        harness.flow.closeFromLockHeld()
+
+        XCTAssertEqual(harness.flow.step, .send, "back to Send, the new send not sent")
+        XCTAssertNil(harness.flow.lockHeldViewModel)
+        XCTAssertNotNil(harness.flow.sendViewModel)
+        XCTAssertTrue(harness.finishes.all.isEmpty)
+    }
+
     /// Every way the held-lock sheet ends without a Finish result is one exit, `leftHeldLock`: the sheet's Close (and
     /// SwiftUI writing it closed as the host is dismissed) and `close()` from the host.
     func testEveryWayTheHeldLockSheetEndsIsOneExit() async throws {

@@ -458,7 +458,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var maxLockFee: UInt64 = 1_500
     private var maxLockAnswer: AssetLockFeeQuote.MaxAnswer?
     /// The lock a Core payment to the recipient is still pending in, as the lookup answers it.
-    private var pendingLockAnswer: HeldAssetLock?
+    private var pendingLockAnswer: ShieldedTxLookup.PendingLockAnswer = .none
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
     private let shieldedPlans = FakeShieldedPlans()
     /// The published Shielded balance while an earlier spend confirms; nil when none waits.
@@ -1055,22 +1055,47 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(twoStep.runs.isEmpty)
     }
 
-    /// A Core payment to a recipient still pending in a lock is not prepared: Confirm hands on the lock-held Finish.
+    /// A Core payment to a recipient still pending in a lock is not prepared: Confirm hands on the lock-held Finish,
+    /// with what the earlier lock pays. The same check at dispatch.
     func testACorePaymentToARecipientPendingInALockIsNotPrepared() async throws {
-        let held = HeldAssetLock(fundingTypeRaw: 2, txidWire: Data(repeating: 0x71, count: 32), vout: 0)
-        pendingLockAnswer = held
-        defer { pendingLockAnswer = nil }
+        let held = HeldAssetLock(fundingTypeRaw: 2, txidWire: Data(repeating: 0x71, count: 32), vout: 0,
+                                 earlierPaymentDuffs: 300_000)
+        pendingLockAnswer = .pending(held)
+        defer { pendingLockAnswer = .none }
         do {
             _ = try await prepare(makeExecutor(), .coreToIdentity)
             XCTFail("prepared while pending")
         } catch {
             XCTAssertEqual(error as? ExternalSendError, .pendingLock(held))
         }
-        pendingLockAnswer = nil
+        pendingLockAnswer = .none
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .coreToIdentity)
-        pendingLockAnswer = held
+        pendingLockAnswer = .pending(held)
         guard case .lockHeld(held) = await executor.send(prepared) else { return XCTFail("the dispatch check") }
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    /// Whether a payment to the recipient is pending cannot be read: nothing is built, at prepare or at dispatch, and
+    /// the holder is told to try again in a moment.
+    func testAnUnreadablePendingCheckRefusesWithNothingSent() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            pendingLockAnswer = .unknown
+            do {
+                _ = try await prepare(makeExecutor(), route)
+                XCTFail("prepared while unknown")
+            } catch {
+                XCTAssertEqual(error as? ExternalSendError, .refused(.earlierPaymentPending), "\(route)")
+            }
+            pendingLockAnswer = .none
+            let executor = makeExecutor()
+            let prepared = try await prepare(executor, route)
+            pendingLockAnswer = .unknown
+            guard case .notSent(.earlierPaymentPending) = await executor.send(prepared) else {
+                return XCTFail("the dispatch check, \(route)")
+            }
+            pendingLockAnswer = .none
+        }
         XCTAssertTrue(twoStep.runs.isEmpty)
     }
 

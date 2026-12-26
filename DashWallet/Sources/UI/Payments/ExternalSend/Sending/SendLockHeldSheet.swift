@@ -50,27 +50,41 @@ struct SendLockHeldSheet: View {
                     backgroundColor: Color.dash.blueAlpha5)
                     .accessibilityIdentifier("send_lock_held_failure")
             }
-            HStack(spacing: 8) {
+            if viewModel.earlierPaymentEnding != nil {
                 DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: "External send"),
-                    fillsWidth: true,
-                    size: .large,
-                    style: .tintedGray,
-                    action: onClose)
-                    .accessibilityIdentifier("send_lock_held_close")
-                DashUIKit.DashButton(
-                    text: String(localized: "Finish", comment: "External send"),
-                    isEnabled: !viewModel.isFinishing,
-                    isLoading: viewModel.isFinishing,
+                    text: String(localized: "Back to Send", comment: "External send: after an earlier payment's Finish"),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue,
-                    action: { Task { await viewModel.finish() } })
-                    .accessibilityIdentifier("send_lock_held_finish")
+                    action: onClose)
+                    .accessibilityIdentifier("send_lock_held_back_to_send")
+            } else {
+                buttons
             }
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            DashUIKit.DashButton(
+                text: String(localized: "Close", comment: "External send"),
+                fillsWidth: true,
+                size: .large,
+                style: .tintedGray,
+                action: onClose)
+                .accessibilityIdentifier("send_lock_held_close")
+            DashUIKit.DashButton(
+                text: String(localized: "Finish", comment: "External send"),
+                isEnabled: !viewModel.isFinishing,
+                isLoading: viewModel.isFinishing,
+                fillsWidth: true,
+                size: .large,
+                style: .filledBlue,
+                action: { Task { await viewModel.finish() } })
+                .accessibilityIdentifier("send_lock_held_finish")
+        }
     }
 }
 
@@ -78,6 +92,17 @@ struct SendLockHeldSheet: View {
 
 private struct PreviewResumer: HeldAssetLockResuming {
     func resume(_ lock: HeldAssetLock) async throws -> AssetLockRecoveryService.Outcome { .completed }
+}
+
+/// An earlier payment to the recipient of a refused new send: before Finish, or once Finish sent it.
+@MainActor
+private func previewEarlierPayment(finished: Bool) -> some View {
+    let lock = HeldAssetLock(fundingTypeRaw: 2, txidWire: Data(repeating: 0xAB, count: 32), vout: 0,
+                             earlierPaymentDuffs: 12_345_678)
+    let viewModel = SendLockHeldViewModel(lock: lock, resumer: PreviewResumer())
+    return Color.dash.primaryBackground.ignoresSafeArea()
+        .sheet(isPresented: .constant(true)) { SendLockHeldSheet(viewModel: viewModel, onClose: {}) }
+        .task { if finished { await viewModel.finish() } }
 }
 
 @MainActor
@@ -93,6 +118,10 @@ private func previewSheet(_ state: SendLockHeldViewModel.State) -> some View {
 #Preview("Finishing") { previewSheet(.finishing) }
 
 #Preview("Failed") { previewSheet(.failed) }
+
+#Preview("Earlier payment") { previewEarlierPayment(finished: false) }
+
+#Preview("Earlier payment sent") { previewEarlierPayment(finished: true) }
 
 #Preview("Failed, large Dynamic Type") {
     previewSheet(.failed)

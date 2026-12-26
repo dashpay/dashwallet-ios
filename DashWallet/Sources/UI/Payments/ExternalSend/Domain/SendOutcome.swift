@@ -61,6 +61,9 @@ struct HeldAssetLock: Equatable {
     let fundingTypeRaw: Int
     let txidWire: Data
     let vout: UInt32
+    /// Set when this lock is an earlier payment to the recipient of a new send, which the wallet refused while the lock
+    /// is pending (`ShieldedTxLookup.pendingExternalLock`): what the lock pays that recipient, read from the lock.
+    var earlierPaymentDuffs: UInt64? = nil
 }
 
 /// What happened to a send. Only `notSent` offers Retry; any error not proven to be before the broadcast is

@@ -189,7 +189,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             buildSnapshot: ShieldedTxLookup.RefreshSource.live.buildSnapshot,
             isMainnet: { false },
             isOwnIdentity: { _, _ in false },
-            platformRecipients: { _, _ in [storage] },
+            platformRecipients: { _, _ in [.init(storage: storage, credits: 1_000_000_000)] },
             isOwnPlatformAddress: { _, _ in false }))
         lookup.refreshOnAssetLockSaves()
         defer { lookup.stopRefreshingOnAssetLockSaves() }
@@ -338,7 +338,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             isOwnIdentity: { _, _ in false },
             platformRecipients: { _, _ in
                 counts.reads += 1
-                return [storage]
+                return [.init(storage: storage, credits: 1_000_000_000)]
             },
             isOwnPlatformAddress: { _, _ in false }))
         lookup.refreshOnAssetLockSaves(coalescingDelay: .milliseconds(200))
@@ -446,44 +446,141 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
     }
 
     /// While a Core payment to someone else is pending in its lock, a new payment to the same recipient is not built:
-    /// an unbound top-up blocks its identity and no other, a Platform-address funding its paid address; once the lock
-    /// is finished (consumed) the block is gone.
+    /// an unbound top-up blocks its identity and no other, a Platform-address funding its paid address; each answer
+    /// carries what the lock pays (the lock's value, the recorded paid amount); once the lock is finished (consumed)
+    /// or reported already spent, the block is gone.
     @MainActor
     func testAPendingExternalLockBlocksOnlyItsOwnRecipientUntilConsumed() {
         let lookup = ShieldedTxLookup()
         let platformTxid = String(repeating: "a7", count: 32)
         var platform = platformLock(recorded: true, status: 1)
         platform.paidPlatformAddress = Self.platformStorage
+        platform.paidPlatformDuffs = 700_000
         lookup.store([txidHex: identityLock(identityId, status: 2), platformTxid: platform])
         let other = Data(repeating: 4, count: 32)
         XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
-                       HeldAssetLock(fundingTypeRaw: 2, txidWire: txidWire, vout: 0))
-        XCTAssertNil(lookup.pendingExternalLock(walletId: walletId, identityId: other, platformStorage: nil))
-        XCTAssertNil(lookup.pendingExternalLock(walletId: other, identityId: identityId, platformStorage: nil),
-                     "another wallet's lock")
-        XCTAssertEqual(
-            lookup.pendingExternalLock(walletId: walletId, identityId: nil, platformStorage: Self.platformStorage)?
-                .fundingTypeRaw, 4)
-        XCTAssertNil(lookup.pendingExternalLock(
-            walletId: walletId, identityId: nil, platformStorage: Data([0]) + Data(repeating: 0xEF, count: 20)))
+                       .pending(HeldAssetLock(fundingTypeRaw: 2, txidWire: txidWire, vout: 0,
+                                              earlierPaymentDuffs: amount)))
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: other, platformStorage: nil), .none)
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: other, identityId: identityId, platformStorage: nil), .none,
+                       "another wallet's lock")
+        guard case .pending(let paid) = lookup.pendingExternalLock(
+            walletId: walletId, identityId: nil, platformStorage: Self.platformStorage) else {
+            return XCTFail("the Platform lock")
+        }
+        XCTAssertEqual(paid.fundingTypeRaw, 4)
+        XCTAssertEqual(paid.earlierPaymentDuffs, 700_000, "the recorded paid amount, not the lock's value")
+        XCTAssertEqual(lookup.pendingExternalLock(
+            walletId: walletId, identityId: nil, platformStorage: Data([0]) + Data(repeating: 0xEF, count: 20)), .none)
+        XCTAssertEqual(lookup.pendingExternalLock(
+            walletId: walletId, identityId: nil, platformStorage: Self.platformStorage,
+            isReportedSpent: { _, _ in true }), .none, "reported already spent: Platform will not consume it again")
         lookup.markConsumed(txidWire: txidWire)
-        XCTAssertNil(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
-                     "Finish consumed it")
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .none, "Finish consumed it")
         // The executor reads the route's recipient the same way; other routes are not affected.
-        let held = ExternalSendExecutor.pendingLock(
+        XCTAssertEqual(ExternalSendExecutor.pendingLock(
             route: .coreToIdentity, destination: Destination(type: .identityID, text: identityAddress)) {
             lookup.pendingExternalLock(walletId: walletId, identityId: $0, platformStorage: $1)
-        }
-        XCTAssertNil(held, "consumed")
-        XCTAssertNotNil(ExternalSendExecutor.pendingLock(
+        }, .none, "consumed")
+        XCTAssertEqual(ExternalSendExecutor.pendingLock(
             route: .coreToPlatform, destination: Destination(type: .platformAddress, text: platformAddress)) {
             lookup.pendingExternalLock(walletId: walletId, identityId: $0, platformStorage: $1)
-        })
-        XCTAssertNil(ExternalSendExecutor.pendingLock(
+        }, .pending(paid))
+        XCTAssertEqual(ExternalSendExecutor.pendingLock(
             route: .shieldedToPlatform, destination: Destination(type: .platformAddress, text: platformAddress)) {
             lookup.pendingExternalLock(walletId: walletId, identityId: $0, platformStorage: $1)
-        })
+        }, .none)
     }
+
+    /// Unreadable is never "none": no snapshot yet (launch, a wallet start or switch), a Platform funding whose recorded
+    /// recipients are not read yet, and a lock this app built that no snapshot read after its send has shown yet.
+    @MainActor
+    func testWhatCannotBeReadIsUnknownNeverNone() {
+        let lookup = ShieldedTxLookup()
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .unknown, "no snapshot yet")
+        lookup.store([:])
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .none)
+        lookup.resetCachedAnswers()
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .unknown, "a wallet start or switch")
+
+        var unread = platformLock(recorded: true, status: 1)
+        unread.platformRecipientsUnread = true
+        lookup.store([txidHex: unread])
+        XCTAssertEqual(lookup.pendingExternalLock(
+            walletId: walletId, identityId: nil, platformStorage: Self.platformStorage), .unknown)
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .none, "a Platform funding never pays an identity")
+
+        // A type-2 lock that records no identity is never resumed (the SDK refuses it), so it blocks no one.
+        lookup.store([txidHex: identityLock(nil, status: 1)])
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .none)
+
+        // Built moments ago: unknown while its send runs and until a snapshot read after it ended is published.
+        let builtTxid = Data(repeating: 0x5A, count: 32)
+        lookup.noteExternalLockBuilt(walletId: walletId, txidWire: builtTxid)
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .unknown, "its send runs")
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: Data(repeating: 4, count: 32), identityId: identityId,
+                                                  platformStorage: nil), .none, "another wallet's lock")
+        lookup.noteExternalLockSettled(txidWire: builtTxid)
+        lookup.store([:], startedGeneration: 0)
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .unknown, "a snapshot read before its send ended")
+        lookup.store([:])
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       .none, "a snapshot read after it shows no such lock")
+    }
+
+    /// A Platform funding's recorded paid amount comes from the recipients it recorded; recipients that cannot be read
+    /// leave whom it pays unknown, and a wallet with no record for the lock reads as recording none.
+    @MainActor
+    func testARefreshReadsThePaidAmountAndMarksUnreadRecipients() async throws {
+        for (answer, expectUnread) in [([RecordedRecipient](), false), (nil, true)] as [([RecordedRecipient]?, Bool)] {
+            let container = try ModelContainer(
+                for: DashModelContainer.schema,
+                configurations: [ModelConfiguration(schema: DashModelContainer.schema, isStoredInMemoryOnly: true,
+                                                    cloudKitDatabase: .none)])
+            container.mainContext.insert(PersistentAssetLock(
+                outPointHex: "\(txidHex):0", walletId: walletId, transactionBytes: Data(), fundingTypeRaw: 4,
+                identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 1, identityRecipient: nil,
+                platformAddressRecipients: Data([1])))
+            try container.mainContext.save()
+            let lookup = ShieldedTxLookup(source: .init(
+                activeContainer: { container },
+                buildSnapshot: ShieldedTxLookup.RefreshSource.live.buildSnapshot,
+                isMainnet: { false },
+                platformRecipients: { _, _ in answer }))
+            await lookup.refresh(reason: "test")
+            XCTAssertEqual(lookup.platformFundingInfo(forTxidHex: txidHex)?.platformRecipientsUnread, expectUnread)
+        }
+        let container = try ModelContainer(
+            for: DashModelContainer.schema,
+            configurations: [ModelConfiguration(schema: DashModelContainer.schema, isStoredInMemoryOnly: true,
+                                                cloudKitDatabase: .none)])
+        container.mainContext.insert(PersistentAssetLock(
+            outPointHex: "\(txidHex):0", walletId: walletId, transactionBytes: Data(), fundingTypeRaw: 4,
+            identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 1, identityRecipient: nil,
+            platformAddressRecipients: Data([1])))
+        try container.mainContext.save()
+        let storage = Self.platformStorage
+        let lookup = ShieldedTxLookup(source: .init(
+            activeContainer: { container },
+            buildSnapshot: ShieldedTxLookup.RefreshSource.live.buildSnapshot,
+            isMainnet: { false },
+            platformRecipients: { _, _ in [.init(storage: storage, credits: 700_000_000)] }))
+        await lookup.refresh(reason: "test")
+        let info = lookup.platformFundingInfo(forTxidHex: txidHex)
+        XCTAssertEqual(info?.paidPlatformAddress, storage)
+        XCTAssertEqual(info?.paidPlatformDuffs, 700_000)
+        XCTAssertEqual(info?.platformRecipientsUnread, false)
+    }
+
+    private typealias RecordedRecipient = ShieldedTxLookup.RecordedPlatformRecipient
 
     /// A refresh still reading when its answers are reset (a wallet switch, a store change) publishes nothing: what it
     /// read belongs to the old wallet or store.

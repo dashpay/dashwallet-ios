@@ -749,7 +749,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let maxLock: @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer
     /// The pending lock a Core payment to someone else holds for this route's recipient
     /// (`ShieldedTxLookup.pendingExternalLock`).
-    private let pendingLock: @MainActor (SendRoute, Destination) -> HeldAssetLock?
+    private let pendingLock: @MainActor (SendRoute, Destination) -> ShieldedTxLookup.PendingLockAnswer
 
     init(
         standardSend: CoreStandardSending = LiveCoreStandardSend(),
@@ -783,12 +783,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         maxLock: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer = {
             AssetLockFeeQuote.maxLock(coins: AssetLockFeeQuote.pooledCoins(), platformFeeDuffs: $0)
         },
-        pendingLock: @escaping @MainActor (SendRoute, Destination) -> HeldAssetLock? = { route, destination in
-            SwiftDashSDKHost.shared.wallet.flatMap { wallet in
-                ExternalSendExecutor.pendingLock(route: route, destination: destination) {
-                    ShieldedTxLookup.shared.pendingExternalLock(
-                        walletId: wallet.walletId, identityId: $0, platformStorage: $1)
-                }
+        pendingLock: @escaping @MainActor (SendRoute, Destination) -> ShieldedTxLookup.PendingLockAnswer = {
+            route, destination in
+            ExternalSendExecutor.pendingLock(route: route, destination: destination) { identityId, platformStorage in
+                // No wallet running: the send itself is refused later; nothing can be read here.
+                guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId else { return .unknown }
+                let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+                return ShieldedTxLookup.shared.pendingExternalLock(
+                    walletId: walletId, identityId: identityId, platformStorage: platformStorage,
+                    isReportedSpent: { AssetLockProbeStore.shared.contains($0, vout: $1, walletIdHex: walletIdHex) })
             }
         }
     ) {
@@ -825,9 +828,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if route.source == .core, isBlockedByInitialRestoreSync() {
             throw ExternalSendError.initialRestoreSync
         }
-        if let held = pendingLock(route, destination) {
+        switch pendingLock(route, destination) {
+        case .none:
+            break
+        case .pending(let held):
             DWLogger.log("External send refused: a Core payment to this recipient is still pending in its lock")
             throw ExternalSendError.pendingLock(held)
+        case .unknown:
+            DWLogger.log("External send refused: whether a Core payment to this recipient is pending cannot be read")
+            throw ExternalSendError.refused(.earlierPaymentPending)
         }
         let context = currentContext()
         let sourceIdentityId = route.source == .identity ? currentIdentityId() : nil
@@ -1382,34 +1391,42 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return prepared.fee - prepared.assetLockMinerFee
     }
 
-    /// The pending lock a Core payment to someone else's identity or Platform address holds for `destination`'s
-    /// recipient, read by `lookup` (identity id, Platform address storage bytes); nil on every other route.
+    /// Whether a Core payment to someone else's identity or Platform address is pending in a lock for `destination`'s
+    /// recipient, read by `lookup` (identity id, Platform address storage bytes); none on every other route, and for
+    /// a destination the route itself refuses as invalid.
     nonisolated static func pendingLock(
-        route: SendRoute, destination: Destination, lookup: (Data?, Data?) -> HeldAssetLock?
-    ) -> HeldAssetLock? {
+        route: SendRoute, destination: Destination,
+        lookup: (Data?, Data?) -> ShieldedTxLookup.PendingLockAnswer
+    ) -> ShieldedTxLookup.PendingLockAnswer {
         switch route {
         case .coreToIdentity:
             guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else {
-                return nil
+                return .none
             }
             return lookup(identityId, nil)
         case .coreToPlatform:
             guard case .platform(false, let hash)? = DashAddressClassifier.decodeBech32m(destination.text)?.form else {
-                return nil
+                return .none
             }
             return lookup(nil, Data([0]) + hash)
         case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
-            return nil
+            return .none
         }
     }
 
     private func runTwoStep(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {
         // The same check at dispatch: a lock that became pending for this recipient since Continue.
-        if let held = pendingLock(prepared.route, destination) {
+        switch pendingLock(prepared.route, destination) {
+        case .none:
+            break
+        case .pending(let held):
             DWLogger.log("External send refused at send: a Core payment to this recipient is still pending")
             return SendDecision(.lockHeld(held), cause: "pendingLockToRecipient")
+        case .unknown:
+            DWLogger.log("External send refused at send: whether a Core payment to this recipient is pending cannot be read")
+            return SendDecision(.notSent(.earlierPaymentPending), cause: "pendingLockUnreadable")
         }
         // The funding call waits for the lock's InstantSend proof, up to minutes when it is late; past the delay
         // the holder may leave Confirm and the send goes on.
@@ -2237,6 +2254,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         var handler: AssetLockBuiltHandler {
             { [self] outPoint in
                 records.record(walletId: walletId, txidWire: outPoint.txid, vout: outPoint.vout)
+                lookup.noteExternalLockBuilt(walletId: walletId, txidWire: outPoint.txid)
                 registry.claimBuiltLock(.init(txidWire: outPoint.txid, vout: outPoint.vout))
                 built.withLock { $0 = outPoint }
             }
@@ -2249,6 +2267,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         func finish(consumed: Bool) {
             guard let outPoint else { return }
             if consumed { lookup.markConsumed(txidWire: outPoint.txid) }
+            lookup.noteExternalLockSettled(txidWire: outPoint.txid)
             registry.release(.init(txidWire: outPoint.txid, vout: outPoint.vout))
         }
     }
