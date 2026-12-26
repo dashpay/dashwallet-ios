@@ -21,7 +21,7 @@ import Combine
 
 // MARK: - MainTabbarTabs
 
-private enum MainTabbarTabs: Int, CaseIterable {
+enum MainTabbarTabs: Int, CaseIterable {
     case home
     case contacts
     case payment
@@ -101,12 +101,21 @@ extension MainTabbarTabs {
     func tabBarItem(image: UIImage? = nil, selectedImage: UIImage? = nil) -> UITabBarItem {
         let item = UITabBarItem(
             title: nil,
-            image: image ?? icon,
+            image: labelled(image ?? icon),
             selectedImage: selectedImage ?? selectedIcon)
         item.imageInsets = UIEdgeInsets(top: 6, left: 0, bottom: -6, right: 0)
         item.accessibilityLabel = accessibilityLabel
         item.accessibilityIdentifier = accessibilityIdentifier
         return item
+    }
+
+    /// `image` with the tab's label. A tab bar already on screen does not give
+    /// the button of a new item the item's own label (iOS 27); without a title
+    /// the button then reads the label of its image.
+    private func labelled(_ image: UIImage) -> UIImage {
+        let labelled = image.withRenderingMode(image.renderingMode)
+        labelled.accessibilityLabel = accessibilityLabel
+        return labelled
     }
 }
 

@@ -229,7 +229,9 @@ class HomeViewModel: ObservableObject {
     @Published private(set) var isAdvancedMode = DWGlobalOptions.sharedInstance().advancedModeEnabled
 
 #if DASHPAY
-    var joinDashPayState: JoinDashPayState = .callToAction
+    /// What the Join DashPay row on screen reports, see `follow(_:)`.
+    private(set) var joinDashPayState: JoinDashPayState = .callToAction
+    private var joinDashPayRowObservation: AnyCancellable?
 #endif
     
     private lazy var syncModel = SyncModelImpl()
@@ -3341,6 +3343,19 @@ enum JoinDashPayBannerPolicy {
 
 #if DASHPAY
 extension HomeViewModel {
+    /// Takes the state of `row`, now and on every change, in place of the row
+    /// followed before. This model outlives the Home screen: a wallet wipe or
+    /// switch builds a new one, whose row starts over and may never change its
+    /// state, so what the previous row reported has to be replaced at once.
+    func follow(_ row: JoinDashPayViewModel) {
+        joinDashPayRowObservation = row.$state
+            .removeDuplicates()
+            .sink { [weak self] state in
+                self?.joinDashPayState = state
+                self?.checkJoinDashPay()
+            }
+    }
+
     func checkJoinDashPay() {
         let options = DWGlobalOptions.sharedInstance()
         // Read the network-scoped SDK truth unconditionally.
