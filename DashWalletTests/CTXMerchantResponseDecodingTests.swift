@@ -139,6 +139,34 @@ final class CTXMerchantResponseDecodingTests: XCTestCase {
         XCTAssertNil(try decodeMerchant(json).info)
     }
 
+    // MARK: - Discount
+
+    /// The names both servers send today, as basis points.
+    func testMerchantDiscountReadsTheCurrentNames() throws {
+        XCTAssertEqual(try merchantDiscount(#""savingsPercentage": 380, "userDiscount": 380"#), 380)
+    }
+
+    func testMerchantDiscountReadsTheRenamedFieldAlone() throws {
+        XCTAssertEqual(try merchantDiscount(#""userDiscountBasisPoints": 380"#), 380)
+    }
+
+    /// The old names stay for older clients while the new one is in use, so the new one decides.
+    func testMerchantDiscountPrefersTheRenamedField() throws {
+        XCTAssertEqual(try merchantDiscount(
+            #""userDiscountBasisPoints": 380, "savingsPercentage": 250, "userDiscount": 400"#), 380)
+        XCTAssertEqual(try merchantDiscount(
+            #""userDiscountBasisPoints": 0, "savingsPercentage": 250, "userDiscount": 400"#), 0)
+    }
+
+    func testMerchantDiscountFallsBackWhenTheRenamedFieldIsUnusable() throws {
+        XCTAssertEqual(try merchantDiscount(#""userDiscountBasisPoints": null, "userDiscount": 400"#), 400)
+        XCTAssertEqual(try merchantDiscount(#""userDiscountBasisPoints": "380", "userDiscount": 400"#), 400)
+    }
+
+    func testMerchantWithoutADiscountHasNone() throws {
+        XCTAssertEqual(try merchantDiscount(#""name": "Example Pizza""#), 0)
+    }
+
     // MARK: - Gift card
 
     func testGiftCardDecodesWhenInfoLacksTerms() throws {
@@ -164,7 +192,28 @@ final class CTXMerchantResponseDecodingTests: XCTestCase {
         XCTAssertEqual(info.instructions, "Enter the code at checkout.")
     }
 
+    /// The renamed discount fields, without the ones they replace.
+    func testGiftCardDecodesWithTheRenamedDiscountFields() throws {
+        let json = """
+        {
+            "id": "gift-card-1",
+            "status": "fulfilled",
+            "paymentId": "payment-1",
+            "operatorDiscountBasisPoints": 500,
+            "userDiscountBasisPoints": 380
+        }
+        """
+
+        let giftCard = try JSONDecoder().decode(GiftCardResponse.self, from: Data(json.utf8))
+
+        XCTAssertEqual(giftCard.status, "fulfilled")
+    }
+
     // MARK: - Helpers
+
+    private func merchantDiscount(_ fields: String) throws -> Int {
+        try decodeMerchant(#"{"id": "merchant-1", "denominationsType": "fixed", "denominations": ["25"], "# + fields + "}").discount
+    }
 
     private func decodeMerchant(_ json: String) throws -> MerchantResponse {
         try JSONDecoder().decode(MerchantResponse.self, from: Data(json.utf8))
