@@ -70,16 +70,16 @@ enum InternalTransferSummaryFigures {
     }
 
     /// Fee for an identity withdrawal to `target`, as fiat: the protocol's
-    /// minimum fee for the transition it runs
-    /// (`IdentityWithdrawViewModel.minimumFeeCredits`). A lower bound, like
-    /// the Shield route's base fee — the SDK exposes no estimator for either
-    /// transition, and the reserve Max holds back is not what the transfer
-    /// costs.
+    /// minimum fee for the transition it runs plus, to Transparent, the Core
+    /// fee (`IdentityWithdrawViewModel.estimatedFeeCredits`). A lower bound,
+    /// like the Shield route's base fee — the SDK exposes no estimator for
+    /// either transition, and the reserve Max holds back is not what the
+    /// transfer costs.
     ///
     /// TODO(SwiftDashSDK): price this from the SDK once an identity-transition
     /// fee estimate is exposed.
     static func identityWithdrawalFeeFiat(target: IdentityWithdrawalTarget) -> String {
-        feeFiatString(credits: IdentityWithdrawViewModel.minimumFeeCredits(target: target))
+        feeFiatString(credits: IdentityWithdrawViewModel.estimatedFeeCredits(target: target))
     }
 
     /// The summary label for the identity endpoint, on whichever side it
@@ -119,7 +119,7 @@ enum InternalTransferSummaryFigures {
     static func balanceName(_ network: ChainNetwork) -> String {
         switch network {
         case .core:
-            return String(localized: "Transparent balance", comment: "The transparent (Core) balance of the Dash Wallet")
+            return String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         case .platform:
             return String(localized: "Platform balance", comment: "The Dash Platform credits balance")
         case .shielded:

@@ -360,6 +360,10 @@ final class ConfirmViewModel: ObservableObject {
             backToSend(.initialRestoreSync)
         case .amountRefused(let refusal):
             backToSend(.amountRefused(refusal))
+        case .refused(let reason):
+            guard !isClosed else { return }
+            isClosed = true
+            onOutcome?(.notSent(reason))
         }
     }
 

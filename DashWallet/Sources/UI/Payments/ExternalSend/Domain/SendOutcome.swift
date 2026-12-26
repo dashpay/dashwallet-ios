@@ -92,6 +92,8 @@ enum SendOutcome {
         } else if error is AssetLockInputLimit.TooManyInputsError {
             // `AssetLockInputLimit.requireFits` refuses before authorizing and before any lock exists.
             self = .notSent(.failed)
+        } else if let topUp = error as? IdentityTopUpViewModel.TopUpError {
+            self = Self.outcome(for: topUp)
         } else if error is PlatformPaymentIdentityFundingPolicy.PlanningError {
             // The identity top-up from Platform credits plans its inputs before any credits move.
             self = .notSent(.failed)
@@ -131,7 +133,7 @@ enum SendOutcome {
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
              .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
-             .resumeRecipientMismatch, .transferFailed:
+             .resumeRecipientMismatch, .assetLockFeeRose, .transferFailed:
             return .notSent(.failed)
         }
     }
@@ -169,6 +171,9 @@ enum SendOutcome {
             return .notSent(.failed)
         case .shieldedSweepWaiting:
             return .notSent(.earlierPaymentPending)
+        // The asset lock's build would pay more miner fee than confirmed: refused before the lock was built.
+        case .assetLockFeeRose:
+            return .notSent(.failed)
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
         // A lock may exist or a drain may already be paying: recovery finishes it.
@@ -178,27 +183,36 @@ enum SendOutcome {
         }
     }
 
+    /// The identity top-up from credits (`IdentityCreditsTopUp`): the wallet that changed and the missing address are
+    /// raised before any SDK call; the shielded route's second leg moved the money to Platform first, so it is in
+    /// progress whatever follows.
+    private static func outcome(for error: IdentityTopUpViewModel.TopUpError) -> SendOutcome {
+        switch error {
+        case .walletChanged, .noPlatformReceiveAddress:
+            return .notSent(.failed)
+        case .movedToPlatform, .secondLegCancelled:
+            return .inFlight
+        }
+    }
+
     private static func outcome(for error: SwiftDashSDKTransactionSender.SendError) -> SendOutcome {
         switch error {
         case .transactionRejected:
             return .notSent(.rejected)
-        case .walletNotReady, .invalidInput:
+        // Refused before anything was signed or broadcast.
+        case .walletNotReady, .invalidInput, .invalidSwapMemo, .coinJoinMoveQuoteStale, .signerChanged,
+             .outputBelowMinimum:
             return .notSent(.failed)
-        default:
+        case .transactionStatusUnknown:
             return .inFlight
         }
     }
 
     /// The cases the Platform routes throw while they resolve the destination and its own addresses, before the asset
-    /// lock is built or anything is signed or submitted.
+    /// lock is built or anything is signed or submitted, read by each case's own answer
+    /// (`PlatformAddressSyncCoordinator.SendError.isRaisedBeforeItsSDKCall`).
     private static func outcome(for error: PlatformAddressSyncCoordinator.SendError) -> SendOutcome {
-        switch error {
-        case .coordinatorNotReady, .invalidDestination, .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount,
-             .noFundedAddress:
-            return .notSent(.failed)
-        default:
-            return .inFlight
-        }
+        error.isRaisedBeforeItsSDKCall ? .notSent(.failed) : .inFlight
     }
 
     /// The wallet's class of the failed payment decides first (`PlatformWalletError.delivery`, owned by Rust): one
@@ -276,7 +290,7 @@ enum SendOutcome {
              .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
-             .consensusRejection:
+             .consensusRejection, .assetLockFeeAboveCeiling:
             return .other
         }
     }
@@ -292,7 +306,7 @@ enum SendOutcome {
             return .notSent(.failed)
         // Refusals of an asset lock's coin selection, for a fresh build: nothing was built or broadcast. (A resumed
         // tracked lock comes back classed maybe sent, which decides before this table.)
-        case .assetLockInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs:
+        case .assetLockInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs, .assetLockFeeAboveCeiling:
             return .notSent(.failed)
         // The external identity top-up throws it, before anything is signed, for an identity Platform does not know.
         case .identityNotFound:
@@ -349,7 +363,15 @@ enum SendOutcome {
         // swap memo the builder refuses.
         case .initialRestoreSync, .coinJoinSweepUnavailable, .invalidSwapMemo:
             return .notSent(.failed)
-        default:
+        // Refused by the one send slot before the send ran (`SendInFlight.isRefusal`): another send holds it, or the
+        // wallet is stopping. Nothing was sent; another send still running reads as an earlier payment.
+        case .sendInFlight:
+            return .notSent(.earlierPaymentPending)
+        case .walletStopping:
+            return .notSent(.failed)
+        // The transaction may have left: broadcast before, or its outcome unknown. A DashPay payment's refusal is also
+        // read from its broadcast's error (`contactPaymentError(from:)`), so it proves nothing.
+        case .alreadyBroadcast, .broadcastUnknown, .coinJoinSweepPartial, .dashPayPaymentUnavailable, nil:
             return .inFlight
         }
     }

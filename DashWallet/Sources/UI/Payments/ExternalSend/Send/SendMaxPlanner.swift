@@ -225,12 +225,11 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             insufficientFunds
         })
         guard estimate.isConfirmable, let duffs = estimate.amountDuffs else {
-            // A quote of too many inputs without an amount (the SDK gives none above its input limit) says that, as
-            // the old Send does; any other without one is too little.
+            // A quote that may exceed the input limit is no Max, with or without an amount (develop #1576: the old
+            // Send's drain Max refuses it too, "Enter a smaller amount instead"); any other without one is too little.
             return .unavailable(reason: quote.status == .inputLimitMayBeExceeded ? estimate.notice : insufficientFunds)
         }
-        let notice = quote.status == .inputLimitMayBeExceeded ? estimate.notice : nil
-        return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil, notice: notice))
+        return .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil))
     }
 
     /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says an earlier

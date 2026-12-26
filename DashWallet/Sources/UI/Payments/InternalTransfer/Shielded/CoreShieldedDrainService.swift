@@ -9,6 +9,9 @@ struct CoreShieldedDrainConfirmation: Equatable {
     let estimatedRecipientCredits: UInt64?
     let estimatedL1FeeDuffs: UInt64?
     let poolFeeCredits: UInt64
+    /// The asset-lock value the preview showed. The drain passes it as its
+    /// minimum, so the SDK refuses a build that would deliver less.
+    var estimatedLockDuffs: UInt64? = nil
 
     var totalFeeCredits: UInt64? {
         guard let estimatedL1FeeDuffs else { return nil }
@@ -30,7 +33,8 @@ extension CoreShieldedDrainConfirmation {
         self.init(
             context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
             estimatedRecipientCredits: quote.estimatedRecipientCredits,
-            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits)
+            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
+            estimatedLockDuffs: quote.estimatedLockDuffs)
     }
 }
 

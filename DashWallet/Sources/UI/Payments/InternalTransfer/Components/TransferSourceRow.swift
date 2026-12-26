@@ -171,7 +171,7 @@ struct TransferSourceRow: View {
 /// them on — the selection border only reads correctly against it.
 private func sourceRowGallery(
     balance: String = "2.45",
-    title: String = "Transparent"
+    title: String = "Core"
 ) -> some View {
     VStack(spacing: 8) {
         TransferSourceRow(
@@ -229,7 +229,7 @@ private func sourceRowGallery(
 /// row ever gets — the title must shrink or truncate before the amount does.
 @available(iOS 17, *)
 #Preview("Widest content") {
-    sourceRowGallery(balance: "123.45678", title: "Transparent balance")
+    sourceRowGallery(balance: "123.45678", title: "Core balance")
 }
 
 /// The caption/title column stacks at accessibility sizes; the balance and the

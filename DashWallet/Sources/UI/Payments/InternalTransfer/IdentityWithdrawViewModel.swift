@@ -23,9 +23,11 @@ import SwiftDashSDK
 /// transition the chosen target needs.
 ///
 /// - `.transparent`: `withdrawCredits` — an IdentityCreditWithdrawal that
-///   pays out to the wallet's own next Core receive address. The L1 output
-///   arrives asynchronously once the network processes the withdrawal, so
-///   this returns before the Dash is spendable.
+///   pays out to the wallet's own next Core receive address. It withdraws
+///   the amount plus the Core fee (`WithdrawalCoreFee`), which Platform takes
+///   out of what it withdraws, so the address receives the amount. The L1
+///   output arrives asynchronously once the network processes the
+///   withdrawal, so this returns before the Dash is spendable.
 /// - `.platform`: `transferCreditsToAddresses` — a credit transfer to the
 ///   wallet's own next Platform receive address. Stays on Platform, so it
 ///   settles as soon as the transition is accepted.
@@ -38,6 +40,11 @@ final class IdentityWithdrawViewModel: ObservableObject {
 
     @Published var isProcessing = false
     @Published var errorMessage: String?
+    /// Whether the last withdrawal's failure proves nothing was sent
+    /// (`SpendFailureProof`). False after a success.
+    private(set) var failureSentNothing = false
+    /// Set just before the withdrawal's SDK spend call.
+    private var spendCalled = false
 
     private let authorizer = DWIdentityAuthorizer()
 
@@ -122,13 +129,15 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// `STATE_TRANSITION_MIN_FEES_VERSION1` `credit_transfer` (100,000 credits).
     static let identityCreditTransferMinimumFeeCredits: UInt64 = 100_000
 
-    /// Held back from the identity balance so the transition can pay its own
-    /// fee, which is charged to the identity on top of the amount. Must be at
-    /// least `minimumFeeCredits(target:)`, or consensus refuses every Max.
+    /// Held back from the identity balance on top of the amount the
+    /// recipient receives: the transition's own fee, which is charged to the
+    /// identity on top of what it withdraws, and for `.transparent` the Core
+    /// fee the withdrawal carries. Must be at least `minimumFeeCredits(target:)`
+    /// plus that Core fee, or consensus refuses every Max.
     ///
-    /// - `.transparent`: the minimum plus 0.001 DASH of margin. Masternode
-    ///   withdrawals run the same transition and read their reserve from here
-    ///   (`EvonodeWithdrawalViewModel.feeReserveCredits`).
+    /// - `.transparent`: the minimum plus 0.001 DASH of margin, plus the Core
+    ///   fee. Masternode withdrawals run the same transition and read their
+    ///   reserve from here (`EvonodeWithdrawalViewModel.feeReserveCredits`).
     /// - `.platform`: 0.002 DASH, well above its 0.000065 DASH minimum.
     ///
     /// Owned here rather than borrowed from
@@ -140,8 +149,18 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// exposed for IdentityCreditWithdrawal / identity credit transfer.
     static func feeReserveCredits(target: IdentityWithdrawalTarget) -> UInt64 {
         switch target {
-        case .transparent: return minimumFeeCredits(target: .transparent) + 100_000_000
+        case .transparent: return minimumFeeCredits(target: .transparent) + 100_000_000 + WithdrawalCoreFee.feeCredits
         case .platform: return 200_000_000
+        }
+    }
+
+    /// The fee a withdrawal to `target` is shown with: the transition's
+    /// minimum fee and, for `.transparent`, the Core fee. Masternode
+    /// withdrawals show the `.transparent` figure.
+    static func estimatedFeeCredits(target: IdentityWithdrawalTarget) -> UInt64 {
+        switch target {
+        case .transparent: return minimumFeeCredits(target: .transparent) + WithdrawalCoreFee.feeCredits
+        case .platform: return minimumFeeCredits(target: .platform)
         }
     }
 
@@ -166,15 +185,20 @@ final class IdentityWithdrawViewModel: ObservableObject {
         target: IdentityWithdrawalTarget
     ) async -> Bool {
         guard !isProcessing else { return false }
-        // A withdrawal to Core within Platform's range, refused before signing as the Send dispatch refuses it.
+        failureSentNothing = false
+        spendCalled = false
+        // A withdrawal to Core within Platform's range (what the recipient receives), refused before signing as the
+        // Send dispatch refuses it.
         if target == .transparent, !Self.withdrawalCreditsRange.contains(amountCredits) {
             errorMessage = amountCredits < Self.minimumWithdrawalCredits
                 ? NotSentReason.belowMinimum.localizedMessage : Self.maximumWithdrawalMessage
+            failureSentNothing = true
             return false
         }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            failureSentNothing = true
             return false
         }
         isProcessing = true
@@ -188,7 +212,11 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
 
         do {
-            let signer = KeychainSigner(modelContainer: modelContainer)
+            guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+                failureSentNothing = true
+                return false
+            }
             switch target {
             case .transparent:
                 guard let own = SwiftDashSDKReceiveAddressReader.receiveDestination(),
@@ -196,9 +224,10 @@ final class IdentityWithdrawViewModel: ObservableObject {
                     throw WithdrawError.noCoreReceiveAddress
                 }
                 // The receive address is own by construction, for the wallet it was read from.
+                spendCalled = true
                 try await IdentityCreditSpend.withdraw(
                     wallet: wallet, identityId: identityId, amountCredits: amountCredits, toCoreAddress: own.address,
-                    destinationOwner: .spendingWallet(own.walletId), signer: signer)
+                    destinationOwner: .spendingWallet(own.walletId), signer: signer, coreFeeOnTop: true)
 
             case .platform:
                 try await transferToOwnPlatformAddress(
@@ -209,7 +238,10 @@ final class IdentityWithdrawViewModel: ObservableObject {
             }
             return true
         } catch {
-            errorMessage = Self.userFacingMessage(for: error)
+            failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+            DWLogger.log("Identity withdrawal: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
+                + "spend called: \(spendCalled), sent nothing: \(failureSentNothing)")
+            errorMessage = PossibleSendText.failure(Self.userFacingMessage(for: error), sentNothing: failureSentNothing)
             return false
         }
     }
@@ -252,6 +284,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
             // overwriting it with an unrelated one.
             throw WithdrawError.noPlatformReceiveAddress
         }
+        spendCalled = true
         try await IdentityCreditSpend.transfer(
             wallet: wallet, identityId: identityId, to: recipient, platformAddress: destination,
             destinationOwner: .spendingWallet(addressesWalletId), signer: signer)
@@ -267,17 +300,28 @@ final class IdentityWithdrawViewModel: ObservableObject {
 @MainActor
 enum IdentityCreditSpend {
     /// Credits → a Core address.
+    /// `coreFeeOnTop`: the withdrawal carries the Core fee on top of `amountCredits`, so the recipient receives it
+    /// (`WithdrawalCoreFee`, develop's #1606, the Internal transfer's withdrawal); without it the Core fee comes out of
+    /// `amountCredits` (the new Send, as before the merge: its Confirm shows the amount and a fee without the Core fee,
+    /// only the success screen marks the amount "about"). History records `amountCredits` either way.
+    /// TODO(external-send-recipient-terms): the new Send in recipient terms too (Core fee shown, recorded payout).
     static func withdraw(
         wallet: ManagedPlatformWallet, identityId: Data, amountCredits: UInt64, toCoreAddress address: String,
-        destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
+        destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner, coreFeeOnTop: Bool
     ) async throws {
         try await withdraw(
             spendingWalletId: wallet.walletId, amountCredits: amountCredits, toCoreAddress: address,
             destinationOwner: destinationOwner, ledger: .live
         ) {
             try await wallet.withdrawCredits(
-                identityId: identityId, amount: amountCredits, toAddress: address, signer: signer)
+                identityId: identityId, amount: submittedCredits(amountCredits, coreFeeOnTop: coreFeeOnTop),
+                toAddress: address, signer: signer)
         }
+    }
+
+    /// What a withdrawal of `amountCredits` submits: with the Core fee on top, or as it is.
+    nonisolated static func submittedCredits(_ amountCredits: UInt64, coreFeeOnTop: Bool) -> UInt64 {
+        coreFeeOnTop ? WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits) : amountCredits
     }
 
     /// Credits → one Platform address, `platformAddress` being `recipient` in its bech32m form.

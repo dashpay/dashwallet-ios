@@ -740,6 +740,26 @@ final class SendAmountViewModelTests: XCTestCase {
         }
     }
 
+    /// A Core to Core amount below the Core output minimum is refused on Send with that minimum, typed or Max, instead
+    /// of reaching the build, which refuses it (`refuseOutputsBelowMinimum`) and Confirm would read as a fee failure.
+    func testACoreToCoreAmountBelowTheOutputMinimumIsBelowMinimumOnSend() async {
+        let minimum = CoreTxConstants.minOutputAmount
+        let vm = await makeVM()
+        XCTAssertEqual(vm.route, .coreToCore)
+        await vm.setAmountText(typed(minimum - 1))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(minimum.formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(minimum))
+        XCTAssertEqual(vm.state, .ready, "the minimum itself")
+
+        planner.table[.coreToCore] = minimum - 1
+        let max = await makeVM()
+        await max.tapMax()
+        XCTAssertEqual(max.state, .belowMinimum, "Max")
+        XCTAssertFalse(max.isContinueEnabled)
+    }
+
     func testTheTopUpMinimumAppliesOnlyToCoreToIdentity() async {
         let core = await makeVM()
         await core.setAmountText(typed(topUpMinimum - 1))
@@ -2422,7 +2442,6 @@ final class SendAmountViewModelTests: XCTestCase {
     func testARefusalAtPreparationThatSendsReCheckAcceptsIsReady() async {
         let cases: [(SendSource, Destination, SendRoute)] = [
             (.platform, destination(.shieldedAddress, text: "shielded-" + coreText), .platformToShielded),
-            (.core, destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded),
         ]
         for (source, destination, route) in cases {
             let vm = await makeVM(destination, pinned: source)
@@ -2436,6 +2455,15 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertEqual(vm.state, .ready, "\(route): accepted on the re-check")
             XCTAssertTrue(vm.isContinueEnabled)
         }
+        // A typed Core to Shielded lock is refused by its own miner fee quote, which Send's estimate does not use: the
+        // refusal stays marked, Continue off, though Send's re-check would accept it.
+        let lock = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .core)
+        XCTAssertEqual(lock.route, .coreToShielded)
+        await lock.setAmountText("1")
+        planner.fundingCheck = .notChecked
+        await lock.confirmReportedNotEnough()
+        XCTAssertEqual(lock.state, .notEnough, "the lock's quote refused it")
+        XCTAssertFalse(lock.isContinueEnabled)
     }
 
     /// Picking the source already on screen is no change: the amount Confirm refused stays refused.

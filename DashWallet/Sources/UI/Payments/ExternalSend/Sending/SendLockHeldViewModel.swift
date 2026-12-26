@@ -248,7 +248,7 @@ final class SendLockHeldViewModel: ObservableObject {
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .shieldedSweepWaiting, .shieldedSweepChanged,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync,
              .assetLockInFlight, .walletReloading, .drainRecipientUnavailable, .drainBalanceChanged,
-             .drainPreviewUnreadable, .platformShieldPreflightFailed, .transferFailed:
+             .drainPreviewUnreadable, .platformShieldPreflightFailed, .assetLockFeeRose, .transferFailed:
             return false
         }
     }

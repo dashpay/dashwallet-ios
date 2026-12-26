@@ -36,11 +36,15 @@ final class SendOutcomeMappingTests: XCTestCase {
         case authenticationFailed = 2
         case coinJoinSweepUnavailable = 4
         case alreadyBroadcast = 5
+        case dashPayPaymentUnavailable = 6
         case initialRestoreSync = 7
         case offline = 8
         case broadcastRejected = 9
         case broadcastUnknown = 10
         case invalidSwapMemo = 11
+        case coinJoinSweepPartial = 12
+        case sendInFlight = 13
+        case walletStopping = 14
     }
 
     private static let rawSdkText = "RAW-SDK-TEXT-7f3a"
@@ -87,6 +91,20 @@ final class SendOutcomeMappingTests: XCTestCase {
         guard case .inFlight = outcome(walletSend(.alreadyBroadcast)) else {
             return XCTFail("an already broadcast send stays in flight")
         }
+    }
+
+    /// The one send slot refuses before the send runs (`SendInFlight.isRefusal`): nothing was sent. Another send
+    /// holding it reads as an earlier payment; a stopping wallet as a plain failure.
+    func testSendSlotRefusalsAreNotSent() {
+        guard case .earlierPaymentPending? = assertNotSent(walletSend(.sendInFlight)) else {
+            return XCTFail("expected reason .earlierPaymentPending")
+        }
+        guard case .failed? = assertNotSent(walletSend(.walletStopping)) else {
+            return XCTFail("expected reason .failed")
+        }
+        // Read from a broadcast's error too, or a partial sweep: they prove nothing.
+        assertInFlight(walletSend(.dashPayPaymentUnavailable))
+        assertInFlight(walletSend(.coinJoinSweepPartial))
     }
 
     func testBroadcastRejectedIsNotSentRejected() {
@@ -473,13 +491,16 @@ final class SendOutcomeMappingTests: XCTestCase {
     // `highestBalanceRow` (PlatformAddressSyncCoordinator.swift:742, called by `transfer` and `withdrawAllToCore`
     // before the signer or the SDK call) and `withdrawToCore` (:863, before `addressWallet.withdraw`) throw
     // `noFundedAddress` before anything is signed or submitted. `mnemonicUnavailable` and `keyDecodeFailed` are
-    // declared (:2011) but thrown nowhere in the app sources, so they stay `inFlight`.
+    // thrown nowhere in the app sources, so their own answer (`isRaisedBeforeItsSDKCall`, the one every reader uses)
+    // proves nothing and they stay `inFlight`.
     func testNoFundedPlatformAddressIsNotSentFailed() {
         guard case .failed? = assertNotSent(PlatformAddressSyncCoordinator.SendError.noFundedAddress) else {
             return XCTFail("expected reason .failed")
         }
-        assertInFlight(PlatformAddressSyncCoordinator.SendError.mnemonicUnavailable)
-        assertInFlight(PlatformAddressSyncCoordinator.SendError.keyDecodeFailed("x"))
+        for error: PlatformAddressSyncCoordinator.SendError in [.mnemonicUnavailable, .keyDecodeFailed("x")] {
+            XCTAssertFalse(error.isRaisedBeforeItsSDKCall, "\(error)")
+            assertInFlight(error)
+        }
     }
 
     // `AssetLockInputLimit.requireFits` refuses before authorizing and before any lock

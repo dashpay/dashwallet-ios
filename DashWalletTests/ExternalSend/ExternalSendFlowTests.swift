@@ -2447,6 +2447,53 @@ final class ExternalSendFlowTests: XCTestCase {
         XCTAssertEqual(paymentRequests.sentCount, 2)
     }
 
+    /// A payment request refused before its PIN (offline here) was given back: Send failed says why, and Retry goes
+    /// back to Send with the same request, fetching nothing (offline, a fetch would only fail).
+    func testARetryAfterARefusalBeforeThePINReturnsToSendWithoutFetching() async throws {
+        let paymentRequests = FakePaymentRequestSend()
+        paymentRequests.prepareError = NSError(
+            domain: WalletSendService.errorDomain, code: WalletSendService.ErrorCode.offline.rawValue)
+        let attempted = details()
+        let harness = makeHarness(fetchResult: .success(attempted),
+                                  executor: executor(paymentRequestSend: paymentRequests))
+        await scan(harness, "dash:?r=\(requestURL.absoluteString)")
+        _ = try await confirmThroughTheFlow(harness)
+        guard case .sendFailed = harness.flow.step else {
+            return XCTFail("expected sendFailed, got \(String(describing: harness.flow.step))")
+        }
+
+        harness.flow.retryFromSendFailed()
+
+        XCTAssertEqual(harness.flow.step, .send)
+        XCTAssertFalse(harness.flow.isRefetchingRequest)
+        XCTAssertEqual(harness.fetcher.fetched, [requestURL], "Retry fetched nothing")
+        let confirmed = try await confirmThroughTheFlow(harness)
+        let confirm = try XCTUnwrap(confirmed)
+        await confirm.confirm()
+        XCTAssertIdentical(paymentRequests.prepared.last, attempted.confirmation, "the same request, built again")
+        XCTAssertEqual(paymentRequests.sentCount, 1)
+    }
+
+    /// Retry builds a payment request again as it is only after a refusal that passes by itself and gave its claim
+    /// back; an expired request, one refused itself (another network), any other failure, or a held claim fetch anew.
+    func testRetryFetchesTheRequestAgainUnlessAPassingRefusalGaveItBack() throws {
+        let box = BIP70ConfirmationBox.fixture(address: coreAddress, amount: oneDash)
+        let request = SendAmountRequest(
+            route: .coreToCore,
+            destination: Destination(type: .paymentRequest, text: coreAddress, paymentRequestURL: requestURL,
+                                     verifiedRequest: box),
+            amount: oneDash, isMax: false, isOwnIdentityDestination: false)
+        typealias Flow = ExternalSendFlow
+        XCTAssertFalse(Flow.failedRequestNeedsRefetch(.notSent(.offline), request: request))
+        XCTAssertFalse(Flow.failedRequestNeedsRefetch(.notSent(.earlierPaymentPending), request: request))
+        for outcome in [SendOutcome.notSent(.expired), .notSent(.failed), .notSent(.rejected), .inFlight] {
+            XCTAssertTrue(Flow.failedRequestNeedsRefetch(outcome, request: request), "\(outcome)")
+        }
+        try box.confirmation.sendGuard.begin()
+        XCTAssertTrue(Flow.failedRequestNeedsRefetch(.notSent(.offline), request: request), "a held claim")
+        box.confirmation.sendGuard.reset()
+    }
+
     /// O14: the Send-failed sheet is on screen when Retry's fetch fails, so the error shows there; nothing is presented
     /// over the sheet. A new Retry clears it.
     func testARetryWhoseFetchFailsShowsTheErrorOnTheSendFailedSheet() async throws {
@@ -3149,8 +3196,15 @@ private final class FakePaymentRequestSend: CorePaymentRequestSending {
         heldPrepare = nil
     }
 
+    /// Thrown by the next prepare, before the request is claimed (as a refusal before the PIN gives it back).
+    var prepareError: Error?
+
     func preparePaymentRequestSend(_ request: BIP70ConfirmationBox) async throws -> PreparedPaymentRequestSend {
         prepared.append(request)
+        if let prepareError {
+            self.prepareError = nil
+            throw prepareError
+        }
         let txidWire = Self.txidWire(ofPrepare: prepared.count)
         if holdsNextPrepare {
             holdsNextPrepare = false
@@ -3160,6 +3214,11 @@ private final class FakePaymentRequestSend: CorePaymentRequestSending {
                 throw heldFailure
             }
         }
+        // The request's single-use claim, as the live send takes it: held from the build, given back by `release`,
+        // and kept once the send ran. Two preparations of one request may overlap here (the live one refuses the
+        // second): only the one that took the claim gives it back.
+        let claim = request.confirmation.sendGuard
+        let ownsClaim = (try? claim.begin()) != nil
         let txidDisplay = Data(txidWire.reversed())
         return PreparedPaymentRequestSend(
             txidWire: txidWire, fee: 226,
@@ -3170,7 +3229,10 @@ private final class FakePaymentRequestSend: CorePaymentRequestSending {
                     txidHexDisplay: String(repeating: "b2", count: 32), txHashDisplay: txidDisplay, fee: 226,
                     amount: request.amount, primaryAddress: nil, ackMemo: nil, callbackURL: callbackURL)
             },
-            release: { [unowned self] in releases += 1 })
+            release: { [unowned self] in
+                releases += 1
+                if ownsClaim { claim.reset() }
+            })
     }
 }
 

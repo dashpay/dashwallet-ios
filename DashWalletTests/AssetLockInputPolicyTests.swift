@@ -32,7 +32,7 @@ final class AssetLockInputPolicyTests: XCTestCase {
 
     /// Coin size well above the per-input fee step, so the input count a
     /// lock needs is set by the amount alone.
-    private let coin: UInt64 = 10_000
+    private let coin: UInt64 = 1_000_000
 
     /// The lock amount that `inputs` coins of `coin` cover exactly, at the
     /// lowest fee the pre-check prices — so `inputs - 1` coins fall short.
@@ -82,17 +82,17 @@ final class AssetLockInputPolicyTests: XCTestCase {
     // MARK: - Largest first
 
     func testAFewLargeCoinsCoverTheAmountAheadOfManySmallOnes() {
-        let values = Array(repeating: UInt64(1_000), count: 500) + [100_000_000, 100_000_000, 100_000_000]
+        let values = Array(repeating: UInt64(100_000), count: 500) + [10_000_000_000, 10_000_000_000, 10_000_000_000]
         XCTAssertEqual(
-            Policy.verdict(utxoValues: values.shuffled(), amountDuffs: 250_000_000, inputBudget: 100),
+            Policy.verdict(utxoValues: values.shuffled(), amountDuffs: 25_000_000_000, inputBudget: 100),
             .fits)
     }
 
     func testManySmallCoinsBehindOneLargeOneStillCountWhenNeeded() {
         // The large coin goes first, and the rest of the amount takes 150
         // small ones.
-        let values = [50_000_000] + coins(200)
-        let amount: UInt64 = 50_000_000 + 150 * coin - Policy.minimumFeeDuffs(inputCount: 151)
+        let values = [5_000_000_000] + coins(200)
+        let amount: UInt64 = 5_000_000_000 + 150 * coin - Policy.minimumFeeDuffs(inputCount: 151)
         XCTAssertEqual(
             Policy.verdict(utxoValues: values, amountDuffs: amount, inputBudget: 100),
             .needsConsolidation)
@@ -120,16 +120,18 @@ final class AssetLockInputPolicyTests: XCTestCase {
     }
 
     func testTheLowestFeeIsTheNoChangeAssetLock() {
-        // key-wallet's one-credit asset lock without change: 81 bytes + 148 per input.
-        XCTAssertEqual(Policy.minimumFeeDuffs(inputCount: 100), 81 + 100 * 148)
+        // key-wallet's one-credit asset lock without change: 81 bytes + 148 per input,
+        // at 100 duffs per byte.
+        XCTAssertEqual(Policy.minimumFeeDuffs(inputCount: 100), (81 + 100 * 148) * 100)
         XCTAssertLessThan(Policy.minimumFeeDuffs(inputCount: 100), Policy.estimatedFeeDuffs(inputCount: 100))
     }
 
     func testALegalHundredInputLockAtTheBoundaryIsNotRefused() {
-        // 100 coins of 100,000 fund 9,985,100 without change (fee 14,881,
-        // surplus 19); only a fee priced with change would need a 101st.
-        let values = Array(repeating: UInt64(100_000), count: 101)
-        XCTAssertEqual(Policy.verdict(utxoValues: values, amountDuffs: 9_985_100, inputBudget: 100), .fits)
+        // 100 coins of 10,000,000 fund 998,510,000 without change (fee
+        // 1,488,100, surplus 1,900); only a fee priced with change would need
+        // a 101st.
+        let values = Array(repeating: UInt64(10_000_000), count: 101)
+        XCTAssertEqual(Policy.verdict(utxoValues: values, amountDuffs: 998_510_000, inputBudget: 100), .fits)
     }
 
     // MARK: - Insufficient funds
@@ -188,7 +190,7 @@ final class AssetLockInputPolicyTests: XCTestCase {
     func testCombineIsNotOfferedWhenTheCombinedCoinWouldFallShort() {
         // 101 coins hold the lock, but once combined the consolidation fee
         // leaves too little for it.
-        let amount: UInt64 = 994_934
+        let amount: UInt64 = 99_493_400
         XCTAssertEqual(Policy.verdict(utxoValues: coins(101), amountDuffs: amount, inputBudget: 100), .needsConsolidation)
         XCTAssertEqual(
             Policy.verdictAfterCombining(combinable: coins(101), other: [], amountDuffs: amount, inputBudget: 100),
@@ -342,4 +344,259 @@ final class AssetLockInputPolicyTests: XCTestCase {
         XCTAssertEqual((Coordinator.drainNotSentFailure(PlatformWalletError.walletOperation("x")) as? PlatformWalletError)?
             .delivery, nil)
     }
+    /// The miner fee shown with a Core-funded lock is priced for the fewest of
+    /// the largest coins that cover the lock plus that fee.
+    func testLockFeeCountsTheInputsTheLockNeeds() {
+        let one = AssetLockInputPolicy.estimatedFeeDuffs(inputCount: 1)
+        let two = AssetLockInputPolicy.estimatedFeeDuffs(inputCount: 2)
+        XCTAssertEqual(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [50_000_000, 10_000_000], amountDuffs: 30_000_000), one)
+        XCTAssertEqual(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [20_000_000, 20_000_000], amountDuffs: 30_000_000), two)
+        XCTAssertNil(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [10_000_000], amountDuffs: 30_000_000))
+    }
+
+    /// A coin that covers the lock without change but not with it: the lock
+    /// is built change-free and its whole surplus is the fee.
+    func testLockFeeWithoutRoomForChangeIsTheWholeSurplus() {
+        let noChange = AssetLockInputPolicy.minimumFeeDuffs(inputCount: 1)
+        let withChange = AssetLockInputPolicy.estimatedFeeDuffs(inputCount: 1)
+        let coin: UInt64 = 1_000_000
+        XCTAssertEqual(
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: [coin], amountDuffs: coin - noChange), noChange)
+        XCTAssertEqual(
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: [coin], amountDuffs: coin - withChange - 100), withChange + 100)
+        XCTAssertEqual(
+            AssetLockInputPolicy.lockFeeDuffs(
+                utxoValues: [coin], amountDuffs: coin - withChange - AssetLockInputPolicy.dustThresholdDuffs - 1),
+            withChange)
+        XCTAssertNil(AssetLockInputPolicy.lockFeeDuffs(utxoValues: [coin], amountDuffs: coin - noChange + 1))
+    }
+
+    /// Max locks every coin with no change, and that lock has a fee to show.
+    func testMaxLockSpendsEveryCoinWithoutChange() {
+        let values: [UInt64] = [700_000, 300_000]
+        let fee = AssetLockInputPolicy.minimumFeeDuffs(inputCount: 2)
+        let max = AssetLockInputPolicy.maxLockDuffs(utxoValues: values)
+        XCTAssertEqual(max, 1_000_000 - fee)
+        XCTAssertEqual(AssetLockInputPolicy.lockFeeDuffs(utxoValues: values, amountDuffs: max), fee)
+        XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: []), 0)
+        XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: [AssetLockInputPolicy.minimumFeeDuffs(inputCount: 1)]), 0)
+    }
+
+    /// After the SDK refuses a lock over its fee ceiling, the next
+    /// confirmation of that lock over the same coins shows the SDK's fee;
+    /// another lock or other coins go back to the estimate.
+    @MainActor
+    func testRefusedFeeReplacesTheEstimateForThatLockAndCoins() {
+        AssetLockFeeQuote.resetForTesting()
+        defer { AssetLockFeeQuote.resetForTesting() }
+        let coins: [UInt64] = [300_000, 700_000]
+        let lock: UInt64 = 500_000
+        let estimate = AssetLockInputPolicy.lockFeeDuffs(utxoValues: coins, amountDuffs: lock)
+        XCTAssertEqual(AssetLockFeeQuote.feeDuffs(lockDuffs: lock, finalCoinValues: coins), estimate)
+
+        AssetLockFeeQuote.recordRefusal(lockDuffs: lock, feeDuffs: 45_000, finalCoinValues: coins)
+        XCTAssertEqual(AssetLockFeeQuote.feeDuffs(lockDuffs: lock, finalCoinValues: coins.reversed()), 45_000)
+        XCTAssertEqual(
+            AssetLockFeeQuote.feeDuffs(lockDuffs: lock + 1, finalCoinValues: coins),
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: coins, amountDuffs: lock + 1))
+        XCTAssertEqual(
+            AssetLockFeeQuote.feeDuffs(lockDuffs: lock, finalCoinValues: coins + [50_000]),
+            AssetLockInputPolicy.lockFeeDuffs(utxoValues: coins + [50_000], amountDuffs: lock))
+    }
+
+    func testOnlyTheFeeCeilingRefusalCarriesARefusedFee() {
+        XCTAssertEqual(
+            AssetLockFeeQuote.refusedFeeDuffs(
+                PlatformWalletError.assetLockFeeAboveCeiling(feeDuffs: 45_000, maxFeeDuffs: 30_000)),
+            45_000)
+        XCTAssertNil(AssetLockFeeQuote.refusedFeeDuffs(PlatformWalletError.unknown("other")))
+    }
+
+    /// Send's Core → Shielded message and its Continue gate read the same
+    /// coins: every amount without a lock miner fee quote is above the
+    /// ceiling the message names, and every amount with one is within it.
+    @MainActor
+    func testEveryCoreToShieldedAmountWithoutAFeeQuoteIsAboveTheMessageCeiling() {
+        AssetLockFeeQuote.resetForTesting()
+        let poolFeeDuffs: UInt64 = 50_000
+        for coins: [UInt64] in [[10_000_000], [5_000_000, 3_000_000], [4_000_000, 1_000_000, 600_000],
+                                [10_000_000, 1_000], [5_000_000, 3_000_000, 500]] {
+            let ceiling = SendViewModel.coreToShieldedCeilingDuffs(
+                spendableDuffs: .max, finalCoinValues: coins, poolFeeDuffs: poolFeeDuffs)
+            let total = coins.reduce(0, +)
+            for amountDuffs in stride(from: total - 200_000, through: total, by: 100) {
+                let quote = AssetLockFeeQuote.feeDuffs(
+                    lockDuffs: amountDuffs + poolFeeDuffs, finalCoinValues: coins)
+                XCTAssertEqual(quote == nil, amountDuffs > ceiling, "coins \(coins), amount \(amountDuffs)")
+            }
+        }
+    }
+
+    /// One coin whose lock would leave 21,000 duffs: more than an ordinary
+    /// one-input send reserves, less than the lock's minimum miner fee. The
+    /// amount has no quote, and the message names the shortfall.
+    @MainActor
+    func testALockLeavingLessThanItsMinerFeeIsNamedAsAShortfall() {
+        AssetLockFeeQuote.resetForTesting()
+        let coin: UInt64 = 10_000_000
+        let poolFeeDuffs: UInt64 = 50_000
+        let amountDuffs = coin - poolFeeDuffs - 21_000
+        XCTAssertNil(AssetLockFeeQuote.feeDuffs(lockDuffs: amountDuffs + poolFeeDuffs, finalCoinValues: [coin]))
+        XCTAssertGreaterThan(amountDuffs, SendViewModel.coreToShieldedCeilingDuffs(
+            spendableDuffs: coin, finalCoinValues: [coin], poolFeeDuffs: poolFeeDuffs))
+    }
+
+    /// A final coin worth less than its own input fee: the lock the larger
+    /// coin funds alone has a quote, and the message ceiling admits it.
+    @MainActor
+    func testACoinBelowItsInputFeeDoesNotLowerTheMessageCeiling() {
+        AssetLockFeeQuote.resetForTesting()
+        let coins: [UInt64] = [10_000_000, 1_000]
+        let poolFeeDuffs: UInt64 = 50_000
+        let amountDuffs: UInt64 = 9_970_000 - poolFeeDuffs
+        XCTAssertNotNil(AssetLockFeeQuote.feeDuffs(lockDuffs: amountDuffs + poolFeeDuffs, finalCoinValues: coins))
+        XCTAssertLessThanOrEqual(amountDuffs, SendViewModel.coreToShieldedCeilingDuffs(
+            spendableDuffs: .max, finalCoinValues: coins, poolFeeDuffs: poolFeeDuffs))
+        XCTAssertEqual(AssetLockInputPolicy.maxLockDuffs(utxoValues: coins),
+                       AssetLockInputPolicy.maxLockDuffs(utxoValues: [10_000_000]))
+    }
+
+    /// A pending coin worth less than its input fee does not make a lock the
+    /// final coin cannot fund fundable once it confirms.
+    func testAPendingCoinBelowItsInputFeeDoesNotFundTheLockOnceFinal() {
+        let lockDuffs: UInt64 = 9_979_000
+        XCTAssertLessThan(AssetLockInputPolicy.maxLockDuffs(utxoValues: [10_000_000]), lockDuffs)
+        let smallPending = AssetLockFeeQuote.PooledCoins(finalValues: [10_000_000], allValues: [10_000_000, 1_000])
+        XCTAssertFalse(smallPending.fundsOnceFinal(lockDuffs: lockDuffs))
+        let largePending = AssetLockFeeQuote.PooledCoins(finalValues: [10_000_000], allValues: [10_000_000, 100_000])
+        XCTAssertTrue(largePending.fundsOnceFinal(lockDuffs: lockDuffs))
+    }
+}
+
+/// `SpendFailureProof`: before the spend call every failure proves nothing was
+/// sent; after it only Rust's `.notSent` class does, wrapped or not.
+final class SpendFailureProofTests: XCTestCase {
+    private typealias Limit = AssetLockInputLimit
+    private let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+    private let check = AssetLockInputLimit.Check(amountDuffs: 1_000, inputBudget: 100)
+
+    func testAnyFailureBeforeTheSpendCallProvesNothingWasSent() {
+        let errors: [Error] = [
+            NSError(domain: "test", code: 1),
+            ShieldedTransferCoordinator.CoordinatorError.noWallet,
+            ShieldedTransferCoordinator.CoordinatorError.transferFailed(NSError(domain: "test", code: 2)),
+            PlatformWalletError.walletOperation("unclassified", payment: .maybeSent),
+        ]
+        for error in errors {
+            XCTAssertTrue(SpendFailureProof.sentNothing(error, afterSpendCall: false), "\(error)")
+        }
+    }
+
+    func testAfterTheSpendCallOnlyRustsNotSentClassProvesIt() {
+        XCTAssertTrue(SpendFailureProof.sentNothing(
+            PlatformWalletError.assetLockFeeAboveCeiling(feeDuffs: 30_000, maxFeeDuffs: 22_600, payment: notSent),
+            afterSpendCall: true))
+        XCTAssertTrue(SpendFailureProof.sentNothing(
+            ShieldedTransferCoordinator.CoordinatorError.transferFailed(
+                PlatformWalletError.walletOperation("refused", payment: notSent)),
+            afterSpendCall: true), "a wrapped SDK refusal keeps its class")
+        XCTAssertFalse(SpendFailureProof.sentNothing(
+            PlatformWalletError.walletOperation("refused", payment: .maybeSent), afterSpendCall: true))
+        XCTAssertFalse(SpendFailureProof.sentNothing(
+            PlatformWalletError.walletOperation("unclassified"), afterSpendCall: true))
+        XCTAssertFalse(SpendFailureProof.sentNothing(NSError(domain: "test", code: 1), afterSpendCall: true))
+        XCTAssertFalse(SpendFailureProof.sentNothing(
+            ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000), afterSpendCall: true),
+            "the app's own case carries no class; the coordinator passes the SDK error's")
+    }
+
+    func testTheInputLimitRefusalKeepsTheClassOfTheSDKRefusal() async {
+        for (payment, sentNothing) in [(notSent, true), (PlatformPaymentClass.maybeSent, false)] {
+            do {
+                _ = try await Limit.mappingRefusal(check) { () async throws -> Int in
+                    throw PlatformWalletError.assetLockTooManyInputs("x", payment: payment)
+                }
+                XCTFail("expected the refusal")
+            } catch {
+                // A not-sent refusal becomes the input limit; a maybe-sent one is thrown as it came (#1642).
+                let delivery = (error as? Limit.TooManyInputsError)?.delivery ?? (error as? PlatformWalletError)?.delivery
+                XCTAssertEqual(delivery, payment.delivery)
+                XCTAssertEqual(SpendFailureProof.sentNothing(error, afterSpendCall: true), sentNothing)
+            }
+        }
+        XCTAssertFalse(SpendFailureProof.sentNothing(Limit.TooManyInputsError(check: check), afterSpendCall: true),
+                       "a refusal with no class proves nothing after the spend call")
+    }
+
+    // MARK: The coordinator's proof
+
+    private typealias Coordinator = ShieldedTransferCoordinator
+
+    func testALockHeldForThePaymentNeverProvesNothingWasSent() {
+        let refusal = PlatformWalletError.walletOperation("refused", payment: notSent)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+        XCTAssertFalse(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: true, proven: nil),
+                       "a resume, or a fresh build that reported its lock")
+        XCTAssertFalse(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: true, proven: true))
+    }
+
+    func testARouteProofStandsInForTheReplacedSDKError() {
+        let feeRose = Coordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(feeRose, spendCalled: true, lockHeld: false, proven: true))
+        XCTAssertFalse(Coordinator.failureProvesNothingSent(feeRose, spendCalled: true, lockHeld: false, proven: nil))
+    }
+
+    func testAPlatformAddressHelperRefusalComesBeforeItsSDKCall() {
+        let refusal = Coordinator.CoordinatorError.transferFailed(PlatformAddressSyncCoordinator.SendError.coordinatorNotReady)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
+            refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
+    }
+
+    /// The address read before `withdraw`/`transfer` is local: its failure
+    /// comes back as a `SendError`, so it settles as sent-nothing.
+    func testAnUnreadablePlatformAddressStoreSentNothing() {
+        let refusal = Coordinator.CoordinatorError.transferFailed(PlatformAddressSyncCoordinator.SendError.addressesUnreadable)
+        XCTAssertTrue(Coordinator.failureProvesNothingSent(refusal, spendCalled: true, lockHeld: false, proven: nil))
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
+            refusal, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
+    }
+
+    /// The proof is each case's own answer, not the error's type.
+    func testAPlatformAddressRefusalProvesNoSendByItsCase() {
+        typealias SendError = PlatformAddressSyncCoordinator.SendError
+        let all: [SendError] = [.coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
+                                .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount,
+                                .mnemonicUnavailable, .keyDecodeFailed("x")]
+        for refusal in all {
+            let wrapped = Coordinator.CoordinatorError.transferFailed(refusal)
+            XCTAssertEqual(Coordinator.failureProvesNothingSent(wrapped, spendCalled: true, lockHeld: false, proven: nil),
+                           refusal.isRaisedBeforeItsSDKCall, "\(refusal)")
+            XCTAssertEqual(Coordinator.sdkAllowsRunningAgain(wrapped), refusal.isRaisedBeforeItsSDKCall, "\(refusal)")
+        }
+    }
+
+    // MARK: Sending again
+
+    private var maybeSent: PlatformWalletError { .walletOperation("timed out", payment: .maybeSent) }
+
+    func testAPaymentIsSentAgainOnlyWhereRustAllowsRunningItAgain() {
+        let retryable = PlatformWalletError.walletOperation("transient", payment: notSent)
+        let final = PlatformWalletError.walletOperation(
+            "pending", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(retryable, spendCalled: true, lockHeld: false, proven: nil, retryable: nil))
+        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(final, spendCalled: true, lockHeld: false, proven: nil, retryable: nil),
+                       "sent nothing, but running it again is not allowed")
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(final, spendCalled: false, lockHeld: false, proven: nil, retryable: nil),
+                      "a refusal before the spend call")
+        XCTAssertTrue(Coordinator.failureAllowsSendingAgain(
+            Coordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 30_000),
+            spendCalled: true, lockHeld: false, proven: true, retryable: true),
+            "a new confirmation at the raised fee")
+        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(
+            final, spendCalled: true, lockHeld: false, proven: true, retryable: false),
+            "a route proof does not override Rust's retry flag")
+        XCTAssertFalse(Coordinator.failureAllowsSendingAgain(retryable, spendCalled: true, lockHeld: true, proven: nil, retryable: nil))
+    }
+
 }

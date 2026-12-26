@@ -851,20 +851,30 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// the SDK from being asked. Throws when the wallet has no Platform
     /// address at all.
     private func withdrawalAccountIndex(context: ModelContext, walletId: Data) throws -> UInt32 {
-        let descriptor = FetchDescriptor<PersistentPlatformAddress>(
-            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
-        let rows = try context.fetch(descriptor)
+        let rows = try addressRows(context: context, walletId: walletId)
         guard let row = rows.max(by: {
             $0.balance < $1.balance || ($0.balance == $1.balance && $0.accountIndex > $1.accountIndex)
         }) else { throw SendError.noFundedAddress }
         return row.accountIndex
     }
 
+    /// The wallet's Platform address rows. Every spend helper reads them
+    /// before its SDK call, so a failed read is a `SendError`: the
+    /// coordinator counts every `SendError` as proof that nothing was sent.
+    private func addressRows(context: ModelContext, walletId: Data) throws -> [PersistentPlatformAddress] {
+        let descriptor = FetchDescriptor<PersistentPlatformAddress>(
+            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
+        do {
+            return try context.fetch(descriptor)
+        } catch {
+            DWLogger.log("Platform address read failed before a spend (\(type(of: error)))")
+            throw SendError.addressesUnreadable
+        }
+    }
+
     /// The highest-balance funded Platform address row.
     private func highestBalanceRow(context: ModelContext, walletId: Data) throws -> PersistentPlatformAddress {
-        let allDescriptor = FetchDescriptor<PersistentPlatformAddress>(
-            predicate: #Predicate<PersistentPlatformAddress> { $0.walletId == walletId })
-        let allRows = try context.fetch(allDescriptor)
+        let allRows = try addressRows(context: context, walletId: walletId)
         guard let senderRow = allRows
             .filter({ $0.balance > 0 })
             .max(by: { $0.balance < $1.balance })
@@ -915,10 +925,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// Preflight of a Platform → Core withdrawal of exactly `amountCredits`
-    /// from the account `withdrawToCore` spends. The SDK chooses the paying addresses and
-    /// reserves the fee; an amount it cannot withdraw comes back with
-    /// `canWithdraw == false`, the SDK's reason and, where it could compute
-    /// them, the smallest and largest amount that would work.
+    /// from the account `withdrawToCore` spends, at the Core fee rate
+    /// `withdrawToCore` pays (`WithdrawalCoreFee.ratePerByte`).
+    /// `amountCredits` is what leaves Platform: the Core fee comes out of it.
+    /// The SDK chooses the paying addresses and reserves the transition fee;
+    /// an amount it cannot withdraw comes back with `canWithdraw == false`,
+    /// the SDK's reason and, where it could compute them, the smallest and
+    /// largest such amount.
     public func preflightWithdrawal(
         amountCredits: UInt64
     ) async throws -> ManagedPlatformAddressWallet.WithdrawalPreflight {
@@ -931,14 +944,18 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             context: container.mainContext, walletId: walletId)
         return try await addressWallet.preflightWithdrawal(
             accountIndex: accountIndex,
-            amountCredits: amountCredits)
+            amountCredits: amountCredits,
+            coreFeePerByte: WithdrawalCoreFee.ratePerByte)
     }
 
-    /// Platform → Core withdrawal: pays out exactly `amountCredits` to
-    /// `coreAddress`. The SDK chooses the paying addresses (largest first)
-    /// and reserves the transition fee on top of the amount; an amount the
-    /// account cannot meet throws before anything is signed. The L1 payout
-    /// arrives asynchronously once the chain processes the withdrawal.
+    /// Platform → Core withdrawal of `amountCredits` to `coreAddress` at the
+    /// Core fee rate `WithdrawalCoreFee.ratePerByte`. `amountCredits` is
+    /// what leaves Platform; the Core fee comes out of it, so `coreAddress`
+    /// receives `amountCredits − WithdrawalCoreFee.feeCredits`. The SDK
+    /// chooses the paying addresses (largest first) and reserves the
+    /// transition fee on top of the amount; an amount the account cannot
+    /// meet throws before anything is signed. The L1 payout arrives
+    /// asynchronously once the chain processes the withdrawal.
     func withdrawToCore(
         amountCredits: UInt64,
         address coreAddress: String,
@@ -965,6 +982,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 accountIndex: accountIndex,
                 coreAddress: coreAddress,
                 amountCredits: amountCredits,
+                coreFeePerByte: WithdrawalCoreFee.ratePerByte,
                 signer: signer)
         }
 
@@ -980,6 +998,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     public func fundFromCore(
         recipientAmountDuffs: UInt64,
         lockValueDuffs: UInt64,
+        maxFeeDuffs: UInt64,
         onAssetLockBuilt: AssetLockBuiltHandler? = nil
     ) async throws {
         let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
@@ -994,7 +1013,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformAccountIndex: env.accountIndex,
             recipients: env.recipients,
             signer: signer,
-            onAssetLockBuilt: onAssetLockBuilt)
+            onAssetLockBuilt: onAssetLockBuilt,
+            maxFeeDuffs: maxFeeDuffs)
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-completed")
@@ -2106,12 +2126,29 @@ extension PlatformAddressSyncCoordinator {
     public enum SendError: LocalizedError {
         case coordinatorNotReady
         case noFundedAddress
+        case addressesUnreadable
         case invalidDestination
         case p2shNotSupported
         case noPlatformReceiveAddress
         case invalidAmount
         case mnemonicUnavailable
         case keyDecodeFailed(String)
+
+        /// Whether the helper throws this case before its SDK call, so it
+        /// proves the payment sent nothing. Decided per case: a new case
+        /// thrown after the SDK call must answer `false` here. A case with no
+        /// throw site proves nothing (`mnemonicUnavailable`, `keyDecodeFailed`:
+        /// a signer failure would come from inside the SDK call), so it answers
+        /// `false` until a throw site before the SDK call is shown.
+        public var isRaisedBeforeItsSDKCall: Bool {
+            switch self {
+            case .coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
+                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount:
+                return true
+            case .mnemonicUnavailable, .keyDecodeFailed:
+                return false
+            }
+        }
 
         public var errorDescription: String? {
             switch self {
@@ -2123,6 +2160,10 @@ extension PlatformAddressSyncCoordinator {
                 return String(
                     localized: "No funded Platform address has enough balance to cover this amount plus fees.",
                     comment: "")
+            case .addressesUnreadable:
+                return String(
+                    localized: "Your Platform addresses could not be read. Try again.",
+                    comment: "A Platform send stopped before it started: the wallet's addresses could not be read")
             case .invalidDestination:
                 return String(
                     localized: "Destination address is not a valid Platform bech32m address.",
