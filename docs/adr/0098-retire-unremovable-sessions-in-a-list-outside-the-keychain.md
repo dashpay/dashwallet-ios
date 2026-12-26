@@ -10,7 +10,8 @@ A session the wallet user signed out of, or of a removed or wiped wallet, must n
 after a relaunch and after the same wallet is restored, and the wallet retries its removal at each launch
 (spec AC-11, AC-12, clarify 2026-12-10). The MO-1198 client keeps «never used again» in memory for the current
 app run. After a failed end it also asks the store to mark the record (`markRenewalStarted`), so that a relaunch
-ends it, but a store that cannot write that mark still needs its own record of the retirement. A Keychain delete fails mostly when the Keychain cannot be used (for example
+ends it, but a store that cannot write that mark still needs its own record of the retirement.
+A Keychain delete fails mostly when the Keychain cannot be used (for example
 while the device is locked), and then any other Keychain write fails too. Keychain items also outlive an
 uninstall of the app, while its UserDefaults do not.
 
