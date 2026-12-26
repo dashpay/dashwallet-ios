@@ -278,7 +278,8 @@ class TXDetailViewController: BaseTxDetailsViewController, NavigationBarDisplaya
 extension TXDetailViewController {
     private func viewInBlockExplorer() {
         let swiftUIView = DashUIKit.BottomSheet(
-            title: String(localized: "Select block explorer", comment: "Block explorer picker"),
+            title: String(localized: "Select block explorer",
+                comment: "Transaction details › View in Block Explorer: title of the sheet where the user picks which block explorer website to open."),
             showBackButton: Binding<Bool>.constant(false)
         ) {
             BlockExplorerSelectionView { [weak self] explorer in
@@ -314,7 +315,8 @@ extension TXDetailViewController {
     /// Full consensus-field inspector for this transaction's stored raw bytes.
     private func viewRawTransaction() {
         let sheet = DashUIKit.BottomSheet(
-            title: String(localized: "Transaction", comment: "Raw transaction inspector"),
+            title: String(localized: "Transaction",
+                comment: "Transaction details › raw transaction sheet: sheet title; the sheet lists every field of the stored transaction. A noun."),
             showBackButton: Binding<Bool>.constant(false)
         ) {
             RawTransactionView(txidWire: self.model.transaction.txHashData)
@@ -348,7 +350,7 @@ extension TXDetailViewController {
         }
         isRetryingAssetLock = true
         let txidWire = model.transaction.txHashData
-        view.dw_showProgressHUD(withMessage: String(localized: "Retrying transfer…", comment: "Asset-lock retry in progress"))
+        view.dw_showProgressHUD(withMessage: String(localized: "Retrying transfer…", comment: "Transaction details: progress message while a stuck balance transfer is retried."))
         // The HUD covers the screen; keep the Close circle tappable above it.
         bringNavigationBarToFront()
         Task { [weak self] in
@@ -374,7 +376,7 @@ extension TXDetailViewController {
                 self?.model.recordRecoveryOutcome(outcome)
                 switch outcome {
                 case .completed:
-                    toast = (String(localized: "Transfer completed", comment: "Asset-lock retry finished"), .success)
+                    toast = (String(localized: "Transfer completed", comment: "Transaction details: message after a stuck balance transfer was retried and completed."), .success)
                 case .addedToOwnShielded:
                     // Finished, but to the wallet's own Shielded address: the
                     // lock had no recorded recipient, so this screen cannot
@@ -442,10 +444,11 @@ extension TXDetailViewController {
 
     private func presentRetryFailure(_ error: Error) {
         let alert = UIAlertController(
-            title: String(localized: "Couldn't complete the transfer", comment: "Asset-lock retry failed"),
+            title: String(localized: "Couldn't complete the transfer",
+                comment: "Transaction details: alert title when retrying a stuck balance transfer failed; the reason follows as the message."),
             message: error.localizedDescription,
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel))
         present(alert, animated: true)
     }
 
@@ -463,7 +466,7 @@ extension TXDetailViewController {
             style: .destructive) { [weak self] _ in
                 self?.performRemoveUnconfirmed()
             })
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel))
         present(alert, animated: true)
     }
 
@@ -471,7 +474,8 @@ extension TXDetailViewController {
         guard !isRetryingAssetLock else { return }
         isRetryingAssetLock = true
         let txidWire = model.transaction.txHashData
-        view.dw_showProgressHUD(withMessage: String(localized: "Removing transaction…", comment: "Remove never-accepted transaction: progress"))
+        view.dw_showProgressHUD(withMessage: String(localized: "Removing transaction…",
+            comment: "Transaction details: progress message while a transaction the network never accepted is removed from the wallet."))
         // The HUD covers the screen; keep the Close circle tappable above it.
         bringNavigationBarToFront()
         Task { [weak self] in
@@ -483,7 +487,8 @@ extension TXDetailViewController {
                 let outcome = try await UnconfirmedTransactionRemover().remove(txidWire: txidWire)
                 switch outcome {
                 case .rescanArmed:
-                    self?.view.dw_showInfoHUD(withText: String(localized: "Transaction removed", comment: "Remove never-accepted transaction: success"))
+                    self?.view.dw_showInfoHUD(withText: String(localized: "Transaction removed",
+                        comment: "Transaction details: message after a transaction the network never accepted was removed from the wallet."))
                     // The row this sheet describes no longer exists.
                     self?.closeAction()
                 case .rescanUnavailable:
@@ -510,7 +515,7 @@ extension TXDetailViewController {
                     title: String(localized: "Couldn't remove the transaction", comment: "Remove never-accepted transaction: failure title"),
                     message: error.localizedDescription,
                     preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+                alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel))
                 self?.present(alert, animated: true)
             }
         }
@@ -527,7 +532,8 @@ extension TXDetailViewController {
             title: String(localized: "Transaction removed, but the wallet stopped", comment: "Remove never-accepted transaction: removed but the runtime reload left the wallet stopped"),
             message: String(localized: "The transaction was deleted from this device. Reloading the wallet didn't finish, so the wallet is stopped and the rescan that double-checks the blockchain never ran.\n\nRestart the wallet — reopen the app, or tap Sync Now in Sync Info — and then run Rescan Filters in Core Sync Status. Restarting alone does not repeat the rescan.", comment: "Remove never-accepted transaction: both recovery steps after a failed runtime reload"),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "OK",
+            comment: "Button that closes an alert or message after the user has read it."), style: .cancel) { [weak self] _ in
             // The row this sheet describes no longer exists.
             self?.closeAction()
         })
@@ -541,7 +547,7 @@ extension TXDetailViewController {
             title: String(localized: "Transaction is known to the network", comment: "Remove never-accepted transaction: refused because the explorer found it"),
             message: String(localized: "A block explorer reports that this transaction is known to the Dash network. It may still be waiting in the mempool or may already be included in a block, so it wasn't removed. The wallet will update its confirmation automatically once it is included in a synchronized block.", comment: "Remove never-accepted transaction: refusal body"),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel))
         present(alert, animated: true)
         reloadDataSource()
     }
@@ -554,7 +560,7 @@ extension TXDetailViewController {
             guard let self else { return }
             guard let contact = SwiftDashSDKContactsService.shared.contactItem(for: party.identityId) else {
                 self.view.dw_showInfoHUD(withText: String(localized: "Contact is no longer available",
-                                                                     comment: "DashPay Contacts"))
+                                                                     comment: "Transaction details: message when the DashPay contact of a payment is gone."))
                 return
             }
             self.present(UIHostingController(rootView: ContactProfileSheet(contact: contact)), animated: true)
@@ -566,9 +572,10 @@ extension TXDetailViewController {
     private func copyRawTransaction() {
         if let hex = RawTransactionInspector.rawHex(txidWire: model.transaction.txHashData) {
             UIPasteboard.general.string = hex
-            view.dw_showInfoHUD(withText: String(localized: "Copied", comment: ""))
+            view.dw_showInfoHUD(withText: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
         } else {
-            view.dw_showInfoHUD(withText: String(localized: "Raw transaction unavailable", comment: "Raw transaction inspector"))
+            view.dw_showInfoHUD(withText: String(localized: "Raw transaction unavailable",
+                comment: "Transaction details: message when the raw data of the transaction is not stored on this device, so nothing was copied."))
         }
     }
 }
@@ -629,14 +636,16 @@ extension TXDetailViewController {
                     let cell = tableView.dequeueReusableCell(withIdentifier: TxDetailActionCell.reuseIdentifier,
                                                              for: indexPath) as! TxDetailActionCell
                     cell.titleLabel.text = item == .copyRawTransaction
-                        ? String(localized: "Copy Raw Transaction", comment: "Raw transaction inspector")
-                        : String(localized: "View Transaction", comment: "Raw transaction inspector")
+                        ? String(localized: "Copy Raw Transaction",
+                            comment: "Transaction details: button, a verb: copies the transaction's raw data (as hexadecimal text) to the clipboard.")
+                        : String(localized: "View Transaction", comment: "Transaction details: button, a verb: opens the screen with the transaction's raw data and fields.")
                     return cell
 
                 case .explorer:
                     let cell = tableView.dequeueReusableCell(withIdentifier: TxDetailActionCell.reuseIdentifier,
                                                              for: indexPath) as! TxDetailActionCell
-                    cell.titleLabel.text = String(localized: "View in Block Explorer", comment: "")
+                    cell.titleLabel.text = String(localized: "View in Block Explorer",
+                        comment: "Transaction details: button, a verb: opens the transaction on a block explorer website.")
                     return cell
 
                 case .swapExplorer:
@@ -846,7 +855,7 @@ class SuccessTxDetailViewController: TXDetailViewController {
 
         closeButton = ActionButton()
         closeButton.translatesAutoresizingMaskIntoConstraints = false
-        closeButton.setTitle(String(localized: "Close", comment: ""), for: .normal)
+        closeButton.setTitle(String(localized: "Close", comment: "Transaction details: button, a verb: closes the transaction details screen."), for: .normal)
         closeButton.addTarget(self, action: #selector(closeAction), for: .touchUpInside)
         view.addSubview(closeButton)
     }

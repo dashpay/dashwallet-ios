@@ -61,7 +61,8 @@ struct AssetLockRecoveryService {
         var errorDescription: String? {
             switch self {
             case .notReady:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready",
+                    comment: "Transaction details › Retry transfer: error message when a stuck balance transfer cannot be retried because the wallet has not finished loading.")
             case .noIdentity:
                 return String(localized: "This wallet has no identity to top up.", comment: "Asset-lock retry: identity top-up with no identity")
             case .unsupportedRoute:
@@ -284,31 +285,39 @@ struct AssetLockRecoveryService {
         var summary: String {
             var parts: [String] = []
             if completed > 0 {
-                parts.append(String(localized: "\(completed) finished", comment: "SPV diagnostics"))
+                parts.append(String(localized: "\(completed) finished",
+                    comment: "Sync status › Unfinished Transfers: part of a comma-separated summary after finishing stuck transfers. %lld = transfers finished."))
             }
             if addedToOwnShielded > 0 {
-                parts.append(String(localized: "\(addedToOwnShielded) transfers added to your Shielded balance", comment: "SPV diagnostics: transfers finished to the wallet's own Shielded balance because their recipient was not on record"))
+                parts.append(String(localized: "\(addedToOwnShielded) transfers added to your Shielded balance",
+                    comment: "Sync status › Unfinished Transfers: part of a summary; transfers sent to the own Shielded balance (recipient unknown). %lld = count."))
             }
             if alreadySpent > 0 {
-                parts.append(String(localized: "\(alreadySpent) already spent", comment: "SPV diagnostics"))
+                parts.append(String(localized: "\(alreadySpent) already spent",
+                    comment: "Sync status › Unfinished Transfers: part of a comma-separated result summary; transfers whose funds were already used. %lld = how many transfers."))
             }
             if awaitingSync > 0 {
-                parts.append(String(localized: "\(awaitingSync) waiting for the network", comment: "SPV diagnostics"))
+                parts.append(String(localized: "\(awaitingSync) waiting for the network",
+                    comment: "Sync status › Unfinished Transfers: part of a comma-separated summary; transfers waiting for network confirmation. %lld = count."))
             }
             if inProgress > 0 {
-                parts.append(String(format: String(localized: "%d still in progress", comment: "SPV diagnostics"), inProgress))
+                parts.append(String(format: String(localized: "%d still in progress",
+                    comment: "Sync status › Unfinished Transfers: part of a comma-separated summary; transfers still being finished. %d = count."), inProgress))
             }
             if failed > 0 {
-                parts.append(String(localized: "\(failed) could not be reached", comment: "SPV diagnostics"))
+                parts.append(String(localized: "\(failed) could not be reached",
+                    comment: "Sync status › Unfinished Transfers: part of a comma-separated summary; transfers whose status could not be checked. %lld = count."))
             }
             if cancelled {
-                parts.append(String(localized: "stopped early", comment: "SPV diagnostics"))
+                parts.append(String(localized: "stopped early",
+                    comment: "Sync status › Unfinished Transfers: part of a comma-separated summary, lowercase; the run of finishing transfers was stopped early."))
             }
             if stoppedAfterRepeatedFailures {
-                parts.append(String(localized: "stopped after repeated failures", comment: "SPV diagnostics"))
+                parts.append(String(localized: "stopped after repeated failures",
+                    comment: "Sync status › Unfinished Transfers: part of a comma-separated summary, lowercase; the run stopped because many transfers failed."))
             }
             var summary = parts.isEmpty
-                ? String(localized: "Nothing to finish.", comment: "SPV diagnostics")
+                ? String(localized: "Nothing to finish.", comment: "Sync status › Unfinished Transfers: result message when there was no stuck transfer to finish.")
                 : parts.joined(separator: ", ")
             if let reason = firstFailureMessage {
                 summary += "\n\(reason)"

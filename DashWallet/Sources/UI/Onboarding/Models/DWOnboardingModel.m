@@ -46,26 +46,28 @@ static NSString *const HAS_WALLET_FLAG = @"BALANCE";
             DWOnboardingPage *page = [[DWOnboardingPage alloc] init];
             const BOOL hasWallet = [[NSUserDefaults standardUserDefaults] objectForKey:HAS_WALLET_FLAG] != nil;
             if (hasWallet) {
-                page.title = NSLocalizedString(@"We Upgraded", nil);
+                page.title = NSLocalizedString(@"We Upgraded", @"Onboarding: title of the first page for users updating from an older app version.");
             }
             else {
-                page.title = NSLocalizedString(@"Welcome", nil);
+                page.title = NSLocalizedString(@"Welcome", @"Onboarding: title of the first page for new users.");
             }
-            page.detail = NSLocalizedString(@"An intuitive and familiar experience across all your devices", nil);
+            page.detail = NSLocalizedString(@"An intuitive and familiar experience across all your devices",
+                                            @"Onboarding: description under the first page's title (Welcome / We Upgraded).");
             [items addObject:page];
         }
 
         {
             DWOnboardingPage *page = [[DWOnboardingPage alloc] init];
-            page.title = NSLocalizedString(@"Pay with Ease", nil);
-            page.detail = NSLocalizedString(@"Pay and get paid instantly with easy to use payment flows", nil);
+            page.title = NSLocalizedString(@"Pay with Ease", @"Onboarding: title of the page about sending and receiving payments.");
+            page.detail = NSLocalizedString(@"Pay and get paid instantly with easy to use payment flows", @"Onboarding: description under the page title 'Pay with Ease'.");
             [items addObject:page];
         }
 
         {
             DWOnboardingPage *page = [[DWOnboardingPage alloc] init];
-            page.title = NSLocalizedString(@"More Control", nil);
-            page.detail = NSLocalizedString(@"Have complete control and customize your wallet based on your needs", nil);
+            page.title = NSLocalizedString(@"More Control", @"Onboarding: title of the page about customizing the wallet.");
+            page.detail = NSLocalizedString(@"Have complete control and customize your wallet based on your needs",
+                                            @"Onboarding: description under the page title 'More Control'.");
             [items addObject:page];
         }
 

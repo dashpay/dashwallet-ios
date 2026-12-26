@@ -522,7 +522,8 @@ class Transaction: TransactionDataItem, Identifiable {
         // `dashAmount`), so compute its fiat live too; other rows keep the
         // lazily-cached value.
         if dashPayPayment != nil || shieldedTransferAmountDuffs != nil || platformFundingAmountDuffs != nil || identityFundingAmountDuffs != nil {
-            return userInfo?.fiatAmountString(from: dashAmount) ?? String(localized: "Not available", comment: "")
+            return userInfo?.fiatAmountString(from: dashAmount) ?? String(localized: "Not available",
+                comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
         }
         return storedFiatAmount
     }
@@ -531,7 +532,8 @@ class Transaction: TransactionDataItem, Identifiable {
         state == .invalid ? "tx.invalid.icon" : direction.iconName
     }
 
-    private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available", comment: "");
+    private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available",
+        comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.");
 
     lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData)
 
@@ -625,7 +627,8 @@ class Transaction: TransactionDataItem, Identifiable {
             case 0:
                 return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
             case 3:
-                return String(localized: "Invitation", comment: "")
+                return String(localized: "Invitation",
+                    comment: "Transaction list and details: name of a transaction that funds a DashPay invitation (an invite for a new user). A noun.")
             default:
                 return String(localized: "Identity top-up", comment: "Asset lock topping up a DashPay identity's credits")
             }
@@ -637,8 +640,10 @@ class Transaction: TransactionDataItem, Identifiable {
         // overlaid `direction` already points the right way).
         if let payment = dashPayPayment, let name = payment.titleName {
             return payment.isOutgoing
-                ? String(localized: "Sent to \(name)", comment: "DashPay payment row — recipient's display name")
-                : String(localized: "Received from \(name)", comment: "DashPay payment row — sender's display name")
+                ? String(localized: "Sent to \(name)",
+                    comment: "Home › transaction list and details: title of a DashPay payment the user sent to a contact. %@ = the contact's name.")
+                : String(localized: "Received from \(name)",
+                    comment: "Home › transaction list and details: title of a DashPay payment the user received from a contact. %@ = the contact's name.")
         }
         // Every balance-to-balance transfer reads "Internal Transfer"; the
         // route is carried visually (source icon → destination badge), by
@@ -654,27 +659,32 @@ class Transaction: TransactionDataItem, Identifiable {
             switch direction {
             case .sent:
                 if state == .processing {
-                    return String(localized: "Sending", comment: "")
+                    return String(localized: "Sending",
+                        comment: "Home › transaction list and details: title of an outgoing transaction that is still being sent. Adjective: in progress, not yet sent.")
                 } else if state == .invalid {
-                    return String(localized: "Invalid", comment: "")
+                    return String(localized: "Invalid", comment: "Transaction list and Apple Watch: status of a transaction the network rejected. Adjective.")
                 } else {
-                    return String(localized: "Sent", comment: "")
+                    return String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
                 }
             case .received, .notAccountFunds:
-                return String(localized: "Received", comment: "")
+                return String(localized: "Received",
+                    comment: "Home › transaction list and details: title of an incoming transaction. Adjective, past tense: money that was received.")
             case .moved:
                 return String(localized: "Internal Transfer", comment:"Transaction within the wallet, transfer of own funds");
             }
         case .reward:
             return String(localized: "Mining Reward", comment: "Transaction type: coinbase/masternode mining reward")
         case .masternodeRegistration:
-            return String(localized: "Masternode Registration", comment: "")
+            return String(localized: "Masternode Registration",
+                comment: "Home › transaction list and details: title of a special transaction that registers a masternode on the network.")
         case .masternodeUpdate:
-            return String(localized: "Masternode Update", comment: "")
+            return String(localized: "Masternode Update", comment: "Home › transaction list and details: title of a special transaction that updates a masternode's registration.")
         case .masternodeRevoke:
-            return String(localized: "Masternode Revocation", comment: "")
+            return String(localized: "Masternode Revocation",
+                comment: "Home › transaction list and details: title of a special transaction that revokes (ends) a masternode's registration.")
         case .blockchainIdentityRegistration:
-            return String(localized: "DashPay Upgrade Fee", comment: "")
+            return String(localized: "DashPay Upgrade Fee",
+                comment: "Home › transaction list and details: title of the transaction that paid for upgrading the wallet to DashPay (creating its DashPay identity).")
         }
     }
 

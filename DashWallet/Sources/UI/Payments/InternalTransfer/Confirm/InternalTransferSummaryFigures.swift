@@ -38,8 +38,9 @@ enum InternalTransferSummaryFigures {
     /// out of its lock rather than an L1 network fee, and says so.
     static func feeRowLabel(route: InternalTransferRoute?) -> String {
         route == .coreToPlatform
-            ? String(localized: "Platform fee", comment: "")
-            : String(localized: "Network fee", comment: "")
+            ? String(localized: "Platform fee",
+                comment: "Payments › Internal transfer › Confirm sheet: label of the fee row for a move to Platform. Fee = the charge Dash Platform takes.")
+            : String(localized: "Network fee", comment: "Payments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.")
     }
 
     private static func feeFiatString(credits: UInt64) -> String {
@@ -121,9 +122,10 @@ enum InternalTransferSummaryFigures {
         case .core:
             return String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         case .platform:
-            return String(localized: "Platform balance", comment: "The Dash Platform credits balance")
+            return String(localized: "Platform balance",
+                comment: "Payments › Internal transfer › Confirm sheet: name of the Platform balance as the From or To value. Platform = Dash Platform.")
         case .shielded:
-            return String(localized: "Shielded balance", comment: "")
+            return String(localized: "Shielded balance", comment: "Payments › Internal transfer › Confirm sheet: name of the private Shielded balance as the From or To value.")
         }
     }
 }

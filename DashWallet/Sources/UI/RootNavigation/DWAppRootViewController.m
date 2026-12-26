@@ -155,11 +155,11 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     DWURLAction *action = [DWURLParser actionForURL:url];
     if (!action) {
         UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:NSLocalizedString(@"Unsupported URL", nil)
+            alertControllerWithTitle:NSLocalizedString(@"Unsupported URL", @"Alert title when the app is opened with a link it does not support. URL = a web link.")
                              message:url.absoluteString
                       preferredStyle:UIAlertControllerStyleAlert];
         UIAlertAction *okAction = [UIAlertAction
-            actionWithTitle:NSLocalizedString(@"OK", nil)
+            actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                       style:UIAlertActionStyleCancel
                     handler:nil];
 
@@ -425,9 +425,10 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
         // a redundant alert — say why nothing happened.
         UIAlertController *alert =
             [UIAlertController alertControllerWithTitle:nil
-                                                message:NSLocalizedString(@"Another wallet operation is already in progress.", nil)
+                                                message:NSLocalizedString(@"Another wallet operation is already in progress.",
+                                                                          @"Wallet switch, delete or wipe: error when another wallet operation is still running.")
                                          preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                                   style:UIAlertActionStyleCancel
                                                 handler:nil]];
         [self.currentController presentViewController:alert animated:YES completion:nil];
@@ -477,12 +478,13 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 - (void)presentWalletWipeFailureForAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization {
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Couldn’t Delete All Wallets", nil)
-                                            message:NSLocalizedString(@"Not all wallets could be deleted. Please try again.", nil)
+        [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Couldn’t Delete All Wallets", @"Wipe all wallets: alert title, some wallets could not be deleted.")
+                                            message:NSLocalizedString(@"Not all wallets could be deleted. Please try again.",
+                                                                      @"Wipe all wallets: alert message under 'Couldn’t Delete All Wallets'.")
                                      preferredStyle:UIAlertControllerStyleAlert];
 
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Retry", nil)
+    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Retry", @"Button, a verb: try the failed action again.")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *_Nonnull action) {
                                                 [weakSelf beginWipeWalletWithAuthorization:authorization];
@@ -672,11 +674,12 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 - (void)showDevicePasscodeAlert {
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:NSLocalizedString(@"Turn device passcode on", @"Alert title")
-                         message:NSLocalizedString(@"A device passcode is needed to safeguard your wallet. Go to settings and turn passcode on to continue.", nil)
+        alertControllerWithTitle:NSLocalizedString(@"Turn device passcode on", @"App launch: alert title when the device has no passcode set.")
+                         message:NSLocalizedString(@"A device passcode is needed to safeguard your wallet. Go to settings and turn passcode on to continue.",
+                                                   @"App launch: alert message shown when the device has no passcode set; the wallet does not open without one.")
                   preferredStyle:UIAlertControllerStyleAlert];
     UIAlertAction *closeButton = [UIAlertAction
-        actionWithTitle:NSLocalizedString(@"Close App", nil)
+        actionWithTitle:NSLocalizedString(@"Close App", @"Security alert (jailbroken device or no device passcode): button, a verb phrase: quit the app.")
                   style:UIAlertActionStyleDefault
                 handler:^(UIAlertAction *action) {
                     [[NSNotificationCenter defaultCenter] postNotificationName:DWApp.applicationTerminationRequestNotification

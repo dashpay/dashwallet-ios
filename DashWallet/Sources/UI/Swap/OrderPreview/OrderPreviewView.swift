@@ -42,10 +42,10 @@ struct OrderPreviewView: View {
             .dexOfflineToast(isOnline: viewModel.isOnline)
             .task { await viewModel.onAppearLoad() }
             .alert(
-                String(localized: "Swap in progress", comment: "Dash DEX"),
+                String(localized: "Swap in progress", comment: "Dash DEX › Order preview: title of the alert shown when another swap is still running."),
                 isPresented: pendingSwapAlertIsPresented
             ) {
-                Button(String(localized: "OK", comment: "Dash DEX")) {
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) {
                     viewModel.pendingSwapAlertMessage = nil
                 }
             } message: {
@@ -70,7 +70,8 @@ struct OrderPreviewView: View {
                 DashUIKit.NavigationBarElement.back.button { onCancel() }
             })
 
-            TopIntro(title: String(localized: "Order preview", comment: "Dash DEX"))
+            TopIntro(title: String(localized: "Order preview",
+                comment: "Dash DEX › Order preview: screen title; it shows the swap before it is confirmed. Order = a swap request."))
                 .padding(.top, 10)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -87,7 +88,8 @@ struct OrderPreviewView: View {
             .modifier(MenuViewModifier(shadowRadius: 20))
             .padding(.horizontal, 20)
 
-            Text(String(localized: "The final amount you receive may differ from this estimate by up to \(SwapKitConstants.defaultSlippagePercent)% due to price slippage.", comment: "Dash DEX"))
+            Text(String(localized: "The final amount you receive may differ from this estimate by up to \(SwapKitConstants.defaultSlippagePercent)% due to price slippage.",
+                comment: "Dash DEX › Order preview: note under the amounts. %lld = the largest difference in percent (e.g. 2), followed by the percent sign."))
                 .dashFont(.caption1)
                 .foregroundColor(Color.dash.tertiaryText)
                 .multilineTextAlignment(.center)
@@ -102,7 +104,8 @@ struct OrderPreviewView: View {
                     HStack(spacing: 8) {
                         DashIcon.SystemMessage.timerSmall.image
 
-                        Text(String(localized: "Quote expires", comment: "Dash DEX"))
+                        Text(String(localized: "Quote expires",
+                            comment: "Dash DEX › Order preview: label before the countdown until the price offer ends. Quote = the price offer."))
                             .dashFont(.subheadMedium)
                             .foregroundColor(Color.dash.primaryText)
                     }
@@ -135,7 +138,7 @@ struct OrderPreviewView: View {
 
     private var fromRow: some View {
         HStack(spacing: Layout.labelSpacing) {
-            Text(String(localized: "From", comment: "Dash DEX"))
+            Text(String(localized: "From", comment: "Dash DEX › Order preview: label of the row with the coin the user gives. Preposition."))
                 .dashFont(.subheadMedium)
                 .foregroundColor(Color.dash.tertiaryText)
                 .fixedSize()
@@ -145,7 +148,8 @@ struct OrderPreviewView: View {
                     .frame(width: Layout.coinLogoSize, height: Layout.coinLogoSize)
                     .clipShape(.rect(cornerRadius: Layout.coinLogoCornerRadius))
 
-                Text(String(localized: "Dash Wallet", comment: "Dash DEX"))
+                Text(String(localized: "Dash Wallet",
+                    comment: "Dash DEX and DashSpend: label of the source of the funds, the user's main Dash balance in this app. Dash Wallet is the app's name."))
                     .dashFont(.subhead)
                     .foregroundColor(Color.dash.primaryText)
             }
@@ -158,7 +162,7 @@ struct OrderPreviewView: View {
 
     private var toRow: some View {
         HStack(spacing: Layout.labelSpacing) {
-            Text(String(localized: "To", comment: "Dash DEX"))
+            Text(String(localized: "To", comment: "Dash DEX › Order preview: label of the row with the coin the user gets. Preposition."))
                 .dashFont(.subheadMedium)
                 .foregroundColor(Color.dash.tertiaryText)
                 .fixedSize()
@@ -183,7 +187,8 @@ struct OrderPreviewView: View {
 
     private var addressRow: some View {
         OrderPreviewTableRow(
-            leading: String(localized: "\(viewModel.coin.name) address", comment: "Dash DEX"),
+            leading: String(localized: "\(viewModel.coin.name) address",
+                comment: "Dash DEX › Order preview: row title for the address the coins go to. %@ = the coin's name (e.g. Bitcoin)."),
             trailing: viewModel.address,
             rowHPadding: Layout.rowHPadding,
             rowVPadding: Layout.rowVPadding,
@@ -194,7 +199,7 @@ struct OrderPreviewView: View {
 
     private var purchaseRow: some View {
         OrderPreviewTableRow(
-            leading: String(localized: "Purchase", comment: "Dash DEX"),
+            leading: String(localized: "Purchase", comment: "Order preview (Coinbase, Dash DEX): row title, the amount being bought. Noun."),
             trailing: viewModel.purchaseAmount,
             trailingSecondary: viewModel.purchaseFiatAmount,
             rowHPadding: Layout.rowHPadding,
@@ -220,7 +225,7 @@ struct OrderPreviewView: View {
 
     private var totalRow: some View {
         HStack(alignment: .lastTextBaseline, spacing: Layout.labelSpacing) {
-            Text(String(localized: "Total", comment: "Dash DEX"))
+            Text(String(localized: "Total", comment: "Dash DEX › Order preview: label of the row with the total amount. Noun."))
                 .dashFont(.subheadMedium)
                 .foregroundColor(Color.dash.tertiaryText)
 
@@ -236,7 +241,7 @@ struct OrderPreviewView: View {
     /// Execution network row — AC#5: shows which provider (Maya, NEAR, …) runs this swap.
     private var networkRow: some View {
         OrderPreviewTableRow(
-            leading: String(localized: "Network", comment: "Dash DEX"),
+            leading: String(localized: "Network", comment: "Dash DEX › Order preview: row title; the value is the swap service that runs this swap (e.g. Maya, NEAR). A noun."),
             trailing: viewModel.resolvedExecutionNetwork,
             rowHPadding: Layout.rowHPadding,
             rowVPadding: Layout.rowVPadding,

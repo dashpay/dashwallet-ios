@@ -132,9 +132,9 @@ final class DashPayWithdrawalStore {
         var errorDescription: String? {
             switch self {
             case .invalidPayment:
-                return String(localized: "Unable to save this DashPay payment.", comment: "DashPay: the payment record could not be written, so nothing was sent")
+                return String(localized: "Unable to save this DashPay payment.", comment: "Send › paying a DashPay contact: error when the wallet could not save its record of the payment, so nothing was sent.")
             case .missingEntry:
-                return String(localized: "The DashPay payment record is unavailable.", comment: "DashPay: the payment record to update is missing")
+                return String(localized: "The DashPay payment record is unavailable.", comment: "Send › paying a DashPay contact: error when the wallet's record of this payment could not be found, so the payment cannot continue.")
             }
         }
     }

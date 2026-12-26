@@ -709,29 +709,30 @@ final class CoinJoinMoveFundsViewModel: ObservableObject {
     private static var partialPreparationMessage: String {
         String(
             localized: "Some of your mixed coins were prepared. Please try again to move them to your Shielded balance.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error when only part of the coins were prepared for the Shielded balance (a private balance).")
     }
 
     private static var preparingMessage: String {
         String(
             localized: "Your mixed coins are being prepared for the Shielded balance. Please try again in a few minutes.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error message while an earlier preparation is still running. Shielded balance = the private balance.")
     }
 
     nonisolated private static var unresumedLockMessage: String {
         String(
             localized: "Your mixed coins are locked for the Shielded balance. Please try again to finish moving them.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error message when the coins are locked but the move did not finish. Shielded balance = the private balance.")
     }
 
     private static var unconfirmedMessage: String {
         String(
             localized: "Not all of your mixed coins are confirmed yet. Please try again in a few minutes.",
-            comment: "CoinJoin")
+            comment: "Home › Move your mixed coins: error when some coins are not yet confirmed by the network.")
     }
 
     private static var genericFailureMessage: String {
-        String(localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
+        String(localized: "Couldn't move your CoinJoin funds. Please try again.",
+            comment: "Home › Move your mixed coins: error message when moving the CoinJoin coins failed. CoinJoin = a coin mixing feature, keep as is.")
     }
 
     /// Exported-log line.

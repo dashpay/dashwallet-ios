@@ -73,6 +73,35 @@ struct PointOfUseRowModel: Equatable {
     let accessory: Accessory
 }
 
+// MARK: - MerchantListSavings
+
+/// The savings label of a merchant row. Savings are basis points (400 = 4%).
+enum MerchantListSavings {
+    /// The row label of a merchant, or nil when it shows none.
+    static func text(for merchant: ExplorePointOfUse.Merchant) -> String? {
+        let basisPoints = basisPoints(providers: merchant.giftCardProviders,
+                                      merchantLevelBasisPoints: merchant.savingsBasisPoints)
+        guard let basisPoints else { return nil }
+        return text(basisPoints: basisPoints)
+    }
+
+    /// The best positive savings among the enabled provider entries, in basis points.
+    /// Without provider entries, the merchant-level discount (legacy) is used.
+    static func basisPoints(providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo],
+                            merchantLevelBasisPoints: Int) -> Int? {
+        let basisPoints = providers.isEmpty
+            ? merchantLevelBasisPoints
+            : providers.filter { $0.isEnabled == true }.map { $0.savingsPercentage }.max() ?? 0
+        return basisPoints > 0 ? basisPoints : nil
+    }
+
+    /// Converts basis points to a percentage rounded to the nearest whole number (e.g., 400 -> ~4%).
+    static func text(basisPoints: Int) -> String {
+        let discountPercentage = (Double(basisPoints) / 100).rounded()
+        return String(format: String(localized: "~%.0f%%", comment: "Explore › Where to Spend: discount on a merchant row. %.0f = the percentage number; ~ means about; %% is the percent sign."), discountPercentage)
+    }
+}
+
 // MARK: - PointOfUseListViewModel
 
 /// State and behaviour of a point-of-use list (ATMs, Where to Spend): the
@@ -204,7 +233,8 @@ final class PointOfUseListViewModel: ObservableObject {
     var searchRadius: Double { model.currentRadius }
 
     var appliedFiltersText: String {
-        model.appliedFiltersLocalizedString ?? String(localized: "Default filters applied", comment: "Explore Dash")
+        model.appliedFiltersLocalizedString ?? String(localized: "Default filters applied",
+            comment: "Explore › Where to Spend and ATMs: text under Filtered by when the user chose no filters.")
     }
 
     /// The filters the filter screen opens with: the current ones, with a sort
@@ -243,13 +273,15 @@ final class PointOfUseListViewModel: ObservableObject {
         switch configuration.kind {
         case .atms:
             guard model.currentSegment.showMap else { return nil }
-            format = String(localized: "%d ATM(s) in %@", comment: "Explore: number of ATMs, then the search radius (a distance, e.g. 20 mi)")
+            format = String(localized: "%d ATM(s) in %@",
+                comment: "Explore › ATMs: count above the list on the map. %d = the number of ATMs, %@ = the search radius (e.g. 20 miles).")
         case .merchants:
             guard model.showMap,
                   model.currentSegment != MerchantsListSegment.all,
                   items.contains(where: { $0.isPhysical })
             else { return nil }
-            format = String(localized: "%d merchant(s) in %@", comment: "Explore: number of merchants, then the search radius (a distance, e.g. 20 mi)")
+            format = String(localized: "%d merchant(s) in %@",
+                comment: "Explore › Where to Spend: count above the list on the map. %d = the number of merchants, %@ = the search radius (e.g. 20 miles).")
         }
 
         return String.localizedStringWithFormat(format, items.count, formattedSearchRadius)
@@ -362,12 +394,7 @@ final class PointOfUseListViewModel: ObservableObject {
             subtitle = distanceText(to: pointOfUse, from: origin)
         }
 
-        // The best discount across providers; the merchant-level value when
-        // there are none. Both are basis points (400 = 4%).
-        let basisPoints = merchant.giftCardProviders.map(\.savingsPercentage).max() ?? merchant.savingsBasisPoints
-        let savings = basisPoints > 0
-            ? String(format: String(localized: "~%.0f%%", comment: "Savings percentage"), (Double(basisPoints) / 100).rounded())
-            : nil
+        let savings = MerchantListSavings.text(for: merchant)
 
         return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL, subtitle: subtitle,
                                   accessory: .merchant(savings: savings,

@@ -47,7 +47,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<DWAlertAction *> *)providedActions {
     if (!_providedActions) {
         __weak typeof(self) weakSelf = self;
-        DWAlertAction *cancelAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"Cancel", nil)
+        DWAlertAction *cancelAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.")
                                                                style:DWAlertActionStyleCancel
                                                              handler:^(DWAlertAction *_Nonnull action) {
                                                                  __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -57,7 +57,7 @@ NS_ASSUME_NONNULL_BEGIN
 
                                                                  [strongSelf cancelButtonAction];
                                                              }];
-        DWAlertAction *okAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+        DWAlertAction *okAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                                            style:DWAlertActionStyleDefault
                                                          handler:^(DWAlertAction *_Nonnull action) {
                                                              __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -79,7 +79,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.titleLabel.text = NSLocalizedString(@"Enter your 2FA code below", nil);
+    self.titleLabel.text = NSLocalizedString(@"Enter your 2FA code below", @"Uphold › Transfer: title of the screen asking for the Uphold two-factor authentication code.");
     self.titleLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleTitle3];
     self.titleLabel.textColor = [UIColor dw_darkTitleColor];
 

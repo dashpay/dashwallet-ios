@@ -51,11 +51,13 @@ enum ReceiveOption: String, CaseIterable, Identifiable {
     }
 
     var title: String {
-        chainNetwork?.title ?? String(localized: "Identity", comment: "")
+        chainNetwork?.title ?? String(localized: "Identity",
+            comment: "Payments › Receive: name of the Identity option, receive to the user's Dash Platform account. Keep it short.")
     }
 
     /// The balance a Receipt on this option names.
     var balanceName: String {
-        chainNetwork?.balanceName ?? String(localized: "Identity", comment: "")
+        chainNetwork?.balanceName ?? String(localized: "Identity",
+            comment: "Payments › Receive › receipt: name of the balance that received the money, the user's Identity (Dash Platform account). Keep it short.")
     }
 }

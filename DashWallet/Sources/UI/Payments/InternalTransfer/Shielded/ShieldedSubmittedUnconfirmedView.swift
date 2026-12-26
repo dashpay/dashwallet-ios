@@ -8,10 +8,11 @@ import DashUIKit
 
 /// sync.
 struct ShieldedSubmittedUnconfirmedView: View {
-    var title = String(localized: "Submitted — confirming", comment: "InternalTransfer")
+    var title = String(localized: "Submitted — confirming",
+        comment: "Shielded transfer result screen: title when the transfer was submitted but is not confirmed yet. Submitted = sent to the network.")
     var message = String(
         localized: "Your transfer may have reached the network, but its result is not confirmed yet. Don't resend it. Wait for the wallet to sync and check its status.",
-        comment: "InternalTransfer")
+        comment: "Shielded transfer result screen: message under 'Submitted — confirming'. Resend = send the same transfer again.")
     var onDone: () -> Void
     /// Where this transfer's status can be checked later, when the surface
     /// that started it has a place for that.
@@ -56,15 +57,15 @@ struct ShieldedSubmittedUnconfirmedView: View {
                 ButtonsGroup(
                     orientation: .horizontal,
                     size: .large,
-                    positiveButtonText: String(localized: "Resume", comment: "InternalTransfer"),
+                    positiveButtonText: String(localized: "Resume", comment: "Shielded transfer result screen: button that continues the unfinished transfer. Verb."),
                     positiveButtonAction: onResume,
-                    negativeButtonText: String(localized: "Done", comment: ""),
+                    negativeButtonText: String(localized: "Done", comment: "Shielded transfer result screen: button next to Resume that closes the screen. Finished."),
                     negativeButtonAction: onDone)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
             } else {
                 DashButton(
-                    text: String(localized: "Done", comment: ""),
+                    text: String(localized: "Done", comment: "Shielded transfer result screen: button that closes the screen. Finished."),
                     style: .filled,
                     stretch: true,
                     action: onDone)

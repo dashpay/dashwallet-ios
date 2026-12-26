@@ -1303,7 +1303,7 @@ final class SendViewModel: ObservableObject {
 
     static let contactPriorPaymentMayArriveMessage = String(
         localized: "An earlier payment to this contact could not be confirmed and may still arrive. Check with your contact before paying again.",
-        comment: "Send to contact: an earlier payment's outcome is still unknown after the lock window")
+        comment: "Send › paying a DashPay contact: notice under the amount when the outcome of an earlier payment to this contact is still unknown.")
 
     private func refreshContactPaymentLock() {
         guard let id = contactRecipient?.contactIdentityId else { return }
@@ -2029,17 +2029,19 @@ final class SendViewModel: ObservableObject {
         // silently while `canContinue` refuses it. Only the too-large case —
         // `dashDuffsIfRepresentable` also rejects negatives, which are not this.
         if (parsedDashAmount * .duffs).whole > Decimal(UInt64.max) {
-            return String(localized: "The amount is too large to transfer.", comment: "InternalTransfer")
+            return String(localized: "The amount is too large to transfer.",
+                comment: "Send › Amount step: error under the amount when it is larger than any amount the wallet can transfer.")
         }
         guard dashDuffsUnsigned > 0, let route else { return nil }
         if isBelowContactWithdrawalMinimum {
             return String.localizedStringWithFormat(
-                String(localized: "Enter at least %@ DASH", comment: "Identity top-up sheet — custom amount below the floor"),
+                String(localized: "Enter at least %@ DASH",
+                    comment: "Send › paying a DashPay contact: error under the amount when it is below the smallest payment the Platform or Shielded balance can send. %@ = the minimum, a number of Dash."),
                 (ShieldedTransferCoordinator.contactWithdrawalMinimumCredits / 1000).dashAmount
                     .formattedDashAmountWithoutCurrencySymbol)
         }
         if hasUnavailableSourceBalance {
-            return String(localized: "Balance unavailable", comment: "Selected source balance not restored")
+            return String(localized: "Balance unavailable", comment: "Send › Amount step: error under the amount when the balance of the selected source is not known yet.")
         }
 
         // The Core → Shielded pool fee rides on top of the amount, so there
@@ -2218,7 +2220,7 @@ final class SendViewModel: ObservableObject {
 
     private static let feeEstimateUnavailableMessage = String(
         localized: "There was an error, please try again later",
-        comment: "External send fee estimate unavailable")
+        comment: "Send › Amount step: error when the network fee for the payment could not be estimated.")
 
     /// Gate for advancing from the address step to the amount step: the
     /// entered address decodes to a known destination and — on the balance-row
@@ -2335,7 +2337,8 @@ final class SendViewModel: ObservableObject {
         endSendHandOff()
         if hasUnavailableSourceBalance {
             clearShieldedMaxSelection()
-            shieldedMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")
+            shieldedMaxNotice = String(localized: "Balance unavailable",
+                comment: "Send › Amount step: notice after tapping Max while the balance of the selected source is not known yet. Max = send the whole balance.")
             return
         }
         // Platform → Core looks its maximum up first: with none known the tap
@@ -2401,7 +2404,7 @@ final class SendViewModel: ObservableObject {
             case .unavailable:
                 shieldedMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
-                    comment: "Shielded Max unavailable")
+                    comment: "Send › Amount step: notice after tapping Max when the private Shielded balance is not ready to spend. Max = send the whole balance.")
                 sourceDuffs = 0
             }
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
@@ -2433,7 +2436,7 @@ final class SendViewModel: ObservableObject {
             case .unavailable:
                 shieldedMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
-                    comment: "Shielded Max unavailable")
+                    comment: "Send › Amount step: notice after tapping Max when the private Shielded balance is not ready to spend. Max = send the whole balance.")
                 sourceDuffs = 0
             }
         }
@@ -2537,12 +2540,14 @@ final class SendViewModel: ObservableObject {
 
     private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
+        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.",
+            comment: "Send or Internal transfer › Amount: notice after Max while Shielded funds still confirm. %@ = Dash amount, no sign. Max = whole balance.")
     }
 
     private static func shieldedCeilingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction. Send the rest afterwards.", comment: "Shielded amount above the single-transaction ceiling")
+        return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction. Send the rest afterwards.",
+            comment: "Send › Amount: notice after Max when Shielded funds cannot all go in one transaction. %@ = Dash amount, no sign. Notes = balance pieces.")
     }
 
     // MARK: - Conversion on unit toggle

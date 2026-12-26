@@ -194,11 +194,14 @@ extension IntegrationViewController {
         serviceNameLabel.text = model.service.title
         serviceNameIcon.image = UIImage(named: model.service.icon)
 
-        lastKnownBalanceLabel.text = String(localized: "Last known balance", comment: "Integration Entry Point")
+        lastKnownBalanceLabel.text = String(localized: "Last known balance",
+            comment: "Label next to a Coinbase or Uphold balance that could not be updated; the amount shown may be out of date.")
         lastKnownBalanceLabel.isHidden = true
         networkUnavailableView.isHidden = true
-        networkUnavailableTitleLabel.text = String(localized: "Network Unavailable", comment: "Integration Entry Point")
-        networkUnavailableSubtitleLabel.text = String(localized: "Please check your network connection", comment: "Integration Entry Point")
+        networkUnavailableTitleLabel.text = String(localized: "Network Unavailable",
+            comment: "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
+        networkUnavailableSubtitleLabel.text = String(localized: "Please check your network connection",
+            comment: "Subtitle under 'Network Unavailable' when the device is offline (Coinbase, Uphold and other screens).")
 
         balanceTitleLabel.text = model.balanceTitle
 
@@ -228,7 +231,7 @@ extension IntegrationViewController {
             alert.addAction(confirmAction)
         }
 
-        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel)
+        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel)
         alert.addAction(cancelAction)
         present(alert, animated: true)
     }
@@ -381,7 +384,7 @@ final class ItemCell: UITableViewCell {
         super.awakeFromNib()
 
         contentView.backgroundColor = .dw_background()
-        additionalInfoLabel.text = String(localized: "Powered by Topper", comment: "Integration Entry Point")
+        additionalInfoLabel.text = String(localized: "Powered by Topper", comment: "Topper screen: note naming the company that provides the service. Topper is a company name.")
     }
 }
 

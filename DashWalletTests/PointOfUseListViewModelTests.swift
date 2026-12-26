@@ -433,8 +433,8 @@ final class PointOfUseListViewModelTests: XCTestCase {
 
     func testAMerchantRowShowsTheBestProviderDiscount() {
         let viewModel = makeViewModel(kind: .merchants, segments: [segment(tag: 0)])
-        let providers = [ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "ctx", savingsPercentage: 400),
-                         ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "piggy", savingsPercentage: 1000)]
+        let providers = [ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "ctx", savingsPercentage: 400, isEnabled: true),
+                         ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "piggy", savingsPercentage: 1000, isEnabled: true)]
 
         let row = viewModel.rowModel(for: place(1, category: .merchant(merchantInfo(paymentMethod: .giftCard,
                                                                                     providers: providers))))

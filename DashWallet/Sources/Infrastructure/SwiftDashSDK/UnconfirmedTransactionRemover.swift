@@ -86,7 +86,8 @@ struct UnconfirmedTransactionRemover {
         var errorDescription: String? {
             switch self {
             case .notReady:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready",
+                    comment: "Transaction details › Remove transaction: error when the wallet is not loaded yet, so the action cannot run.")
             case .transactionNotFound:
                 return String(localized: "This transaction is not in the local wallet.", comment: "Remove never-accepted transaction: no local row")
             case .confirmedLocally:

@@ -103,10 +103,13 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
     self.receiveLabel.textColor = textColor;
     self.scanLabel.textColor = textColor;
 
-    self.sendLabel.text = NSLocalizedString(@"Send", nil);
-    self.receiveLabel.text = NSLocalizedString(@"Receive", nil);
-    self.scanLabel.text = NSLocalizedString(@"Scan QR Code", nil);
-    [self.setupWalletButton setTitle:NSLocalizedString(@"Setup Wallet", nil) forState:UIControlStateNormal];
+    self.sendLabel.text = NSLocalizedString(@"Send", @"Today widget: button, a verb: open the app to send Dash. Keep it short: a small widget label.");
+    self.receiveLabel.text = NSLocalizedString(@"Receive",
+                                               @"Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.");
+    self.scanLabel.text = NSLocalizedString(@"Scan QR Code", @"Today widget: label of the button that opens the wallet's QR code scanner. Keep it short.");
+    [self.setupWalletButton setTitle:NSLocalizedString(@"Setup Wallet",
+                                                       @"Today widget: button, a verb, that opens the app to create or restore a wallet when none is set up.")
+                            forState:UIControlStateNormal];
 
     [self updateReceiveMoneyUI];
 }
@@ -176,7 +179,8 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
         self.bubbleView = nil;
     }
     else {
-        self.bubbleView = [BRBubbleView viewWithText:NSLocalizedString(@"Copy", nil)
+        self.bubbleView = [BRBubbleView viewWithText:NSLocalizedString(@"Copy",
+                                                                       @"Today widget: small bubble shown over the receive address; tapping the address again copies it. A verb.")
                                             tipPoint:CGPointMake(self.addressLabel.center.x, self.addressLabel.frame.origin.y - 5.0)
                                         tipDirection:BRBubbleTipDirectionDown];
         self.bubbleView.alpha = 0;

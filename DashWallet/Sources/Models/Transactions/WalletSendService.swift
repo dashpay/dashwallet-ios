@@ -23,7 +23,8 @@ enum CoreTxConstants {
     }
 
     static var minimumOutputMessage: String {
-        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)", comment: "Send Dash")
+        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)",
+            comment: "Send: error when the payment amount is below the smallest amount the Dash network accepts. %@ = that minimum amount with the Dash sign.")
     }
 }
 
@@ -683,7 +684,7 @@ final class WalletSendService: NSObject {
     /// could reuse an address already paid, linking the two payments.
     static let contactPaymentRestoreSyncMessage = String(
         localized: "Your restored wallet is completing its initial sync. Paying contacts will be available once it finishes.",
-        comment: "Contact payment blocked during a restored wallet's initial sync")
+        comment: "Send › paying a DashPay contact: error while a restored wallet is still finishing its first sync.")
 
     static func ensureContactAddressesSynced() throws {
         try ensureInitialRestoreSyncCompleted(description: contactPaymentRestoreSyncMessage)
@@ -1378,7 +1379,7 @@ final class WalletSendService: NSObject {
             code: .dashPayPaymentUnavailable,
             description: String(
                 localized: "No more payment addresses can be reserved for this contact from Platform or Shielded. If a recent payment's status is unknown, check that your contact received it before paying again.",
-                comment: "DashPay: too many contact addresses were reserved for payments that may not have arrived"))
+                comment: "Send › paying a DashPay contact: error when every payment address of the contact is held by a payment from the Platform or Shielded balance that may not have arrived. Platform and Shielded are names of two of the wallet's balances."))
     }
 
     @MainActor
@@ -1392,7 +1393,7 @@ final class WalletSendService: NSObject {
                 code: .dashPayPaymentUnavailable,
                 description: String(
                     localized: "A payment to this contact is already in progress.",
-                    comment: "DashPay: a second payment to a contact started while one was still being sent"))
+                    comment: "Send › paying a DashPay contact: error when a second payment to the same contact starts while the first is still being sent."))
         }
     }
 
@@ -1437,7 +1438,7 @@ final class WalletSendService: NSObject {
 
     static let contactContextChangedMessage = String(
         localized: "Your wallet or DashPay identity changed. Reopen the payment and try again.",
-        comment: "DashPay: the wallet or identity changed while a contact payment was open")
+        comment: "Send › paying a DashPay contact: error when the active wallet or DashPay identity changed while the payment was open.")
 
     /// The spend gate a Platform- or Shielded-funded contact payment passes
     /// before its address is reserved — the same one `sendToContact` uses, so
@@ -1682,10 +1683,11 @@ final class WalletSendService: NSObject {
         if nsError.domain == errorDomain, nsError.code == ErrorCode.coinJoinSweepPartial.rawValue {
             return String(
                 localized: "Some of your CoinJoin funds were moved. Please try again to move the rest.",
-                comment: "CoinJoin")
+                comment: "Home › Move CoinJoin funds: error when only part of the mixed funds were moved. CoinJoin = the coin mixing feature.")
         }
         return String(
-            localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
+            localized: "Couldn't move your CoinJoin funds. Please try again.",
+                comment: "Home › Move your mixed coins: error message when moving the CoinJoin coins failed. CoinJoin = a coin mixing feature, keep as is.")
     }
 
     private func buildPreparedStandardSend(address: String, amount: UInt64) throws -> PreparedStandardSend {
@@ -1805,13 +1807,13 @@ private final class SendAuthorizer {
             WalletSendService.logger.info("💸 TXSEND :: user cancelled authentication")
             throw WalletSendService.makeError(
                 code: .authenticationCancelled,
-                description: String(localized: "Authentication cancelled", comment: "Send error")
+                description: String(localized: "Authentication cancelled", comment: "Send: error when the user cancelled the PIN or Face ID check, so the payment was not sent.")
             )
         case .failed, .timedOut:
             WalletSendService.logger.error("💸 TXSEND :: authentication failed (\(outcome == .timedOut ? "timed out" : "failed", privacy: .public))")
             throw WalletSendService.makeError(
                 code: .authenticationFailed,
-                description: String(localized: "Authentication failed", comment: "")
+                description: String(localized: "Authentication failed", comment: "Send: error when the PIN or Face ID check failed or timed out, so the payment was not sent.")
             )
         }
     }
@@ -1868,12 +1870,14 @@ extension WalletSendService {
         case .transactionBroadcastUnconfirmed(let reason, _):
             return makeError(
                 code: .broadcastUnknown,
-                description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+                description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)",
+                    comment: "Send: error after sending, when the network did not confirm it accepted the payment. %@ = a technical reason from the wallet, in English.")
             )
         case .transactionBroadcastRejected(let reason, _):
             return makeError(
                 code: .broadcastRejected,
-                description: String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
+                description: String(localized: "The transaction wasn't sent. You can try again. \(reason)",
+                    comment: "Send: error when the network refused the payment and nothing was sent. %@ = a technical reason from the wallet engine, in English.")
             )
         case .staleReservationToken:
             // Either the reserved inputs aged out while the user confirmed (a
@@ -1898,7 +1902,7 @@ extension WalletSendService {
             code: .dashPayPaymentUnavailable,
             description: String(
                 localized: "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes.",
-                comment: "DashPay Contacts"))
+                comment: "Send to a DashPay contact: error when the payment link with this contact is still being set up in the background."))
     }
 }
 

@@ -110,12 +110,14 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
         return nil;
     }
     else {
-        NSString *title = NSLocalizedString(@"Send to", nil);
+        NSString *title = NSLocalizedString(@"Send to", @"Send › Confirm payment: row title above the recipient's Dash address. Send to = the address the payment goes to.");
         const NSInteger recipientCount = [self merchantRecipientCount];
         if (recipientCount > 1) {
             // This row shows the request's first address only. Its title says so, because the
             // row stays in place while the list of all the addresses scrolls above it.
-            title = [NSString localizedStringWithFormat:NSLocalizedString(@"Send to (1 of %ld)", @"Payment confirmation: title of the address row when a payment request pays several addresses; the row shows the first one"), (long)recipientCount];
+            title = [NSString localizedStringWithFormat:NSLocalizedString(@"Send to (1 of %ld)",
+                                                                          @"Send › Confirm payment: address row title when a request pays several addresses. %ld = how many addresses the request pays."),
+                                                        (long)recipientCount];
         }
         {
             NSString *address = self.address;
@@ -142,7 +144,7 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
 
     DWTitleDetailCellModel *fee =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Network fee", nil)
+                                                title:NSLocalizedString(@"Network fee", @"Send › Confirm payment: row title: the fee paid to the network for this payment.")
                                      attributedDetail:feeString];
 
     return fee;
@@ -157,7 +159,8 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
                                                                                  font:font];
     DWTitleDetailCellModel *total =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Total", nil)
+                                                title:NSLocalizedString(@"Total",
+                                                                        @"Send › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.")
                                      attributedDetail:detail];
     return total;
 }
@@ -191,7 +194,8 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
         // Unsigned BIP70 request: the name is whatever the issuer typed into `pki_data`, so it
         // is labelled as unverified — and the label shows even when no name was sent.
         if (self.name.length > 0) {
-            return [NSString stringWithFormat:NSLocalizedString(@"Unverified recipient: %@", @"Payment confirmation: name supplied by an unsigned payment request"),
+            return [NSString stringWithFormat:NSLocalizedString(@"Unverified recipient: %@",
+                                                                @"Send › Confirm payment: name given by an unsigned (unverified) payment request. %@ = the name, as the request states it."),
                                               sanitizeString(self.name)];
         }
         return NSLocalizedString(@"Unverified recipient", @"Payment confirmation: unsigned payment request without a name");
@@ -235,7 +239,9 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
             // The note of an unsigned request is the issuer's own text: shown on one line,
             // capped, and labelled, so it cannot pass for the app's wording.
             NSString *note = singleLineString(self.memo, kUnverifiedNoteMaxLength);
-            info = [info stringByAppendingFormat:NSLocalizedString(@"Unverified note: %@", @"Payment confirmation: note supplied by an unsigned payment request"), note];
+            info = [info stringByAppendingFormat:NSLocalizedString(@"Unverified note: %@",
+                                                                   @"Send › Confirm payment: note given by an unsigned (unverified) payment request. %@ = the note text, as the request states it."),
+                                                 note];
         }
         else {
             info = [info stringByAppendingString:sanitizeString(self.memo)];
@@ -249,7 +255,9 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
         if (info.length > 0) {
             info = [info stringByAppendingString:@"\n"];
         }
-        info = [info stringByAppendingString:[NSString localizedStringWithFormat:NSLocalizedString(@"This payment goes to %ld addresses.", @"Payment confirmation: a payment request with several outputs"), (long)recipientCount]];
+        info = [info stringByAppendingString:[NSString localizedStringWithFormat:NSLocalizedString(@"This payment goes to %ld addresses.",
+                                                                                                   @"Send › Confirm payment: line saying a payment request pays several addresses. %ld = how many addresses."),
+                                                                                 (long)recipientCount]];
         if (!self.isSecure) {
             // No signer answers for an unsigned request's outputs, so each address is listed
             // with the amount it receives.
@@ -265,7 +273,9 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
         if (info.length > 0) {
             info = [info stringByAppendingString:@"\n"];
         }
-        info = [info stringByAppendingFormat:NSLocalizedString(@"Local requested amount: %@", nil), requestedAmount];
+        info = [info stringByAppendingFormat:NSLocalizedString(@"Local requested amount: %@",
+                                                               @"Send › Confirm payment: the requested amount in the currency the payment request used. %@ = a money amount with its currency sign (e.g. €10.00)."),
+                                             requestedAmount];
         hasInfo = YES;
     }
 

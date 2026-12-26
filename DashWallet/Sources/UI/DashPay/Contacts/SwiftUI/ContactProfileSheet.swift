@@ -74,7 +74,8 @@ struct ContactProfileSheet: View {
         // "Transaction" title and a back button that returns to the profile.
         DashUIKit.BottomSheet(
             title: selectedPaymentId == nil
-                ? "" : String(localized: "Transaction", comment: "DashPay Contacts"),
+                ? "" : String(localized: "Transaction",
+                    comment: "DashPay › Contact profile: title of the sheet when it shows the details of one payment to or from this contact. A noun."),
             showBackButton: Binding(
                 get: { selectedPaymentId != nil },
                 set: { _ in }),
@@ -101,12 +102,12 @@ struct ContactProfileSheet: View {
             }
             .animation(.easeInOut(duration: 0.3), value: selectedPaymentId)
             .alert(
-                String(localized: "Error", comment: ""),
+                String(localized: "Error", comment: "Title of an error alert. Noun."),
                 isPresented: Binding(
                     get: { errorMessage != nil },
                     set: { if !$0 { errorMessage = nil } })
             ) {
-                Button(String(localized: "OK", comment: ""), role: .cancel) {}
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
             }
@@ -194,7 +195,7 @@ struct ContactProfileSheet: View {
                 // this row's tap copies.
                 ContactIdentityIdView(
                     identityId: contact.contactIdentityId,
-                    onCopy: { showToast(String(localized: "Copied", comment: "")) })
+                    onCopy: { showToast(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")) })
                 if let message = contact.publicMessage, !message.isEmpty {
                     Text(message)
                         .font(.system(size: 14))
@@ -255,7 +256,8 @@ struct ContactProfileSheet: View {
             // Android "contact request received" pane: caption title +
             // green Accept / tertiary Ignore pair (120×39, radius 8).
             VStack(spacing: 14) {
-                Text(String(localized: "\(contact.displayTitle) has requested to be your contact", comment: "DashPay Contacts"))
+                Text(String(localized: "\(contact.displayTitle) has requested to be your contact",
+                    comment: "DashPay › Contact profile: text above the Accept button when this user has sent a contact request. %@ = the other user's display name or username."))
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .multilineTextAlignment(.center)
@@ -266,7 +268,7 @@ struct ContactProfileSheet: View {
                         Button {
                             run { try await service.acceptContactRequest(from: contact.contactIdentityId) }
                         } label: {
-                            Text(String(localized: "Accept", comment: "DashPay Contacts"))
+                            Text(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(Color.dash.whiteText)
                                 .frame(width: 120, height: 39)
@@ -279,7 +281,7 @@ struct ContactProfileSheet: View {
                         Button {
                             run { try await service.ignoreSender(contact.contactIdentityId) }
                         } label: {
-                            Text(String(localized: "Ignore", comment: "DashPay Contacts"))
+                            Text(String(localized: "Ignore", comment: "DashPay contacts: button, a verb: ignore (decline) a contact request."))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(.dash.primaryText)
                                 .frame(width: 120, height: 39)
@@ -296,7 +298,8 @@ struct ContactProfileSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: "hourglass")
                     .font(.system(size: 12))
-                Text(String(localized: "Contact Request Pending", comment: "DashPay Contacts"))
+                Text(String(localized: "Contact Request Pending",
+                    comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."))
                     .font(.system(size: 13, weight: .medium))
             }
             .foregroundColor(.dashGolden)
@@ -327,7 +330,7 @@ struct ContactProfileSheet: View {
                         showingPaySheet = true
                     } label: {
                         Label(
-                            String(localized: "Pay", comment: "DashPay Contacts"),
+                            String(localized: "Pay", comment: "DashPay › Contact profile: button, a verb: send Dash to this contact."),
                             systemImage: "arrow.up.circle.fill")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(Color.dash.whiteText)
@@ -348,8 +351,9 @@ struct ContactProfileSheet: View {
                 } label: {
                     Label(
                         isHidden
-                            ? String(localized: "Unhide Contact", comment: "DashPay Contacts")
-                            : String(localized: "Hide Contact", comment: "DashPay Contacts"),
+                            ? String(localized: "Unhide Contact", comment: "DashPay › Contact profile: button, a verb: show this hidden contact in the contact list again.")
+                            : String(localized: "Hide Contact",
+                                comment: "DashPay › Contact profile: button, a verb: remove this contact from the main contact list without deleting it."),
                         systemImage: isHidden ? "eye" : "eye.slash")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.dash.primaryText)
@@ -369,14 +373,14 @@ struct ContactProfileSheet: View {
 
     private var metaSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "Contact settings", comment: "DashPay Contacts"))
+            Text(String(localized: "Contact settings", comment: "DashPay › Contact profile: title of the section with the alias and note the user keeps about this contact."))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(.dash.primaryText)
-            Text(String(localized: "Only visible to you", comment: "DashPay Contacts"))
+            Text(String(localized: "Only visible to you", comment: "DashPay › Contact profile: note under 'Contact settings'; the alias and the note are not shared with anyone."))
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
             TextField(
-                String(localized: "Alias", comment: "DashPay Contacts"),
+                String(localized: "Alias", comment: "DashPay › Contact profile: placeholder of the text field for a private nickname the user gives this contact."),
                 text: $aliasText)
                 .font(.system(size: 15))
                 .padding(.horizontal, 12)
@@ -386,7 +390,7 @@ struct ContactProfileSheet: View {
                         .fill(Color.dash.primaryBackground))
                 .onSubmit { saveMeta() }
             TextField(
-                String(localized: "Note", comment: "DashPay Contacts"),
+                String(localized: "Note", comment: "DashPay › Contact profile: placeholder of the text field for a private note about this contact. Noun."),
                 text: $noteText,
                 axis: .vertical)
                 .font(.system(size: 15))
@@ -401,7 +405,7 @@ struct ContactProfileSheet: View {
                 Button {
                     saveMeta()
                 } label: {
-                    Text(String(localized: "Save", comment: ""))
+                    Text(String(localized: "Save", comment: "DashPay › Contact profile: button, a verb: save the edited note about this contact."))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.dash.blue)
                         .frame(height: 30)
@@ -458,7 +462,7 @@ struct ContactProfileSheet: View {
                     note: noteText.trimmingCharacters(in: .whitespaces),
                     hidden: isHidden,
                     for: contact.contactIdentityId)
-                showToast(String(localized: "Saved", comment: ""))
+                showToast(String(localized: "Saved", comment: "DashPay › Contact profile: short confirmation shown after the alias, note or hidden setting was saved. Adjective."))
             } catch {
                 errorMessage = errorMessageIfNotCancelled(error)
             }
@@ -500,13 +504,13 @@ struct ContactProfileSheet: View {
     private var paymentChannelBrokenNotice: some View {
         VStack(spacing: 6) {
             Label(
-                String(localized: "Payments unavailable", comment: "DashPay Contacts"),
+                String(localized: "Payments unavailable", comment: "DashPay › Contact profile: title of a warning shown when payments to this contact cannot work."),
                 systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.dashGolden)
             Text(String(
                 localized: "This contact's payment details couldn't be set up. Ask them to send you a new contact request.",
-                comment: "DashPay Contacts"))
+                comment: "DashPay › Contact profile: text of the warning 'Payments unavailable'."))
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -524,25 +528,28 @@ struct ContactProfileSheet: View {
 
     private var paymentsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Activity", comment: "DashPay Contacts"))
+            Text(String(localized: "Activity",
+                comment: "DashPay › Contact profile: title of the section with the payments and contact requests between the user and this contact. Noun."))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(.dash.primaryText)
             // Legacy profile's info tooltip, inlined: only payments
             // that flowed through the DashPay contact channel appear
             // here — direct-to-address sends are not retained.
-            Text(String(localized: "Payments made directly to an address aren't retained here.", comment: "DashPay Contacts"))
+            Text(String(localized: "Payments made directly to an address aren't retained here.",
+                comment: "DashPay › Contact profile: note under 'Activity'; only payments sent through the contact appear in this list."))
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
             if historyIsIncomplete {
                 Text(String(
                     localized: "Some payments with this contact could not be loaded, so this list may be incomplete.",
-                    comment: "DashPay Contacts: the payment history could not be read in full"))
+                    comment: "DashPay › Contact profile: warning in the Activity section when some payments with this contact could not be read."))
                     .font(.system(size: 13))
                     .foregroundColor(.dash.red)
                     .padding(.top, 2)
             }
             if activityEntries.isEmpty, !historyIsIncomplete {
-                Text(String(localized: "No payments with this contact yet", comment: "DashPay Contacts"))
+                Text(String(localized: "No payments with this contact yet",
+                    comment: "DashPay › Contact profile: text in the Activity section when there are no payments with this contact."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 2)
@@ -641,13 +648,17 @@ struct ContactProfileSheet: View {
     private func requestText(_ event: RequestEvent) -> String {
         switch event.kind {
         case .theyAsked:
-            String(localized: "\(contact.displayTitle) has sent you a contact request", comment: "DashPay Notifications")
+            String(localized: "\(contact.displayTitle) has sent you a contact request",
+                comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
         case .weAsked:
-            String(localized: "You sent a contact request to \(contact.displayTitle)", comment: "DashPay Notifications")
+            String(localized: "You sent a contact request to \(contact.displayTitle)",
+                comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
         case .theyAccepted:
-            String(localized: "\(contact.displayTitle) accepted your contact request", comment: "DashPay Notifications")
+            String(localized: "\(contact.displayTitle) accepted your contact request",
+                comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
         case .weAccepted:
-            String(localized: "You added \(contact.displayTitle) as a contact", comment: "DashPay Notifications")
+            String(localized: "You added \(contact.displayTitle) as a contact",
+                comment: "DashPay › Notifications and Contact profile: event text; the user accepted their request. %@ = the other user's name.")
         }
     }
 
