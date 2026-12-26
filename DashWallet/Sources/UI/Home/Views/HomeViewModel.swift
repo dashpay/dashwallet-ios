@@ -2398,8 +2398,9 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination))
             case ShieldedActivityItem.Kind.identityTopUp.rawValue:
-                // Shielded → an identity: the row names the credited identity. Someone else's, proven, is money
-                // leaving; one of the wallet's own, or one the store cannot tell now, is an Internal Transfer.
+                // Shielded → an identity: the row names the credited identity. Someone else's, proven (a row of
+                // another wallet), is money leaving; one of the wallet's own, or one the store cannot tell now (no
+                // row, or no wallet link: undecided), is an Internal Transfer.
                 let identity = row.identityId.count == 32 ? ScriptAddressCodec.base58Encode(row.identityId) : nil
                 let isExternal = identity.flatMap { isIdentity($0, ofWallet: walletId, in: context) } == false
                 items.append(ShieldedActivityItem(
@@ -2635,14 +2636,17 @@ class SwiftDashSDKWalletSource: TransactionSource {
     }
 
     /// True when the Base58 identity id `identity` is one of wallet
-    /// `walletId`'s identities. Nil when the store cannot be read; false for
-    /// text that is not an identity id.
+    /// `walletId`'s identities, false when its row belongs to another wallet
+    /// or the text is not an identity id. Nil (undecided) when the store
+    /// cannot be read, has no row for it, or the row has no wallet: the
+    /// store has not read the identity, or it is someone else's, as
+    /// `ShieldedTxLookup` reads an identity it cannot decide.
     static func isIdentity(_ identity: String, ofWallet walletId: Data, in context: ModelContext) -> Bool? {
         guard let identityId = ScriptAddressCodec.base58Decode(identity) else { return false }
         var descriptor = FetchDescriptor<PersistentIdentity>(predicate: #Predicate { $0.identityId == identityId })
         descriptor.fetchLimit = 1
-        guard let rows = try? context.fetch(descriptor) else { return nil }
-        return rows.first?.wallet?.walletId == walletId
+        guard let owner = (try? context.fetch(descriptor))?.first?.wallet?.walletId else { return nil }
+        return owner == walletId
     }
 
     /// The active wallet's observed incoming Platform-address payments

@@ -164,12 +164,12 @@ struct AssetLockRecoveryService {
         let outcome: Outcome
         switch fundingTypeRaw {
         case 1:
-            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout) {
+            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout, consumed: Self.consumesLock) {
                 try await retryIdentityTopUp(
                     txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
             }
         case 2:
-            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout) {
+            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout, consumed: Self.consumesLock) {
                 try await retryUnboundIdentityTopUp(
                     txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
             }
@@ -785,8 +785,12 @@ struct AssetLockRecoveryService {
     /// Runs an identity top-up resume while it holds the lock's claim in `registry`, as the coordinator's resumes do
     /// (`beginTransfer`): every surface that resumes (Send's Finish, the details' Retry, Sync Info's recover-all) goes
     /// through `retry`, so a second resume of the same lock is refused as in progress while this one runs.
+    /// A resume that ends with the lock consumed (`consumed`) marks it so in `lookup` before the claim goes, as the
+    /// coordinator's resumes and the Core sends end (`markInFlightLockConsumed`), so no surface offers to finish it
+    /// again before the next snapshot.
     static func claimingLock<T>(
         txidWire: Data, vout: UInt32, registry: ShieldedAssetLocksInFlight = .shared,
+        lookup: ShieldedTxLookup = .shared, consumed: (T) -> Bool = { _ in false },
         _ resume: () async throws -> T
     ) async throws -> T {
         let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
@@ -801,7 +805,14 @@ struct AssetLockRecoveryService {
             break
         }
         defer { registry.release(outPoint) }
-        return try await resume()
+        let result = try await resume()
+        if consumed(result) { lookup.markConsumed(txidWire: txidWire) }
+        return result
+    }
+
+    /// Whether a resume's outcome leaves the lock consumed on Platform: finished now, or reported already spent.
+    nonisolated static func consumesLock(_ outcome: Outcome) -> Bool {
+        outcome == .completed || outcome == .completionUnconfirmed
     }
 
     /// Unbound identity top-up resume (type 2, a top-up of someone else's identity from Core): the lock pays the
