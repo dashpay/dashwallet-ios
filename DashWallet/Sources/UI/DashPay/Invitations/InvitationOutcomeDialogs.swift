@@ -24,12 +24,16 @@ enum InvitationOutcomeDialogs {
             return alreadyHasIdentity()
         case .alreadyHasOtherIdentity:
             return alert(
-                title: String(localized: "Identity already found", comment: "DashPay Invitations"),
-                message: String(localized: "You cannot claim this invite since this wallet already has a Dash identity", comment: "DashPay Invitations"))
+                title: String(localized: "Identity already found",
+                    comment: "DashPay › Invitation link: alert title when this wallet already has a DashPay identity (account on the Dash network)."),
+                message: String(localized: "You cannot claim this invite since this wallet already has a Dash identity",
+                    comment: "DashPay › Invitation: error when this wallet already has a DashPay identity (the user's account on the Dash network)."))
         case .alreadyRequestedUsername:
             return alert(
-                title: String(localized: "Username already requested", comment: "DashPay Invitations"),
-                message: String(localized: "You cannot claim this invite since you have already requested a Dash username", comment: "DashPay Invitations"))
+                title: String(localized: "Username already requested",
+                    comment: "DashPay › Invitation link: title of the alert when the user has already asked for a username."),
+                message: String(localized: "You cannot claim this invite since you have already requested a Dash username",
+                    comment: "DashPay › Invitation link: text of the alert 'Username already requested'. Claim = use."))
         case .alreadyClaimed(let inviter):
             return alreadyClaimed(inviter: inviter)
         case .valid, .undetermined, .awaitingChainLock, .pendingPaidRegistration, .ownClaimNotLoaded:
@@ -40,39 +44,44 @@ enum InvitationOutcomeDialogs {
     @MainActor
     static func invalid(inviter: InvitationInviter) -> UIViewController {
         alert(
-            title: String(localized: "Invalid Invitation", comment: "DashPay Invitations"),
-            message: String(localized: "Your invitation from \(senderName(inviter)) is not valid", comment: ""))
+            title: String(localized: "Invalid Invitation", comment: "DashPay invitations: alert title when an opened or scanned invitation link is not valid."),
+            message: String(localized: "Your invitation from \(senderName(inviter)) is not valid",
+                comment: "DashPay › Invitation link: text of the alert 'Invalid Invitation'. %@ = the inviter's name, or DashPay when unknown."))
     }
 
     @MainActor
     static func alreadyHasIdentity() -> UIViewController {
         alert(
-            title: String(localized: "Username already found", comment: ""),
-            message: String(localized: "You cannot claim this invite since you already have a Dash username", comment: ""))
+            title: String(localized: "Username already found", comment: "DashPay › Invitation link: title of the alert when the user already has a DashPay username."),
+            message: String(localized: "You cannot claim this invite since you already have a Dash username",
+                comment: "DashPay › Invitation link: text of the alert 'Username already found'. Claim = use."))
     }
 
     /// A second invitation arrived while one is pending; the new one is dropped.
     @MainActor
     static func busy() -> UIViewController {
         alert(
-            title: String(localized: "Invitation Error", comment: "DashPay Invitations"),
-            message: String(localized: "DashPay is currently processing an invite.", comment: "DashPay Invitations"))
+            title: String(localized: "Invitation Error", comment: "DashPay › Invitation link: title of the alert when the invitation could not be processed."),
+            message: String(localized: "DashPay is currently processing an invite.",
+                comment: "DashPay › Invitation link: text of the alert 'Invitation Error' when a second invitation arrives while one is in progress."))
     }
 
     /// A valid invitation that could not be saved on this device.
     @MainActor
     static func storageFailed() -> UIViewController {
         alert(
-            title: String(localized: "Invitation Error", comment: "DashPay Invitations"),
-            message: String(localized: "The invitation couldn't be saved on this device. Open the link again to retry.", comment: "DashPay Invitations"))
+            title: String(localized: "Invitation Error", comment: "DashPay › Invitation link: title of the alert when the invitation could not be processed."),
+            message: String(localized: "The invitation couldn't be saved on this device. Open the link again to retry.",
+                comment: "DashPay › Invitation link: text of the alert 'Invitation Error' when saving the invitation failed."))
     }
 
     /// The opened link or scanned code is not an invitation.
     @MainActor
     static func notAnInvitation() -> UIViewController {
         alert(
-            title: String(localized: "Invalid Invitation", comment: "DashPay Invitations"),
-            message: String(localized: "This is not a valid invitation link", comment: ""))
+            title: String(localized: "Invalid Invitation", comment: "DashPay invitations: alert title when an opened or scanned invitation link is not valid."),
+            message: String(localized: "This is not a valid invitation link",
+                comment: "DashPay › Invitation link: text of the alert 'Invalid Invitation' when the opened link or scanned code is not an invitation."))
     }
 
     @MainActor
@@ -112,7 +121,8 @@ struct InvitationAlreadyClaimedDialog: View {
 
     private var message: AttributedString {
         let name = InvitationOutcomeDialogs.senderName(inviter)
-        let format = String(localized: "Your invitation from %@ has been already claimed", comment: "")
+        let format = String(localized: "Your invitation from %@ has been already claimed",
+            comment: "DashPay › Invitation link: text of the dialog when the invitation was already used. %@ = the inviter's name, or DashPay when unknown.")
         let parts = format.components(separatedBy: "%@")
         guard parts.count == 2 else {
             return AttributedString(String(format: format, name))
@@ -172,7 +182,8 @@ struct InvitationAlreadyClaimedDialog: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 40)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(String(localized: "Invitation already claimed", comment: ""))
+            .accessibilityLabel(String(localized: "Invitation already claimed",
+                comment: "DashPay › Invitation link: VoiceOver label of the dialog shown when the invitation was already used."))
         }
     }
 }

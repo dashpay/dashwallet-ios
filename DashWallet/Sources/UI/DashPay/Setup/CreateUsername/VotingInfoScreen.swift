@@ -39,7 +39,8 @@ public struct VotingInfoScreen: View {
                 .frame(maxHeight: 20)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "What is username voting?", comment: "Usernames"))
+                Text(String(localized: "What is username voting?",
+                    comment: "DashPay row and Request details info button, and its sheet title. Username voting = masternode owners vote on who gets a name."))
                     .dashFont(.title1)
                     .foregroundStyle(Color.dash.primaryText)
                     // The sheet cross-fades its pages inside a ZStack, which
@@ -47,7 +48,8 @@ public struct VotingInfoScreen: View {
                     // truncates instead of wrapping.
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text(String(localized: "The Dash network has to vote to approve some usernames before they are created", comment: "Usernames"))
+                Text(String(localized: "The Dash network has to vote to approve some usernames before they are created",
+                    comment: "What is username voting? sheet: text under the title. The Dash network = masternode owners who vote."))
                     .dashFont(.body)
                     .foregroundStyle(Color.dash.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -58,18 +60,23 @@ public struct VotingInfoScreen: View {
 
             VStack(alignment: .leading, spacing: 16) {
                 SheetFeature(
-                    title: String(localized: "Voting is only required in some cases", comment: "Usernames"),
-                    description: String(localized: "Any username that has a number 2–9 or 20 or more characters will be automatically approved", comment: "Usernames"),
+                    title: String(localized: "Voting is only required in some cases", comment: "What is username voting? sheet: title of the first point."),
+                    description: String(localized: "Any username that has a number 2–9 or 20 or more characters will be automatically approved",
+                        comment: "What is username voting? sheet: text of the first point. A number 2–9 = a digit from 2 to 9 in the name."),
                     icon: DashIcon.Features.selectedList.source
                 )
                 SheetFeature(
-                    title: String(localized: "Some usernames can be blocked", comment: "Usernames"),
-                    description: String(localized: "If enough of the network determines that a username is inappropriate, they can block it", comment: "Usernames"),
+                    title: String(localized: "Some usernames can be blocked",
+                        comment: "What is username voting? sheet: title of the second point. Blocked = voted down so nobody can register it."),
+                    description: String(localized: "If enough of the network determines that a username is inappropriate, they can block it",
+                        comment: "What is username voting? sheet: text of the second point. The network = masternode owners who vote."),
                     icon: DashIcon.Features.usernameBlock.source
                 )
                 SheetFeature(
-                    title: String(localized: "Keep your passphrase safe", comment: "Usernames"),
-                    description: String(localized: "In case you lose your passphrase you will lose your right to your requested username", comment: "Usernames"),
+                    title: String(localized: "Keep your passphrase safe",
+                        comment: "What is username voting? sheet: title of the third point. Passphrase = the wallet's recovery phrase."),
+                    description: String(localized: "In case you lose your passphrase you will lose your right to your requested username",
+                        comment: "What is username voting? sheet: text of the third point. Passphrase = the wallet's recovery phrase."),
                     icon: DashIcon.Features.recovery.source
                 )
             }

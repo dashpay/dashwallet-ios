@@ -43,34 +43,37 @@ struct VoteAttemptDialog: View {
         case .oneVoteLeft:
             LegacyModalDialog(
                 style: .warning,
-                heading: String(localized: "One vote left", comment: "Voting"),
+                heading: String(localized: "One vote left",
+                    comment: "Username voting: dialog title warning that a masternode can cast only one more vote on this username (5 votes at most)."),
                 textBlock1: String(
                     localized: "You have already voted for this username 4 times. You can only cast one more vote for this username.",
-                    comment: "Voting"),
-                positiveButtonText: String(localized: "Vote", comment: "Voting"),
+                    comment: "Username voting › One vote left dialog: text. Masternodes may vote on one username 5 times at most."),
+                positiveButtonText: String(localized: "Vote", comment: "Username voting: dialog button, a verb: cast the vote."),
                 positiveButtonAction: onConfirm,
                 negativeButtonText: String(localized: "Cancel", comment: ""),
                 negativeButtonAction: onDismiss)
         case .noVotesLeft:
             LegacyModalDialog(
                 style: .warning,
-                heading: String(localized: "No votes left", comment: "Voting"),
+                heading: String(localized: "No votes left",
+                    comment: "Username voting: a masternode has used all 5 of its votes on this username. Dialog title, or the reason a vote was not cast."),
                 textBlock1: String(
                     localized: "You have already voted for this username 5 times. You cannot vote on it any more.",
-                    comment: "Voting"),
+                    comment: "Username voting › No votes left dialog: text. Masternodes may vote on one username 5 times at most."),
                 positiveButtonText: String(localized: "OK", comment: ""),
                 positiveButtonAction: onDismiss)
         case .confirmBlock(let username, let isLastVote):
             LegacyModalDialog(
                 style: .error,
-                heading: String(localized: "Block \(username)?", comment: "Voting"),
+                heading: String(localized: "Block \(username)?",
+                    comment: "Username voting: title of the dialog confirming a vote to block a username. Block = vote so nobody can register it. %@ = the username."),
                 textBlock1: isLastVote
                     ? String(
                         localized: "If block wins when voting ends, nobody can ever request this username again.",
-                        comment: "Voting")
+                        comment: "Username voting › Block dialog: text when this is the user's last vote. Block = the vote option to lock the name for everyone.")
                     : String(
                         localized: "If block wins when voting ends, nobody can ever request this username again. You can cancel your vote until voting ends.",
-                        comment: "Voting"),
+                        comment: "Username voting › Block dialog: text. Block = the vote option to lock the name for everyone; cancel your vote = take it back."),
                 positiveButtonText: String(localized: "Block (vote)", defaultValue: "Block", comment: "Voting: the button that casts a vote to block a username"),
                 positiveButtonAction: onConfirm,
                 negativeButtonText: String(localized: "Cancel", comment: ""),
@@ -103,15 +106,17 @@ private struct LastVotesDialog: View {
     private var dialog: some View {
         LegacyModalDialog(
             style: .warning,
-            heading: String(localized: "One vote left", comment: "Voting"),
+            heading: String(localized: "One vote left",
+                comment: "Username voting: dialog title warning that a masternode can cast only one more vote on this username (5 votes at most)."),
             textBlock1: String(
                 localized: "This is your last vote for some of these usernames. After it, you cannot vote on them again.",
-                comment: "Voting: Quick voting"),
+                comment: "Username voting › Quick voting: text of the 'One vote left' dialog."),
             textBlock2: showsUsernames ? usernames.joined(separator: ", ") : nil,
-            smallButtonText: showsUsernames ? nil : String(localized: "Show all usernames", comment: "Voting"),
+            smallButtonText: showsUsernames ? nil : String(localized: "Show all usernames",
+                comment: "Username voting › Quick voting › One vote left dialog: small button that lists the usernames concerned."),
             smallButtonIcon: .system("plus"),
             smallButtonAction: { showsUsernames = true },
-            positiveButtonText: String(localized: "Vote", comment: "Voting"),
+            positiveButtonText: String(localized: "Vote", comment: "Username voting: dialog button, a verb: cast the vote."),
             positiveButtonAction: onConfirm,
             negativeButtonText: String(localized: "Cancel", comment: ""),
             negativeButtonAction: onDismiss)

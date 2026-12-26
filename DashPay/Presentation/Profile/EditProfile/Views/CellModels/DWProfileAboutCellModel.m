@@ -22,7 +22,8 @@
 - (DWTextFieldFormValidationResult *)postValidate {
     NSUInteger len = self.text.length;
     const NSUInteger max = 250;
-    NSString *info = [NSString stringWithFormat:NSLocalizedString(@"%ld/%ld Characters", @"10/20 Characters"),
+    NSString *info = [NSString stringWithFormat:NSLocalizedString(@"%ld/%ld Characters",
+        @"DashPay › Edit profile: counter under a text field. First %ld = characters typed, second %ld = the maximum (e.g. 10/25 Characters)."),
                                                 len, max];
     if (len > max) {
         return [[DWTextFieldFormValidationResult alloc] initWithError:info];

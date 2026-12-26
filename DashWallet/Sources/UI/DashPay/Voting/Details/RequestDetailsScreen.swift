@@ -116,19 +116,22 @@ struct RequestDetailsContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     DashUIKit.TopIntroView(
-                        title: String(localized: "Request details", comment: "Voting"),
+                        title: String(localized: "Request details",
+                            comment: "Request details: screen title, details of a username request (the user's own, or one voted on). Request = asking for a name."),
                         mainDescription: String(
                             localized: "Review the posting below to verify the ownership of this username",
-                            comment: "Voting"),
+                            comment: "Username voting › Request details: text under the title. Posting = the public post the requester linked as proof of the name."),
                         descriptionColor: Color.dash.secondaryText)
                         .padding(.horizontal, 20)
 
                     VStack(spacing: 10) {
                         RequestDetailField(label: String(localized: "Username", comment: "Voting"), text: username)
-                        RequestDetailField(label: String(localized: "Link", comment: "Voting")) { linkValue }
+                        RequestDetailField(label: String(localized: "Link",
+                            comment: "Request details: row title, a noun: the web link the requester published to prove the username is theirs.")) { linkValue }
                         RequestDetailField(label: String(localized: "Identity", comment: "Voting"), text: identityId)
                         RequestDetailField(
-                            label: String(localized: "Voting period", comment: "Voting"),
+                            label: String(localized: "Voting period",
+                                comment: "Username voting › Request details: row title, a noun: the dates when voting on this username runs (start – end)."),
                             text: votingPeriodText)
                     }
                     .padding(.horizontal, 20)
@@ -157,7 +160,8 @@ struct RequestDetailsContent: View {
         switch linkState {
         case .reading:
             SwiftUI.ProgressView()
-                .accessibilityLabel(String(localized: "Checking…", comment: "Voting"))
+                .accessibilityLabel(String(localized: "Checking…",
+                    comment: "Request details: status text next to a spinner while the app checks something (the proof link or the vote)."))
         case .none:
             Text(linkText ?? "").foregroundStyle(Color.dash.secondaryText)
         case .failed:
@@ -165,7 +169,7 @@ struct RequestDetailsContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(linkText ?? "").foregroundStyle(Color.dash.secondaryText)
                 DashUIKit.DashButton(
-                    text: String(localized: "Try again", comment: ""),
+                    text: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                     size: .small,
                     style: .plainBlue,
                     action: onRetry)

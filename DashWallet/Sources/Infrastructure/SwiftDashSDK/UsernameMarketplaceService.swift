@@ -593,7 +593,8 @@ struct UsernameMarketplaceService {
         if let walletError = error as? PlatformWalletError {
             switch walletError {
             case .notForSale:
-                return String(localized: "This username is not for sale.", comment: "Username marketplace")
+                return String(localized: "This username is not for sale.",
+                    comment: "DashPay › Username marketplace and Create username: error when the user tries to buy a username that its owner has not listed for sale.")
             case .priceChanged:
                 return String(localized: "The seller changed the price before your purchase was accepted. Review the new price and try again.", comment: "Username marketplace")
             case let .insufficientIdentityCredits(_, required, available, _):

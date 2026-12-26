@@ -174,7 +174,7 @@ struct NotificationsScreen: View {
                 Image(systemName: "bell")
                     .font(.system(size: 44, weight: .light))
                     .foregroundColor(.dash.tertiaryText)
-                Text(String(localized: "You have no notifications", comment: "DashPay Notifications"))
+                Text(String(localized: "You have no notifications", comment: "DashPay › Notifications: text of the empty screen."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
             }
@@ -185,17 +185,17 @@ struct NotificationsScreen: View {
                     // Android parity: the search field shows whenever there
                     // are notifications, filtering by the row's title.
                     ContactsSearchField(
-                        placeholder: String(localized: "Search notifications", comment: "DashPay Notifications"),
+                        placeholder: String(localized: "Search notifications", comment: "DashPay › Notifications: placeholder of the search field."),
                         text: $searchText)
                         .padding(.horizontal, 15)
                         .padding(.top, 12)
 
                     if !newEvents.isEmpty {
-                        sectionHeader(String(localized: "New", comment: "DashPay Notifications"))
+                        sectionHeader(String(localized: "New", comment: "DashPay › Notifications: header of the section with notifications the user has not seen yet. Adjective."))
                         rowsCard(newEvents)
                     }
                     if !earlierEvents.isEmpty {
-                        sectionHeader(String(localized: "Earlier", comment: "DashPay Notifications"))
+                        sectionHeader(String(localized: "Earlier", comment: "DashPay › Notifications: header of the section with older notifications already seen. Adverb."))
                         rowsCard(earlierEvents)
                     }
                     if filteredEvents.isEmpty {
@@ -234,7 +234,7 @@ struct NotificationsScreen: View {
             Image(systemName: "magnifyingglass")
                 .scaledSystemFont(size: 34, weight: .light, relativeTo: .largeTitle)
                 .foregroundColor(.dash.tertiaryText)
-            Text(String(localized: "No notifications match your search", comment: "DashPay Notifications"))
+            Text(String(localized: "No notifications match your search", comment: "DashPay › Notifications: text shown when the search finds no notification."))
                 .font(.system(size: 14))
                 .foregroundColor(.dash.secondaryText)
         }
@@ -273,12 +273,14 @@ struct NotificationsScreen: View {
         case .incomingRequest:
             notificationRow(
                 event,
-                text: String(localized: "\(event.item.displayTitle) has sent you a contact request", comment: "DashPay Notifications")
+                text: String(localized: "\(event.item.displayTitle) has sent you a contact request",
+                    comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
             ) {
                 if viewModel.processingIds.contains(event.item.contactIdentityId) {
                     HStack(spacing: 4) {
                         Image(systemName: "hourglass").font(.system(size: 12))
-                        Text(String(localized: "Accepting", comment: "DashPay Contacts"))
+                        Text(String(localized: "Accepting",
+                            comment: "DashPay › Contacts and Notifications: status next to an hourglass while a contact request is being accepted. Verb form: in progress."))
                             .font(.system(size: 11, weight: .medium))
                     }
                     .foregroundColor(.dashGolden)
@@ -291,7 +293,8 @@ struct NotificationsScreen: View {
         case .sentRequest:
             notificationRow(
                 event,
-                text: String(localized: "You sent a contact request to \(event.item.displayTitle)", comment: "DashPay Notifications")
+                text: String(localized: "You sent a contact request to \(event.item.displayTitle)",
+                    comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
             ) {
                 HStack(spacing: 4) {
                     Image(systemName: "hourglass").font(.system(size: 12))
@@ -304,7 +307,8 @@ struct NotificationsScreen: View {
         case .theyAccepted:
             notificationRow(
                 event,
-                text: String(localized: "\(event.item.displayTitle) accepted your contact request", comment: "DashPay Notifications")
+                text: String(localized: "\(event.item.displayTitle) accepted your contact request",
+                    comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.")
             ) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 20))
@@ -313,7 +317,8 @@ struct NotificationsScreen: View {
         case .weAccepted:
             notificationRow(
                 event,
-                text: String(localized: "You added \(event.item.displayTitle) as a contact", comment: "DashPay Notifications")
+                text: String(localized: "You added \(event.item.displayTitle) as a contact",
+                    comment: "DashPay › Notifications and Contact profile: event text; the user accepted their request. %@ = the other user's name.")
             ) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 20))
@@ -324,7 +329,8 @@ struct NotificationsScreen: View {
             // which side reciprocated, so it only states the outcome.
             notificationRow(
                 event,
-                text: String(localized: "\(event.item.displayTitle) is now your contact", comment: "DashPay Notifications: established contact, accepting side unknown")
+                text: String(localized: "\(event.item.displayTitle) is now your contact",
+                    comment: "DashPay › Notifications: text of an event when two users became contacts. %@ = the other user's display name or username.")
             ) {
                 Image(systemName: "checkmark.circle.fill")
                     .scaledSystemFont(size: 20, relativeTo: .title3)

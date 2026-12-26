@@ -22,7 +22,8 @@
 @implementation DWFirstUsernameSymbolValidationRule
 
 - (NSString *)title {
-    return NSLocalizedString(@"Must start and end with a letter or number", @"Validation rule");
+    return NSLocalizedString(@"Must start and end with a letter or number",
+        @"DashPay › Create username: rule in the checklist under the username field; the name may not start or end with a hyphen.");
 }
 
 - (void)validateText:(NSString *)text {

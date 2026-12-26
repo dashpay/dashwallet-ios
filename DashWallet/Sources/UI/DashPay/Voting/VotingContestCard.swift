@@ -133,7 +133,7 @@ struct VotingContestCard: View {
                     // collapsed several-request name): say it, so the name
                     // does not read as still to vote on.
                     if hasVoteWithoutPill {
-                        Text(String(localized: "You voted", comment: "Voting"))
+                        Text(String(localized: "You voted", comment: "Username voting › contest list: label on a username the user already voted on."))
                             .dashFont(.footnoteMedium)
                             .foregroundStyle(Color.dash.blueText)
                             .transition(.opacity)
@@ -189,7 +189,7 @@ struct VotingContestCard: View {
                             .accessibilityLabel(Text(request.spokenIdentity))
                     }
                     if request.hasLink {
-                        Text(String(localized: "Link included", comment: "Voting"))
+                        Text(String(localized: "Link included", comment: "Username voting › contest list: note under a request whose requester published a proof link."))
                             .dashFont(.footnote)
                             .foregroundStyle(Color.dash.tertiaryText)
                     }
@@ -200,7 +200,8 @@ struct VotingContestCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityHint(String(localized: "Opens the request details", comment: "Voting"))
+            .accessibilityHint(String(localized: "Opens the request details",
+                comment: "Username voting › contest list: VoiceOver hint of a username request; tapping it opens its Request details screen."))
 
             VotePill(
                 kind: .approve,
@@ -236,18 +237,22 @@ struct VotingContestCard: View {
     /// not say.
     static func pillAccessibilityHint(isSelected: Bool, status: VotePill.Status) -> String? {
         guard isSelected, status == .enabled else { return nil }
-        return String(localized: "Takes your vote back", comment: "Voting")
+        return String(localized: "Takes your vote back",
+            comment: "Username voting › contest list: VoiceOver hint of a vote button the user already chose; tapping it takes the vote back.")
     }
 
     /// The pill's spoken vote count, by the locale's plural rules: «1 vote», «3 votes».
     static func votesValue(count: UInt32) -> String {
-        String(localized: "\(Int(count)) votes", comment: "Voting")
+        String(localized: "\(Int(count)) votes",
+            comment: "Username voting and marketplace: masternode votes for a choice (VoiceOver value or a row's tally). %lld = the number of votes.")
     }
 
     private func pill(_ kind: VotePill.Kind, count: UInt32, choice: VoteChoice) -> some View {
         let label = kind == .block
-            ? String(localized: "Block \(contest.displayTitle)", comment: "Voting")
-            : String(localized: "Approve \(contest.displayTitle)", comment: "Voting")
+            ? String(localized: "Block \(contest.displayTitle)",
+                comment: "Username voting › contest list: VoiceOver label of the button that votes to block a username. Block = vote so nobody can register it. %@ = the username.")
+            : String(localized: "Approve \(contest.displayTitle)",
+                comment: "Username voting: VoiceOver label of the approve button (vote for this request). %@ = the username, or a short identity id.")
         let votes = Self.votesValue(count: count)
         let isSelected = myChoices.contains(choice)
         let status = Self.pillStatus(

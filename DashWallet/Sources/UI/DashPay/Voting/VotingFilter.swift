@@ -36,10 +36,10 @@ enum ContestSort: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .dateNewToOld: return String(localized: "Date: New to old", comment: "Voting")
-        case .dateOldToNew: return String(localized: "Date: Old to new", comment: "Voting")
-        case .votesHighToLow: return String(localized: "Votes: High to low", comment: "Voting")
-        case .votesLowToHigh: return String(localized: "Votes: Low to high", comment: "Voting")
+        case .dateNewToOld: return String(localized: "Date: New to old", comment: "Username voting › Filters › Sort by: option, newest requests first.")
+        case .dateOldToNew: return String(localized: "Date: Old to new", comment: "Username voting › Filters › Sort by: option, oldest requests first.")
+        case .votesHighToLow: return String(localized: "Votes: High to low", comment: "Username voting › Filters › Sort by: option, most votes first.")
+        case .votesLowToHigh: return String(localized: "Votes: Low to high", comment: "Username voting › Filters › Sort by: option, fewest votes first.")
         }
     }
 }
@@ -60,10 +60,11 @@ enum VotingTypeFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .all: return String(localized: "All", comment: "Username voting › Filters: option, show requests of every kind. Keep it short.")
-        case .approved: return String(localized: "I have approved", comment: "Voting")
-        case .notVoted: return String(localized: "I have not voted", comment: "Voting")
-        case .hasBlockedVotes: return String(localized: "Has blocked votes", comment: "Voting")
+        case .all: return String(localized: "All",
+            comment: "Username voting › Filters: option, show requests of every kind. Keep it short.")
+        case .approved: return String(localized: "I have approved", comment: "Username voting › Filters › Type: option, usernames the user voted to approve.")
+        case .notVoted: return String(localized: "I have not voted", comment: "Username voting › Filters › Type: option, usernames the user has not voted on.")
+        case .hasBlockedVotes: return String(localized: "Has blocked votes", comment: "Username voting › Filters › Type: option, usernames with any votes to block them.")
         }
     }
 
@@ -111,7 +112,8 @@ struct VotingFilter: Equatable {
     /// duplicates switch when it is on (the bottom bar names the order).
     var title: String {
         guard onlyDuplicates else { return type.title }
-        return String(localized: "\(type.title) · only duplicates", comment: "Voting: filter type, then the duplicates switch")
+        return String(localized: "\(type.title) · only duplicates",
+            comment: "Username voting: name of the active filter. %@ = the filter type (e.g. I have not voted); only duplicates = only usernames asked for by several people.")
     }
 
     /// Everything, oldest request first.

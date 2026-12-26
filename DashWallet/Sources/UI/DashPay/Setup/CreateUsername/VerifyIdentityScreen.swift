@@ -39,7 +39,8 @@ public struct VerifyIdentityScreen: View {
     /// the link field.
     private var instructions: some View {
         VStack(alignment: .leading) {
-            Text(String(localized: "Verify your identity", comment: "Usernames"))
+            Text(String(localized: "Verify your identity",
+                comment: "Verify your identity screen: screen title. Verify = prove that the requested username is yours by publishing a link."))
                 .font(.title1)
                 .multilineTextAlignment(.leading)
                 .lineSpacing(3)
@@ -49,17 +50,19 @@ public struct VerifyIdentityScreen: View {
             // Platform document tied to this identity and name.
             Text(String(
                 localized: "The link is published on Dash Platform with your identity and the name you requested. Anyone can read it, not only masternode owners.",
-                comment: "Usernames: proof-of-identity link visibility"))
+                comment: "Verify your identity screen: text under the title saying who can read the published proof link. Identity = the user's Dash Platform identity."))
                 .font(.subhead)
                 .multilineTextAlignment(.leading)
                 .lineSpacing(3)
                 .foregroundColor(.dash.secondaryText)
 
             HStack(spacing: 0) {
-                let text = String(localized: "Please vote to approve my requested Dash username - \(username)", comment: "Usernames")
+                let text = String(localized: "Please vote to approve my requested Dash username - \(username)",
+                    comment: "Verify your identity: post text the user copies and publishes on social media to back the request. %@ = the requested username.")
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(String(localized: "Copy text", comment: ""))
+                    Text(String(localized: "Copy text",
+                        comment: "Verify your identity screen: small label above the post text, a verb: copy this text and post it. The copy button is next to it."))
                         .font(.footnote)
                         .foregroundStyle(Color.dash.secondaryText)
 
@@ -90,7 +93,7 @@ public struct VerifyIdentityScreen: View {
             .cornerRadius(10)
             .padding(.vertical, 20)
 
-            Text(String(localized: "Prove your identity", comment: "Usernames"))
+            Text(String(localized: "Prove your identity", comment: "Verify your identity screen: section title above the instruction to post the text and paste the link."))
                 .font(.calloutMedium)
                 .multilineTextAlignment(.leading)
                 .lineSpacing(3)
@@ -99,7 +102,7 @@ public struct VerifyIdentityScreen: View {
 
             Text(String(
                 localized: "Make a post with the text above on a well known social media or messaging platform to verify that you are the original owner of the requested username and paste the link below",
-                comment: "Usernames"))
+                comment: "Verify your identity screen: instruction under 'Prove your identity'. The text above = the post text to copy; the link goes into the field below."))
                 .font(.subhead)
                 .multilineTextAlignment(.leading)
                 .lineSpacing(3)
@@ -107,7 +110,7 @@ public struct VerifyIdentityScreen: View {
                 .padding(.top, 1)
 
             TextInput(
-                label: String(localized: "Paste link here", comment: "Usernames"),
+                label: String(localized: "Paste link here", comment: "Verify your identity screen: placeholder of the field for the link to the user's public post."),
                 text: $link,
                 isError: isInputError
             ).padding(.top, 7)
@@ -135,7 +138,8 @@ public struct VerifyIdentityScreen: View {
                 .scrollDismissesKeyboard(.interactively)
 
                 DashButton(
-                    text: String(localized: "Verify", comment: ""),
+                    text: String(localized: "Verify",
+                        comment: "DashPay › Create username › Verify your identity: button, a verb: submit the link to a post proving the user owns the name."),
                     isEnabled: canContinue
                 ) {
                     let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -149,7 +153,8 @@ public struct VerifyIdentityScreen: View {
                         onConfirmed(url)
                     } else {
                         isInputError = true
-                        errorText = String(localized: "Enter a link starting with http:// or https://", comment: "Usernames")
+                        errorText = String(localized: "Enter a link starting with http:// or https://",
+                            comment: "Verify your identity: error under the link field when the link does not start with http:// or https://. Keep those two as is.")
                     }
                 }
                 .padding(.top, 12)
@@ -169,7 +174,8 @@ public struct VerifyIdentityScreen: View {
             // longer is refused by Platform rather than by us.
             if trimmed.count > Self.maxURLLength {
                 isInputError = true
-                errorText = String(localized: "Maximum \(Self.maxURLLength) characters", comment: "Usernames")
+                errorText = String(localized: "Maximum \(Self.maxURLLength) characters",
+                    comment: "Verify your identity screen: error under the link field when the link is too long. %lld = the maximum number of characters (128).")
                 canContinue = false
                 return
             }

@@ -89,7 +89,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                 : String(localized: "Check status", comment: "Read-only drain lookup")
         }
         return confirmation == nil
-            ? String(localized: "Try again", comment: "Retry drain preview") : nil
+            ? String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.") : nil
     }
 
     /// Max was tapped on a Core → Shielded route. The owner has already

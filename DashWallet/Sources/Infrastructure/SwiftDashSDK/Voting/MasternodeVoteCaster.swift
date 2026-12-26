@@ -99,7 +99,8 @@ struct VoteOutcome: Identifiable {
 
     /// A masternode with no vote left here: "No votes left".
     static func noVotesLeft(_ node: VoterNode) -> VoteOutcome {
-        var outcome = VoteOutcome(node: node, failure: String(localized: "No votes left", comment: "Voting"))
+        var outcome = VoteOutcome(node: node, failure: String(localized: "No votes left",
+            comment: "Username voting: a masternode has used all 5 of its votes on this username. Dialog title, or the reason a vote was not cast."))
         outcome.hasNoVotesLeft = true
         return outcome
     }
@@ -348,7 +349,8 @@ final class MasternodeVoteCaster {
                 outcomes: cast.nodes.map { VoteOutcome(node: $0, failure: reason) }, contestClosed: closed)
         }
         let stopped = String(localized: "Quick voting stopped before this vote was sent.", comment: "Voting")
-        let ended = String(localized: "Voting has ended", comment: "Voting")
+        let ended = String(localized: "Voting has ended",
+            comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.")
         // The sheet or "One vote left" may have stayed open past the end.
         func hasEnded() -> Bool { cast.endsAt.map { now() >= $0 } ?? false }
         guard !Task.isCancelled else { return notSent(stopped, logReason: "stopped", userStopped: true) }
@@ -459,7 +461,8 @@ final class MasternodeVoteCaster {
             guard !(endsAt.map { now() >= $0 } ?? false) else {
                 logger.info("Voting: \(attempt, privacy: .public) not sent: voting ended")
                 outcomes.append(VoteOutcome(
-                    node: node, failure: String(localized: "Voting has ended", comment: "Voting")))
+                    node: node, failure: String(localized: "Voting has ended",
+                        comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.")))
                 ended = true
                 continue
             }

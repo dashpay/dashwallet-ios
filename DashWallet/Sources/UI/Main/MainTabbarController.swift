@@ -35,7 +35,7 @@ extension MainTabbarTabs {
         case .home:
             return String(localized: "Dash Wallet", comment: "Main tab bar: Home")
         case .contacts:
-            return String(localized: "Contacts", comment: "Main tab bar")
+            return String(localized: "Contacts", comment: "Main tab bar label and the Contacts screen title: the user's DashPay contacts, a noun. Keep it short: a tab bar label.")
         case .payment:
             return String(localized: "Payments", comment: "Main tab bar")
         case .explore:

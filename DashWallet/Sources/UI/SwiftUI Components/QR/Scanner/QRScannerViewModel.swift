@@ -477,7 +477,7 @@ final class QRScannerViewModel: ObservableObject {
         case .valid:
             return false
         case .malformed:
-            showInvalid(title: String(localized: "Invalid Invitation", comment: ""),
+            showInvalid(title: String(localized: "Invalid Invitation", comment: "DashPay invitations: alert title when an opened or scanned invitation link is not valid."),
                         message: String(localized: "This invitation link is not valid.", comment: ""))
         case .unavailable:
             showInvalid(title: String(localized: "Wallet is not ready", comment: "DashPay"), message: nil)

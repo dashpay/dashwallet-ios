@@ -584,7 +584,8 @@ struct UsernameMarketplaceScreen: View {
                     if viewModel.isSearching && viewModel.searchResults.isEmpty {
                         SwiftUI.ProgressView().padding(.top, 28)
                     } else if viewModel.query.trimmingCharacters(in: .whitespaces).count < 2 {
-                        emptyHint(String(localized: "Type at least 2 characters to search usernames", comment: "DashPay Contacts"))
+                        emptyHint(String(localized: "Type at least 2 characters to search usernames",
+                            comment: "DashPay › Add contact and Username marketplace: hint under the search field while fewer than 2 characters are typed."))
                     } else {
                         ForEach(viewModel.searchResults) { name in
                             searchRow(name)
@@ -594,7 +595,8 @@ struct UsernameMarketplaceScreen: View {
                         }
                         if viewModel.searchResults.isEmpty && !viewModel.isSearching
                             && viewModel.registrableQueryLabel == nil {
-                            emptyHint(String(localized: "No usernames found", comment: "DashPay Contacts"))
+                            emptyHint(String(localized: "No usernames found",
+                                comment: "DashPay › Add contact, Contacts and Username marketplace: message when a username search returns no results."))
                         }
                     }
                 }
@@ -1429,7 +1431,8 @@ private struct MarketplaceNameDetailSheet: View {
                 // The Buy button only renders for a listed name, but never
                 // let a nil price fall through as a 0-credit purchase.
                 guard let expected = name.priceCredits else {
-                    viewModel.errorMessage = String(localized: "This username is not for sale.", comment: "Username marketplace")
+                    viewModel.errorMessage = String(localized: "This username is not for sale.",
+                        comment: "DashPay › Username marketplace and Create username: error when the user tries to buy a username that its owner has not listed for sale.")
                     return
                 }
                 viewModel.perform(
@@ -2072,7 +2075,8 @@ private struct RegisterNameSheet: View {
                 .font(.system(size: 13, weight: emphasized ? .semibold : .regular))
                 .foregroundColor(.dash.primaryText)
             Spacer()
-            Text(String(localized: "\(Int(tally)) votes", comment: "Username marketplace: masternode vote tally for one contest row"))
+            Text(String(localized: "\(Int(tally)) votes",
+                comment: "Username voting and marketplace: masternode votes for a choice (VoiceOver value or a row's tally). %lld = the number of votes."))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(.dash.primaryText)
         }

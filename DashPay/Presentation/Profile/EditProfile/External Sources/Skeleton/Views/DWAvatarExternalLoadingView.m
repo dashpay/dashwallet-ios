@@ -61,7 +61,8 @@ NS_ASSUME_NONNULL_END
         subtitleLabel.textAlignment = NSTextAlignmentCenter;
         subtitleLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleSubheadline];
         subtitleLabel.textColor = [UIColor dw_darkTitleColor];
-        subtitleLabel.text = NSLocalizedString(@"Fetching Image", nil);
+        subtitleLabel.text = NSLocalizedString(@"Fetching Image",
+            @"DashPay › Edit profile › Public URL or Gravatar photo: status text under a spinner while the picture is being downloaded.");
         [self addSubview:subtitleLabel];
 
         PlainButton *cancelButton = [[PlainButton alloc] init];

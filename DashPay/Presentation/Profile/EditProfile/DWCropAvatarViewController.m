@@ -262,7 +262,8 @@ NS_ASSUME_NONNULL_END
         label.numberOfLines = 0;
         label.textColor = [UIColor whiteColor];
         label.font = [UIFont dw_fontForTextStyle:UIFontTextStyleBody];
-        label.text = NSLocalizedString(@"Move and Zoom your photo to find the perfect fit", nil);
+        label.text = NSLocalizedString(@"Move and Zoom your photo to find the perfect fit",
+            @"DashPay › Edit profile › Crop photo screen: instruction over the photo; the user drags and pinches to frame the profile photo.");
         label.lineBreakMode = NSLineBreakByWordWrapping;
         label.textAlignment = NSTextAlignmentCenter;
         _titleLabel = label;
@@ -274,7 +275,8 @@ NS_ASSUME_NONNULL_END
     if (_selectButton == nil) {
         DWActionButton *button = [[DWActionButton alloc] init];
         button.translatesAutoresizingMaskIntoConstraints = NO;
-        [button setTitle:NSLocalizedString(@"Select", nil) forState:UIControlStateNormal];
+        [button setTitle:NSLocalizedString(@"Select",
+            @"DashPay › Edit profile › Crop photo screen: button, a verb: use the framed photo as the profile photo.") forState:UIControlStateNormal];
         [button addTarget:self
                       action:@selector(selectButtonAction:)
             forControlEvents:UIControlEventTouchUpInside];

@@ -54,10 +54,14 @@ NS_ASSUME_NONNULL_END
         ];
 
         NSMutableDictionary<NSNumber *, NSString *> *titleByResult = [NSMutableDictionary dictionary];
-        titleByResult[@(DWUsernameValidationRuleResultLoading)] = NSLocalizedString(@"Validating username…", nil);
-        titleByResult[@(DWUsernameValidationRuleResultValid)] = NSLocalizedString(@"Username available", nil);
-        titleByResult[@(DWUsernameValidationRuleResultError)] = NSLocalizedString(@"Validating username failed", nil);
-        titleByResult[@(DWUsernameValidationRuleResultInvalidCritical)] = NSLocalizedString(@"Username taken", nil);
+        titleByResult[@(DWUsernameValidationRuleResultLoading)] = NSLocalizedString(@"Validating username…",
+            @"DashPay › Create username: status in the checklist under the username field while the app checks whether the name is free.");
+        titleByResult[@(DWUsernameValidationRuleResultValid)] = NSLocalizedString(@"Username available",
+            @"DashPay › Create username: status in the checklist under the username field; nobody has registered this name yet.");
+        titleByResult[@(DWUsernameValidationRuleResultError)] = NSLocalizedString(@"Validating username failed",
+            @"DashPay › Create username: status in the checklist under the username field when the check whether the name is free could not finish.");
+        titleByResult[@(DWUsernameValidationRuleResultInvalidCritical)] = NSLocalizedString(@"Username taken",
+            @"DashPay › Create username: status in the checklist under the username field; someone else already owns this name.");
         self.titleByResult = titleByResult;
     }
     return self;
