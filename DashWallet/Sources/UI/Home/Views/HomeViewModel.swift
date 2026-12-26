@@ -2386,6 +2386,27 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits,
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination))
+            case ShieldedActivityItem.Kind.identityTopUp.rawValue:
+                // Shielded → an identity: the row names the credited identity. Someone else's, proven, is money
+                // leaving; one of the wallet's own, or one the store cannot tell now, is an Internal Transfer.
+                let identity = row.identityId.count == 32 ? ScriptAddressCodec.base58Encode(row.identityId) : nil
+                let isExternal = identity.flatMap { isIdentity($0, ofWallet: walletId, in: context) } == false
+                items.append(ShieldedActivityItem(
+                    row: row,
+                    amountCreditsOverride: reconstructedAmountCredits,
+                    destinationAddress: identity,
+                    isExternalDestination: isExternal))
+            case ShieldedActivityItem.Kind.shieldFromIdentity.rawValue:
+                // An identity's credits shielded: to the wallet's own Shielded balance an Internal Transfer, to
+                // someone else's Shielded address (the counterparty) a send, as a Shielded → Shielded one reads.
+                let address = shieldedDestinationAddress(counterparty: row.counterparty)
+                let isOwnDestination = receivedEntryIds.contains(row.entryId)
+                    || (ownShieldedRaw43 != nil && row.counterparty == ownShieldedRaw43)
+                items.append(ShieldedActivityItem(
+                    row: row,
+                    amountCreditsOverride: reconstructedAmountCredits,
+                    destinationAddress: address,
+                    isExternalDestination: address != nil && !isOwnDestination))
             default:
                 items.append(ShieldedActivityItem(
                     row: row,
