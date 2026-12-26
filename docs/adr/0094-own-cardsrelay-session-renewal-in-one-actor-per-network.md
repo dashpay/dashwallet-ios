@@ -1,0 +1,49 @@
+# 0094 — Own CardsRelay session renewal in one actor per network
+
+- **Status:** Proposed
+- **Date:** 2026-12-09
+- **Deciders:** romchornyi (ADR author)
+
+## Context
+
+CardsRelay rotates the refresh credential on every renewal and treats a credential presented a third time, or a second time more than 60 seconds after the first, as reuse: it revokes the whole token family and signs out every device holding one. The four screen stories make signed-in calls concurrently, from different screens, while the access credential can expire at any moment. AC-05 to AC-11 fix the rules: one renewal per wallet on a network at a time, a renewal only after a refusal, one retry within 60 seconds after a temporary failure, a renewal-started mark kept through the session store, an in-memory pair when the store fails to save, and sessions kept per wallet and network. This ADR decides where those rules live.
+
+## Decision drivers
+
+- The main quality goal: never revoke the token family; never sign out on an outage while the one retry remains (AC-07, AC-08).
+- The non-functional targets: ≤ 1 renewal and ≤ 1 repeat per signed-in call; ≤ 20 s of idle time per renewal send (an idle timeout between packets, not a deadline for the whole send; the separate 60 s retry window is checked by the coordinator).
+- AC-06: at most one renewal per sign-in of a wallet on a network across the whole app run (amended in review, 2026-12-10: each wallet's session is its own token family; and 2026-12-11: a replaced sign-in's renewal may still await its answer, which is discarded), whichever screen made the call; a call refused for a credential already replaced is repeated without renewing.
+- AC-25: a CardsRelay session belongs to one wallet on one network.
+- The session store is built by the sign-in story, so the rules must sit behind a narrow seam it can implement.
+- An existing building block: `TokenRefreshActor` already joins concurrent callers to one in-flight refresh for CTX, PiggyCards and Coinbase.
+
+## Considered options
+
+1. **A dedicated session coordinator actor per network** — `CardsRelaySessionCoordinator` holds the current pair and a generation number per wallet, runs at most one renewal per sign-in of a wallet, counts each refresh credential's presentations and its 60-second window across renewals, sets and clears the renewal-started mark, keeps an in-memory pair when a save fails, and talks to an injected `CardsRelaySessionStore` keyed by wallet and network.
+2. **A CTX-style token service on the shared `TokenRefreshActor`** — a `CardsRelayTokenService` singleton like `CTXSpendTokenService`, with the new rules added around the shared actor and in the API's refusal handling.
+
+## Decision outcome
+
+**Chosen:** Option 1. The renewal rules are one state machine (current generation, presentations, window, mark), and an actor that owns all of it is the only place where AC-06's «credential already replaced» check and AC-07's «at most twice» count can be enforced without races. The shared `TokenRefreshActor` joins callers but knows nothing about generations, presentation counts, the 60-second window or wallets, so option 2 would split these rules between the actor, the token service and the API, the shape in which the CTX client today ends the session on any failed renewal.
+
+The coordinators exist once per network for the app run, because AC-06 counts each wallet's renewals across every screen. Per AGENTS.md guardrail 4 they are not a bare `static let shared`: a small registry keyed by network creates them, the API receives it by injection, and tests build their own registry with a fake session store and clock.
+
+## Consequences
+
+**Positive**
+- All token-family rules live in one type and are unit-tested in isolation with a fake store, a stubbed network and an injected clock.
+- The `CardsRelaySessionStore` protocol is the whole contract MO-1196 implements: load, save, mark renewal started, clear the mark, end, each keyed by wallet and network.
+- A wallet or network switch cannot mix sessions: the call's context picks the coordinator and the store key.
+
+**Negative**
+- It does not look like the CTX and PiggyCards token services, so a reader familiar with them has a new type to learn.
+- One more process-wide object (the registry), justified here and in its type doc.
+
+**Neutral**
+- `TokenRefreshActor` stays as it is for the other providers; nothing shared changes.
+- Moving to option 2 later would mean re-spreading the rules, roughly 2–3 days with tests.
+
+## Links
+
+- Feature summary: [docs/features/cardsrelay-client/README.md](../features/cardsrelay-client/README.md) — the acceptance criteria named above
+- Related: [ADR-0095](0095-report-cardsrelay-refusals-as-a-dedicated-error.md)
