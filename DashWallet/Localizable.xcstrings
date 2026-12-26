@@ -323182,7 +323182,7 @@
       }
     },
     "Network error. Please check your connection and try again." : {
-      "comment" : "DashPay › Create username: error when the Platform protocol version is unknown, so the contested fund cannot be stated; nothing was sent.\nDashSpend (gift cards): error when the gift card service could not be reached because of a network problem.\nError message when a request to the network failed; the user should check the internet connection.",
+      "comment" : "DashPay › Create username: error when the Platform protocol version is unknown, so the contested fund cannot be stated; nothing was sent.\nDashPay › Username registration: error when the Platform protocol version is unknown, so the contest fund cannot be stated; nothing was sent.\nDashSpend (gift cards): error when the gift card service could not be reached because of a network problem.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

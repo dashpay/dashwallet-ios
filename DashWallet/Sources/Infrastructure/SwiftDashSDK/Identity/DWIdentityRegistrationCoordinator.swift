@@ -746,7 +746,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .contestFundUnavailable:
                 return String(
                     localized: "Network error. Please check your connection and try again.",
-                        comment: "Error message when a request to the network failed; the user should check the internet connection.")
+                    comment: "DashPay › Username registration: error when the Platform protocol version is unknown, so the contest fund cannot be stated; nothing was sent.")
             case .platformWriteUnconfirmed:
                 return String(
                     localized: "The operation may have been submitted, but its result could not be confirmed. Wait for the wallet to sync and check your identity and balances before continuing. Do not fund another identity or repeat the payment.",
