@@ -176,9 +176,12 @@ struct AssetLockRecoveryService {
             // can't forget the check.
             let coordinator = ShieldedTransferCoordinator(failureStore: failureStore)
             if fundingTypeRaw == 4 {
-                let recipientAmountDuffs = try Self.coreToPlatformRecipientAmountDuffs(
-                    txidWire: txidWire,
-                    vout: vout)
+                // Only an own funding needs the amount its own recipient gets (the lock less the current reserve); a
+                // lock that paid someone else resumes to its recorded recipients without it, so the reserve check does
+                // not stop it.
+                let recipientAmountDuffs = Self.isExternalLock(txidWire: txidWire, vout: vout)
+                    ? nil
+                    : try Self.coreToPlatformRecipientAmountDuffs(txidWire: txidWire, vout: vout)
                 await coordinator.resumeFundPlatform(
                     outPointTxidWire: txidWire,
                     outPointVout: vout,
@@ -668,6 +671,20 @@ struct AssetLockRecoveryService {
         return try context.fetch(descriptor).first
     }
 
+    /// Whether the lock at the outpoint paid someone else, by the app's record (`ExternalAssetLockRecords`) or by
+    /// its row (recipients recorded with it). Such a lock is never resumed to this wallet's own identity or addresses.
+    static func isExternalLock(txidWire: Data, vout: UInt32) -> Bool {
+        if let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
+           ExternalAssetLockRecords.shared.contains(walletId: walletId, txidWire: txidWire, vout: vout) {
+            return true
+        }
+        guard let container = SwiftDashSDKHost.shared.modelContainer,
+              let row = try? persistedLock(txidWire: txidWire, vout: vout, in: container.mainContext) else {
+            return false
+        }
+        return row.platformAddressRecipients != nil || row.identityRecipient != nil
+    }
+
     private static func coreToPlatformRecipientAmountDuffs(
         txidWire: Data,
         vout: UInt32
@@ -706,6 +723,11 @@ struct AssetLockRecoveryService {
             Self.logger.error("🔁 LOCK-RETRY :: top-up aborted — wallet has no identity")
             throw RecoveryError.noIdentity
         }
+        // A lock that paid someone else is never resumed into this wallet's identity.
+        guard !Self.isExternalLock(txidWire: txidWire, vout: vout) else {
+            DWLogger.log("LOCK-RETRY: bound top-up refused, the lock paid someone else's identity")
+            throw RecoveryError.unsupportedRoute
+        }
         let walletIdHex = wallet.walletId.map { String(format: "%02x", $0) }.joined()
         try await DWIdentityAuthorizer().authorize()
         let outcome = try await identityTopUpResumeOutcome(
@@ -738,7 +760,7 @@ struct AssetLockRecoveryService {
     /// Unbound identity top-up resume (type 2, a top-up of someone else's identity from Core): the lock pays the
     /// identity its row recorded (dashpay/platform#5931), which the caller does not name, so a recovery never pays
     /// it into this wallet's identity. A lock that records no identity is refused by the SDK
-    /// (`assetLockRecipientUnknown`).
+    /// (`assetLockRecipientUnknown`), and logged here.
     private func retryUnboundIdentityTopUp(
         txidWire: Data, vout: UInt32, retryUnverifiedConsumption: Bool
     ) async throws -> Outcome {
@@ -749,7 +771,12 @@ struct AssetLockRecoveryService {
             txidWire: txidWire, vout: vout, walletIdHex: walletIdHex,
             retryUnverifiedConsumption: retryUnverifiedConsumption
         ) {
-            _ = try await wallet.resumeTopUpToRecordedRecipient(outPointTxid: txidWire, outPointVout: vout)
+            do {
+                _ = try await wallet.resumeTopUpToRecordedRecipient(outPointTxid: txidWire, outPointVout: vout)
+            } catch PlatformWalletError.assetLockRecipientUnknown(let detail, let payment) {
+                DWLogger.log("LOCK-RETRY: unbound top-up refused, the lock records no identity to pay")
+                throw PlatformWalletError.assetLockRecipientUnknown(detail, payment: payment)
+            }
         }
     }
 

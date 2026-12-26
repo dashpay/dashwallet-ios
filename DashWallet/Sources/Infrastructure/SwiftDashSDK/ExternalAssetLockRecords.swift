@@ -1,0 +1,64 @@
+//
+//  ExternalAssetLockRecords.swift
+//  DashWallet
+//
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+//
+
+import Foundation
+
+/// The asset locks this app built to pay someone else (a Core payment to someone else's identity or Platform address),
+/// by wallet and outpoint, recorded the moment the SDK reports the lock built.
+///
+/// The SDK records the recipients with the lock, but a lock can lose that record (rebuilt from the chain after a
+/// restore, or a store that dropped it). A resume of such a lock must never pay this wallet's own addresses or
+/// identity: the resume paths read this record next to the SDK's and refuse when it says the lock paid someone else.
+///
+/// `shared` holds the one record the send routes write and the resume paths read, across every send and recovery
+/// screen; tests build their own over a separate `UserDefaults`. Entries are only added: a stale one names a lock that
+/// no longer exists and is never asked about.
+final class ExternalAssetLockRecords: @unchecked Sendable {
+    static let shared = ExternalAssetLockRecords()
+
+    private static let key = "externalAssetLockOutPoints"
+    private let defaults: UserDefaults
+    private let lock = NSLock()
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Records the lock at (`txidWire`, `vout`) of `walletId` as a payment to someone else. Safe from the SDK's
+    /// built-lock callback thread.
+    func record(walletId: Data, txidWire: Data, vout: UInt32) {
+        let entry = Self.entry(walletId: walletId, txidWire: txidWire, vout: vout)
+        lock.withLock {
+            var entries = Set(defaults.stringArray(forKey: Self.key) ?? [])
+            guard entries.insert(entry).inserted else { return }
+            defaults.set(Array(entries), forKey: Self.key)
+        }
+    }
+
+    /// Whether the lock at (`txidWire`, `vout`) of `walletId` was built to pay someone else.
+    func contains(walletId: Data, txidWire: Data, vout: UInt32) -> Bool {
+        let entry = Self.entry(walletId: walletId, txidWire: txidWire, vout: vout)
+        return lock.withLock { (defaults.stringArray(forKey: Self.key) ?? []).contains(entry) }
+    }
+
+    private static func entry(walletId: Data, txidWire: Data, vout: UInt32) -> String {
+        "\(walletId.map { String(format: "%02x", $0) }.joined()):"
+            + "\(txidWire.map { String(format: "%02x", $0) }.joined()):\(vout)"
+    }
+}

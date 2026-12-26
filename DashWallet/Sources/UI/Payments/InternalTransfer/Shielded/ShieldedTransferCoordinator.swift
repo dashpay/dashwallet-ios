@@ -2173,10 +2173,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// Resume of route 5 after its asset lock committed but the address-
     /// funding ST never landed — drives the remaining stages on the SAME
     /// outpoint. Mirrors `resumeAssetLock` on the shielded route.
+    /// `recipientAmountDuffs` is what an own funding pays its recipient address; nil when it cannot be read, which a
+    /// lock paying its recorded recipients does not need (`PlatformAddressSyncCoordinator.resumeFundFromCore`).
     func resumeFundPlatform(
         outPointTxidWire: Data,
         outPointVout: UInt32,
-        recipientAmountDuffs: UInt64,
+        recipientAmountDuffs: UInt64?,
         retryUnverifiedConsumption: Bool = true
     ) async {
         let statusBeforeRaw = ShieldedTxLookup.shared
@@ -2191,7 +2193,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         lastAssetLockOutPoint = .init(txidWire: outPointTxidWire, vout: outPointVout)
         Self.logger.info("🛡️ SHIELD-TX :: resume core→platform fund vout=\(outPointVout)")
 
-        guard recipientAmountDuffs > 0 else {
+        guard recipientAmountDuffs.map({ $0 > 0 }) ?? true else {
             handleFailure(CoordinatorError.addressFundingFeeUnavailable)
             return
         }

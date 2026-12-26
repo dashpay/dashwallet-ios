@@ -946,6 +946,83 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// A typed Core to Shielded lock is confirmed with the miner fee `AssetLockFeeQuote` gives for that lock (the
     /// amount plus the pool fee) from the final coins, the ceiling the SDK holds the build to; without a quote (the
     /// coins cannot cover the lock) it is not prepared.
+    /// The lock a Core payment to someone else builds is claimed in the registry and recorded as external the moment
+    /// the SDK reports it: no resume (details, Send, the recovery list) can claim it while the send runs. The claim ends
+    /// when the route returns; the record stays for every later resume.
+    @MainActor
+    func testALockToSomeoneElseIsClaimedWhileItsSendRunsAndRecordedAsExternal() throws {
+        let registry = ShieldedAssetLocksInFlight()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "external-locks-\(UUID().uuidString)"))
+        let records = ExternalAssetLockRecords(defaults: defaults)
+        let walletId = Data(repeating: 5, count: 32)
+        let claim = LiveCoreTwoStepSend.BuiltLockClaim(walletId: walletId, registry: registry, records: records)
+        let built = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0x41, count: 32) + Data([0, 0, 0, 0])))
+        let key = ShieldedAssetLocksInFlight.OutPoint(txidWire: built.txid, vout: built.vout)
+        claim.release() // nothing built yet: nothing to release
+        claim.handler(built)
+        XCTAssertTrue(registry.contains(key, drainOperation: nil))
+        XCTAssertEqual(registry.admitResume(key, drainOperation: nil), .claimedElsewhere)
+        XCTAssertTrue(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout))
+        claim.release()
+        XCTAssertFalse(registry.contains(key, drainOperation: nil))
+        XCTAssertTrue(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout))
+        XCTAssertFalse(records.contains(walletId: Data(repeating: 6, count: 32), txidWire: built.txid, vout: built.vout))
+    }
+
+    /// A Core → Platform resume never pays a recipient the lock was not built for: recorded recipients are paid; a read
+    /// that could not be made, or a lock known to pay someone else that records none, is refused before anything is
+    /// sent; only a lock nothing marks as external is an own funding.
+    func testACoreToPlatformResumePaysOnlyTheRecipientsTheLockWasBuiltFor() throws {
+        typealias Coordinator = PlatformAddressSyncCoordinator
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: true, knownExternal: false), .recordedRecipients)
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: true, knownExternal: true), .recordedRecipients)
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: false, knownExternal: false), .ownAddresses)
+        for (recorded, known) in [(nil, false), (nil, true), (false, true)] as [(Bool?, Bool)] {
+            XCTAssertThrowsError(try Coordinator.fundResumeTarget(recorded: recorded, knownExternal: known)) { error in
+                guard let refusal = error as? Coordinator.SendError else { return XCTFail("\(error)") }
+                XCTAssertTrue(refusal.isRaisedBeforeItsSDKCall, "nothing was sent")
+                XCTAssertTrue(isNotSent(SendOutcome(error: refusal), "failed"), "\(refusal)")
+            }
+        }
+    }
+
+    /// A typed lock to someone else's identity or Platform address is confirmed with its own miner fee quote too, and
+    /// that fee is the ceiling the seam holds the lock to; a Max keeps the pool-sized estimate it was planned with,
+    /// which is the ceiling then.
+    func testACoreLockToSomeoneElseIsHeldToTheMinerFeeConfirmShowed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            fees.estimate = .fee(Self.twoStepFee + 500, assetLockMinerFee: 500)
+            lockFeeQuote = 2_300
+            let executor = makeExecutor()
+            let typed = try await prepare(executor, route)
+            XCTAssertEqual(typed.assetLockMinerFee, 2_300, "\(route)")
+            XCTAssertEqual(typed.fee, Self.twoStepFee + 2_300, "\(route)")
+            _ = await executor.send(typed)
+            XCTAssertEqual(twoStep.runs.last?.lockMinerFee, 2_300, "\(route): the ceiling is the fee Confirm showed")
+            XCTAssertFalse(ExternalSendExecutor.quotesItsLockMinerFee(route, isMax: true), "\(route)")
+            XCTAssertTrue(ExternalSendExecutor.quotesItsLockMinerFee(route, isMax: false), "\(route)")
+        }
+    }
+
+    /// A lock refused for a miner fee above the confirmed one sent nothing and carries the fee the SDK reported, as
+    /// the coordinator's Core routes read it.
+    @MainActor
+    func testAFeeAboveTheCeilingIsNotSentAndKeepsTheReportedFee() {
+        let refusal = PlatformWalletError.assetLockFeeAboveCeiling(
+            feeDuffs: 3_100, maxFeeDuffs: 2_300,
+            payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        guard case let .failed(error, recorded)? = LiveCoreTwoStepSend.feeAboveCeiling(after: refusal, lockDuffs: 1_000)
+        else { return XCTFail("a fee-ceiling refusal") }
+        XCTAssertFalse(recorded)
+        guard case ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(let fee) = error else {
+            return XCTFail("\(error)")
+        }
+        XCTAssertEqual(fee, 3_100)
+        XCTAssertTrue(isNotSent(SendOutcome(error: error), "failed"))
+        XCTAssertNil(LiveCoreTwoStepSend.feeAboveCeiling(
+            after: PlatformWalletError.walletOperation("x", payment: .maybeSent), lockDuffs: 1_000))
+    }
+
     func testACoreToShieldedLockIsConfirmedWithItsOwnMinerFee() async throws {
         fees.estimate = .fee(Self.twoStepFee + 500, assetLockMinerFee: 500)
         lockFeeQuote = 2_300
@@ -1001,11 +1078,10 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// Every route but Core to Core, Core to Shielded and a Shielded source is refused at preparation only by checks
-    /// Send makes too; Core to Core builds and signs the transaction, whose binding fee Send never sees, a Core to
-    /// Shielded lock is priced by its own miner fee quote, and a Shielded source is refused by the SDK's plan of its
-    /// notes. Pinned per route.
-    func testPreparationChecksAsSendDoesOnEveryRouteButCoreToCoreAndAShieldedSource() {
+    /// Every route but a Core and a Shielded source is refused at preparation only by checks Send makes too; Core to
+    /// Core builds and signs the transaction, whose binding fee Send never sees, a typed Core asset lock is priced by
+    /// its own miner fee quote, and a Shielded source is refused by the SDK's plan of its notes. Pinned per route.
+    func testPreparationChecksAsSendDoesOnEveryRouteButACoreAndAShieldedSource() {
         let routes: [SendRoute] = [
             .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
             .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
@@ -1013,7 +1089,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         ]
         for route in routes {
             XCTAssertEqual(ExternalSendExecutor.preparationChecksAsSendDoes(route),
-                           ![.coreToCore, .coreToShielded].contains(route) && route.source != .shielded, "\(route)")
+                           route.source != .core && route.source != .shielded, "\(route)")
         }
     }
 

@@ -547336,6 +547336,9 @@
         }
       }
     },
+    "The payment's recipient could not be read yet. Nothing was sent. Try again in a moment." : {
+      "comment" : "Finishing a Core payment to a Platform address stopped before it started"
+    },
     "The pending Max transfer completed." : {
       "comment" : "Send: Core drain recovery success",
       "localizations" : {
@@ -585414,6 +585417,9 @@
     },
     "This payment was not started. Try again once the other one finishes." : {
       "comment" : "External send"
+    },
+    "This payment went to someone else's Platform address, but its lock no longer says whose. It was not finished, and nothing was sent." : {
+      "comment" : "Finishing a Core payment to someone else's Platform address was refused"
     },
     "This permanently removes all wallets, private keys, and recovery phrases stored by this app on this device. They can only be restored from backups. This cannot be undone." : {
       "localizations" : {

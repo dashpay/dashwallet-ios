@@ -1023,12 +1023,13 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     }
 
     /// Pay someone else's Platform address (P2PKH `recipientHash`) from Core: the lock pays `recipientAmountDuffs`
-    /// to it and the rest to one of this wallet's addresses. The SDK records the recipients with the lock before it
+    /// to it and the rest to one of this wallet's addresses, at a miner fee no higher than `maxFeeDuffs`. The SDK records the recipients with the lock before it
     /// is broadcast, so an interrupted payment resumes only to them (dashpay/platform#5930, Swift in #6272).
     public func fundExternalFromCore(
         recipientHash: Data,
         recipientAmountDuffs: UInt64,
         lockValueDuffs: UInt64,
+        maxFeeDuffs: UInt64,
         onAssetLockBuilt: AssetLockBuiltHandler? = nil
     ) async throws {
         let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
@@ -1052,7 +1053,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformAccountIndex: env.accountIndex,
             destinations: destinations,
             signer: signer,
-            onAssetLockBuilt: onAssetLockBuilt)
+            onAssetLockBuilt: onAssetLockBuilt,
+            maxFeeDuffs: maxFeeDuffs)
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-external-completed")
@@ -1065,29 +1067,51 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// the existing outpoint instead of building (and stranding) a second
     /// lock. See `ShieldedTransferCoordinator.resumeAssetLock` for the same
     /// pattern on the shielded route.
+    ///
+    /// A resume never pays a recipient the lock was not built for
+    /// (`fundResumeTarget`): a lock that recorded its recipients pays exactly
+    /// them; one the wallet or the app records as a payment to someone else,
+    /// but that records none now, is refused; only a lock nothing marks as
+    /// external is the wallet's own funding, paid to its own pair for
+    /// `recipientAmountDuffs` (nil when that amount cannot be read, which
+    /// refuses the own resume).
     public func resumeFundFromCore(
         outPointTxid: Data,
         outPointVout: UInt32,
-        recipientAmountDuffs: UInt64
+        recipientAmountDuffs: UInt64?
     ) async throws {
-        let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
-        let signer = KeychainSigner(modelContainer: env.container, network: env.network)
+        guard isRunning, let addressWallet = platformAddressWallet, let container = modelContainer,
+              let network = runningNetwork, let wallet = SwiftDashSDKHost.shared.wallet
+        else { throw SendError.coordinatorNotReady }
+        let signer = KeychainSigner(modelContainer: container, network: network)
 
         Self.logger.info("🛰️ PLATFORM-FUND :: resume core → platform vout=\(outPointVout)")
 
-        // A lock that recorded its recipients pays someone else's Platform address (dashpay/platform#5930): it
-        // resumes only to them, never to this wallet's addresses, which the SDK would refuse anyway. The read waits
-        // for the wallet's state, so it runs off the main actor.
-        let wallet = SwiftDashSDKHost.shared.wallet
-        let recorded = try await Task.detached {
-            try wallet?.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
+        // The read waits for the wallet's state, so it runs off the main actor.
+        // A nil answer is a lock that records none; a throw is a read that could not be made.
+        let recorded = await Task.detached { () -> Bool? in
+            do {
+                return try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
+                    .map { !$0.isEmpty } ?? false
+            } catch {
+                return nil
+            }
         }.value
+        let row = try? AssetLockRecoveryService.persistedLock(
+            txidWire: outPointTxid, vout: outPointVout, in: container.mainContext)
+        let knownExternal = ExternalAssetLockRecords.shared.contains(
+            walletId: wallet.walletId, txidWire: outPointTxid, vout: outPointVout)
+            || row?.platformAddressRecipients != nil
+
         let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
-        if recorded != nil {
+        switch try Self.fundResumeTarget(recorded: recorded, knownExternal: knownExternal) {
+        case .recordedRecipients:
             DWLogger.log("PLATFORM-FUND: resume to the recorded recipients of another Platform address")
-            updated = try await env.addressWallet.resumeFundFromAssetLockToRecordedRecipients(
+            updated = try await addressWallet.resumeFundFromAssetLockToRecordedRecipients(
                 outPointTxid: outPointTxid, outPointVout: outPointVout, signer: signer)
-        } else {
+        case .ownAddresses:
+            guard let recipientAmountDuffs else { throw SendError.invalidAmount }
+            let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
             updated = try await env.addressWallet.resumeFundFromAssetLock(
                 outPointTxid: outPointTxid,
                 outPointVout: outPointVout,
@@ -1096,9 +1120,36 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 signer: signer)
         }
 
-        applyUpdatedBalances(updated, context: env.container.mainContext)
+        applyUpdatedBalances(updated, context: container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-completed")
         Task { await self.syncNow() }
+    }
+
+    /// Whom a resumed Core → Platform lock pays.
+    enum FundResumeTarget: Equatable {
+        /// The recipients the lock recorded: a payment to someone else.
+        case recordedRecipients
+        /// This wallet's own address pair: an own funding.
+        case ownAddresses
+    }
+
+    /// `recorded`: whether the lock records recipients (nil when that could not be read). `knownExternal`: the app's
+    /// record (`ExternalAssetLockRecords`) or the lock's row says it paid someone else. Refused, with nothing sent,
+    /// when the read is unavailable, and when a lock known to pay someone else records no recipients now.
+    nonisolated static func fundResumeTarget(recorded: Bool?, knownExternal: Bool) throws -> FundResumeTarget {
+        switch recorded {
+        case nil:
+            DWLogger.log("PLATFORM-FUND: resume refused, the lock's recorded recipients could not be read")
+            throw SendError.recordedRecipientsUnreadable
+        case true?:
+            return .recordedRecipients
+        case false?:
+            guard !knownExternal else {
+                DWLogger.log("PLATFORM-FUND: resume refused, a payment to someone else's address records no recipients")
+                throw SendError.externalLockWithoutRecipients
+            }
+            return .ownAddresses
+        }
     }
 
     /// Shared readiness + recipient resolution for `fundFromCore` /
@@ -2186,6 +2237,11 @@ extension PlatformAddressSyncCoordinator {
         case invalidAmount
         case mnemonicUnavailable
         case keyDecodeFailed(String)
+        /// A Core → Platform lock's recorded recipients could not be read, so its resume did not start.
+        case recordedRecipientsUnreadable
+        /// A lock the wallet or the app records as a payment to someone else records no recipients now, so its
+        /// resume would pay this wallet instead: refused.
+        case externalLockWithoutRecipients
 
         /// Whether the helper throws this case before its SDK call, so it
         /// proves the payment sent nothing. Decided per case: a new case
@@ -2196,7 +2252,8 @@ extension PlatformAddressSyncCoordinator {
         public var isRaisedBeforeItsSDKCall: Bool {
             switch self {
             case .coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
-                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount:
+                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount, .recordedRecipientsUnreadable,
+                 .externalLockWithoutRecipients:
                 return true
             case .mnemonicUnavailable, .keyDecodeFailed:
                 return false
@@ -2237,6 +2294,14 @@ extension PlatformAddressSyncCoordinator {
                 return String(
                     localized: "Wallet mnemonic is unavailable. Unlock the wallet and try again.",
                     comment: "")
+            case .recordedRecipientsUnreadable:
+                return String(
+                    localized: "The payment's recipient could not be read yet. Nothing was sent. Try again in a moment.",
+                    comment: "Finishing a Core payment to a Platform address stopped before it started")
+            case .externalLockWithoutRecipients:
+                return String(
+                    localized: "This payment went to someone else's Platform address, but its lock no longer says whose. It was not finished, and nothing was sent.",
+                    comment: "Finishing a Core payment to someone else's Platform address was refused")
             case .keyDecodeFailed(let reason):
                 return String(localized: "Private key could not be decoded: \(reason)", comment: "")
             }

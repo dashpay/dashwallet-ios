@@ -1107,6 +1107,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		973AD0F3986AFFDBA78ED560 /* CoinJoinWithdrawalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B208A9A34D0FFEEC796752C /* CoinJoinWithdrawalStore.swift */; };
 		7A30002230A1000000000022 /* AssetLockProbeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30002130A1000000000021 /* AssetLockProbeStore.swift */; };
 		BABA1000000000000000001C /* AssetLockFailureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000001B /* AssetLockFailureStore.swift */; };
+		E5E0D1B80000000000000002 /* ExternalAssetLockRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D1B80000000000000001 /* ExternalAssetLockRecords.swift */; };
 		BABA10000000000000000F02 /* SwiftDashSDKErrorDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */; };
 		BABA1000000000000000003A /* PlatformRefusal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000039 /* PlatformRefusal.swift */; };
 		BABA10000000000000000F21 /* WithdrawalCoreFee.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F20 /* WithdrawalCoreFee.swift */; };
@@ -1943,6 +1944,7 @@ F992AE17D040F0C0E6E79AF7 /* QuickVotingSheet.swift in Sources */ = {isa = PBXBui
 		D60828F846490A6462E351E9 /* CoinJoinWithdrawalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B208A9A34D0FFEEC796752C /* CoinJoinWithdrawalStore.swift */; };
 		7A30002330A1000000000023 /* AssetLockProbeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A30002130A1000000000021 /* AssetLockProbeStore.swift */; };
 		BABA1000000000000000001D /* AssetLockFailureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA1000000000000000001B /* AssetLockFailureStore.swift */; };
+		E5E0D1B80000000000000003 /* ExternalAssetLockRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D1B80000000000000001 /* ExternalAssetLockRecords.swift */; };
 		BABA10000000000000000F03 /* SwiftDashSDKErrorDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */; };
 		BABA1000000000000000003B /* PlatformRefusal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000039 /* PlatformRefusal.swift */; };
 		BABA10000000000000000F22 /* WithdrawalCoreFee.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA10000000000000000F20 /* WithdrawalCoreFee.swift */; };
@@ -2340,6 +2342,7 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		0B208A9A34D0FFEEC796752C /* CoinJoinWithdrawalStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CoinJoinWithdrawalStore.swift; sourceTree = "<group>"; };
 		7A30002130A1000000000021 /* AssetLockProbeStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AssetLockProbeStore.swift; sourceTree = "<group>"; };
 		BABA1000000000000000001B /* AssetLockFailureStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AssetLockFailureStore.swift; sourceTree = "<group>"; };
+		E5E0D1B80000000000000001 /* ExternalAssetLockRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalAssetLockRecords.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwiftDashSDKErrorDetail.swift; sourceTree = "<group>"; };
 		BABA10000000000000000039 /* PlatformRefusal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlatformRefusal.swift; sourceTree = "<group>"; };
 		BABA10000000000000000F20 /* WithdrawalCoreFee.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WithdrawalCoreFee.swift; sourceTree = "<group>"; };
@@ -7632,6 +7635,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				A1FA10C10000000000000001 /* ShieldedAssetLocksInFlight.swift */,
 				7A30002130A1000000000021 /* AssetLockProbeStore.swift */,
 				BABA1000000000000000001B /* AssetLockFailureStore.swift */,
+				E5E0D1B80000000000000001 /* ExternalAssetLockRecords.swift */,
 				BABA10000000000000000F01 /* SwiftDashSDKErrorDetail.swift */,
 				BABA10000000000000000039 /* PlatformRefusal.swift */,
 				BABA10000000000000000F20 /* WithdrawalCoreFee.swift */,
@@ -10622,6 +10626,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				D60828F846490A6462E351E9 /* CoinJoinWithdrawalStore.swift in Sources */,
 				7A30002330A1000000000023 /* AssetLockProbeStore.swift in Sources */,
 				BABA1000000000000000001D /* AssetLockFailureStore.swift in Sources */,
+				E5E0D1B80000000000000003 /* ExternalAssetLockRecords.swift in Sources */,
 				BABA10000000000000000F03 /* SwiftDashSDKErrorDetail.swift in Sources */,
 				BABA1000000000000000003B /* PlatformRefusal.swift in Sources */,
 				BABA10000000000000000F22 /* WithdrawalCoreFee.swift in Sources */,
@@ -11815,6 +11820,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				973AD0F3986AFFDBA78ED560 /* CoinJoinWithdrawalStore.swift in Sources */,
 				7A30002230A1000000000022 /* AssetLockProbeStore.swift in Sources */,
 				BABA1000000000000000001C /* AssetLockFailureStore.swift in Sources */,
+				E5E0D1B80000000000000002 /* ExternalAssetLockRecords.swift in Sources */,
 				BABA10000000000000000F02 /* SwiftDashSDKErrorDetail.swift in Sources */,
 				BABA1000000000000000003A /* PlatformRefusal.swift in Sources */,
 				BABA10000000000000000F21 /* WithdrawalCoreFee.swift in Sources */,
