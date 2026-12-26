@@ -248,7 +248,7 @@ extension ExploreDatabaseSyncManager {
 
         syncState = .syncing
         let fileName = network == "mainnet" ? "explore-mainnet" : "explore-testnet"
-        let urlToSave = getDocumentsDirectory().appendingPathComponent("\(fileName)-\(timestamp).zip")
+        let urlToSave = getDocumentsDirectory().appendingPathComponent("\(fileName)-\(timestamp)-\(UUID().uuidString).zip")
 
         // The same snapshot's reference the metadata came from, so timestamp/checksum and bytes
         // always describe one archive.

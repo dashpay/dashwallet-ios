@@ -143,6 +143,20 @@ final class ExploreDatabaseSyncDecisionTests: XCTestCase {
         return url
     }
 
+    // MARK: Letting go of the file
+
+    /// `commitInstall` swaps the file right after posting databaseWillBeUpdatedNotification on the main
+    /// thread, so the connection must have let go by the time the post returns.
+    @MainActor
+    func testTheConnectionLetsGoBeforeThePostOfTheWillUpdateNotificationReturns() throws {
+        let connection = ExploreDatabaseConnection()
+        connection.db = try Connection(.inMemory)
+
+        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
+
+        XCTAssertNil(connection.db)
+    }
+
     private func decision(exists: Bool = true, installed: String?, server: TimeInterval,
                           installedVersion: TimeInterval) -> ExploreDatabaseSyncManager.SyncDecision {
         ExploreDatabaseSyncManager.syncDecision(localDatabaseExists: exists, installedArchive: installed,
