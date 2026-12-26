@@ -55,4 +55,14 @@ final class BaseNavigationControllerTabBarTests: XCTestCase {
         XCTAssertTrue(middle.hidesBottomBarWhenPushed)
         XCTAssertTrue(top.hidesBottomBarWhenPushed)
     }
+
+    /// The tabs have no titles. Once the tab bar is on screen, the button of a
+    /// new item takes its spoken label from the image alone.
+    func testEveryTabImageCarriesTheLabelOfItsTab() {
+        for tab in MainTabbarTabs.allCases {
+            let item = tab.tabBarItem()
+            XCTAssertEqual(item.accessibilityLabel?.isEmpty, false, "\(tab)")
+            XCTAssertEqual(item.image?.accessibilityLabel, item.accessibilityLabel, "\(tab)")
+        }
+    }
 }

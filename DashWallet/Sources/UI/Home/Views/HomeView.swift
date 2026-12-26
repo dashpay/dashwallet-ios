@@ -151,6 +151,7 @@ final class HomeView: UIView {
                                                object: nil)
         
         #if DASHPAY
+        viewModel.follow(joinDPViewModel)
         joinDPViewModel.$state
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -646,10 +647,6 @@ struct HomeViewContent<Content: View>: View {
             // No detent here: the dialog is a `BottomSheet.selfSizing`, which
             // publishes its own measured height.
             joinDashPayDialog
-        }
-        .onChange(of: joinDPViewModel.state) { state in
-            viewModel.joinDashPayState = state
-            viewModel.checkJoinDashPay()
         }
         // A restored wallet's username arrives after the row was first decided.
         .onChange(of: currentUsername) { _ in

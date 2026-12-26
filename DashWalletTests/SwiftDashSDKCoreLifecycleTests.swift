@@ -2064,6 +2064,20 @@ final class JoinDashPayRegistrationPolicyTests: XCTestCase {
 }
 
 final class JoinDashPayBannerPolicyTests: XCTestCase {
+    /// A wipe or a wallet switch builds Home again around the same model. The
+    /// new row starts with the state it keeps, so nothing announces a change.
+    @MainActor
+    func testARebuiltHomeDropsTheReportOfThePreviousRow() {
+        let home = HomeViewModel(transactionSource: StubTransactionSource())
+        home.follow(JoinDashPayViewModel(previewState: .approved, username: "alice"))
+        XCTAssertEqual(home.joinDashPayState, .approved)
+        XCTAssertTrue(home.showJoinDashpay)
+
+        home.follow(JoinDashPayViewModel(previewState: .callToAction, username: ""))
+        XCTAssertEqual(home.joinDashPayState, .callToAction)
+        XCTAssertFalse(home.showJoinDashpay)
+    }
+
     func testDismissalHidesBannerBeforeIdentityExists() {
         XCTAssertFalse(
             JoinDashPayBannerPolicy.shouldShow(
