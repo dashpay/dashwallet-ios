@@ -38,11 +38,11 @@ starts a new one.
 | Outcome | Counts as a presentation | Session | The user sees |
 |---|---|---|---|
 | A new pair | no (a new budget starts) | kept; a failed save keeps the pair in memory for this run | nothing |
-| 401 of any code or with no readable body, or `AUTH_INVALID` on another status: the credential is refused | no | ends at once | **Your session expired** |
+| 401 of any code or with no readable body, or `AUTH_INVALID` on any status but 429: the credential is refused | no | ends at once | **Your session expired** |
 | The request never left the device (no connection, no host) | no | kept; the mark is cleared (see below) | nothing |
 | The renewal-started mark could not be written, so nothing is sent | no | kept | nothing |
 | The session store cannot be read, or the network is not supported: nothing is sent | no | kept | nothing |
-| 429 of any code or with no readable body, `RATE_LIMITED` on another status, or an invalid-input refusal: refused before CardsRelay looked at the credential | no | kept; the mark is cleared (see below) | nothing |
+| 429 of any code or with no readable body, `RATE_LIMITED` on any status but 401, or an invalid-input refusal: refused before CardsRelay looked at the credential | no | kept; the mark is cleared (see below) | nothing |
 | An unfinished renewal mark found when the credential is next loaded | no | ends, nothing is sent | **Your session expired** when the merchant details check loads it first; nothing when a signed-in call does (see below) |
 | Anything else: a 503, a dropped connection after the send, an unreadable answer on another status, any other refusal | yes, one | repeated at once while fewer than two are counted and the first was sent at most 60 seconds ago; otherwise the session ends | nothing while it is repeated; **Your session expired** when it ends |
 
