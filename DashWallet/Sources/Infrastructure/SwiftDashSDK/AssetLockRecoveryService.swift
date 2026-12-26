@@ -674,18 +674,26 @@ struct AssetLockRecoveryService {
     /// Whether the lock at the outpoint paid someone else, by the app's record (`ExternalAssetLockRecords`) or by
     /// its row (recipients recorded with it). Such a lock is never resumed to this wallet's own identity or addresses.
     static func isExternalLock(txidWire: Data, vout: UInt32) -> Bool {
-        if let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
-           ExternalAssetLockRecords.shared.contains(walletId: walletId, txidWire: txidWire, vout: vout) {
-            return true
-        }
-        guard let container = SwiftDashSDKHost.shared.modelContainer else { return false }
+        let container = SwiftDashSDKHost.shared.modelContainer
+        return isExternalLock(
+            walletId: SwiftDashSDKHost.shared.wallet?.walletId, txidWire: txidWire, vout: vout,
+            records: .shared, row: container.map { container in
+                { try persistedLock(txidWire: txidWire, vout: vout, in: container.mainContext) }
+            })
+    }
+
+    /// `row` reads the lock's row, nil when there is no store to read. What cannot be read (no wallet, no store, a
+    /// read that throws) cannot say the lock is the wallet's own: it counts as external, so no resume pays the wallet.
+    static func isExternalLock(
+        walletId: Data?, txidWire: Data, vout: UInt32, records: ExternalAssetLockRecords,
+        row: (() throws -> PersistentAssetLock?)?
+    ) -> Bool {
+        guard let walletId, let row else { return true }
+        if records.contains(walletId: walletId, txidWire: txidWire, vout: vout) { return true }
         do {
-            guard let row = try persistedLock(txidWire: txidWire, vout: vout, in: container.mainContext) else {
-                return false
-            }
-            return row.platformAddressRecipients != nil || row.identityRecipient != nil
+            guard let lock = try row() else { return false }
+            return lock.platformAddressRecipients != nil || lock.identityRecipient != nil
         } catch {
-            // A row that cannot be read cannot say the lock is the wallet's own.
             return true
         }
     }

@@ -1091,16 +1091,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let recorded = await Task.detached {
             Self.recordedRecipients { try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout) }
         }.value
-        // A row that cannot be read cannot say the lock is the wallet's own: it counts as external.
-        let rowRecordsRecipients: Bool
-        do {
-            rowRecordsRecipients = try AssetLockRecoveryService.persistedLock(
-                txidWire: outPointTxid, vout: outPointVout, in: container.mainContext)?.platformAddressRecipients != nil
-        } catch {
-            rowRecordsRecipients = true
-        }
-        let knownExternal = rowRecordsRecipients || ExternalAssetLockRecords.shared.contains(
-            walletId: wallet.walletId, txidWire: outPointTxid, vout: outPointVout)
+        // The app's record or the lock's row; a row that cannot be read counts as external.
+        let knownExternal = AssetLockRecoveryService.isExternalLock(
+            walletId: wallet.walletId, txidWire: outPointTxid, vout: outPointVout, records: .shared,
+            row: { try AssetLockRecoveryService.persistedLock(
+                txidWire: outPointTxid, vout: outPointVout, in: container.mainContext) })
 
         let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
         switch try Self.fundResumeTarget(recorded: recorded, knownExternal: knownExternal) {

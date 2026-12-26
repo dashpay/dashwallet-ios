@@ -346,6 +346,58 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         XCTAssertEqual(counts.reads, 3, "a lock's recipients are not read again")
     }
 
+    /// What cannot be read cannot say a lock is the wallet's own: no wallet, no store, or a row read that throws counts
+    /// as a lock to someone else, which the fund resume and the bound top-up resume both refuse to pay to the wallet.
+    @MainActor
+    func testAnUnreadableLockIsNeverTheWalletsOwn() throws {
+        struct ReadFailed: Error {}
+        let records = ExternalAssetLockRecords(
+            defaults: try XCTUnwrap(UserDefaults(suiteName: "external-locks-\(UUID().uuidString)")))
+        func external(walletId: Data? = Data(repeating: 1, count: 32),
+                      row: (() throws -> PersistentAssetLock?)?) -> Bool {
+            AssetLockRecoveryService.isExternalLock(walletId: walletId, txidWire: txidWire, vout: 0, records: records, row: row)
+        }
+        XCTAssertTrue(external(row: { throw ReadFailed() }), "a row read that throws")
+        XCTAssertTrue(external(row: nil), "no store")
+        XCTAssertTrue(external(walletId: nil, row: { nil }), "no wallet")
+        XCTAssertFalse(external(row: { nil }), "a store without the row: nothing says it was external")
+        let own = PersistentAssetLock(
+            outPointHex: "00:0", walletId: walletId, transactionBytes: Data(), fundingTypeRaw: 4, identityIndexRaw: 0,
+            amountDuffs: 1, statusRaw: 2)
+        XCTAssertFalse(external(row: { own }))
+        let paid = PersistentAssetLock(
+            outPointHex: "00:0", walletId: walletId, transactionBytes: Data(), fundingTypeRaw: 4, identityIndexRaw: 0,
+            amountDuffs: 1, statusRaw: 2, identityRecipient: nil, platformAddressRecipients: Data([1]))
+        XCTAssertTrue(external(row: { paid }))
+    }
+
+    /// The remainder a Core payment to someone else's Platform address returns is a plain Received row on the
+    /// wallet's own address (dashpay/platform#7894): nothing hides it.
+    @MainActor
+    func testTheRemainderOfAPaymentToAnotherPlatformAddressIsReceived() throws {
+        let schema = DashModelContainer.schema
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        let wallet = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        let address = Bech32m.bech32mPayload(fromStorageBytes: Data([0]) + Data(repeating: 0xA1, count: 20))
+            .flatMap { Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: false), data: $0) } ?? ""
+        container.mainContext.insert(PersistentAssetLock(
+            outPointHex: "\(String(repeating: "f1", count: 32)):0", walletId: wallet, transactionBytes: Data(),
+            fundingTypeRaw: 4, identityIndexRaw: 0, amountDuffs: 1_062_000, statusRaw: 4, identityRecipient: nil,
+            platformAddressRecipients: Data([1])))
+        try container.mainContext.save()
+        for credits: UInt64 in [0, 46_000 * 1_000] {
+            PlatformAddressActivityRecorder.observe(
+                addresses: [DerivedPlatformAddress(address: address, accountIndex: 0, addressIndex: 0, isUsed: true,
+                                                   balance: credits)],
+                walletId: wallet, network: .testnet, container: container)
+        }
+        XCTAssertEqual(
+            PlatformAddressActivityDAO.shared.activities(walletId: wallet, networkRaw: Int64(Network.testnet.rawValue))
+                .map(\.amountDuffs), [46_000])
+    }
+
     /// A refresh still reading when its answers are reset (a wallet switch, a store change) publishes nothing: what it
     /// read belongs to the old wallet or store.
     @MainActor
