@@ -141,6 +141,10 @@ Code comments name the screens by these ids.
 
 - **Core → a script-form Platform address is unavailable**: the Core route pays key-form addresses
   only.
+- **Protocol version 16 and classical Platform addresses**: from protocol 16 Platform credits no
+  P2PKH address, which the Core routes to a Platform address pay, and a lock held for one has no
+  refund in the SDK at this pin. Handled with the post-quantum addresses in feature/pv16
+  ([#1844](https://github.com/dashpay/dashwallet-ios/issues/1844)).
 - **A Core payment to someone else's identity whose lock records no identity** (a lock rebuilt from
   the chain after a restore) cannot be finished from the app yet: the SDK needs a recipient assigned
   first (`assignTopUpRecipient`), and the app has no screen for that.
