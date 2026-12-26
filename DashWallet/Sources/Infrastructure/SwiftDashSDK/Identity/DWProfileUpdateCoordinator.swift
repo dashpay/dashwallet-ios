@@ -200,7 +200,9 @@ final class DWProfileUpdateCoordinator {
         }
         Self.logger.info("🪪 PROFILE-COORD :: auth granted, proceeding to SDK profile write")
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw CoordinatorError.noWallet
+        }
         // DIP-15 enforces a minimum length of 1 character on each
         // profile-document string field. Sending an empty string
         // (e.g. the user typed only a display name and left About Me

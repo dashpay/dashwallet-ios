@@ -6,7 +6,7 @@
 
 ## Context
 
-CardsRelay rotates the refresh credential on every renewal and treats a credential presented a third time, or a second time more than 60 seconds after the first, as reuse: it revokes the whole token family and signs out every device holding one. The four screen stories make signed-in calls concurrently, from different screens, while the access credential can expire at any moment. AC-05 to AC-11 fix the rules: one renewal per wallet on a network at a time, a renewal only after a refusal, one retry within 60 seconds after a temporary failure, a renewal-started mark kept through the session store, an in-memory pair when the store fails to save, and sessions kept per wallet and network. This ADR decides where those rules live.
+CardsRelay rotates the refresh credential on every renewal and treats a credential presented a third time, or a second time more than 60 seconds after the first, as reuse: it revokes the whole token family and signs out every device holding one. The four screen stories make signed-in calls concurrently, from different screens, while the access credential can expire at any moment. AC-05 to AC-11 fix the rules: one renewal per wallet on a network at a time, a renewal only after a refusal, one retry within 60 seconds after a temporary failure, a renewal-started mark kept through the session store, an in-memory pair when the store fails to save a renewal, and sessions kept per wallet and network. This ADR decides where those rules live.
 
 ## Decision drivers
 
@@ -19,7 +19,7 @@ CardsRelay rotates the refresh credential on every renewal and treats a credenti
 
 ## Considered options
 
-1. **A dedicated session coordinator actor per network** — `CardsRelaySessionCoordinator` holds the current pair and a generation number per wallet, runs at most one renewal per sign-in of a wallet, counts each refresh credential's presentations and its 60-second window across renewals, sets and clears the renewal-started mark, keeps an in-memory pair when a save fails, and talks to an injected `CardsRelaySessionStore` keyed by wallet and network.
+1. **A dedicated session coordinator actor per network** — `CardsRelaySessionCoordinator` holds the current pair and a generation number per wallet, runs at most one renewal per sign-in of a wallet, counts each refresh credential's presentations and its 60-second window across renewals, sets and clears the renewal-started mark, keeps an in-memory pair when a renewal's save fails (a sign-in whose save fails keeps none, ADR-0098), and talks to an injected `CardsRelaySessionStore` keyed by wallet and network.
 2. **A CTX-style token service on the shared `TokenRefreshActor`** — a `CardsRelayTokenService` singleton like `CTXSpendTokenService`, with the new rules added around the shared actor and in the API's refusal handling.
 
 ## Decision outcome

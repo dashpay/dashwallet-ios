@@ -50,6 +50,25 @@ jobs:
       # NSLocalizedString stays only in Objective-C.
       - run: python3 scripts/ci/test_check_no_old_swift_lookup.py
       - run: python3 scripts/ci/check_no_old_swift_lookup.py
+      # Every text in use reaches Translators with a comment that explains it
+      # (scripts/localization/TRANSLATION_SYNC.md §11). Only findings the base's
+      # Catalog lacks fail: a pull request's base branch, a push's previous commit.
+      - run: python3 scripts/ci/test_check_translator_comments.py
+      - name: Check translator comments
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_REF"
+          elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+          else
+            echo "no base commit to compare with (a manual run): nothing to check"
+            exit 0
+          fi
+          python3 scripts/ci/check_translator_comments.py --check --base FETCH_HEAD
       - run: python3 scripts/test_convert_strings_to_utf8.py
       # Every identity top-up is announced as the wallet's own (ADR-0034), so
       # Receive raises no Receipt for it.

@@ -556,6 +556,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
+        // Another payment is waiting for the network: refused before any provider order is
+        // created or any price question asked. The sheet closes first, or it would cover the
+        // refusal.
+        do {
+            try SendInFlight.refuseIfActive()
+        } catch {
+            purchaseSheet = nil
+            throw error
+        }
+
         let approval = snapshot.approval
         let confirmedPrice = snapshot.price
 

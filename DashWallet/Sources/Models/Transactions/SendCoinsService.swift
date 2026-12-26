@@ -123,7 +123,10 @@ public final class SendCoinsService: NSObject {
     ///   acknowledged, so the verdict decides nothing the buyer is standing by for.
     func payWithDashUrl(url paymentUrlString: String, awaitAcceptance: Bool = true,
                         validate: @escaping (Confirmation) async throws -> Void) async throws -> Data {
-        guard let uri = BIP70URI(paymentUrlString), let requestURL = uri.r else {
+        // No app asked for this payment, so none is called back: a checkout that requires an app
+        // callback cannot be met here, and an optional one is ignored.
+        guard let uri = BIP70URI(paymentUrlString), uri.scheme == "dash", !uri.hasUnsupportedRequirement,
+              !uri.requiredFields.contains("sender"), let requestURL = uri.r else {
             throw DashSpendError.paymentProcessingError(String(localized: "Invalid payment request", comment: "DashSpend"))
         }
 
@@ -131,10 +134,13 @@ public final class SendCoinsService: NSObject {
         let service = makeBIP70Service()
         let result: SendResult
         do {
+            // Refused before the fetch, the price check and the prompt; the send itself holds
+            // the slot only from the build on.
+            try SendInFlight.refuseIfActive()
             result = try await service.confirmAndSendHeadless(
                 from: requestURL, scheme: uri.scheme, network: network,
-                callbackScheme: uri.callbackScheme, awaitAcceptance: awaitAcceptance,
-                validate: validate)
+                callbackScheme: nil, awaitAcceptance: awaitAcceptance,
+                validate: validate, holdingSend: { try await SendInFlight.holding($0) })
         } catch BIP70Error.paymentNotAcknowledged(let txHashDisplay, let reason) {
             // The merchant may already hold the signed bytes; hand the caller the txid so the
             // order is recorded rather than dropped on the floor.
