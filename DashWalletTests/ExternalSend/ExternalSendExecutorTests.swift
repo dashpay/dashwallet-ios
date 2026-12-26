@@ -4460,8 +4460,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(identityCredits.runs.isEmpty)
     }
 
-    /// The funds Continue checked are checked again: gone while Confirm was open, the send is planned again without a
-    /// PIN.
+    /// The funds Continue checked are checked again: gone while Confirm was open, a typed amount fails with nothing
+    /// sent and no PIN.
     func testFundsGoneSinceContinueRefuseBeforeThePromptOnEveryCheckedRoute() async throws {
         let executor = makeExecutor()
         let routes: [SendRoute] = [.coreToShielded, .coreToIdentity, .platformToShielded, .platformToPlatform,
@@ -4471,7 +4471,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             let prepared = try await prepare(
                 executor, route, amount: route.source == .identity ? Self.identityAmount : Self.amount)
             balances.spendable = 0
-            await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
+            await assertRefusedBeforeThePrompt(executor, prepared, "failed")
         }
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
         XCTAssertTrue(twoStep.runs.isEmpty)
@@ -4487,7 +4487,12 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         let transfer = try await prepare(executor, .platformToPlatform)
         platformFunding.transfer = .notFundable
-        await assertRefusedBeforeThePrompt(executor, transfer, "balanceChanged")
+        await assertRefusedBeforeThePrompt(executor, transfer, "failed")
+
+        platformFunding.transfer = .fundable
+        let transferMax = try await prepare(executor, .platformToPlatform, isMax: true)
+        platformFunding.transfer = .notFundable
+        await assertRefusedBeforeThePrompt(executor, transferMax, "balanceChanged")
 
         let topUp = try await prepare(executor, .platformToIdentity)
         platformFunding.identity = .unknown
@@ -4495,7 +4500,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         let withdrawal = try await prepare(executor, .platformToCore)
         platformFunding.withdrawal = .notFundable
-        await assertRefusedBeforeThePrompt(executor, withdrawal, "balanceChanged")
+        await assertRefusedBeforeThePrompt(executor, withdrawal, "failed")
 
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
     }

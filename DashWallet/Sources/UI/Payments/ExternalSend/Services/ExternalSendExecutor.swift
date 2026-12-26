@@ -887,7 +887,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// its own miner fee quote (`lockMinerFee`), which Send's estimate does not use: Send marks such an amount. Read by
     /// `SendAmountViewModel.confirmReportedNotEnough`, which carries only refusals before anything is sent:
     /// preparation's `balanceNotEnough`, Confirm's Identity reserve check, and a Max not confirmed at send
-    /// (`.notSent(.balanceChanged)`, which Confirm's funding checks also end in for a typed amount).
+    /// (`.notSent(.balanceChanged)`). A typed amount refused at send is a Send failed outcome and never reaches it.
     nonisolated static func preparationChecksAsSendDoes(_ route: SendRoute) -> Bool {
         switch route {
         case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
@@ -1072,8 +1072,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// Continue's balance and funding checks of a routed send, made again by the same readers: the funds may have
-    /// gone while Confirm was open. Funds now short send the holder back to plan the amount again
-    /// (`.balanceChanged`); funds that cannot be read refuse as not sent. Left out, as Continue leaves them: a Shielded
+    /// gone while Confirm was open. A Max now short is a Max not confirmed (`.balanceChanged`, planned again behind
+    /// Send failed); a typed amount now short, or funds that cannot be read, fail with nothing sent. Left out, as Continue leaves them: a Shielded
     /// source (the SDK's plan of its notes) and the two Maxes their own reads confirm (the drain's preview, the
     /// Platform maximum).
     private func fundingRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
@@ -1090,7 +1090,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             }
             return nil
         } catch ExternalSendError.balanceNotEnough {
-            return SendDecision(.notSent(.balanceChanged), cause: "fundsNotEnough")
+            // The `.balanceChanged` words and re-plan are a Max's.
+            return SendDecision(.notSent(prepared.isMax ? .balanceChanged : .failed), cause: "fundsNotEnough")
         } catch {
             return SendDecision(.notSent(.failed), cause: "fundsUnread")
         }
