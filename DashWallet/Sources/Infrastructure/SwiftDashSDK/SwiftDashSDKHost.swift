@@ -180,10 +180,12 @@ protocol SwiftDashSDKWalletRowStore: AnyObject {
     func loadFromPersistor() async throws -> [Wallet]
     func createWallet(
         mnemonic: String,
+        passphrase: String?,
         network: Network,
         name: String?,
         createDefaultAccounts: Bool,
-        birthHeight: UInt32?
+        birthHeight: UInt32?,
+        holdMnemonic: Bool
     ) throws -> Wallet
     func deleteWallet(walletId: Data) throws
     @discardableResult
@@ -425,7 +427,6 @@ final class SwiftDashSDKHost {
     /// It starts at the network's minimum version and advances after verified
     /// responses, up to the SDK's supported maximum. The advisory query runs
     /// independently; operation preparation does not wait for it.
-    /// Regtest is rejected by `makeRuntime` before an SDK is built.
     static func platformVersion(for network: Network) -> UInt32 {
         0
     }
@@ -619,10 +620,11 @@ final class SwiftDashSDKHost {
         case invalidMnemonic
         case mnemonicPersistenceFailed(Error)
         case mnemonicRoundTripMismatch
-        /// The devnet quorum URL or name changed between the start of a runtime
-        /// build and its SDK coming back, so the SDK and the store it would be
-        /// paired with belong to different devnets.
-        case devnetConfigurationChanged
+        /// The quorum URL or chain name of a devnet or the local network
+        /// changed between the start of a runtime build and its SDK coming
+        /// back, so the SDK and the store it would be paired with belong to
+        /// different chains.
+        case networkConfigurationChanged(Network)
 
         var errorDescription: String? {
             switch self {
@@ -646,7 +648,9 @@ final class SwiftDashSDKHost {
                 return String(localized: "Mnemonic persistence failed: \(error.localizedDescription)", comment: "Wallet setup error")
             case .mnemonicRoundTripMismatch:
                 return String(localized: "Mnemonic round-trip mismatch", comment: "Wallet setup error")
-            case .devnetConfigurationChanged:
+            case .networkConfigurationChanged(.regtest):
+                return String(localized: "Local network settings changed while the runtime was starting", comment: "Wallet setup error")
+            case .networkConfigurationChanged:
                 return String(localized: "Devnet configuration changed while the runtime was starting", comment: "Wallet setup error")
             }
         }
@@ -734,7 +738,7 @@ final class SwiftDashSDKHost {
 
         let handles = try await buildRuntime(for: network)
         let resolvedWallet = try await restoreWallet(in: handles.manager, network: network) {
-            await self.provisionDevnetWallets(handles: handles)
+            await self.provisionDevelopmentNetworkWallets(handles: handles)
         }
 
         publish(handles: handles, wallet: resolvedWallet)
@@ -751,13 +755,14 @@ final class SwiftDashSDKHost {
     /// Stage 4/4 of `start`: load the persisted wallet rows from `rows` and
     /// resolve the active wallet, recreating missing rows from the keychain
     /// when the store is empty, partially recovered or under a pending reset
-    /// intent. `provisionDevnet` is the first-entry devnet provisioning the
-    /// keychain cannot supply (`provisionDevnetWallets`). Every failure shuts
+    /// intent. `provisionOnFirstEntry` is the provisioning of a devnet or
+    /// the local network that the keychain cannot supply
+    /// (`provisionDevelopmentNetworkWallets`). Every failure shuts
     /// `rows` down before it propagates; nothing is published here.
     func restoreWallet<Rows: SwiftDashSDKWalletRowStore>(
         in rows: Rows,
         network: Network,
-        provisionDevnet: () async -> Rows.Wallet?
+        provisionOnFirstEntry: () async -> Rows.Wallet?
     ) async throws -> Rows.Wallet {
         Self.logger.info("🪺 HOST :: stage 4/4 restoring wallet for \(network.rawValue, privacy: .public)")
         do {
@@ -769,12 +774,12 @@ final class SwiftDashSDKHost {
             // reinstall+Keep only worked when the KeyMigrator's async re-import
             // happened to win the race against this load.
             //
-            // Devnet first entry: keychain entries are network-scoped, so a
-            // wallet created before devnet existed has no devnet id to
-            // recover from — provision a devnet representation instead: the
-            // FROM-network active phrase, bound as devnet-active, with an
-            // every-stored-phrase fallback (devnet rows + devnet-scoped
-            // mnemonic entries only; mainnet/testnet are untouched).
+            // First entry to a devnet or the local network: keychain entries
+            // are network-scoped, so a wallet created elsewhere has no id
+            // there to recover from — provision a representation instead: the
+            // FROM-network active phrase, bound as active there, with an
+            // every-stored-phrase fallback (rows and mnemonic entries of that
+            // network only; mainnet/testnet are untouched).
             DWLogger.log("HOST wallet recovery required for \(network.rawValue); restoring missing keychain wallets")
             // The rows being recreated carried this network's persisted deep
             // CoinJoin UTXOs. Re-arm the one-time wide scan here, where the
@@ -786,13 +791,13 @@ final class SwiftDashSDKHost {
             do {
                 let keychainRecovered = try recoverPersistedWallet(in: rows, network: network)
                 var recovered = keychainRecovered
-                if recovered == nil, network == .devnet {
-                    recovered = await provisionDevnet()
+                if recovered == nil, network.isDevelopmentNetwork {
+                    recovered = await provisionOnFirstEntry()
                 }
                 guard let recovered else { throw HostError.walletNotFound(network) }
                 // Existing keychain wallets must all recover before clearing
-                // the marker. First-entry devnet provisioning keeps its
-                // separate policy when no devnet wallet existed yet.
+                // the marker. First-entry provisioning keeps its separate
+                // policy when no wallet existed on the network yet.
                 try localStoreRecovery(for: network).finish()
                 if keychainRecovered != nil {
                     // The rows were recreated at the import floor, so the scan
@@ -801,8 +806,8 @@ final class SwiftDashSDKHost {
                     // Arm the same gate the phrase restore arms, scoped to this
                     // network so another network's `.syncDone` cannot lift it
                     // mid-scan. Armed last, after every step that can throw,
-                    // so a failed start leaves no gate behind. Devnet rows
-                    // provisioned on first entry are not armed (unchanged).
+                    // so a failed start leaves no gate behind. Rows
+                    // provisioned on first entry are not armed.
                     collaborators.restoreSyncGate.armInitialRestoreSyncGate(
                         scope: network.persistenceScope)
                 }
@@ -910,9 +915,8 @@ final class SwiftDashSDKHost {
             throw error
         }
 
-        if let kind = registryNetworkKind(for: network) {
-            collaborators.registry.setActiveWalletId(createdWallet.walletId, for: kind)
-        }
+        collaborators.registry.setActiveWalletId(
+            createdWallet.walletId, for: WalletEnvironment.networkKind(for: network))
         publish(handles: handles, wallet: createdWallet)
 
         let origin = isImported ? "imported" : "created"
@@ -941,20 +945,18 @@ final class SwiftDashSDKHost {
         persistedWalletIds: Set<Data>,
         currentNetwork: Network
     ) throws -> [Network] {
-        // Mainnet and testnet mirror each other (unchanged). Devnet
-        // provisions ONLY itself: a devnet wallet must never cause a
-        // mainnet/testnet wallet row to be created, and mainnet/testnet
-        // creation must never start mirroring to devnet.
+        // Mainnet and testnet mirror each other (unchanged). Devnet and the
+        // local network each provision ONLY themselves: a wallet there must
+        // never cause a mainnet/testnet wallet row to be created, and
+        // mainnet/testnet creation must never start mirroring to them.
         let candidates: [Network]
         switch currentNetwork {
         case .mainnet:
             candidates = [.mainnet, .testnet]
         case .testnet:
             candidates = [.testnet, .mainnet]
-        case .devnet:
-            candidates = [.devnet]
-        default:
-            throw HostError.unsupportedNetwork(currentNetwork)
+        case .devnet, .regtest:
+            candidates = [currentNetwork]
         }
 
         let walletIds = try SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: mnemonic)
@@ -1196,6 +1198,13 @@ final class SwiftDashSDKHost {
             } else {
                 GeneratedWalletIdentityMarker.mark(walletId: walletId)
             }
+            // Every devnet shares one wallet id, as does every local chain,
+            // and a wallet is created on each chain it is taken to: its ledger
+            // there is left as it is.
+            if !network.isDevelopmentNetwork {
+                PlatformAddressActivityDAO.shared.startLedger(
+                    walletId: walletId, networkRaw: Int64(network.rawValue), isImported: isImported)
+            }
             return created
         } catch MnemonicFirstWalletCreationError.mnemonicRoundTripMismatch {
             Self.logger.error("🪺 HOST :: mnemonic persistence round-trip mismatch")
@@ -1315,13 +1324,23 @@ final class SwiftDashSDKHost {
     /// later bootstrap stage throws.
     private nonisolated static func buildSDKOffMain(
         network: Network,
-        platformVersion: UInt32
+        platformVersion: UInt32,
+        quorumURL: String?
     ) async throws -> SDK {
         try await withCheckedThrowingContinuation { continuation in
             sdkBuildQueue.async {
                 let started = CFAbsoluteTimeGetCurrent()
+                #if DASH_LOCALNET
+                // On regtest the SDK reads its DAPI addresses instead of
+                // discovering them as it does on a devnet. Refreshed for every
+                // build, on the queue the build itself blocks.
+                if network == .regtest, let quorumURL {
+                    LocalNetworkConfiguration.refreshDAPIAddresses(quorumURL: quorumURL)
+                }
+                #endif
                 do {
-                    let sdk = try SDK(network: network, platformVersion: platformVersion)
+                    let sdk = try SDK(
+                        network: network, platformVersion: platformVersion, quorumURL: quorumURL)
                     let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
                     // Logged HERE, on the build queue, so offMain= is
                     // evidence of where the work actually ran — a log after
@@ -1343,30 +1362,23 @@ final class SwiftDashSDKHost {
     /// SDK construction and store opening/migration use dedicated queues.
     /// Manager configuration and context access remain on the MainActor.
     private func makeRuntime(for network: Network) async throws -> RuntimeHandles {
-        guard network != .regtest else {
+        guard network != .regtest || WalletEnvironment.isLocalAvailable else {
             throw HostError.unsupportedNetwork(network)
-        }
-
-        // `SDK.init(network: .devnet, …)` reads the `platformQuorumURL`
-        // UserDefaults key directly (then auto-discovers DAPI addresses from
-        // `{quorumURL}/masternodes`). Registration is per-process, so make
-        // sure the seeded default is visible before every devnet SDK build.
-        if network == .devnet {
-            DevnetConfiguration.ensureDefaultsRegistered()
         }
 
         Self.ensureSDKInitialized()
         Self.logger.info("🪺 HOST :: stage 1/4 creating SDK for \(network.rawValue, privacy: .public)")
 
-        // The devnet values are read on both sides of the SDK build's
-        // suspension: the quorum URL by SDK construction, the devnet name
-        // (through `persistenceScope`) by the store opened below. Writers go
-        // through `SwiftDashSDKWalletRuntime.applyDevnetConfiguration`, which
-        // runs on the same serial lifecycle queue as this start; the check
-        // after the await is what keeps one runtime from ever pairing one
-        // devnet's SDK with another devnet's store.
+        // The values of a devnet or the local network are read on both sides
+        // of the SDK build's suspension: the quorum URL by SDK construction,
+        // the chain name (through `persistenceScope`) by the store opened
+        // below. Their writers go through
+        // `SwiftDashSDKWalletRuntime.applyNetworkConfiguration`, which runs on
+        // the same serial lifecycle queue as this start; the check after the
+        // await is what keeps one runtime from ever pairing one chain's SDK
+        // with another chain's store.
         let configurationIdentity = (
-            quorumURL: network == .devnet ? DevnetConfiguration.quorumURL : nil,
+            quorumURL: network.configuredQuorumURL,
             scope: network.persistenceScope)
 
         let newSDK: SDK
@@ -1374,7 +1386,8 @@ final class SwiftDashSDKHost {
             let platformVersion = Self.platformVersion(for: network)
             newSDK = try await Self.buildSDKOffMain(
                 network: network,
-                platformVersion: platformVersion)
+                platformVersion: platformVersion,
+                quorumURL: configurationIdentity.quorumURL)
             Self.logger.info(
                 "🪺 HOST :: stage 1/4 SDK created for \(network.rawValue, privacy: .public), protocol \(platformVersion == 0 ? "auto-detect" : "pinned v\(platformVersion)", privacy: .public)")
         } catch {
@@ -1383,9 +1396,9 @@ final class SwiftDashSDKHost {
         }
 
         guard configurationIdentity.scope == network.persistenceScope,
-              configurationIdentity.quorumURL == (network == .devnet ? DevnetConfiguration.quorumURL : nil) else {
-            Self.logger.error("🪺 HOST :: devnet configuration changed during the SDK build; discarding this start")
-            throw HostError.devnetConfigurationChanged
+              configurationIdentity.quorumURL == network.configuredQuorumURL else {
+            Self.logger.error("🪺 HOST :: network configuration changed during the SDK build; discarding this start")
+            throw HostError.networkConfigurationChanged(network)
         }
 
         let container: ModelContainer
@@ -1411,8 +1424,8 @@ final class SwiftDashSDKHost {
         }
 
         guard configurationIdentity.scope == network.persistenceScope,
-              configurationIdentity.quorumURL == (network == .devnet ? DevnetConfiguration.quorumURL : nil) else {
-            throw HostError.devnetConfigurationChanged
+              configurationIdentity.quorumURL == network.configuredQuorumURL else {
+            throw HostError.networkConfigurationChanged(network)
         }
 
         let newManager = PlatformWalletManager()
@@ -1420,7 +1433,9 @@ final class SwiftDashSDKHost {
         do {
             Self.logger.info("🪺 HOST :: stage 3/4 configuring manager for \(network.rawValue, privacy: .public)")
             let started = CFAbsoluteTimeGetCurrent()
-            try newManager.configure(sdk: newSDK, modelContainer: container)
+            // The wallet's own post-quantum Platform addresses are stored so
+            // that it can spend what arrives at them (docs/adr/0103).
+            try newManager.configure(sdk: newSDK, modelContainer: container, storesP2pqkhAddresses: true)
             let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
             DWLogger.log("HOST stage 3/4 manager configured for \(network.rawValue) in \(ms)ms")
         } catch {
@@ -1650,21 +1665,6 @@ final class SwiftDashSDKHost {
         }
     }
 
-    /// `WalletEnvironment.NetworkKind` for the SDK `Network` — the app-side
-    /// key the active-wallet registry is scoped by. Every startable network
-    /// (mainnet/testnet/devnet) has a registry key; only `.regtest` doesn't
-    /// run a persisted wallet (`makeRuntime` rejects it), so it maps to
-    /// `nil` and the resolver falls back to `firstWallet` without touching
-    /// the registry.
-    private func registryNetworkKind(for network: Network) -> WalletEnvironment.NetworkKind? {
-        switch network {
-        case .mainnet: return .mainnet
-        case .testnet: return .testnet
-        case .devnet: return .devnet
-        default: return nil
-        }
-    }
-
     /// Resolve which loaded wallet is active for `network`: the persisted
     /// `WalletEnvironment.activeWalletId` when it names a wallet the manager
     /// currently holds, otherwise `firstWallet` (unset registry, or the
@@ -1677,16 +1677,13 @@ final class SwiftDashSDKHost {
         in rows: Rows,
         network: Network
     ) -> Rows.Wallet? {
-        let kind = registryNetworkKind(for: network)
-        if let kind,
-           let activeId = collaborators.registry.activeWalletId(for: kind),
+        let kind = WalletEnvironment.networkKind(for: network)
+        if let activeId = collaborators.registry.activeWalletId(for: kind),
            let active = rows.wallets[activeId] {
             return active
         }
         guard let fallback = rows.firstWallet else { return nil }
-        if let kind {
-            collaborators.registry.setActiveWalletId(fallback.walletId, for: kind)
-        }
+        collaborators.registry.setActiveWalletId(fallback.walletId, for: kind)
         return fallback
     }
 
@@ -1733,6 +1730,8 @@ final class SwiftDashSDKHost {
             do {
                 let created = try rows.createWallet(
                     mnemonic: entry.mnemonic,
+                    // The app creates and imports wallets without one.
+                    passphrase: nil,
                     network: network,
                     name: "dashwallet",
                     createDefaultAccounts: true,
@@ -1745,7 +1744,9 @@ final class SwiftDashSDKHost {
                     // conservative-correct choice; a needless full
                     // scan is recoverable, a tip-anchored miss of old
                     // funds is not.
-                    birthHeight: Self.importedWalletBirthHeight(for: network))
+                    birthHeight: Self.importedWalletBirthHeight(for: network),
+                    // The mnemonic stays in the keychain (`WalletStorage`).
+                    holdMnemonic: false)
                 if created.walletId != entry.walletId {
                     try? rows.deleteWallet(walletId: created.walletId)
                     DWLogger.log("HOST keychain recovery: created wallet id did not match its keychain id; discarded")
@@ -1766,19 +1767,18 @@ final class SwiftDashSDKHost {
         return resolved
     }
 
-    /// First devnet entry for wallets that predate devnet support: give the
-    /// phrase active on the network the managed switch came FROM a devnet
-    /// representation (devnet wallet rows + a devnet-scoped Keychain mnemonic
-    /// entry, via the shared `createAndPersist` transaction), then pin that
-    /// phrase's devnet walletId into the devnet active-wallet registry — so
-    /// the first entry binds the logical wallet the user was just using
-    /// rather than whichever provisioned wallet `firstWallet` sorts first.
-    /// Devnet-only: no mainnet/testnet row can result from it. Other stored
-    /// phrases get no devnet twin here; adding one on devnet goes through the
-    /// Wallets screen while on devnet (`missingWalletNetworks` provisions
-    /// devnet-only there).
+    /// First entry to a devnet or the local network: give the phrase active on
+    /// the network the managed switch came FROM a representation there (that
+    /// network's wallet rows + a Keychain mnemonic entry scoped to it, via the
+    /// shared `createAndPersist` transaction), then pin that phrase's walletId
+    /// into the network's active-wallet registry — so the first entry binds
+    /// the logical wallet the user was just using rather than whichever
+    /// provisioned wallet `firstWallet` sorts first. No mainnet/testnet row can
+    /// result from it. Other stored phrases get no twin here; adding one goes
+    /// through the Wallets screen while on the network
+    /// (`missingWalletNetworks` provisions that network only).
     ///
-    /// Source resolution (`devnetProvisioningSource`):
+    /// Source resolution (`provisioningSource(for:)`):
     /// - a recorded source with a usable phrase provisions that phrase only,
     ///   and a failed create fails the start rather than substituting a seed;
     /// - a recorded source whose phrase cannot be used — the Keychain could
@@ -1788,32 +1788,34 @@ final class SwiftDashSDKHost {
     ///   Keychain read, i.e. deleted since the switch was recorded) clears the
     ///   stale record and, like no record at all, provisions every distinct
     ///   stored phrase, leaving the registry to `resolveActiveWallet`'s
-    ///   `firstWallet` pin — so devnet never becomes permanently
+    ///   `firstWallet` pin — so the network never becomes permanently
     ///   unprovisionable (the `walletNotFound` dead-end this function exists
     ///   to prevent).
     ///
-    /// Birth height 0: devnet chains are short and restart, so a genesis scan
+    /// Birth height 0: these chains are short and restart, so a genesis scan
     /// is both cheap and the only correct floor.
     ///
-    /// Best-effort per phrase (`createDevnetWallet`): one failed create is
-    /// logged and skipped so a single bad entry cannot block devnet for the
-    /// rest. Returns the resolved active wallet, or nil when nothing could be
+    /// Best-effort per phrase (`createProvisionedWallet`): one failed create is
+    /// logged and skipped so a single bad entry cannot block the network for
+    /// the rest. Returns the resolved active wallet, or nil when nothing could be
     /// provisioned (the caller then fails the start with `walletNotFound`).
-    private func provisionDevnetWallets(handles: RuntimeHandles) async -> ManagedPlatformWallet? {
-        guard handles.network == .devnet else { return nil }
+    private func provisionDevelopmentNetworkWallets(handles: RuntimeHandles) async -> ManagedPlatformWallet? {
+        let network = handles.network
+        guard network.isDevelopmentNetwork else { return nil }
+        let kind = WalletEnvironment.networkKind(for: network)
 
         let sourcePhrase: String?
-        switch devnetProvisioningSource() {
+        switch provisioningSource(for: kind) {
         case .phrase(let phrase):
             sourcePhrase = phrase
         case .unavailable(let reason):
             Self.logger.error(
-                "🪺 HOST :: devnet provisioning source is recorded but unusable (\(reason, privacy: .public)); refusing to provision another seed")
+                "🪺 HOST :: \(network.networkName, privacy: .public) provisioning source is recorded but unusable (\(reason, privacy: .public)); refusing to provision another seed")
             return nil
         case .deleted:
             Self.logger.notice(
-                "🪺 HOST :: devnet provisioning source no longer exists; clearing the stale record")
-            WalletEnvironment.devnetProvisioningSourceWalletId = nil
+                "🪺 HOST :: \(network.networkName, privacy: .public) provisioning source no longer exists; clearing the stale record")
+            WalletEnvironment.setProvisioningSourceWalletId(nil, for: kind)
             sourcePhrase = nil
         case .notRecorded:
             sourcePhrase = nil
@@ -1826,14 +1828,14 @@ final class SwiftDashSDKHost {
             // arbitrary one of them; failing instead surfaces the lifecycle
             // overlay's failure card, where the switch can be retried or
             // abandoned.
-            guard await createDevnetWallet(phrase: sourcePhrase, manager: handles.manager) else {
+            guard await createProvisionedWallet(phrase: sourcePhrase, network: network, manager: handles.manager) else {
                 Self.logger.error(
-                    "🪺 HOST :: devnet create failed for the source wallet's phrase; refusing to substitute another seed")
+                    "🪺 HOST :: \(network.networkName, privacy: .public) create failed for the source wallet's phrase; refusing to substitute another seed")
                 return nil
             }
             provisionedCount = 1
         } else {
-            // No recorded source: provision what is stored so devnet is
+            // No recorded source: provision what is stored so the network is
             // usable at all, and leave the binding to `resolveActiveWallet`.
             // Deduplicated because the same phrase is stored once per
             // network-scoped walletId.
@@ -1841,39 +1843,39 @@ final class SwiftDashSDKHost {
             for entry in Self.persistedMnemonics() {
                 let phrase = Mnemonic.normalizePhrase(entry.mnemonic)
                 guard Mnemonic.validate(phrase), attemptedPhrases.insert(phrase).inserted else { continue }
-                if await createDevnetWallet(phrase: phrase, manager: handles.manager) {
+                if await createProvisionedWallet(phrase: phrase, network: network, manager: handles.manager) {
                     provisionedCount += 1
                 }
             }
         }
 
-        // Pin the FROM-network active wallet's devnet twin BEFORE resolving,
+        // Pin the FROM-network active wallet's twin here BEFORE resolving,
         // so `resolveActiveWallet`'s registry branch binds it instead of
         // pinning `firstWallet`. Guarded on the manager actually holding the
         // twin — a failed targeted create must not write a dangling registry
         // entry.
         if let sourcePhrase,
-           let devnetWalletId = try? SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: sourcePhrase)[.devnet],
-           handles.manager.wallets[devnetWalletId] != nil {
-            collaborators.registry.setActiveWalletId(devnetWalletId, for: .devnet)
-            let idTag = devnetWalletId.prefix(4).map { String(format: "%02x", $0) }.joined()
+           let twinId = try? SwiftDashSDKStoredWalletNetworkResolver.walletIds(for: sourcePhrase)[network],
+           handles.manager.wallets[twinId] != nil {
+            collaborators.registry.setActiveWalletId(twinId, for: kind)
+            let idTag = twinId.prefix(4).map { String(format: "%02x", $0) }.joined()
             Self.logger.info(
-                "🪺 HOST :: devnet active wallet bound to the FROM-network active wallet's devnet twin; wallet=\(idTag, privacy: .public)")
+                "🪺 HOST :: \(network.networkName, privacy: .public) active wallet bound to the FROM-network active wallet's twin; wallet=\(idTag, privacy: .public)")
         } else {
             Self.logger.info(
-                "🪺 HOST :: devnet active wallet left to resolveActiveWallet (registry, then firstWallet)")
+                "🪺 HOST :: \(network.networkName, privacy: .public) active wallet left to resolveActiveWallet (registry, then firstWallet)")
         }
 
-        guard let resolved = resolveActiveWallet(in: handles.manager, network: .devnet) else { return nil }
+        guard let resolved = resolveActiveWallet(in: handles.manager, network: network) else { return nil }
         Self.logger.info(
-            "🪺 HOST :: provisioned \(provisionedCount, privacy: .public) wallet(s) for devnet on first entry")
+            "🪺 HOST :: provisioned \(provisionedCount, privacy: .public) wallet(s) for \(network.networkName, privacy: .public) on first entry")
         return resolved
     }
 
-    /// What first devnet entry may provision, from the wallet it is entered
-    /// from and the Keychain.
-    enum DevnetProvisioningSource: Equatable {
-        /// Nothing recorded which wallet devnet is entered from.
+    /// What first entry to a devnet or the local network may provision, from
+    /// the wallet it is entered from and the Keychain.
+    enum ProvisioningSource: Equatable {
+        /// Nothing recorded which wallet the network is entered from.
         case notRecorded
         /// The recorded wallet's normalized, valid phrase.
         case phrase(String)
@@ -1884,51 +1886,51 @@ final class SwiftDashSDKHost {
         case deleted
     }
 
-    /// The wallet devnet is being entered from, and whether its phrase can be
+    /// The wallet `kind` is being entered from, and whether its phrase can be
     /// provisioned.
     ///
     /// Two sources for the wallet, in order. A managed switch in flight
     /// carries the FROM network in `WalletLifecycleTransitionState`, which is
-    /// the freshest answer. Failing that — a cold start on devnet, an external
-    /// network-key write, or a devnet→devnet restart such as repointing at
-    /// another devnet — the id persisted by `switchNetwork(to: .devnet)`
-    /// answers instead, which is what makes the choice survive the app being
+    /// the freshest answer. Failing that — a cold start on the network, an
+    /// external network-key write, or a restart on it such as repointing at
+    /// another devnet — the id persisted by `switchNetwork(to:)` answers
+    /// instead, which is what makes the choice survive the app being
     /// killed mid-switch.
-    private func devnetProvisioningSource() -> DevnetProvisioningSource {
+    private func provisioningSource(for kind: WalletEnvironment.NetworkKind) -> ProvisioningSource {
         let sourceWalletId: Data?
         if case let .switchingNetwork(from, to) = WalletLifecycleTransitionState.shared.phase,
-           to == .devnet, from != .devnet,
+           to == kind, from != kind,
            let activeWalletId = collaborators.registry.activeWalletId(for: from) {
             sourceWalletId = activeWalletId
-        } else if let persisted = WalletEnvironment.devnetProvisioningSourceWalletId {
+        } else if let persisted = WalletEnvironment.provisioningSourceWalletId(for: kind) {
             Self.logger.info(
-                "🪺 HOST :: devnet provisioning source taken from the persisted switch record")
+                "🪺 HOST :: provisioning source taken from the persisted switch record")
             sourceWalletId = persisted
         } else {
             Self.logger.notice(
-                "🪺 HOST :: devnet provisioning has no recorded source wallet; no FROM-network active phrase")
+                "🪺 HOST :: provisioning has no recorded source wallet; no FROM-network active phrase")
             sourceWalletId = nil
         }
         let storage = WalletStorage()
-        return Self.resolveDevnetProvisioningSource(
+        return Self.resolveProvisioningSource(
             sourceWalletId: sourceWalletId,
             storedWalletIds: { try storage.listWalletIdsWithMnemonic() },
             readMnemonic: { try storage.retrieveMnemonic(for: $0) })
     }
 
-    /// Pure resolution behind `devnetProvisioningSource`.
+    /// Pure resolution behind `provisioningSource(for:)`.
     ///
     /// Reads strictly, but only what the recorded wallet needs: the id list
     /// (to tell a deleted wallet from an unreadable one) and that one
     /// wallet's phrase. `persistedMnemonics()` would not do here — it skips an
     /// unreadable entry, which made an unreadable source indistinguishable
     /// from no source and let first entry provision other seeds. An unrelated
-    /// wallet's unreadable entry does not block devnet.
-    nonisolated static func resolveDevnetProvisioningSource(
+    /// wallet's unreadable entry does not block the network.
+    nonisolated static func resolveProvisioningSource(
         sourceWalletId: Data?,
         storedWalletIds: () throws -> [Data],
         readMnemonic: (Data) throws -> String
-    ) -> DevnetProvisioningSource {
+    ) -> ProvisioningSource {
         guard let sourceWalletId else { return .notRecorded }
         let ids: [Data]
         do {
@@ -1950,18 +1952,23 @@ final class SwiftDashSDKHost {
         return .phrase(phrase)
     }
 
-    /// One phrase → devnet wallet rows + a devnet-scoped Keychain mnemonic
-    /// entry, via the shared `createAndPersist` transaction. Best-effort: a
-    /// failure is logged and reads as `false`, so `provisionDevnetWallets`
-    /// can fall back instead of failing the start.
-    private func createDevnetWallet(phrase: String, manager: PlatformWalletManager) async -> Bool {
+    /// One phrase → wallet rows on `network` + a Keychain mnemonic entry scoped
+    /// to it, via the shared `createAndPersist` transaction. Best-effort: a
+    /// failure is logged and reads as `false`, so
+    /// `provisionDevelopmentNetworkWallets` can fall back instead of failing
+    /// the start.
+    private func createProvisionedWallet(
+        phrase: String,
+        network: Network,
+        manager: PlatformWalletManager
+    ) async -> Bool {
         do {
             _ = try await createAndPersist(
                 mnemonic: phrase,
                 manager: manager,
-                network: .devnet,
-                // The phrase already exists on another network, so devnet is
-                // never the seed's origin: scan devnet from genesis and leave
+                network: network,
+                // The phrase already exists on another network, so this one is
+                // never the seed's origin: scan it from genesis and leave
                 // the identity probe on the imported (full) budget, matching
                 // `birthHeight: 0` below.
                 isImported: true,
@@ -1973,7 +1980,7 @@ final class SwiftDashSDKHost {
             return true
         } catch {
             Self.logger.error(
-                "🪺 HOST :: devnet provisioning failed for one phrase: \(error)")
+                "🪺 HOST :: \(network.networkName, privacy: .public) provisioning failed for one phrase: \(error)")
             return false
         }
     }

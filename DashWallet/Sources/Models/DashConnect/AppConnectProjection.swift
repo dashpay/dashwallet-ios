@@ -383,12 +383,14 @@ extension AppConnect {
         }
     }
 
-    /// A live key in a shape App Connect registers for an app: HASH160
-    /// authentication at HIGH or CRITICAL, with an expiry (every key an
-    /// approval gives has one). Anything else on the identity (the wallet's
-    /// own keys, keys of other tools) is never counted as an app's.
+    /// A live key in a shape App Connect registers for an app:
+    /// ECDSA_SECP256K1 authentication (ECDSA_HASH160 for a key from before
+    /// the wallet registered the point) at HIGH or CRITICAL, with an expiry
+    /// (every key an approval gives has one). Anything else on the identity
+    /// (the wallet's own keys, keys of other tools) is never counted as an
+    /// app's.
     static func isAppConnectAuthKey(_ key: PlatformKey) -> Bool {
-        key.purpose == .authentication && key.keyType == .ecdsaHash160
+        key.purpose == .authentication && (key.keyType == .ecdsaSecp256k1 || key.keyType == .ecdsaHash160)
             && (key.securityLevel == .high || key.securityLevel == .critical)
             && key.expiresAt != nil && key.disabledAt == nil
     }
@@ -1084,18 +1086,37 @@ extension AppConnect {
     /// A key of the wallet's own under `keyId`, which an intent may still
     /// land on. Platform refuses an update that adds an id the identity
     /// holds, so once this key is there that intent's update never lands.
-    /// It can spend one credit and has no expiry: an expiry would have to be
-    /// ahead of Platform's block time, which the wallet does not read.
-    static func fenceKey(keyId: UInt32, publicKeyHash160: Data) -> ManagedPlatformWallet.IdentityPubkey {
+    /// It can spend one credit. From protocol version 16 on Platform adds an
+    /// ECDSA_SECP256K1 authentication key only with an expiry, so it has one.
+    /// The key holds its id after it expires, so the expiry takes nothing
+    /// from the fence.
+    static func fenceKey(keyId: UInt32, publicKey: Data, expiresAt: UInt64) -> ManagedPlatformWallet.IdentityPubkey {
         ManagedPlatformWallet.IdentityPubkey(
             keyId: keyId,
-            keyType: .ecdsaHash160,
+            keyType: .ecdsaSecp256k1,
             purpose: .authentication,
             securityLevel: .high,
-            pubkeyBytes: publicKeyHash160,
+            pubkeyBytes: publicKey,
             readOnly: false,
             contractBounds: nil,
             totalBudget: 1,
-            expiresAt: nil)
+            expiresAt: expiresAt)
+    }
+
+    /// How long after it is added a fence expires. The network refuses, and
+    /// charges for, a key whose expiry is not ahead of the block that adds it
+    /// or is further ahead than its bound for a temporary key, so a week
+    /// leaves room on both sides when the device's clock stands in
+    /// (`fenceExpiry`). The wallet's own choice: a disconnect does not wait
+    /// on a read of the bound.
+    static let fenceLifetime: TimeInterval = 7 * 24 * 60 * 60
+
+    /// The expiry of a fence, in milliseconds: `fenceLifetime` after
+    /// `platformTime`, the block time proved with the identity read the fence
+    /// is planned from. A read that carries none does not keep a sign-in from
+    /// being fenced: the device's clock stands in, and the lifetime covers one
+    /// that is off by less.
+    static func fenceExpiry(platformTime: UInt64?, deviceTime: Date) -> UInt64 {
+        expiry(after: fenceLifetime, from: platformTime ?? milliseconds(deviceTime))
     }
 }

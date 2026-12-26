@@ -10,14 +10,38 @@ import SwiftDashSDK
 extension AppConnect {
     // MARK: Limits (profile wallet rule 5)
 
-    /// The most a connection's funding limit can be; every key's budget comes
-    /// out of it (`AppConnect.keyBudgets`).
+    /// What the network holds a temporary classical key to, read from the SDK
+    /// (`ManagedPlatformWallet.temporaryClassicalKeyBounds()`) at the protocol
+    /// version the network proves. An ECDSA_SECP256K1 authentication key with
+    /// an expiry is such a key, so every session key is one. `nil` is a bound
+    /// the network does not have.
+    struct TemporaryKeyBounds: Equatable {
+        /// The longest such a key may live, counted from the time of the
+        /// block that adds it.
+        var lifetime: TimeInterval?
+        /// The most credits such a key may be given to spend.
+        var budget: UInt64?
+
+        static let none = TemporaryKeyBounds(lifetime: nil, budget: nil)
+
+        /// The longest a key the wallet grants may live. An expiry is counted
+        /// from a proved block time, which the time of the block that adds the
+        /// key is never earlier than, so an expiry at this cap is within the
+        /// network's bound. It is also what a key gets when its binding asks
+        /// for no expiry, so every auth key carries a limit.
+        var lifetimeCap: TimeInterval { lifetime ?? AppConnect.lifetimeWithoutNetworkBound }
+
+        /// The most a connection's funding limit can be; every key's budget
+        /// comes out of it (`AppConnect.keyBudgets`), so no key is given more.
+        var budgetCap: UInt64 { min(AppConnect.v2BudgetCapCredits, budget ?? .max) }
+    }
+
+    /// The most the wallet lets a connection spend, on any network; a lower
+    /// bound of the network lowers it (`TemporaryKeyBounds.budgetCap`).
     static let v2BudgetCapCredits: UInt64 = 5 * PlatformCreditsFormatter.creditsPerDash
-    /// The longest a key the wallet grants may live.
-    static let v2LifetimeCap: TimeInterval = 365 * 24 * 60 * 60
-    /// The lifetime a key gets when its binding asks for no expiry, so every
-    /// auth key carries a limit.
-    static let v2DefaultLifetime: TimeInterval = 90 * 24 * 60 * 60
+    /// The wallet's own cap on a key's life where the network has none
+    /// (before protocol version 16).
+    static let lifetimeWithoutNetworkBound: TimeInterval = 14 * 24 * 60 * 60
 
     /// The DashPay contract, the same id on every network.
     static let dashPayContractId = "Bwr4WHCPz5rFVAD87RqTs3izo4zpzwsEdKPWUT1NS1C7"
@@ -234,6 +258,8 @@ extension AppConnect {
         /// The proved Platform block time, in milliseconds, the plan was
         /// made at: the clock its expiries are set from and checked by.
         var platformTimeMs: UInt64? = nil
+        /// The network's bounds on the keys, read when the plan was made.
+        var keyBounds: TemporaryKeyBounds = .none
 
         /// The largest budget among the keys, for the summary line.
         var totalBudget: UInt64? {
@@ -296,7 +322,9 @@ extension AppConnect {
     /// A renewal (`MODE = 1`) is answered as a new login carrying the same
     /// connection id, which supersedes the old keys (the profile's phase-1
     /// renewal); raising the limits of existing keys is not implemented.
-    static func grantPlan(for uri: AppConnectUri, blockTimeMs: UInt64?, deviceNowMs: UInt64) throws -> GrantPlan {
+    static func grantPlan(
+        for uri: AppConnectUri, blockTimeMs: UInt64?, deviceNowMs: UInt64, keyBounds: TemporaryKeyBounds
+    ) throws -> GrantPlan {
         let request = uri.request
         switch request.age(blockTimeMs: blockTimeMs, deviceNowMs: deviceNowMs) {
         case .fresh: break
@@ -307,8 +335,7 @@ extension AppConnect {
         case .uncheckable: throw DashConnectPlatformError.requestAgeUncheckable
         }
         guard let blockTimeMs else { throw DashConnectPlatformError.requestAgeUncheckable }
-        let longest = expiry(after: v2LifetimeCap, from: blockTimeMs)
-        let byDefault = expiry(after: v2DefaultLifetime, from: blockTimeMs)
+        let longest = expiry(after: keyBounds.lifetimeCap, from: blockTimeMs)
         let auth = try request.authBindings.enumerated().map { index, binding -> AuthGrant in
             if let expiresAt = binding.expiresAt, expiresAt <= blockTimeMs {
                 throw Refusal(.invalid, String(
@@ -318,8 +345,8 @@ extension AppConnect {
             return AuthGrant(
                 bindingIndex: index,
                 binding: binding,
-                totalBudget: binding.totalBudget.map { min($0, v2BudgetCapCredits) },
-                expiresAt: binding.expiresAt.map { min($0, longest) } ?? byDefault
+                totalBudget: binding.totalBudget.map { min($0, keyBounds.budgetCap) },
+                expiresAt: binding.expiresAt.map { min($0, longest) } ?? longest
             )
         }
         let encryption = try request.encryptionBindings.enumerated().map { index, binding -> EncryptionGrant in
@@ -340,7 +367,8 @@ extension AppConnect {
             connectionId: request.connectionId,
             identityHint: request.identityHint,
             createdAt: request.createdAt,
-            platformTimeMs: blockTimeMs
+            platformTimeMs: blockTimeMs,
+            keyBounds: keyBounds
         )
     }
 
@@ -441,22 +469,17 @@ extension AppConnect {
         return Data(SHA256.hash(data: Data(SHA256.hash(data: input))))
     }
 
-    /// An auth key as it is registered: ECDSA_HASH160, as the v1 session key.
-    static func authIdentityPubkey(
-        _ grant: AuthGrant,
-        keyId: UInt32,
-        publicKeyHash160: Data
-    ) -> ManagedPlatformWallet.IdentityPubkey {
-        ManagedPlatformWallet.IdentityPubkey(
-            keyId: keyId,
-            keyType: .ecdsaHash160,
-            purpose: .authentication,
-            securityLevel: grant.securityLevel,
-            pubkeyBytes: publicKeyHash160,
-            contractBounds: grant.contractBounds,
-            totalBudget: grant.totalBudget,
-            expiresAt: grant.expiresAt
-        )
+    /// An auth key as the intent records it and as it is registered:
+    /// ECDSA_SECP256K1 holding the point, with the grant's bound, budget and
+    /// expiry. The App Connect DIP asks wallets for this type, apps find the
+    /// key by its point, and from protocol version 16 Platform adds no
+    /// ECDSA_HASH160 key. Keys registered as ECDSA_HASH160 before stay as
+    /// their intents recorded them.
+    static func authIntendedKey(_ grant: AuthGrant, keyId: UInt32, publicKey: Data) -> IntendedKey {
+        IntendedKey(
+            id: keyId, purpose: .authentication, securityLevel: grant.securityLevel, keyType: .ecdsaSecp256k1,
+            data: publicKey, readOnly: false, bound: grant.storedBound,
+            totalBudget: grant.totalBudget, expiresAt: grant.expiresAt)
     }
 
     /// An encryption key as it is registered: ECDSA_SECP256K1 (peers need the
@@ -902,5 +925,14 @@ extension AppConnect {
 
     static func milliseconds(_ date: Date) -> UInt64 {
         UInt64(max(0, (date.timeIntervalSince1970 * 1000).rounded()))
+    }
+}
+
+extension AppConnect.TemporaryKeyBounds {
+    /// The SDK's answer, its lifetime in seconds.
+    init(_ bounds: ManagedPlatformWallet.TemporaryClassicalKeyBounds) {
+        self.init(
+            lifetime: bounds.maxLifetimeMilliseconds.map { TimeInterval($0) / 1000 },
+            budget: bounds.maxTotalBudget)
     }
 }

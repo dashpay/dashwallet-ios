@@ -3,11 +3,13 @@ name: "Unit tests (dashpay)"
 # Runs DashWalletTests against the dashpay host app on a simulator.
 #
 # The toolchain recipe (Xcode, platform checkout, XCFramework build and cache,
-# CocoaPods) mirrors release-dashpay-testflight.yml step for step, and the
-# XCFramework cache key is identical on purpose: a release run and a test run
-# on the same platform commit share one cached artifact. The platform commit
-# comes from `.platform-ref` (a full SHA), so the slow XCFramework build only
-# happens when someone bumps that pin.
+# CocoaPods) mirrors release-dashpay-testflight.yml, with one difference: the
+# tests run on a simulator, so this job builds the XCFramework with the
+# simulator slice only and caches it under its own key. The release workflow
+# builds and caches the device and simulator slices under a different key; the
+# two never share an artifact. The platform commit comes from `.platform-ref`
+# (a full SHA), so the slow XCFramework build only happens when someone bumps
+# that pin.
 #
 # Caches a pull request creates are visible only to that pull request, so the
 # `push: develop` trigger exists to seed caches every other PR can restore.
@@ -166,15 +168,19 @@ jobs:
         run: |
           python3 scripts/test_asset_lock_recovery.py
           python3 scripts/test_identity_top_up_compatibility.py
+          python3 scripts/test_wallet_snapshot_cleanup.py
 
-      # Same key as release-dashpay-testflight.yml so the two workflows share
-      # one cached artifact per platform commit.
+      # Not the key release-dashpay-testflight.yml uses: this artifact has the
+      # simulator slice only, and a release must never restore it.
+      # TODO(pv16-sim-only-sdk): before feature/pv16 goes to develop, decide
+      # whether the tests keep their own simulator-only artifact; ADR-0003
+      # counts on one SDK cache shared with the release.
       - name: Restore release XCFramework cache
         id: xcframework-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ github.workspace }}/platform/packages/swift-sdk/DashSDKFFI.xcframework
-          key: dash-sdk-xcframework-v1-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode.outputs.version }}-rust-${{ steps.rust.outputs.version }}-ios-sim-release-${{ env.PLATFORM_SHA }}
+          key: dash-sdk-xcframework-v2-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.xcode.outputs.version }}-rust-${{ steps.rust.outputs.version }}-sim-only-release-${{ env.PLATFORM_SHA }}
 
       - name: Install Rust from platform's pin
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
@@ -184,7 +190,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! rustup toolchain install "$RUST_VERSION" --profile minimal \
-            --target aarch64-apple-ios --target aarch64-apple-ios-sim; then
+            --target aarch64-apple-ios-sim; then
             echo "::error::rust_toolchain.not_found: Rust $RUST_VERSION from platform's rust-toolchain.toml at $PLATFORM_SHA could not be installed."
             exit 1
           fi
@@ -217,8 +223,8 @@ jobs:
           SKIP_EXAMPLE_APP_BUILD: "1"
         run: |
           set -euo pipefail
-          ./build_ios.sh --target ios --target sim --profile release
-          test -d DashSDKFFI.xcframework
+          ./build_ios.sh --target sim --profile release
+          test -d DashSDKFFI.xcframework/ios-arm64-simulator
 
       - name: Save Cargo dependencies cache
         if: steps.xcframework-cache.outputs.cache-hit != 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
@@ -237,7 +243,7 @@ jobs:
           key: ${{ steps.xcframework-cache.outputs.cache-primary-key }}
 
       - name: Verify release XCFramework
-        run: test -d ../platform/packages/swift-sdk/DashSDKFFI.xcframework
+        run: test -d ../platform/packages/swift-sdk/DashSDKFFI.xcframework/ios-arm64-simulator
 
       - name: Set up CocoaPods 1.15.2
         uses: maxim-lobanov/setup-cocoapods@8e97e1e98e6ccf42564fdf5622c8feec74199377 # v1

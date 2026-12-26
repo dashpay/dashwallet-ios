@@ -282,6 +282,8 @@ final class AppConnectEncryptionRotationTests: XCTestCase {
             mnemonics[walletId] = nil
         }
 
+        override func retrievePassphraseUTF8Bytes(for walletId: Data) throws -> Data? { nil }
+
         override func mnemonicAvailability(for walletId: Data) -> MnemonicAvailability {
             mnemonics[walletId] != nil ? .present : .absent
         }

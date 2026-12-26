@@ -794,6 +794,28 @@ extension UsernameRegistrationRecoveryTests {
         XCTAssertNotNil(store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex))
     }
 
+    /// The SDK selects the Platform addresses itself, so it can still refuse after the clear.
+    @MainActor
+    func testOnlyARefusalBeforeSendingPutsTheClearedRecordBack() throws {
+        let store = try makeFailureStore()
+        saveChargedRecord(store, walletIdHex: recordWalletHex)
+        let coordinator = makeCoordinator(store)
+        let cleared = try XCTUnwrap(coordinator.shieldedChargedFailureRecord(walletId: Data([1]), network: .testnet))
+        func kept(after error: Error) -> ShieldedChargedFailureStore.Record? {
+            store.clear(networkRawValue: recordNetwork, walletIdHex: recordWalletHex)
+            coordinator.restoreShieldedChargedFailureRecord(cleared, after: error)
+            return store.record(networkRawValue: recordNetwork, walletIdHex: recordWalletHex)
+        }
+
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        XCTAssertEqual(kept(after: PlatformWalletError.unknown("refused", payment: notSent)), cleared.record)
+        XCTAssertNil(kept(after: PlatformWalletError.unknown("lost", payment: .maybeSent)))
+        XCTAssertNil(kept(after: PlatformWalletError.unknown("unclassified")))
+        // A top-up from Shielded whose notes changed sent nothing either.
+        XCTAssertEqual(
+            kept(after: ShieldedTransferCoordinator.CoordinatorError.shieldedPlanChanged), cleared.record)
+    }
+
     /// The record ends only right before a paid call: every paid call is preceded by a clear,
     /// and no clear stands anywhere else, so a cancelled PIN or any refusal before paying (context
     /// check, Shielded readiness, the name lookup) keeps the explanation.
@@ -801,10 +823,11 @@ extension UsernameRegistrationRecoveryTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let paidCalls = [
             "wallet.registerIdentityWithFunding(", "wallet.registerIdentityFromAddresses(",
+            "wallet.registerIdentityFromAccountAddresses(", "wallet.topUpIdentityFromAccountAddresses(",
             "wallet.claimInvitation(", "wallet.resumeIdentityWithAssetLock(",
             "wallet.topUpIdentityWithFunding(", "wallet.topUpIdentityFromAddresses(",
             "wallet.registerDpnsName(", "wallet.purchaseDpnsName(",
-            "manager.shieldedIdentityCreateFromPool(",
+            "manager.shieldedIdentityCreateFromPool(", "ShieldedPoolSpend.topUpIdentity(",
         ]
         // Each clear names the wallet and network the attempt captured, never the selected one,
         // which can change while the attempt waits for its PIN or a sync.

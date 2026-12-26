@@ -9,6 +9,11 @@ goes unannounced carries `// top-up not announced: <reason>` on the line above
 it. Without the event the Receive watcher sees the identity's credits rise and
 shows the wallet's own top-up as «Received».
 
+A top-up can also go through a step of the app's own: `ShieldedPoolSpend.topUpIdentity`,
+or `ShieldedPoolSpend.run` to an `.identity(id:)` recipient. Those are checked like the
+SDK calls, at every place that uses them; only the one call inside each step that hands
+the top-up on is not (`CARRIERS`).
+
 Scans the Swift files under DashWallet/Sources for calls of the top-up methods
 below. Prints `<file>:<line>: <method> outside IdentityTopUpDidComplete.announcing`
 per call outside an allowed place and exits 1 on any.
@@ -26,16 +31,24 @@ SCANNED_DIR = os.path.join("DashWallet", "Sources")
 # Every public SwiftDashSDK method that adds credits to an existing identity,
 # deprecated spellings included.
 TOP_UP_CALL = re.compile(
-    r"\.(topUpIdentityWithFunding|topUpIdentityFromAddresses|topUpFromAddresses|"
+    r"\.(topUpIdentityWithFunding|topUpIdentityFromAccountAddresses|topUpIdentityFromAddresses|topUpFromAddresses|"
     r"topUpExternalIdentityFromAddresses|resumeTopUpWithAssetLock|shieldedIdentityTopUpFromPool)\s*\("
+    # The app's own steps that end in one of them.
+    r"|(?<!func )\b(topUpIdentity)\s*\("
+    r"|(\.identity)\s*\(\s*id\s*:"
 )
 # The explicit exception for one call, written on the line above it.
 NOT_ANNOUNCED = re.compile(r"^\s*//\s*top-up not announced:\s*\S")
 ANNOUNCING = re.compile(r"\bIdentityTopUpDidComplete\s*\.\s*announcing\s*\(")
-# executeTopUp runs every route of the profile sheet's top-up (topUpFromShielded is
-# its shielded leg); IdentityTopUpViewModel.topUp posts the event with its result.
+# executeTopUp runs every route of the profile sheet's top-up (topUpFromPlatform and
+# topUpFromShielded are two of them); IdentityTopUpViewModel.topUp posts the event with its result.
 ALLOWED_FUNCTIONS = {
-    "SDKIdentityProfileSheet.swift": ("executeTopUp", "topUpFromShielded"),
+    "SDKIdentityProfileSheet.swift": ("executeTopUp", "topUpFromPlatform", "topUpFromShielded"),
+}
+# Functions that hand a top-up on, each with the one call it may make unannounced: the
+# function is checked where it is used (see TOP_UP_CALL), so the call inside it is not.
+CARRIERS = {
+    "ShieldedPoolSpend.swift": {"run": "shieldedIdentityTopUpFromPool", "topUpIdentity": ".identity"},
 }
 PAIRS = {"(": ")", "{": "}"}
 
@@ -87,14 +100,19 @@ def violations(root):
             code = "\n".join(line for _, line in code_lines(text))
             spans = list(announcing_spans(code))
             spans += list(function_spans(code, ALLOWED_FUNCTIONS.get(name, ())))
+            carried = [(span, method) for function, method in CARRIERS.get(name, {}).items()
+                       for span in function_spans(code, (function,))]
             rel = os.path.relpath(path, root)
             for call in TOP_UP_CALL.finditer(code):
+                method = next(filter(None, call.groups()))
                 if any(start <= call.start() < end for start, end in spans):
+                    continue
+                if any(start <= call.start() < end and method == allowed for (start, end), allowed in carried):
                     continue
                 line = code.count("\n", 0, call.start()) + 1
                 if line >= 2 and NOT_ANNOUNCED.match(raw[line - 2]):
                     continue
-                yield "%s:%d: %s outside IdentityTopUpDidComplete.announcing" % (rel, line, call.group(1))
+                yield "%s:%d: %s outside IdentityTopUpDidComplete.announcing" % (rel, line, method)
 
 
 def main(argv=None):

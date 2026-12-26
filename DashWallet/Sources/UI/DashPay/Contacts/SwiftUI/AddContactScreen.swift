@@ -722,6 +722,7 @@ struct AddContactPreviewSheet: View {
                         .font(.system(size: 14))
                         .foregroundColor(.dash.tertiaryText)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 28)
                         .padding(.top, 4)
                     Spacer()

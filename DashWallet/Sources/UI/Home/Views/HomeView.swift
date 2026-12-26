@@ -651,6 +651,10 @@ struct HomeViewContent<Content: View>: View {
             viewModel.joinDashPayState = state
             viewModel.checkJoinDashPay()
         }
+        // A restored wallet's username arrives after the row was first decided.
+        .onChange(of: currentUsername) { _ in
+            viewModel.checkJoinDashPay()
+        }
         #endif
         #if DASHPAY
         .onReceive(NotificationCenter.default.publisher(for: .DWDashPayRegistrationStatusUpdated)) { _ in
@@ -869,6 +873,16 @@ struct HomeViewContent<Content: View>: View {
             }
             .frame(height: 80)
             
+        case .tx(let txItem, _) where txItem.isAwaitingAccounting:
+            Button { self.selectedTxDataItem = txDataItem } label: {
+                HStack {
+                    Text(txItem.stateTitle)
+                    Spacer()
+                    Text(txItem.shortTimeString).foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 66)
+            }
+
         case .tx(let txItem, let metadata):
             let icons = transactionRowIcons(txItem: txItem, metadata: metadata)
             // The metadata names its own badge; a route or direction badge repeats the row's text.

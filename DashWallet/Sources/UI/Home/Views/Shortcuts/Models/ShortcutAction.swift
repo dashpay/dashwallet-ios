@@ -147,8 +147,9 @@ extension ShortcutActionType {
         if WalletsViewModel.switchableWalletCount > 1 {
             actions.append(.switchWallet)
         }
-        // Nodes only means something to a wallet that runs evonodes.
-        if !EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes().isEmpty {
+        // Nodes only means something to a wallet that runs evonodes; it is
+        // not offered while the evonodes cannot be read.
+        if let evonodes = try? EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes(), !evonodes.isEmpty {
             actions.append(.nodes)
         }
         return actions

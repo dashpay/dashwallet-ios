@@ -974,7 +974,7 @@ final class ConnectionsViewModel: ObservableObject {
         DWLogger.log("🔗 DASHCONNECT :: request not read: \(type(of: error))")
         let failure = ConnectionsScreenMessage(
             kind: .error,
-            text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+            text: String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect")
         )
         // A request that did not read leaves an open connection's
         // sheet, or the return step, up, and says so on it.
@@ -1232,7 +1232,7 @@ final class ConnectionsViewModel: ObservableObject {
                 Self.logApprovalStopped(error, offersTopUp: needsTopUp)
                 self.approveError = needsTopUp
                     ? Self.topUpThenAskAgainText
-                    : String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+                    : String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect")
                 self.approveNeedsTopUp = needsTopUp
             }
         }
@@ -1374,6 +1374,7 @@ final class ConnectionsViewModel: ObservableObject {
     /// the one in effect.
     var fundingPresets: [(credits: UInt64, isSelected: Bool)] {
         AppConnect.fundingPresets
+            .filter { AppConnect.isValidFundingLimit($0, within: keyBounds) }
             .filter { preset in smallestFundingLimit.map { preset >= $0 } ?? false }
             .map { ($0, $0 == approvalTerms?.fundingLimit) }
     }
@@ -1414,7 +1415,7 @@ final class ConnectionsViewModel: ObservableObject {
     /// The expiry presets in days, with the one in effect (to the day).
     var expiryPresets: [(days: Int, isSelected: Bool)] {
         let start = termsStart
-        return AppConnect.expiryPresetDays.map { days in
+        return AppConnect.expiryPresetDays(within: keyBounds).map { days in
             (days, approvalTerms.map { Self.sameDay($0.expiresAt, AppConnect.expiry(days: days, from: start)) } ?? false)
         }
     }
@@ -1428,12 +1429,17 @@ final class ConnectionsViewModel: ObservableObject {
     }
 
     /// The latest expiry the user may pick now.
-    var latestExpiry: Date { termsStart.addingTimeInterval(AppConnect.v2LifetimeCap) }
+    var latestExpiry: Date { termsStart.addingTimeInterval(keyBounds.lifetimeCap) }
+
+    /// What the network holds the pending request's keys to.
+    private var keyBounds: AppConnect.TemporaryKeyBounds {
+        pendingRequest?.login.grantPlan?.keyBounds ?? .none
+    }
 
     /// Sets the funding limit. False when it is out of bounds.
     @discardableResult
     func setFundingLimit(_ credits: UInt64) -> Bool {
-        guard approvalTerms != nil, AppConnect.isValidFundingLimit(credits),
+        guard approvalTerms != nil, AppConnect.isValidFundingLimit(credits, within: keyBounds),
               let plan = pendingRequest?.login.grantPlan,
               AppConnect.keyBudgets(for: plan, limit: credits) != nil else { return false }
         approvalTerms?.fundingLimit = credits
@@ -1475,8 +1481,8 @@ final class ConnectionsViewModel: ObservableObject {
             return String(localized: "Use at most \(Self.creditDigits) digits after the decimal point", comment: "DashConnect funding limit keypad: the number of decimal places a limit can have")
         }
         guard let credits = credits(fromDash: text, locale: locale), credits > 0 else { return nil }
-        guard credits <= AppConnect.v2BudgetCapCredits else {
-            return String(localized: "Max limit is \(PlatformCreditsFormatter.dashString(AppConnect.v2BudgetCapCredits))", comment: "DashConnect funding limit keypad: the cap with its unit, e.g. 5 DASH")
+        guard credits <= keyBounds.budgetCap else {
+            return String(localized: "Max limit is \(PlatformCreditsFormatter.dashString(keyBounds.budgetCap))", comment: "DashConnect funding limit keypad: the cap with its unit, e.g. 5 DASH")
         }
         // Every key needs a budget of its own: a limit too small to share
         // gives one of them nothing.
@@ -1535,7 +1541,7 @@ final class ConnectionsViewModel: ObservableObject {
 
     @discardableResult
     private func setExpiry(_ expiresAt: UInt64) -> Bool {
-        guard approvalTerms != nil, AppConnect.isValidExpiry(expiresAt, now: termsStart),
+        guard approvalTerms != nil, AppConnect.isValidExpiry(expiresAt, now: termsStart, within: keyBounds),
               expiresAt > AppConnect.milliseconds(termsNow) else {
             return false
         }
@@ -1659,7 +1665,7 @@ final class ConnectionsViewModel: ObservableObject {
                 }
                 self.show(ConnectionsScreenMessage(
                     kind: .error,
-                    text: String(localized: "Could not disconnect: \(error.localizedDescription)", comment: "DashConnect")),
+                    text: String(localized: "Could not disconnect: \(PlatformRefusal.text(for: error))", comment: "DashConnect")),
                     from: connection)
                 self.runDeferredRefreshIfIdle()
                 return

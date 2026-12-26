@@ -270,7 +270,8 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
     private func makeChecker(_ recorder: Recorder) -> PlatformWithdrawalAmountChecker {
         PlatformWithdrawalAmountChecker(
             debounce: .milliseconds(20),
-            preflight: { [self] amount in
+            preflight: { [self] request in
+                let amount = request.amountCredits
                 recorder.asked.append(amount)
                 if recorder.fail { throw Failure.preflight }
                 return self.accepted(amount)
@@ -351,7 +352,8 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         var states: [PlatformWithdrawalAmountCheckState] = []
         let checker = PlatformWithdrawalAmountChecker(
             debounce: .milliseconds(10),
-            preflight: { [self] amount in
+            preflight: { [self] request in
+                let amount = request.amountCredits
                 asked.append(amount)
                 running += 1
                 mostRunning = max(mostRunning, running)
@@ -389,5 +391,104 @@ final class PlatformWithdrawalAmountPolicyTests: XCTestCase {
         await settle(recorder) { checker.retry() }
         XCTAssertEqual(recorder.asked, [1_000, 1_000])
         XCTAssertEqual(recorder.states.last, .resolved(accepted(1_000)))
+    }
+
+    // MARK: - A transfer to another Platform address
+
+    private func transfer(
+        _ amount: UInt64, canTransfer: Bool, reserve: UInt64 = 0, reason: String? = nil, max: UInt64? = nil
+    ) -> PlatformWithdrawalAmountCheck {
+        PlatformWithdrawalAmountCheck(
+            transferCredits: amount, canTransfer: canTransfer, feeReserveCredits: reserve,
+            reason: reason, maxSendableCredits: max)
+    }
+
+    /// The fee shown is the SDK's reserve, and the transfer is held to it.
+    func testATransferIsHeldToTheReserveTheSDKReported() {
+        let state = PlatformWithdrawalAmountCheckState.resolved(
+            transfer(5_000_000, canTransfer: true, reserve: 337_000_000, max: 9_000_000))
+        XCTAssertTrue(PlatformWithdrawalAmountPolicy.canSubmit(requestedCredits: 5_000_000, state: state))
+        XCTAssertEqual(
+            PlatformWithdrawalAmountPolicy.feeLimitCredits(requestedCredits: 5_000_000, state: state), 337_000_000)
+        XCTAssertEqual(
+            PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: 337_000_000, subject: .transfer),
+            337_000_000)
+        // An answer about another amount is no limit for this one.
+        XCTAssertNil(PlatformWithdrawalAmountPolicy.feeLimitCredits(requestedCredits: 5_000_001, state: state))
+    }
+
+    func testARefusedTransferHasNoFeeLimit() {
+        let check = transfer(5_000_000, canTransfer: false, reserve: 337_000_000, reason: "no", max: 1_000_000)
+        XCTAssertNil(check.feeLimitCredits)
+        XCTAssertEqual(check.estimatedFeeCredits, 0)
+        XCTAssertNil(PlatformWithdrawalAmountPolicy.feeLimitCredits(
+            requestedCredits: 5_000_000, state: .resolved(check)))
+        XCTAssertFalse(PlatformWithdrawalAmountPolicy.canSubmit(
+            requestedCredits: 5_000_000, state: .resolved(check)))
+    }
+
+    /// A withdrawal's limit is the transition fee alone; the Core fee is
+    /// shown with it and is not part of the limit.
+    func testAWithdrawalIsHeldToTheTransitionFeeAndShowsTheCoreFeeWithIt() {
+        let check = PlatformWithdrawalAmountCheck(
+            recipientCredits: 100_000_000, canWithdraw: true, transitionFeeCredits: 1_240_000, reason: nil,
+            grossMinWithdrawableCredits: nil, grossMaxWithdrawableCredits: nil)
+        XCTAssertEqual(check.feeLimitCredits, 1_240_000)
+        XCTAssertEqual(
+            PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: 1_240_000, subject: .withdrawal),
+            check.estimatedFeeCredits)
+        XCTAssertNil(PlatformWithdrawalAmountPolicy.shownFeeCredits(feeLimitCredits: .max, subject: .withdrawal))
+    }
+
+    func testAnAmountAboveWhatATransferCanCarryNamesTheMostThatCanBeSent() throws {
+        let state = PlatformWithdrawalAmountCheckState.resolved(
+            transfer(9_000_000_000, canTransfer: false, reason: "above the balance", max: 4_000_000_999))
+        let text = try XCTUnwrap(PlatformWithdrawalAmountPolicy.validationMessage(
+            requestedCredits: 9_000_000_000, state: state,
+            localShortfallMessage: nil, unavailableMessage: unavailable, subject: .transfer))
+        XCTAssertTrue(text.contains(UInt64(4_000_000).formattedDashAmountWithoutCurrencySymbol), text)
+        let withdrawal = try XCTUnwrap(PlatformWithdrawalAmountPolicy.validationMessage(
+            requestedCredits: 9_000_000_000, state: state,
+            localShortfallMessage: nil, unavailableMessage: unavailable))
+        XCTAssertNotEqual(text, withdrawal)
+    }
+
+    /// Max of a transfer fills the SDK's `maxSendable`, in whole duffs, from
+    /// the probe that named the whole balance.
+    func testMaxOfATransferIsTheMostTheSDKCanSend() {
+        let probe = PlatformWithdrawalMaxProbe.answered(
+            transfer(10_000_000_000, canTransfer: false, reason: "fee on top", max: 9_662_768_250))
+        XCTAssertEqual(
+            PlatformWithdrawalAmountPolicy.latestMaximumDuffs(probe: probe, amountState: .idle), 9_662_768)
+        // Without a maximum the SDK's reason is the line under the amount.
+        let unknown = PlatformWithdrawalMaxProbe.answered(
+            transfer(10_000_000_000, canTransfer: false, reason: "balances not read", max: nil))
+        XCTAssertNil(PlatformWithdrawalAmountPolicy.latestMaximumDuffs(probe: unknown, amountState: .idle))
+        XCTAssertEqual(
+            PlatformWithdrawalAmountPolicy.maxUnavailableNotice(
+                probe: unknown, noReasonMessage: "fallback", unavailableMessage: unavailable, subject: .transfer),
+            "balances not read")
+    }
+
+    /// The answer about one destination does not stand for another.
+    func testTheCheckerAsksAgainWhenTheTransferDestinationChanges() async {
+        let recorder = Recorder()
+        var destinations: [String?] = []
+        let checker = PlatformWithdrawalAmountChecker(
+            debounce: .milliseconds(10),
+            preflight: { [self] request in
+                destinations.append(request.transferDestination)
+                return self.transfer(request.amountCredits, canTransfer: true, reserve: 1)
+            },
+            onChange: { state in
+                if case .resolved = state { recorder.onSettled?() }
+            })
+        for destination in ["first", "second"] {
+            let settled = expectation(description: destination)
+            recorder.onSettled = { settled.fulfill() }
+            checker.update(.init(amountCredits: 1_000, balanceCredits: 5_000, transferDestination: destination))
+            await fulfillment(of: [settled], timeout: 2)
+        }
+        XCTAssertEqual(destinations, ["first", "second"])
     }
 }

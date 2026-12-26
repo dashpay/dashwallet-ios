@@ -22,23 +22,35 @@ import SwiftDashSDK
 ///
 /// Owns the persisted network selection — the `CURRENT_CHAIN_TYPE_KEY`
 /// UserDefaults integer holding a DashSync `ChainType_Tag` raw value
-/// (`0` mainnet / `1` testnet / `2` devnet; `dash_shared_core.h`).
-/// `switchToNetwork(_:)` is the sole writer of the key; everything else here
-/// is a static reader. Mainnet and testnet are always selectable; devnet is
-/// offered only by internal builds (`isDevnetAvailable`) and additionally
-/// requires the user-supplied coordinates in `DevnetConfiguration` before the
-/// runtime can start on it.
+/// (`0` mainnet / `1` testnet / `2` devnet; `dash_shared_core.h`), or the
+/// app's own `3` for the local network. `switchToNetwork(_:)` is the sole
+/// writer of the key; everything else here is a static reader. Mainnet and
+/// testnet are always selectable; devnet is offered only by internal builds
+/// (`isDevnetAvailable`) and additionally requires the user-supplied
+/// coordinates in `DevnetConfiguration` before the runtime can start on it;
+/// the local network exists only in Debug builds (`isLocalAvailable`).
 ///
 /// Not a singleton — a stateless namespace of static members over
 /// UserDefaults (no instances, no mutable state, nothing to inject).
 @objc(DWWalletEnvironment)
 public final class WalletEnvironment: NSObject {
     /// Raw values mirror DashSync's `ChainType_Tag` C enum — the historical
-    /// (and still persisted) encoding of `CURRENT_CHAIN_TYPE_KEY`.
+    /// (and still persisted) encoding of `CURRENT_CHAIN_TYPE_KEY`. `local` has
+    /// no DashSync value; `3` is `SwiftDashSDK.Network.regtest`'s.
     public enum NetworkKind: Int, CaseIterable {
         case mainnet = 0
         case testnet = 1
         case devnet = 2
+        case local = 3
+
+        var sdkNetwork: SwiftDashSDK.Network {
+            switch self {
+            case .mainnet: return .mainnet
+            case .testnet: return .testnet
+            case .devnet: return .devnet
+            case .local: return .regtest
+            }
+        }
     }
 
     private static let currentChainTypeKey = "CURRENT_CHAIN_TYPE_KEY"
@@ -58,20 +70,58 @@ public final class WalletEnvironment: NSObject {
     public static let isDevnetAvailable = false
     #endif
 
+    /// Whether this build offers the local network: regtest nodes on the
+    /// developer's own machine (`LocalNetworkConfiguration`).
+    ///
+    /// Compiled in only with `DASH_LOCALNET` (the `DASH_LOCALNET_FLAGS` build
+    /// setting), which the Debug configuration alone defines. It is not
+    /// `DEBUG`, which the dashwallet target's Release build defines too, and
+    /// not `DASH_DEVNET`, which a TestFlight build for the team can turn on.
+    #if DASH_LOCALNET
+    public static let isLocalAvailable = true
+    #else
+    public static let isLocalAvailable = false
+    #endif
+
+    /// Whether a build can select `kind`. The parameters exist for tests; the
+    /// defaults are this build's.
+    static func isSelectable(
+        _ kind: NetworkKind,
+        devnetAvailable: Bool = isDevnetAvailable,
+        localAvailable: Bool = isLocalAvailable
+    ) -> Bool {
+        switch kind {
+        case .mainnet, .testnet: return true
+        case .devnet: return devnetAvailable
+        case .local: return localAvailable
+        }
+    }
+
     /// The persisted network selection. A missing key means mainnet —
-    /// testnet/devnet are reached only through `switchToNetwork(_:)`, the
+    /// the others are reached only through `switchToNetwork(_:)`, the
     /// key's sole writer. Unknown raw values (which the writer never
     /// produces) classify as `.mainnet`, same as a missing key — devnet is a
     /// real, startable network now, so garbage must not select it.
     ///
-    /// A persisted devnet selection also classifies as `.mainnet` in a build
-    /// without `DASH_DEVNET`: an internal build can be replaced in place by
-    /// a shipping one, and the shipping one has no UI left to switch back.
+    /// A persisted devnet or local selection also classifies as `.mainnet` in
+    /// a build that does not offer it: an internal build can be replaced in
+    /// place by a shipping one, and the shipping one has no UI left to switch
+    /// back.
     public static var networkKind: NetworkKind {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: currentChainTypeKey) != nil else { return .mainnet }
-        let kind = NetworkKind(rawValue: defaults.integer(forKey: currentChainTypeKey)) ?? .mainnet
-        guard kind != .devnet || isDevnetAvailable else { return .mainnet }
+        return networkKind(persisted: defaults.integer(forKey: currentChainTypeKey))
+    }
+
+    static func networkKind(
+        persisted rawValue: Int,
+        devnetAvailable: Bool = isDevnetAvailable,
+        localAvailable: Bool = isLocalAvailable
+    ) -> NetworkKind {
+        guard let kind = NetworkKind(rawValue: rawValue),
+              isSelectable(kind, devnetAvailable: devnetAvailable, localAvailable: localAvailable) else {
+            return .mainnet
+        }
         return kind
     }
 
@@ -81,49 +131,40 @@ public final class WalletEnvironment: NSObject {
 
     @objc public static var isDevnet: Bool { networkKind == .devnet }
 
-    /// True on any test network (testnet OR devnet). The gate for features
+    @objc public static var isLocal: Bool { networkKind == .local }
+
+    /// True on any test network (testnet, devnet or local). The gate for features
     /// that mean "not real funds / not mainnet" — distinct from `isTestnet`,
     /// which stays literally "the testnet chain" (testnet faucet, testnet
     /// service endpoints, testnet-pinned contract ids).
-    @objc public static var isTestNetwork: Bool { isTestnet || isDevnet }
+    @objc public static var isTestNetwork: Bool { isTestnet || isDevnet || isLocal }
 
     /// Name of the current network from the source text list
-    /// (English: Mainnet / Testnet / Devnet).
+    /// (English: Mainnet / Testnet / Devnet / Local).
     @objc public static var networkDisplayName: String { displayName(of: networkKind) }
 
-    /// Name of a network from the source text list (English: Mainnet / Testnet / Devnet).
+    /// Name of a network from the source text list (English: Mainnet / Testnet /
+    /// Devnet / Local).
     /// Every screen that names a network uses this, so the names stay one set of keys.
     public static func displayName(of kind: NetworkKind) -> String {
         switch kind {
         case .mainnet: return String(localized: "Mainnet", comment: "Wallet network")
         case .testnet: return String(localized: "Testnet", comment: "Wallet network")
         case .devnet: return String(localized: "Devnet", comment: "Wallet network")
+        case .local: return String(localized: "Local", comment: "Wallet network")
         }
     }
 
-    /// Name of an SDK network from the source text list (English: Mainnet / Testnet /
-    /// Devnet / Regtest). `.regtest` has no `NetworkKind`, so it keeps its own key.
+    /// Name of an SDK network from the same list.
     public static func displayName(of network: SwiftDashSDK.Network) -> String {
-        switch network {
-        case .mainnet: return displayName(of: NetworkKind.mainnet)
-        case .testnet: return displayName(of: NetworkKind.testnet)
-        case .devnet: return displayName(of: NetworkKind.devnet)
-        case .regtest: return String(localized: "Regtest", comment: "Wallet network")
-        }
+        displayName(of: networkKind(for: network))
     }
 
     /// The SwiftDashSDK network for the current selection. Optional for
     /// source compatibility with the fail-fast era (callers `guard let`);
-    /// today every persisted `NetworkKind` maps to a concrete SDK network —
-    /// devnet included — so this only returns `nil` if a future kind gains
-    /// no SDK mapping.
-    public static var network: SwiftDashSDK.Network? {
-        switch networkKind {
-        case .mainnet: return .mainnet
-        case .testnet: return .testnet
-        case .devnet: return .devnet
-        }
-    }
+    /// today every `NetworkKind` maps to a concrete SDK network, so this never
+    /// returns `nil`.
+    public static var network: SwiftDashSDK.Network? { networkKind.sdkNetwork }
 
     /// Origin of a network switch, carried in the change notification's
     /// `userInfo` so `SwiftDashSDKWalletRuntime`'s observer can tell a
@@ -150,8 +191,8 @@ public final class WalletEnvironment: NSObject {
     }
 
     /// Switches the persisted network selection. Returns `true` when the app
-    /// is on `kind` afterwards (including the already-there no-op). Devnet is
-    /// rejected outright in a build without `DASH_DEVNET`; where it is
+    /// is on `kind` afterwards (including the already-there no-op). A network
+    /// this build does not offer is rejected outright; where devnet is
     /// offered, whether it can actually START is the runtime's concern
     /// (`DevnetConfiguration.isConfigured`), not this key's.
     ///
@@ -167,9 +208,10 @@ public final class WalletEnvironment: NSObject {
         _ kind: NetworkKind,
         source: NetworkSwitchSource = .external
     ) -> Bool {
-        // Devnet exists only in internal builds. Refuse it elsewhere rather
-        // than persisting a selection nothing downstream can act on.
-        guard kind != .devnet || isDevnetAvailable else { return false }
+        // Devnet and the local network exist only in some builds. Refuse them
+        // elsewhere rather than persisting a selection nothing downstream can
+        // act on.
+        guard isSelectable(kind) else { return false }
         guard kind != networkKind else { return true }
 
         // The DashPay mirror (username + registration flag) is a single
@@ -202,47 +244,58 @@ public final class WalletEnvironment: NSObject {
         return true
     }
 
-    /// The registry kind for an SDK `Network`. Total over the three
-    /// selectable networks; `.regtest` (which nothing can persist a wallet
-    /// on) falls back to testnet rather than silently claiming mainnet.
+    /// The registry kind for an SDK `Network`: the inverse of
+    /// `NetworkKind.sdkNetwork`. No `default`, so that a network added to the
+    /// SDK cannot silently read another network's data.
     static func networkKind(for network: SwiftDashSDK.Network) -> NetworkKind {
         switch network {
         case .mainnet: return .mainnet
         case .testnet: return .testnet
         case .devnet: return .devnet
-        default: return .testnet
+        case .regtest: return .local
         }
     }
 
-    // MARK: - Devnet first-entry provisioning
+    // MARK: - First-entry provisioning on development networks
 
-    private static let devnetProvisioningSourceWalletIdKey =
-        "DW_DEVNET_PROVISIONING_SOURCE_WALLET_ID"
+    /// One key per network, so that entering one never replaces the record of
+    /// the other.
+    private static func provisioningSourceWalletIdKey(for kind: NetworkKind) -> String? {
+        switch kind {
+        case .mainnet, .testnet: return nil
+        case .devnet: return "DW_DEVNET_PROVISIONING_SOURCE_WALLET_ID"
+        case .local: return "DW_LOCAL_PROVISIONING_SOURCE_WALLET_ID"
+        }
+    }
 
-    /// The wallet that was active when the user asked to enter devnet.
+    /// The wallet that was active when the user asked to enter `kind`, a
+    /// devnet or the local network. Nil on mainnet and testnet, whose wallets
+    /// are not provisioned on entry.
     ///
-    /// First devnet entry provisions the phrase the user was actually on and
-    /// binds its devnet twin. Which wallet that is used to be read only from
+    /// First entry provisions the phrase the user was actually on and binds
+    /// its twin there. Which wallet that is used to be read only from
     /// `WalletLifecycleTransitionState`, which is in-memory: kill the app
     /// mid-switch — the switch persists the network selection before it
     /// awaits discovery and startup — and the next launch would come up on
-    /// devnet with no source, provision every stored phrase, and pin an
-    /// arbitrary `firstWallet`. Persisting the id here is what survives that
-    /// suspension.
+    /// the new network with no source, provision every stored phrase, and pin
+    /// an arbitrary `firstWallet`. Persisting the id here is what survives
+    /// that suspension.
     ///
-    /// Kept (not cleared) after provisioning: a devnet→devnet restart, such
-    /// as pointing the app at a different devnet, is not a network switch
+    /// Kept (not cleared) after provisioning: a restart on the same network,
+    /// such as pointing the app at a different devnet, is not a network switch
     /// and would otherwise fall back to the same arbitrary pin. It is
-    /// overwritten on the next switch into devnet, and a stale id whose
+    /// overwritten on the next switch into the network, and a stale id whose
     /// mnemonic is gone simply resolves to nil.
-    static var devnetProvisioningSourceWalletId: Data? {
-        get { UserDefaults.standard.data(forKey: devnetProvisioningSourceWalletIdKey) }
-        set {
-            if let newValue {
-                UserDefaults.standard.set(newValue, forKey: devnetProvisioningSourceWalletIdKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: devnetProvisioningSourceWalletIdKey)
-            }
+    static func provisioningSourceWalletId(for kind: NetworkKind) -> Data? {
+        provisioningSourceWalletIdKey(for: kind).flatMap { UserDefaults.standard.data(forKey: $0) }
+    }
+
+    static func setProvisioningSourceWalletId(_ id: Data?, for kind: NetworkKind) {
+        guard let key = provisioningSourceWalletIdKey(for: kind) else { return }
+        if let id {
+            UserDefaults.standard.set(id, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
         }
     }
 
@@ -257,7 +310,7 @@ public final class WalletEnvironment: NSObject {
 
     /// UserDefaults key holding the raw walletId `Data` chosen as active on
     /// `network`. One key per network — the app tracks a distinct active
-    /// wallet on each of mainnet, testnet and devnet (the same posture as
+    /// wallet on each of mainnet, testnet, devnet and local (the same posture as
     /// the per-network SwiftData store `SwiftDashSDKHost.buildModelContainer`
     /// builds). A missing key means "unset" — no wallet has been resolved on
     /// this network yet, and `SwiftDashSDKHost` falls back to `firstWallet`.
@@ -303,17 +356,17 @@ public final class WalletEnvironment: NSObject {
     /// wallet runtime starts.
     ///
     /// Material this build cannot select does not count. A devnet-only
-    /// inventory is reachable in an internal build and invisible in a shipping
-    /// one: `networkKind` maps the persisted devnet selection to mainnet,
-    /// `switchToNetwork` refuses devnet, and `recoverPersistedWallet` rightly
-    /// refuses to replay a devnet id through a mainnet or testnet manager. If
+    /// (or local-only) inventory is reachable in an internal build and invisible
+    /// in a shipping one: `networkKind` maps the persisted selection to mainnet,
+    /// `switchToNetwork` refuses the network, and `recoverPersistedWallet`
+    /// rightly refuses to replay its id through a mainnet or testnet manager. If
     /// this gate still claimed a wallet, startup would fail `walletNotFound`
     /// with no onboarding offered — a dead end with the user's phrase sitting
     /// in the keychain. Reporting "no wallet" routes them to restore, and the
-    /// devnet material is left untouched for the next internal build.
+    /// material is left untouched for the next build that offers the network.
     @objc public static var hasWallet: Bool {
         guard hasSDKWallet else { return false }
-        guard !isDevnetAvailable else { return true }
+        guard !NetworkKind.allCases.allSatisfy({ isSelectable($0) }) else { return true }
         return hasSelectableWalletMaterial
     }
 
@@ -352,7 +405,7 @@ public final class WalletEnvironment: NSObject {
     /// reached synchronously through the `@objc` presence getter the
     /// root-controller check calls during launch. The in-memory cache above
     /// does not survive a cold start, so that work was repeated on every
-    /// launch of a build without `DASH_DEVNET`. Persisting the answer next to
+    /// launch of a build that does not offer every network. Persisting the answer next to
     /// a fingerprint of the ids it was computed from keeps later launches to
     /// one attributes-only Keychain enumeration; the derivation runs again
     /// only when the stored set actually changes.
@@ -401,14 +454,16 @@ public final class WalletEnvironment: NSObject {
         if let cached { return cached }
         let selectable: Bool
         do {
-            let fingerprint = SelectableWalletMaterialMemo.fingerprint(
-                of: try SwiftDashSDKHost.persistedWalletIds())
+            // The verdict depends on what this build offers as well: one kind
+            // of build can replace another in place, over the same wallets.
+            let fingerprint = (isDevnetAvailable ? "devnet:" : "") + SelectableWalletMaterialMemo
+                .fingerprint(of: try SwiftDashSDKHost.persistedWalletIds())
             if let memoized = SelectableWalletMaterialMemo
                 .load(from: .standard)?.verdict(for: fingerprint) {
                 selectable = memoized
             } else {
                 let networks = try SwiftDashSDKHost.persistedSDKWalletNetworks()
-                selectable = networks.contains { $0 != .devnet }
+                selectable = networks.contains { isSelectable(networkKind(for: $0)) }
                 SelectableWalletMaterialMemo(fingerprint: fingerprint, selectable: selectable)
                     .save(to: .standard)
             }
@@ -450,8 +505,8 @@ extension Notification.Name {
 extension String {
     /// Dash address validity for the app's CURRENT network, via SwiftDashSDK's
     /// `Address.validate` (P2PKH + P2SH version bytes) against
-    /// `WalletEnvironment.network` — devnet shares testnet's version bytes,
-    /// which the SDK resolves itself. The app's single
+    /// `WalletEnvironment.network` — devnet and the local network share testnet's
+    /// version bytes, which the SDK resolves itself. The app's single
     /// expression of this rule — replaces DashSync's
     /// `isValidDashAddress(on: DSChain)` at every call site.
     var isValidDashAddressForCurrentNetwork: Bool {

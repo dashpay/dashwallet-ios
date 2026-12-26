@@ -58,7 +58,7 @@ final class UngroupedCountTests: XCTestCase {
         ("UI/Tx/Details/RawTransactionView.swift", "Input %d \u{2014} outpoint"),
         ("UI/Tx/Details/RawTransactionView.swift", "Output %d"),
         ("Models/Transactions/Model/RawTransactionInspector.swift", "Credit output %d"),
-        ("UI/Menu/Security/Wallets/WalletAccountDetailScreen.swift", "%@ Addresses (%d)"),
+        ("UI/Menu/Security/Wallets/WalletAccountDetailViewModel.swift", "%@ Addresses (%d)"),
         ("UI/Home/Views/Shortcuts/NodesShortcutIcon.swift", "Nodes, epoch day %d, %@ blocks proposed this epoch"),
         ("UI/DashPay/Contacts/SwiftUI/ContactsScreen.swift", "Contact Requests (%d)"),
         ("Models/DashConnect/PlatformDashConnectDataSource.swift", "Failed to generate secure random bytes for DashConnect (%d)."),
@@ -125,6 +125,7 @@ final class UngroupedCountTests: XCTestCase {
         "Not every key was turned off: %lld still on your identity. The connection stays listed; disconnect "
             + "it again to turn them off.",
         "Platform Addresses (%lld)",
+        "Post-Quantum Addresses (%lld)",
         "Send to (1 of %ld)",
         "Some keys on your identity (%lld) may belong to another app of the same developer, so this wallet "
             + "left them on. Each one shows on its own row in Connections; disconnect it there if you no longer "

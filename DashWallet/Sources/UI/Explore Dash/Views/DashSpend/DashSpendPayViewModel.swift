@@ -72,6 +72,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #endif
         var payments: any GiftCardPaying
         var purchases: any GiftCardPurchaseRecording
+        /// The wallet the payment goes out from, read before it starts.
+        var payingWalletId: () -> Data? = { WalletEnvironment.activeWalletId(for: WalletEnvironment.networkKind) }
 
         /// The app's shared repositories, a send service of its own and the app's stores.
         @MainActor
@@ -583,6 +585,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         // metadata key.
         let txidWire: Data
         let giftCardNote: String
+        let walletId = dependencies.payingWalletId()
 
         switch provider {
         case .ctx:
@@ -616,7 +619,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 // and reading the acknowledgement. Record the order — CTX may be fulfilling it
                 // already — but keep the error, since we genuinely cannot say it was received.
                 logger.error("Gift card payment unacknowledged, recording the order anyway: \(reason, privacy: .public)")
-                recordPurchase(txidWire: unacknowledgedTxIdWire, giftCardNote: giftCardNote, price: confirmedPrice)
+                recordPurchase(txidWire: unacknowledgedTxIdWire, walletId: walletId, giftCardNote: giftCardNote, price: confirmedPrice)
                 throw DashSpendError.paymentNotAcknowledged(
                     txIdWire: unacknowledgedTxIdWire, reason: reason)
             } catch DashSpendError.paymentStatusUnknown(let unconfirmedTxIdWire, let reason) {
@@ -625,7 +628,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 // txid we do have so the order survives — without this the customer pays,
                 // CTX fulfils the order, and the app keeps no trace of the card at all.
                 logger.error("Gift card payment status unknown, recording the order anyway: \(reason, privacy: .public)")
-                recordPurchase(txidWire: unconfirmedTxIdWire, giftCardNote: giftCardNote, price: confirmedPrice)
+                recordPurchase(txidWire: unconfirmedTxIdWire, walletId: walletId, giftCardNote: giftCardNote, price: confirmedPrice)
                 throw DashSpendError.paymentStatusUnknown(txIdWire: unconfirmedTxIdWire, reason: reason)
             }
 
@@ -668,14 +671,14 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                 // the txid, as the CTX branch does: without the record a payment that goes
                 // through leaves the buyer with no card, and a second try pays twice.
                 logger.error("Gift card payment status unknown, recording the order anyway: \(reason, privacy: .public)")
-                recordPurchase(txidWire: unconfirmedTxIdWire, giftCardNote: giftCardNote, price: confirmedPrice)
+                recordPurchase(txidWire: unconfirmedTxIdWire, walletId: walletId, giftCardNote: giftCardNote, price: confirmedPrice)
                 throw DashSpendError.paymentStatusUnknown(txIdWire: unconfirmedTxIdWire, reason: reason)
             }
         #endif
         }
 
         // Payment successful - save gift card information
-        recordPurchase(txidWire: txidWire, giftCardNote: giftCardNote, price: confirmedPrice)
+        recordPurchase(txidWire: txidWire, walletId: walletId, giftCardNote: giftCardNote, price: confirmedPrice)
 
         return txidWire
     }
@@ -692,10 +695,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// details poller needs. Shared by the confirmed and the unconfirmed-broadcast paths.
     ///
     /// - Parameter price: the card value the buyer confirmed, stored as the card's price.
-    private func recordPurchase(txidWire: Data, giftCardNote: String, price: Decimal) {
+    private func recordPurchase(txidWire: Data, walletId: Data?, giftCardNote: String, price: Decimal) {
         dependencies.purchases.record(GiftCardPurchaseRecord(
-            txidWire: txidWire, provider: provider, merchantName: merchantTitle, merchantUrl: merchantUrl,
-            merchantIconUrl: merchantIconUrl, price: price, note: giftCardNote))
+            txidWire: txidWire, walletId: walletId, provider: provider, merchantName: merchantTitle,
+            merchantUrl: merchantUrl, merchantIconUrl: merchantIconUrl, price: price, note: giftCardNote))
     }
 
     /// What the buyer is told, before the gift card details, when the payment was handed to

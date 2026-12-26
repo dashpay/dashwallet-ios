@@ -94,8 +94,25 @@ final class SwiftDashSDKContactsService: ObservableObject {
             case .requestNotFound:
                 return String(localized: "Contact request not found", comment: "DashPay")
             case .sdk(let underlying):
-                return underlying.localizedDescription
+                return Self.message(for: underlying)
             }
+        }
+
+        /// Where the network's DashPay contract takes no new contact request.
+        /// The SDK refuses the send before it signs; a network that closed the
+        /// document type after the SDK read the contract refuses it itself.
+        static var requestsClosedNotice: String {
+            String(
+                localized: "Contact requests are temporarily unavailable on this network. Your existing contacts and payments to them work as before.",
+                comment: "DashPay Contacts: the network takes no new contact request")
+        }
+
+        private static func message(for error: Error) -> String {
+            if case PlatformWalletError.documentTypeClosedToNewDocuments = error {
+                return requestsClosedNotice
+            }
+            if PlatformRefusal.of(error) == .documentTypeClosed { return requestsClosedNotice }
+            return PlatformRefusal.text(for: error)
         }
     }
 
@@ -145,9 +162,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// call eagerly; also runs automatically on every (debounced)
     /// SwiftData save.
     func refresh() {
-        // Seed / update the txid → DashPay-payment overlay alongside every
-        // snapshot rebuild (service init covers the launch case, where the
-        // home tx list renders before the first contacts sync pass).
+        // Seed / update the DashPay-payment overlay alongside every snapshot
+        // rebuild (service init covers the launch case, where the home tx
+        // list renders before the first contacts sync pass).
         DashPayPaymentTxLookup.shared.refresh()
         guard let ownerId = DWCurrentUserIdentityInfo.shared.identityId,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
@@ -370,6 +387,22 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     // MARK: - Actions
 
+    /// Runs a contact action in the one order every such action takes: the
+    /// user's approval, the identity's own key pair, the request. A step that
+    /// throws stops the ones after it, so a refused PIN adds no key and sends
+    /// nothing.
+    ///
+    /// The steps are injected so tests run without an SDK.
+    static func runContactAction<Output>(
+        authorize: () async throws -> Void,
+        ensureOwnKeys: () async throws -> Bool,
+        send: (_ keysAdded: Bool) async throws -> Output
+    ) async throws -> Output {
+        try await authorize()
+        let keysAdded = try await ensureOwnKeys()
+        return try await send(keysAdded)
+    }
+
     /// Send a contact request. PIN/biometric-gated (broadcasts a
     /// Platform document). `usernameHint` is the DPNS label the user
     /// picked in search — stored locally so the pending-outgoing row
@@ -377,23 +410,27 @@ final class SwiftDashSDKContactsService: ObservableObject {
     func sendContactRequest(to recipientId: Data, usernameHint: String?) async throws {
         let (wallet, modelContainer, ownerId) = try requireContext()
 
-        try await authorize()
-        try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
-
-        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-            throw ServiceError.noWallet
-        }
-        do {
-            _ = try await wallet.sendContactRequest(
-                senderIdentityId: ownerId,
-                recipientIdentityId: recipientId,
-                accountLabel: nil,
-                autoAcceptProof: nil,
-                signer: signer)
-        } catch {
-            Self.logger.error("👥 CONTACTS :: sendContactRequest failed: \(error)")
-            throw ServiceError.sdk(error)
-        }
+        try await Self.runContactAction(
+            authorize: { try await self.authorize() },
+            ensureOwnKeys: {
+                try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            send: { _ in
+                guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                    throw ServiceError.noWallet
+                }
+                do {
+                    _ = try await wallet.sendContactRequest(
+                        senderIdentityId: ownerId,
+                        recipientIdentityId: recipientId,
+                        accountLabel: nil,
+                        autoAcceptProof: nil,
+                        signer: signer)
+                } catch {
+                    Self.logger.error("👥 CONTACTS :: sendContactRequest failed: \(error)")
+                    throw ServiceError.sdk(error)
+                }
+            })
 
         if let usernameHint, !usernameHint.isEmpty {
             setUsernameHint(usernameHint, for: recipientId)
@@ -450,18 +487,22 @@ final class SwiftDashSDKContactsService: ObservableObject {
             throw ServiceError.sdk(error)
         }
 
-        try await authorize()
-        try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
-
-        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-            throw ServiceError.noWallet
-        }
-        do {
-            _ = try await wallet.acceptContactRequest(request, signer: signer)
-        } catch {
-            Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(error)")
-            throw ServiceError.sdk(error)
-        }
+        try await Self.runContactAction(
+            authorize: { try await self.authorize() },
+            ensureOwnKeys: {
+                try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            send: { _ in
+                guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+                    throw ServiceError.noWallet
+                }
+                do {
+                    _ = try await wallet.acceptContactRequest(request, signer: signer)
+                } catch {
+                    Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(error)")
+                    throw ServiceError.sdk(error)
+                }
+            })
         Self.logger.info("👥 CONTACTS :: accepted request from \(senderId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…")
 
         Task { await self.syncNow() }
@@ -837,27 +878,26 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// every subsequent tab load.
     private var platformConfirmedDashPayIdentities: Set<Data> = []
 
-    /// Authoritative Platform-side count of the missing DIP-15 keys for
-    /// `ownerId`. The local SwiftData key rows lag when the pair was added
-    /// from another device — `missingDashPayKeyCount()` alone would keep
-    /// showing the "Enable DashPay" intro for an identity that is already
-    /// enabled. Takes the identity explicitly so a caller can bind the
-    /// result to the identity it captured before awaiting (a wallet switch
-    /// mid-flight must not apply one identity's answer to another).
-    /// Returns nil when the query can't run (no SDK / network error);
-    /// callers keep the local answer then.
-    func missingDashPayKeyCountOnPlatform(identityId ownerId: Data) async -> Int? {
-        guard let sdk = SwiftDashSDKHost.shared.sdk else {
+    /// Whether Platform holds `ownerId` without a key of the DIP-15 pair, as
+    /// the SDK decides it for `ensureOwnDashPayKeys`. The local SwiftData key
+    /// rows lag when the pair was added from another device —
+    /// `missingDashPayKeyCount()` alone would keep showing the "Enable
+    /// DashPay" intro for an identity that is already enabled. Takes the
+    /// identity explicitly so a caller can bind the result to the identity it
+    /// captured before awaiting (a wallet switch mid-flight must not apply
+    /// one identity's answer to another). Returns nil when the query can't
+    /// run (no wallet / network error); callers keep the local answer then.
+    func lacksDashPayKeysOnPlatform(identityId ownerId: Data) async -> Bool? {
+        guard let wallet = SwiftDashSDKHost.shared.wallet else {
             return nil
         }
-        if platformConfirmedDashPayIdentities.contains(ownerId) { return 0 }
+        if platformConfirmedDashPayIdentities.contains(ownerId) { return false }
         do {
-            let keysById = try await sdk.identityGetKeys(identityId: ownerId.toBase58String())
-            let missing = DWIdentityKeyUpgrader.missingDashPayPurposes(inPlatformKeysById: keysById).count
-            if missing == 0 {
+            let lacksKeys = try await wallet.identityNeedsClassicalDashPayKeys(identityId: ownerId)
+            if !lacksKeys {
                 platformConfirmedDashPayIdentities.insert(ownerId)
             }
-            return missing
+            return lacksKeys
         } catch {
             Self.logger.error("👥 CONTACTS :: platform DashPay-key re-check failed: \(error)")
             return nil
@@ -881,11 +921,12 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// run). No-op returning false when Platform already has both keys.
     func enableDashPay() async throws -> Bool {
         let (wallet, modelContainer, ownerId) = try requireContext()
-        try await authorize()
-        let upgraded = try await ensureOwnDashPayKeys(
-            wallet: wallet,
-            ownerId: ownerId,
-            modelContainer: modelContainer)
+        let upgraded = try await Self.runContactAction(
+            authorize: { try await self.authorize() },
+            ensureOwnKeys: {
+                try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            send: { keysAdded in keysAdded })
         Self.logger.info("👥 CONTACTS :: enable DashPay finished (broadcast=\(upgraded, privacy: .public))")
         return upgraded
     }
@@ -904,35 +945,32 @@ final class SwiftDashSDKContactsService: ObservableObject {
     }
 
     /// Lazily repair an incomplete identity before a contact action.
-    /// New registrations include the full DashPay key pair, but the
-    /// fallback remains for earlier/development identities because
+    /// New registrations include the full DashPay key pair before protocol
+    /// version 16; the fallback serves the identities without it, because
     /// both `sendContactRequest` and the reciprocal request inside
     /// `acceptContactRequest` need our own enabled ECDSA ENCRYPTION
-    /// key for DIP-15 ECDH. No-op once both keys exist; called after
-    /// the PIN gate so any IdentityUpdate is covered by the same user
-    /// approval as the contact action it unblocks. Returns true when
-    /// an IdentityUpdate was broadcast (the explicit Enable DashPay
-    /// flow surfaces this; the contact actions ignore it).
+    /// key for DIP-15 ECDH. No-op once both keys exist; called only from
+    /// `runContactAction`, after the PIN prompt, so any IdentityUpdate is
+    /// covered by the same user approval as the contact action it
+    /// unblocks. Returns true when an IdentityUpdate was broadcast (the
+    /// explicit Enable DashPay flow surfaces this; the contact actions
+    /// ignore it).
     @discardableResult
     private func ensureOwnDashPayKeys(
         wallet: ManagedPlatformWallet,
         ownerId: Data,
         modelContainer: ModelContainer
     ) async throws -> Bool {
-        // The container was read before the PIN prompt. The network is read
-        // now, so both must still belong to the running wallet.
-        guard let sdk = SwiftDashSDKHost.shared.sdk,
-              let network = SwiftDashSDKHost.shared.runningNetwork,
-              SwiftDashSDKHost.shared.modelContainer === modelContainer else {
+        // The container was read before the PIN prompt; the host gives no
+        // signer once it belongs to another network's store.
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
             throw ServiceError.noWallet
         }
         do {
             let upgraded = try await DWIdentityKeyUpgrader.ensureDashPayKeys(
                 wallet: wallet,
                 ownerId: ownerId,
-                modelContainer: modelContainer,
-                sdk: sdk,
-                network: network)
+                signer: signer)
             if upgraded {
                 Self.logger.info("👥 CONTACTS :: identity upgraded with DashPay keys before contact action")
             }
@@ -1029,7 +1067,7 @@ final class ContactsNotificationsBridge: NSObject {
 
 // MARK: - DashPay payment tx lookup
 
-/// Thread-safe txid → DashPay-payment snapshot, mirrored from
+/// Thread-safe (wallet, txid) → DashPay-payment snapshot, mirrored from
 /// `PersistentDashpayPayment` — the same overlay shape as
 /// `ShieldedTxLookup`. The home transaction list uses it to classify
 /// DIP-15 contact payments: dash-spv's net-change view misreads an
@@ -1038,7 +1076,11 @@ final class ContactsNotificationsBridge: NSObject {
 /// aren't attributed), so the payment record written by the Rust
 /// payment history — which knows the true direction and amount — wins.
 ///
-/// Keys are display-order txid hex, lowercased (the `PersistentDashpayPayment.txid`
+/// Scoped per wallet because one transaction can be two payments: when the
+/// sender's and the receiver's wallets are both on this device, the store
+/// holds a sent row and a received row under the same txid.
+///
+/// Txids are display-order hex, lowercased (the `PersistentDashpayPayment.txid`
 /// convention, which matches explorer txids and `Transaction`'s
 /// reversed `txHashData`).
 final class DashPayPaymentTxLookup {
@@ -1076,25 +1118,44 @@ final class DashPayPaymentTxLookup {
     }
 
     private let lock = NSLock()
-    private var infoByTxid: [String: PaymentInfo] = [:]
+    private var infoByPayment: [PaymentKey: PaymentInfo] = [:]
+
+    private struct PaymentKey: Hashable {
+        let walletId: Data
+        let txid: String
+    }
+
+    /// A contact as one of the device's identities knows it: the alias and
+    /// the cached profile belong to the owner, not to the contact alone.
+    private struct ContactKey: Hashable {
+        let ownerId: Data
+        let contactId: Data
+    }
 
     private init() {}
 
-    /// Snapshot entry for a txid (display-order hex), or nil when the tx
-    /// is not a recorded DashPay payment. Thread-safe; touches no SwiftData.
-    func info(forTxidHex txidHex: String) -> PaymentInfo? {
-        let key = txidHex.lowercased()
+    /// Snapshot entry for a txid (display-order hex) as `walletId` sees it,
+    /// or nil when the tx is not a DashPay payment recorded by that wallet.
+    /// Thread-safe; touches no SwiftData.
+    func info(forTxidHex txidHex: String, walletId: Data) -> PaymentInfo? {
+        let key = PaymentKey(walletId: walletId, txid: txidHex.lowercased())
         lock.lock()
         defer { lock.unlock() }
-        return infoByTxid[key]
+        return infoByPayment[key]
     }
 
     /// Rebuild the snapshot from the active container's payment rows.
-    /// Main actor: reads the SwiftData `mainContext`. A nil container
-    /// clears the snapshot; a transient fetch error keeps the previous one.
     @MainActor
     func refresh() {
-        guard let container = SwiftDashSDKHost.shared.modelContainer else {
+        refresh(from: SwiftDashSDKHost.shared.modelContainer)
+    }
+
+    /// Rebuild the snapshot from `container`'s payment rows, for every wallet
+    /// in it. Main actor: reads the SwiftData `mainContext`. A nil container
+    /// clears the snapshot; a transient fetch error keeps the previous one.
+    @MainActor
+    func refresh(from container: ModelContainer?) {
+        guard let container else {
             store([:])
             return
         }
@@ -1103,18 +1164,20 @@ final class DashPayPaymentTxLookup {
             // Join the counterparty's cached DashPay profile for the row
             // title/avatar. Tiny tables; fetch-all and index in Swift.
             let profiles = try container.mainContext.fetch(FetchDescriptor<PersistentDashpayContactProfile>())
-            var profileByContactId: [Data: (name: String?, avatarURL: String?)] = [:]
+            var profileByContact: [ContactKey: (name: String?, avatarURL: String?)] = [:]
             for profile in profiles {
-                profileByContactId[profile.contactIdentityId] = (profile.displayName, profile.avatarUrl)
+                let key = ContactKey(ownerId: profile.ownerIdentityId, contactId: profile.contactIdentityId)
+                profileByContact[key] = (profile.displayName, profile.avatarUrl)
             }
             // Owner-set aliases ride on the contact-request rows (either
             // direction of the pair may carry it — same read the contacts
             // snapshot uses).
             let requests = try container.mainContext.fetch(FetchDescriptor<PersistentDashpayContactRequest>())
-            var aliasByContactId: [Data: String] = [:]
+            var aliasByContact: [ContactKey: String] = [:]
             for request in requests {
                 if let alias = request.contactAlias, !alias.isEmpty {
-                    aliasByContactId[request.contactIdentityId] = alias
+                    let key = ContactKey(ownerId: request.ownerIdentityId, contactId: request.contactIdentityId)
+                    aliasByContact[key] = alias
                 }
             }
             // DPNS labels, resolved in one batch — see `usernameHints`, which
@@ -1122,15 +1185,26 @@ final class DashPayPaymentTxLookup {
             // singleton while that singleton is still initializing.
             let usernameByContactId = SwiftDashSDKContactsService.usernameHints(
                 for: rows.lazy.filter { $0.amountDuffs > 0 }.map(\.counterpartyIdentityId))
-            var map: [String: PaymentInfo] = [:]
+            var walletIdByIdentity: [Data: Data] = [:]
+            for identity in try container.mainContext.fetch(FetchDescriptor<PersistentIdentity>()) {
+                walletIdByIdentity[identity.identityId] = identity.wallet?.walletId
+            }
+            var map: [PaymentKey: PaymentInfo] = [:]
             for row in rows where row.amountDuffs > 0 {
-                let profile = profileByContactId[row.counterpartyIdentityId]
-                map[row.txid.lowercased()] = PaymentInfo(
+                // An owner no wallet holds has no transaction list to label. A
+                // payment between two identities of one wallet moves nothing in
+                // or out of it, so the transaction keeps the wallet's own
+                // accounting.
+                guard let walletId = walletIdByIdentity[row.ownerIdentityId],
+                      walletIdByIdentity[row.counterpartyIdentityId] != walletId else { continue }
+                let contact = ContactKey(ownerId: row.ownerIdentityId, contactId: row.counterpartyIdentityId)
+                let profile = profileByContact[contact]
+                map[PaymentKey(walletId: walletId, txid: row.txid.lowercased())] = PaymentInfo(
                     amountDuffs: row.amountDuffs,
                     isOutgoing: row.direction == .sent,
                     counterpartyIdentityId: row.counterpartyIdentityId,
                     counterpartyName: profile?.name?.isEmpty == false ? profile?.name : nil,
-                    counterpartyAlias: aliasByContactId[row.counterpartyIdentityId],
+                    counterpartyAlias: aliasByContact[contact],
                     counterpartyAvatarURL: profile?.avatarURL?.isEmpty == false ? profile?.avatarURL : nil,
                     counterpartyUsername: usernameByContactId[row.counterpartyIdentityId]?
                         .withoutDashSuffix)
@@ -1154,10 +1228,10 @@ final class DashPayPaymentTxLookup {
     ///
     /// Gated on a real change: the projection re-runs on a timer, and an
     /// unconditional post would rebuild the whole history list every pass.
-    private func store(_ map: [String: PaymentInfo]) {
+    private func store(_ map: [PaymentKey: PaymentInfo]) {
         lock.lock()
-        let changed = infoByTxid != map
-        infoByTxid = map
+        let changed = infoByPayment != map
+        infoByPayment = map
         lock.unlock()
 
         guard changed else { return }
@@ -1166,8 +1240,8 @@ final class DashPayPaymentTxLookup {
 }
 
 extension DashPayPaymentTxLookup {
-    /// Posted when the txid → DashPay-payment snapshot gained, lost, or
-    /// altered an entry. Consumers re-read `info(forTxidHex:)`.
+    /// Posted when the DashPay-payment snapshot gained, lost, or altered an
+    /// entry. Consumers re-read `info(forTxidHex:walletId:)`.
     static let didChangeNotification =
         Notification.Name("DWDashPayPaymentTxLookupDidChange")
 }

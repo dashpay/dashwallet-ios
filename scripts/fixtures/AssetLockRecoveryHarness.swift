@@ -18,6 +18,8 @@ enum PlatformWalletError: Error {
     case walletOperation(String)
     case assetLockRecipientMismatch(String)
     case transactionBroadcastRejected(String)
+    case assetLockAbandonedBeforeSend(String)
+    case addressFeeAboveLimit(feeCredits: UInt64, maxFeeCredits: UInt64, payment: Int? = nil)
     var isRetryable: Bool { false }
 }
 /// Stands in for `PlatformRefusal`'s extractor the copied
@@ -95,6 +97,10 @@ struct CoreShieldedDrainService {
         return try Self.statusReads.removeFirst().get()
     }
 }
+enum PlatformRecipientPolicy {
+    enum OwnFundingRefusal: Error { case versionUnknown }
+    enum Refusal: Error { case notActiveYet, retired, versionUnknown }
+}
 @MainActor
 final class ShieldedTxLookup {
     static let shared = ShieldedTxLookup()
@@ -113,8 +119,14 @@ final class ShieldedTransferCoordinator {
     enum CoordinatorError: Error {
         case transferFailed(Error), assetLockInFlight, walletReloading, authCancelled, drainRecipientUnavailable, drainRecipientUnknown, resumeRecipientMismatch, noWallet, addressFundingFeeUnavailable
         case assetLockFeeRose(feeDuffs: UInt64)
+        case platformFeeRose(feeCredits: UInt64)
+        case shieldedFeeChanged(ShieldedSpendQuote)
         case platformShieldCapacityChanged(maxShieldableCredits: UInt64?)
         var errorDescription: String? { "Authentication cancelled" }
+    }
+    var raisedPlatformFeeCredits: UInt64? {
+        guard case CoordinatorError.platformFeeRose(let feeCredits)? = lastFailure else { return nil }
+        return feeCredits
     }
     enum Phase: Equatable {
         case idle, signing, locking, proving, broadcasting, success, submittedUnconfirmed, failed(String)
@@ -237,6 +249,13 @@ final class ShieldedTransferCoordinator {
     // COINJOIN_RETRY
 }
 
+/// The Send form's confirmed lock is production's type.
+enum SendViewModel {
+    // SEND_CORE_LOCK
+}
+/// Stands in for a priced spend from the shielded pool: the retry only hands it on.
+struct ShieldedSpendQuote: Equatable { let totalCredits: UInt64 }
+
 @MainActor final class SendRetryHarness {
     enum Route { case coreToShielded, platformToShielded }
     var route: Route = .platformToShielded
@@ -245,8 +264,8 @@ final class ShieldedTransferCoordinator {
     let coordinator: ShieldedTransferCoordinator
     var cancellations = 0
     var completions = 0
-    /// The fee confirmed at Continue, and the fee a refusal raised it to.
-    var confirmedLockMinerFeeDuffs: UInt64?
+    /// The lock confirmed at Continue, and the fee a refusal raised its fee to.
+    var confirmedCoreLock: SendViewModel.CoreLockSubmission?
     var raisedLockMinerFeeDuffs: UInt64?
     /// The fee ceiling of every fresh submission.
     var submittedCeilings: [UInt64?] = []
@@ -254,7 +273,21 @@ final class ShieldedTransferCoordinator {
     init(_ coordinator: ShieldedTransferCoordinator) { self.coordinator = coordinator }
     func onCancel() { cancellations += 1 }
     func onCompleted() { completions += 1 }
-    func submit(lockMinerFeeDuffs: UInt64?) { submittedCeilings.append(lockMinerFeeDuffs) }
+    /// The Platform fee of a spend from Platform addresses: the one shown,
+    /// the one a refusal raised it to, and the one every submission carried.
+    var platformFeeLimit: UInt64?
+    var raisedPlatformFeeCredits: UInt64?
+    var submittedPlatformFees: [UInt64?] = []
+    /// The plan of a spend from Shielded: the one confirmed at Continue, the
+    /// one a refusal came back with, and the one every submission carried.
+    var confirmedShieldedQuote: ShieldedSpendQuote?
+    var changedShieldedQuote: ShieldedSpendQuote?
+    var submittedShieldedQuotes: [ShieldedSpendQuote?] = []
+    func submit(lockMinerFeeDuffs: UInt64?, platformFeeCredits: UInt64?, shieldedQuote: ShieldedSpendQuote?) {
+        submittedCeilings.append(lockMinerFeeDuffs)
+        submittedPlatformFees.append(platformFeeCredits)
+        submittedShieldedQuotes.append(shieldedQuote)
+    }
     // SEND_RETRY
 }
 

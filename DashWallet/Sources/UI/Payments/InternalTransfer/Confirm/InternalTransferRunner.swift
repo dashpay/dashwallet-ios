@@ -26,6 +26,18 @@ struct InternalTransferRequest: Equatable {
         case route(InternalTransferRoute)
         case identityTopUp(IdentityTopUpTransfer)
         case identityWithdrawal(IdentityWithdrawalTransfer)
+
+        /// Whether the transfer spends notes of the shielded pool.
+        var spendsShieldedPool: Bool {
+            switch self {
+            case .route(.shieldedToCore), .route(.shieldedToPlatform):
+                return true
+            case .identityTopUp(let topUp):
+                return topUp.source == .shielded
+            case .route, .identityWithdrawal:
+                return false
+            }
+        }
     }
 
     let kind: Kind
@@ -42,6 +54,14 @@ struct InternalTransferRequest: Equatable {
     /// passed to the SDK as the lock's fee ceiling. `nil` fails the transfer
     /// closed.
     var coreAssetLockFeeDuffs: UInt64? = nil
+    /// `.platformToCore`: the transition fee the user confirmed, passed to
+    /// the SDK as the withdrawal's fee limit. `.platformToShielded`: the fee
+    /// reserve the user confirmed, checked again before the spend. `nil` fails
+    /// the transfer closed.
+    var platformFeeLimitCredits: UInt64? = nil
+    /// Transfers that spend the shielded pool: the plan whose fee and total
+    /// the user confirmed. `nil` fails the transfer closed.
+    var shieldedQuote: ShieldedSpendQuote? = nil
     /// Shielded reverse routes only: execute the note-aware Max plan.
     let isFullShieldedSweep: Bool
     /// Frozen with the submitted amount, so a capacity refresh only rewrites
@@ -69,7 +89,8 @@ final class InternalTransferRunner: ObservableObject {
     static let shared = InternalTransferRunner()
 
     /// The one lifecycle callers render from, whichever executor is running.
-    /// `submittedUnconfirmed` also covers an identity top-up with an unknown result.
+    /// `submittedUnconfirmed` also covers an identity top-up and an identity withdrawal with an
+    /// unknown result.
     enum Phase: Equatable {
         case idle
         case inFlight
@@ -458,14 +479,18 @@ final class InternalTransferRunner: ObservableObject {
                     maxFeeDuffs: request.coreAssetLockFeeDuffs)
             }
         case .platformToShielded:
-            await coordinator.performShield(amountCredits: request.creditsAmount)
+            await coordinator.performShield(
+                amountCredits: request.creditsAmount,
+                maxFeeCredits: request.platformFeeLimitCredits)
         case .shieldedToCore:
             await coordinator.performWithdraw(
                 amountCredits: request.creditsAmount,
+                quote: request.shieldedQuote,
                 sweepAll: request.isFullShieldedSweep)
         case .shieldedToPlatform:
             await coordinator.performUnshield(
                 amountCredits: request.creditsAmount,
+                quote: request.shieldedQuote,
                 sweepAll: request.isFullShieldedSweep)
         case .coreToPlatform:
             // Fee-on-top: the recipient is credited the typed amount and the
@@ -478,7 +503,8 @@ final class InternalTransferRunner: ObservableObject {
                 maxFeeDuffs: request.coreAssetLockFeeDuffs)
         case .platformToCore:
             await coordinator.performPlatformWithdraw(
-                amountCredits: request.creditsAmount)
+                amountCredits: request.creditsAmount,
+                maxFeeCredits: request.platformFeeLimitCredits)
         }
     }
 
@@ -493,7 +519,8 @@ final class InternalTransferRunner: ObservableObject {
         let newBalance = await topUpExecutor.topUp(
             identityId: topUp.identityId,
             amountDuffs: request.amountDuffsUnsigned,
-            source: .init(spending: topUp.source))
+            source: .init(spending: topUp.source),
+            shieldedQuote: request.shieldedQuote)
         if let check = consume(&topUpExecutor.inputLimitCheck) {
             phase = .failed(AssetLockInputLimit.message)
             notice = .needsCoinConsolidation(check)
@@ -516,7 +543,9 @@ final class InternalTransferRunner: ObservableObject {
             identityId: withdrawal.identityId,
             amountCredits: request.creditsAmount,
             target: withdrawal.target)
-        phase = outcome(succeeded: succeeded, message: consume(&withdrawExecutor.errorMessage))
+        let message = consume(&withdrawExecutor.errorMessage)
+        phase = withdrawExecutor.submittedUnconfirmed ? .submittedUnconfirmed
+            : outcome(succeeded: succeeded, message: message)
         announce(phase)
         settle(sentNothing: withdrawExecutor.failureSentNothing)
     }

@@ -25,7 +25,8 @@
 //
 //  Kinds whose Core leg is already a history row are not projected twice:
 //  ShieldFromAssetLock is always omitted because its Core asset-lock spend
-//  renders via `Transaction.isShieldedTransfer`. A Pending or Confirmed internal
+//  renders via `Transaction.isShieldedTransfer`, and so is the Received row a
+//  restore makes of the same transfer. A Pending or Confirmed internal
 //  Withdrawal is shown as Pending until its Core receipt appears, then
 //  matched by destination, amount, and time and replaced by that receipt.
 //
@@ -52,6 +53,7 @@ struct ShieldedActivityItem: Identifiable {
         case withdrawal = 5          // shielded → Core L1 (Core leg shown instead)
         case identityCreate = 6
         case shieldedSpend = 7       // restore-path residual
+        case identityTopUp = 9       // shielded → an existing identity
     }
 
     enum Direction: Int {
@@ -74,7 +76,8 @@ struct ShieldedActivityItem: Identifiable {
     let status: Status
     /// Principal in duffs (the store keeps credits; 1000 credits = 1 duff).
     let amountDuffs: UInt64
-    /// Exact fee in duffs, when the entry recorded one.
+    /// The fee the entry recorded, if any, rounded up to a whole duff as the
+    /// confirmation shows it.
     let feeDuffs: UInt64?
     let blockHeight: UInt64?
     /// Sort/grouping key. `Date.distantPast` when `hasKnownDate == false`
@@ -95,8 +98,8 @@ struct ShieldedActivityItem: Identifiable {
     let minNotePosition: UInt64?
     /// Decoded UTF-8 text memo, when the 36-byte Dash memo is kind-1 text.
     let memoText: String?
-    /// Created identity id (hex) for `identityCreate` entries.
-    let createdIdentityIdHex: String?
+    /// The created or topped-up identity's id (hex).
+    let identityIdHex: String?
     /// Decoded destination, when the entry's counterparty names one:
     /// the Base58Check Core address for a withdrawal, the bech32m
     /// Platform address for an unshield. Nil for other kinds and for
@@ -145,15 +148,17 @@ struct ShieldedActivityItem: Identifiable {
         direction = Direction(rawValue: row.direction) ?? .selfTransfer
         status = awaitingReceipt ? .pending : storedStatus
         amountDuffs = (amountCreditsOverride ?? row.amount) / 1000
-        feeDuffs = row.hasFee ? row.fee / 1000 : nil
-        blockHeight = row.hasBlockHeight ? row.blockHeight : nil
+        feeDuffs = row.hasFee ? PlatformWithdrawalAmountPolicy.minimumDuffs(row.fee) : nil
+        // A row that keeps a note position was found by a sync: its height only
+        // bounds the payment's block from above, so it is not shown as one.
+        blockHeight = row.hasBlockHeight && !row.hasMinNotePosition ? row.blockHeight : nil
         hasKnownDate = row.createdAtMs > 0
         date = hasKnownDate
             ? Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0)
             : .distantPast
         minNotePosition = row.hasMinNotePosition ? row.minNotePosition : nil
         memoText = Self.decodeTextMemo(row.memo)
-        createdIdentityIdHex = effectiveKind == .identityCreate && row.identityId.count == 32
+        identityIdHex = [.identityCreate, .identityTopUp].contains(effectiveKind) && row.identityId.count == 32
             ? row.identityId.map { String(format: "%02x", $0) }.joined()
             : nil
     }
@@ -179,6 +184,8 @@ struct ShieldedActivityItem: Identifiable {
                 : String(localized: "Unshielded", comment: "Shielded activity: funds moved out of the private shielded balance")
         case .identityCreate:
             return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
+        case .identityTopUp:
+            return String(localized: "Identity top-up", comment: "Asset lock topping up a DashPay identity's credits")
         case .shieldedSpend:
             return String(localized: "Shielded Spend", comment: "Shielded activity: a spend restored from on-chain data whose exact type is unknown")
         }
@@ -211,7 +218,7 @@ struct ShieldedActivityItem: Identifiable {
                 // A Sent row whose recipient couldn't be decoded.
                 return String(localized: "Shielded", comment: "The private shielded balance")
             }
-        case .received, .identityCreate, .shieldedSpend:
+        case .received, .identityCreate, .identityTopUp, .shieldedSpend:
             return String(localized: "Shielded", comment: "The private shielded balance")
         }
     }
@@ -226,7 +233,7 @@ struct ShieldedActivityItem: Identifiable {
             return isExternalDestination ? "arrow.up" : "creditcard.fill"
         case .withdrawal:
             return isExternalDestination ? "arrow.up" : "d.circle.fill"
-        case .identityCreate: return "person.crop.circle.fill"
+        case .identityCreate, .identityTopUp: return "person.crop.circle.fill"
         case .shieldedSpend: return "questionmark"
         case .shield, .shieldFromAssetLock: return nil
         }
@@ -245,7 +252,7 @@ struct ShieldedActivityItem: Identifiable {
             return true
         case .unshield, .withdrawal:
             return !isExternalDestination
-        case .received, .sent, .identityCreate, .shieldedSpend:
+        case .received, .sent, .identityCreate, .identityTopUp, .shieldedSpend:
             return false
         }
     }
@@ -280,7 +287,7 @@ struct ShieldedActivityItem: Identifiable {
             // rather than claiming a destination we don't know.
             guard let destinationAddress else { return nil }
             return (shielded, destinationAddress)
-        case .received, .identityCreate, .shieldedSpend: return nil
+        case .received, .identityCreate, .identityTopUp, .shieldedSpend: return nil
         }
     }
 
@@ -429,7 +436,7 @@ struct ShieldedActivityDetailsView: View {
                     }
                     .padding(.vertical, 10)
                 }
-                if let identityId = item.createdIdentityIdHex {
+                if let identityId = item.identityIdHex {
                     copyableRow(String(localized: "Identity ID", comment: "Identities"), identityId)
                 }
                 infoRow(

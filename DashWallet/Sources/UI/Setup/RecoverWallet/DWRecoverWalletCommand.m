@@ -81,8 +81,11 @@ NS_ASSUME_NONNULL_BEGIN
     else if (DWWalletEnvironment.isDevnet) {
         network = DWSwiftDashSDKNetworkDevnet;
     }
+    else if (DWWalletEnvironment.isLocal) {
+        network = DWSwiftDashSDKNetworkRegtest;
+    }
     else {
-        return; // unreachable: networkKind is total over the three cases
+        return; // unreachable: networkKind is total over the four cases
     }
 
     [DWSwiftDashSDKWalletCreator importWalletWithMnemonic:phrase pin:pin network:network];

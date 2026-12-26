@@ -128,9 +128,14 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
             label: trimmed.isEmpty ? nil : trimmed)
         // Re-read the record (local registry call) so the navigation title
         // reflects the new label immediately, matching the list behind.
-        if let updated = manager.trackedMasternodes()
-            .first(where: { $0.proTxHash == record.proTxHash }) {
-            record = updated
+        do {
+            if let updated = try manager.trackedMasternodes()
+                .first(where: { $0.proTxHash == record.proTxHash }) {
+                record = updated
+            }
+        } catch {
+            refreshError = (error as? PlatformWalletError)?.errorDescription
+                ?? error.localizedDescription
         }
     }
 
@@ -258,12 +263,12 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
                     localized: "The withdrawal was sent but its result couldn't be confirmed. The balance is being re-checked — don't retry until it settles.",
                     comment: "Tracked masternodes")
             } else {
-                withdrawError = OwnerWithdrawalRefusal.message(for: error) ?? error.errorDescription
+                withdrawError = OwnerWithdrawalRefusal.message(for: error) ?? PlatformRefusal.text(for: error)
             }
             return false
         } catch {
             OwnerWithdrawalRefusal.log(error, screen: "tracked", role: "\(role)")
-            withdrawError = error.localizedDescription
+            withdrawError = PlatformRefusal.text(for: error)
             return false
         }
     }

@@ -266,10 +266,24 @@ enum UsernameRegistrationRecoveryFlow {
 enum UsernameRegistrationFailureWording {
     /// The words for a failed registration's `error`. A coordinator error with a text of its own
     /// keeps it after a Shielded payment too; only raw platform or technical text reads plain.
+    /// A refusal the SDK types keeps its sentence whatever paid for the registration.
     static func message(for error: Error, username: String, paidFromShielded: Bool) -> String {
-        message(
+        if let refusal = PlatformRefusal.userMessage(for: platformError(in: error)) { return refusal }
+        return message(
             forRaw: error.localizedDescription, username: username,
             paidFromShielded: paidFromShielded && !hasOwnText(error))
+    }
+
+    /// The error a coordinator failure wraps, or `error` itself.
+    private static func platformError(in error: Error) -> Error {
+        switch error as? DWIdentityRegistrationCoordinator.CoordinatorError {
+        case let .identityRegistration(underlying)?, let .dpnsRegistration(underlying)?,
+             let .keyDerivation(underlying)?, let .identityTopUp(underlying)?,
+             let .availabilityCheck(underlying)?, let .purchase(underlying)?:
+            return platformError(in: underlying)
+        default:
+            return error
+        }
     }
 
     /// A wrapper whose description is the wrapped error's text is judged by that error.
@@ -284,6 +298,16 @@ enum UsernameRegistrationFailureWording {
         default:
             return true
         }
+    }
+
+    /// The words for why an instant username failed, or `nil` for a cause not
+    /// recognised: that one comes back unchanged as Platform's debug text.
+    static func recognisedCause(of failed: UsernamePrefs.FailedCompanion) -> String? {
+        if let code = failed.refusalCode, let refusal = PlatformRefusal.sentence(for: PlatformRefusal(code: code)) {
+            return refusal
+        }
+        let worded = message(forRaw: failed.reason, username: failed.username)
+        return failed.reason.isEmpty || worded == failed.reason ? nil : worded
     }
 
     static func message(forRaw raw: String, username: String, paidFromShielded: Bool = false) -> String {

@@ -1807,9 +1807,13 @@ final class AppConnectProjectionTests: XCTestCase {
         XCTAssertEqual(first, AppConnect.fenceKeyLeaf(identityId: Self.identity, keyId: 7))
         XCTAssertNotEqual(first, AppConnect.fenceKeyLeaf(identityId: Self.identity, keyId: 8))
         XCTAssertNotEqual(first, AppConnect.fenceKeyLeaf(identityId: Self.otherIdentity, keyId: 7))
-        let key = AppConnect.fenceKey(keyId: 7, publicKeyHash160: Data(repeating: 1, count: 20))
+        let publicKey = Data([0x02]) + Data(repeating: 1, count: 32)
+        let key = AppConnect.fenceKey(keyId: 7, publicKey: publicKey, expiresAt: Self.now)
         XCTAssertEqual(key.keyId, 7)
         XCTAssertEqual(key.purpose, .authentication)
+        XCTAssertEqual(key.securityLevel, .high)
+        XCTAssertEqual(key.keyType, .ecdsaSecp256k1)
+        XCTAssertEqual(key.pubkeyBytes, publicKey)
         XCTAssertNil(key.contractBounds)
     }
 
@@ -2060,10 +2064,28 @@ final class AppConnectProjectionTests: XCTestCase {
         XCTAssertEqual(PlatformDashConnectDataSource.keysFoundAfter(plan: plan, remaining: remaining, fenceIds: []), 1)
     }
 
-    func testAFenceKeyCanSpendOneCreditAndNeverExpires() {
-        let key = AppConnect.fenceKey(keyId: 7, publicKeyHash160: Data(repeating: 1, count: 20))
+    /// From protocol version 16 Platform adds an ECDSA_SECP256K1
+    /// authentication key only with an expiry, so a fence has one. Platform
+    /// refuses an expiry that is not ahead of its block time, so it is counted
+    /// from that time, whatever the device's clock says.
+    func testAFenceKeyCanSpendOneCreditAndExpiresWellAfterItIsAdded() {
+        let blockTime: UInt64 = 1_800_000_000_000
+        let lifetime = UInt64(AppConnect.fenceLifetime * 1000)
+        let daysBehind = Date(timeIntervalSince1970: 1_800_000_000 - 2 * AppConnect.fenceLifetime)
+        let expiry = AppConnect.fenceExpiry(platformTime: blockTime, deviceTime: daysBehind)
+        XCTAssertEqual(expiry, blockTime + lifetime)
+        XCTAssertEqual(
+            AppConnect.fenceExpiry(platformTime: nil, deviceTime: Date(timeIntervalSince1970: 1_800_000_000)),
+            blockTime + lifetime, "a read with no block time: the device's clock stands in")
+        XCTAssertGreaterThanOrEqual(AppConnect.fenceLifetime, 24 * 60 * 60, "covers a device clock that is off")
+        // Platform refuses, and charges for, a fence that expires more than
+        // 14 days after the block that adds it. Half of that covers a device
+        // clock a week ahead when it stands in for the block time.
+        XCTAssertEqual(AppConnect.fenceLifetime, 7 * 24 * 60 * 60)
+        let key = AppConnect.fenceKey(
+            keyId: 7, publicKey: Data([0x02]) + Data(repeating: 1, count: 32), expiresAt: expiry)
         XCTAssertEqual(key.totalBudget, 1)
-        XCTAssertNil(key.expiresAt)
+        XCTAssertEqual(key.expiresAt, expiry)
     }
 
     // MARK: Second review round
@@ -2117,6 +2139,26 @@ final class AppConnectProjectionTests: XCTestCase {
             keyId: 4, purpose: .authentication, securityLevel: .high, keyType: .ecdsaHash160, readOnly: false,
             disabledAt: nil, data: Data(repeating: 4, count: 20), totalBudget: nil, expiresAt: Int64(bitPattern: far))
         XCTAssertEqual(AppConnect.platformKey(info, binding: nil).expiresAt, far)
+    }
+
+    func testAnAppConnectKeyIsThePointOrItsHashFromBeforeThePointWasRegistered() {
+        func key(_ type: KeyType, level: SecurityLevel = .high, expiresAt: UInt64? = Self.now + 1000) -> AppConnect.PlatformKey {
+            AppConnect.PlatformKey(
+                id: 20, purpose: .authentication, securityLevel: level, keyType: type,
+                data: Data(repeating: 2, count: type == .ecdsaSecp256k1 ? 33 : 20), readOnly: false,
+                bound: .singleContract(Self.otherApp), boundKnown: true, totalBudget: 1000, expiresAt: expiresAt,
+                disabledAt: nil)
+        }
+        XCTAssertTrue(AppConnect.isAppConnectAuthKey(key(.ecdsaSecp256k1)))
+        XCTAssertTrue(AppConnect.isAppConnectAuthKey(key(.ecdsaSecp256k1, level: .critical)))
+        XCTAssertTrue(AppConnect.isAppConnectAuthKey(key(.ecdsaHash160)), "a key from before the point was registered")
+        XCTAssertFalse(AppConnect.isAppConnectAuthKey(key(.ecdsaSecp256k1, expiresAt: nil)), "every approval's key expires")
+        XCTAssertFalse(AppConnect.isAppConnectAuthKey(key(.ecdsaSecp256k1, level: .medium)))
+        XCTAssertFalse(AppConnect.isAppConnectAuthKey(key(.bls12_381)))
+        // An unrecorded key in the new shape is reported, like one in the old.
+        XCTAssertEqual(
+            AppConnect.project([Self.snapshot([key(.ecdsaSecp256k1)])], intents: []).connections.count,
+            AppConnect.project([Self.snapshot([key(.ecdsaHash160)])], intents: []).connections.count)
     }
 
     func testAKeyWithoutAnExpiryIsNoAppConnectKey() {

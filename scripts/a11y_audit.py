@@ -182,6 +182,8 @@ RULES: Dict[str, Rule] = {
              "Add an <accessibility> node with a label in Interface Builder."),
         Rule("A11Y012", "P1", "Tap gesture on a view with no accessibility",
              "Use a Button, or add .accessibilityElement + label + .isButton trait."),
+        Rule("A11Y013", "P1", "Icon-only DashButton with no label",
+             "Pass accessibilityLabel: String(localized: ...), or give the button a text."),
     ]
 }
 
@@ -629,6 +631,44 @@ def rule_swiftui_button(code: str, original: str, path: str,
             ".accessibilityLabel")
 
 
+def _top_level(args: str) -> str:
+    """`(a: b, c: { ... })` with everything inside nested brackets removed, so
+    an argument of the call is not confused with one inside its closure."""
+    out: List[str] = []
+    depth = 0
+    for ch in args:
+        if ch in ")]}":
+            depth -= 1
+        if depth <= 1:
+            out.append(ch)
+        if ch in "([{":
+            depth += 1
+    return "".join(out)
+
+
+def rule_dash_button(code: str, original: str, path: str,
+                     findings: List[Finding]) -> None:
+    """DashUIKit's DashButton takes its texts as arguments, so its icon-only
+    form has no closure `rule_swiftui_button` could look into."""
+    for match in re.finditer(r"\bDashButton\s*\(", code):
+        opener = match.end() - 1
+        close = balanced_parens(code, opener)
+        if close is None:
+            continue
+        args = _top_level(code[opener:close])
+        if any(re.search(r"\b{}\s*:\s*(?!nil\b)\S".format(name), args)
+               for name in ("text", "accessibilityLabel")):
+            continue
+        if _tail_escapes(modifier_tail(code, close)):
+            continue
+        # The call itself, not its first line: that one is the same for most
+        # calls, and two of them must not share a fingerprint.
+        add(findings, original, "A11Y013", path, line_of(code, match.start()),
+            " ".join(original[match.start():close].split()),
+            "DashButton with neither text nor accessibilityLabel — VoiceOver "
+            "falls back to the icon's asset name")
+
+
 def rule_toggle(code: str, original: str, path: str,
                 findings: List[Finding]) -> None:
     for match in re.finditer(r"\bToggle\s*\(", code):
@@ -922,6 +962,8 @@ def analyze(repo_root: str, roots: Sequence[str],
                 rule_swiftui_button(code, original, rel, findings)
             if on("A11Y005"):
                 rule_toggle(code, original, rel, findings)
+            if on("A11Y013"):
+                rule_dash_button(code, original, rel, findings)
             if on("A11Y012"):
                 rule_tap_gesture(code, original, rel, findings)
             if on("A11Y008"):
@@ -1069,6 +1111,7 @@ def _analyze_source(source: str, path: str = "Fixture.swift",
     rule_uibutton(code, source, path, findings)
     rule_swiftui_button(code, source, path, findings)
     rule_toggle(code, source, path, findings)
+    rule_dash_button(code, source, path, findings)
     rule_tap_gesture(code, source, path, findings)
     rule_font_shadowing(code, source, path, findings)
     rule_fixed_font_size(code, source, path, findings)
@@ -1150,6 +1193,21 @@ FIXTURES: List[Tuple[str, bool, str]] = [
     ("A11Y012", False,
      'HStack { Text(name) }\n.accessibilityElement(children: .combine)\n'
      '.onTapGesture { select() }\n'),
+
+    # A11Y013 — DashButton
+    ("A11Y013", True,
+     'DashUIKit.DashButton(\n    leadingIcon: .custom("copy"),\n'
+     '    size: .medium,\n    style: .tintedGray,\n    action: copy\n)\n'),
+    ("A11Y013", True, 'DashButton(text: nil, leadingIcon: icon, action: copy)\n'),
+    ("A11Y013", True,
+     'DashButton(leadingIcon: icon, action: { show(text: "Copied") })\n'),
+    ("A11Y013", False, 'DashButton(text: "Share", action: share)\n'),
+    ("A11Y013", False, 'DashButton(text: title, leadingIcon: icon, action: share)\n'),
+    ("A11Y013", False,
+     'DashButton(leadingIcon: icon, accessibilityLabel: copyLabel, action: copy)\n'),
+    ("A11Y013", False,
+     'DashButton(leadingIcon: icon, action: copy)\n'
+     '    .accessibilityLabel(Text("Copy"))\n'),
 
     # Suppression comment
     ("A11Y004", False,

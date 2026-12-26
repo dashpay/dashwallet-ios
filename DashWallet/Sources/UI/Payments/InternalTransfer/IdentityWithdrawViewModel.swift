@@ -40,6 +40,9 @@ final class IdentityWithdrawViewModel: ObservableObject {
 
     @Published var isProcessing = false
     @Published var errorMessage: String?
+    /// The last withdrawal may have been sent and its outcome is not known.
+    /// It must not be offered again; `errorMessage` stays `nil`.
+    @Published private(set) var submittedUnconfirmed = false
     /// Whether the last withdrawal's failure proves nothing was sent
     /// (`SpendFailureProof`). False after a success.
     private(set) var failureSentNothing = false
@@ -103,7 +106,9 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// - `.transparent`: the minimum plus 0.001 DASH of margin, plus the Core
     ///   fee. Masternode withdrawals run the same transition and read their
     ///   reserve from here (`EvonodeWithdrawalViewModel.feeReserveCredits`).
-    /// - `.platform`: 0.002 DASH, well above its 0.000065 DASH minimum.
+    /// - `.platform`: 0.002 DASH, well above its 0.000065 DASH minimum and
+    ///   the 0.00031 DASH seen charged at protocol version 16. The confirm
+    ///   sheet shows it as the fee's limit; nothing holds the transfer to it.
     ///
     /// Owned here rather than borrowed from
     /// `PlatformPaymentIdentityFundingPolicy.feeHeadroomCredits`: that reserve
@@ -119,13 +124,24 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// The fee a withdrawal to `target` is shown with: the transition's
-    /// minimum fee and, for `.transparent`, the Core fee. Masternode
-    /// withdrawals show the `.transparent` figure.
-    static func estimatedFeeCredits(target: IdentityWithdrawalTarget) -> UInt64 {
+    /// The fee a withdrawal to Core is shown with: the transition's minimum
+    /// fee and the Core fee. Masternode withdrawals show the same figure.
+    static let estimatedWithdrawalFeeCredits =
+        minimumFeeCredits(target: .transparent) + WithdrawalCoreFee.feeCredits
+
+    /// Fee and Total of the confirm sheet for `amountDuffs` to `target`, both
+    /// paid by the identity on top of the amount.
+    ///
+    /// - `.transparent`: the app's estimate (`estimatedWithdrawalFeeCredits`).
+    /// - `.platform`: the reserve held back for the fee, shown as a limit. The
+    ///   network charges more than the transition's minimum fee: 1.5 times
+    ///   on testnet, 4.8 times at protocol version 16.
+    static func confirmCost(amountDuffs: UInt64, target: IdentityWithdrawalTarget) -> TransferCost {
         switch target {
-        case .transparent: return minimumFeeCredits(target: .transparent) + WithdrawalCoreFee.feeCredits
-        case .platform: return minimumFeeCredits(target: .platform)
+        case .transparent:
+            return .estimatedOnTop(amountDuffs: amountDuffs, feeCredits: estimatedWithdrawalFeeCredits)
+        case .platform:
+            return .limitOnTop(amountDuffs: amountDuffs, feeCredits: feeReserveCredits(target: .platform))
         }
     }
 
@@ -142,14 +158,18 @@ final class IdentityWithdrawViewModel: ObservableObject {
     }
 
     /// True on success. False = cancelled at the PIN prompt (no
-    /// `errorMessage`) or failed (`errorMessage` carries the reason) — the
-    /// same contract as `IdentityTopUpViewModel.topUp`'s nil.
+    /// `errorMessage`), failed (`errorMessage` carries the reason) or sent
+    /// with an unknown outcome (`submittedUnconfirmed`) — the same contract as
+    /// `IdentityTopUpViewModel.topUp`'s nil.
     func withdraw(
         identityId: Data,
         amountCredits: UInt64,
         target: IdentityWithdrawalTarget
     ) async -> Bool {
         guard !isProcessing else { return false }
+        // The runner keeps one instance: an earlier outcome must not answer for this attempt.
+        submittedUnconfirmed = false
+        errorMessage = nil
         failureSentNothing = false
         spendCalled = false
         guard let wallet = SwiftDashSDKHost.shared.wallet,
@@ -168,6 +188,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
             return false
         }
 
+        let recordedBefore = target == .transparent
+            ? Self.recordedOperations(walletId: wallet.walletId).map { Set($0.map(\.id)) } : nil
         do {
             guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
                 errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
@@ -196,60 +218,165 @@ final class IdentityWithdrawViewModel: ObservableObject {
             }
             return true
         } catch {
-            failureSentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+            let record = recordedBefore.flatMap { before in
+                Self.newWithdrawal(
+                    of: identityId, in: Self.recordedOperations(walletId: wallet.walletId) ?? [], besides: before)
+            }
+            let proven = SpendFailureProof.sentNothing(error, afterSpendCall: spendCalled)
+            switch Self.failure(for: error, target: target, record: record?.status, sentNothing: proven) {
+            case .unconfirmed:
+                submittedUnconfirmed = true
+            case .failed(let message):
+                errorMessage = message
+                failureSentNothing = proven || record?.status == .cannotLand
+            }
             DWLogger.log("Identity withdrawal: failed (\(type(of: AssetLockInputLimit.innermost(error)))), "
-                + "spend called: \(spendCalled), sent nothing: \(failureSentNothing)")
-            errorMessage = PossibleSendText.failure(Self.userFacingMessage(for: error), sentNothing: failureSentNothing)
+                + "spend called: \(spendCalled), sent nothing: \(failureSentNothing), "
+                + "result unknown: \(submittedUnconfirmed)")
             return false
         }
+    }
+
+    /// How a withdrawal that threw ended.
+    enum Failure: Equatable {
+        /// It may have been sent, and nothing settled what became of it.
+        case unconfirmed
+        case failed(message: String)
+    }
+
+    /// Reads the SDK's own answer on whether the withdrawal may still
+    /// execute: the error's payment class and, because a withdrawal proved to
+    /// have failed carries the same class as one still open, `record`, where
+    /// the wallet's pending operation of this withdrawal stands. A record not
+    /// found or not read leaves the outcome unknown, whatever a node answered.
+    /// A credit transfer (`.platform`) keeps no record, so there the network's
+    /// verdict the error carries decides. `sentNothing` is the error's own
+    /// proof (`SpendFailureProof`); an unclassified error has none and may
+    /// have been sent. `nil` reads the proof as after the spend call.
+    static func failure(
+        for error: Error, target: IdentityWithdrawalTarget, record: PendingOperationStatus?,
+        sentNothing: Bool? = nil
+    ) -> Failure {
+        if sentNothing ?? SpendFailureProof.sentNothing(error, afterSpendCall: true) {
+            return .failed(message: userFacingMessage(for: error))
+        }
+        switch record {
+        case .failedPaid(_, let code)?:
+            return .failed(message: refusedMessage(code: code))
+        case .cannotLand?:
+            return .failed(message: String(
+                localized: "The withdrawal did not go through. The amount is still in your Identity. Please try again.",
+                comment: "Identity withdrawal — proved never to execute"))
+        case nil where target == .platform
+            && (isBalanceTooLow(error) || PlatformRefusal.consensusError(in: error) != nil):
+            return .failed(message: userFacingMessage(for: error))
+        default:
+            return .unconfirmed
+        }
+    }
+
+    private static func refusedMessage(code: UInt32) -> String {
+        let refused = String(
+            localized: "The network refused the withdrawal and charged its fee. The amount is still in your Identity.",
+            comment: "Identity withdrawal — failed in a block that charged for it")
+        guard PlatformRefusal(code: code) == .identityBalanceTooLow else { return refused }
+        return [refused, balanceTooLowMessage].joined(separator: " ")
+    }
+
+    /// The wallet's pending operations; `nil` when they could not be read.
+    private static func recordedOperations(walletId: Data) -> [PendingOperation]? {
+        try? SwiftDashSDKHost.shared.manager?.pendingOperations(walletId: walletId)
+    }
+
+    /// The record this withdrawal made: the one of `identityId` that is in
+    /// `operations` and was not among the ids recorded before it. `nil` when
+    /// there is none, or more than one and nothing tells which is this one's.
+    static func newWithdrawal(
+        of identityId: Data, in operations: [PendingOperation], besides recordedBefore: Set<Data>
+    ) -> PendingOperation? {
+        let new = operations.filter {
+            $0.kind == .identityCreditWithdrawal(identityId: identityId) && !recordedBefore.contains($0.id)
+        }
+        return new.count == 1 ? new[0] : nil
     }
 
     /// Wording for a failed withdrawal: Platform's balance refusal
     /// (`IdentityInsufficientBalanceError`, possible when the balance moved
     /// between Continue and Confirm — the reserve above keeps Max itself clear
-    /// of it) as a sentence; everything else keeps the SDK's own description.
+    /// of it), an earlier withdrawal the SDK holds this one for, and the
+    /// refusals `PlatformRefusal` words; everything else keeps the SDK's own
+    /// description.
     ///
-    /// TODO(SwiftDashSDK): the SDK this builds against still reports that
-    /// refusal from `withdrawCredits` / `transferCreditsToAddresses` as an
-    /// untyped `InvalidIdentityData` carrying the protocol text, so the
-    /// `.insufficientIdentityCredits` branch below is not reached yet. It
-    /// takes effect once the SDK ships dashpay/platform#5206, which types it.
+    /// TODO(SwiftDashSDK): a node's refusal of a withdrawal to Core still
+    /// arrives as untyped text, classed as possibly sent, so it reads as an
+    /// unknown outcome.
     static func userFacingMessage(for error: Error) -> String {
-        if case .insufficientIdentityCredits? = error as? PlatformWalletError {
+        if isBalanceTooLow(error) { return balanceTooLowMessage }
+        switch error {
+        case PlatformWalletError.pendingOperationInProgress:
             return String(
-                localized: "Your Identity balance can't cover this amount plus the network fee. Enter a smaller amount and try again.",
-                comment: "Identity withdrawal — Platform refused the amount as more than the balance can cover")
+                localized: "An earlier withdrawal from your Identity is still being confirmed. Nothing was sent now. Wait for it to finish, then try again.",
+                comment: "Identity withdrawal — refused while the outcome of an earlier one is unknown")
+        case PlatformWalletError.earlierOperationExecuted:
+            return String(
+                localized: "An earlier withdrawal from your Identity went through, so nothing was sent now. Check your balance before you withdraw again.",
+                comment: "Identity withdrawal — an earlier one turned out to have executed")
+        default:
+            return PlatformRefusal.text(for: error)
         }
-        return error.localizedDescription
     }
 
-    /// Credits → the wallet's own next Platform receive address. The address
-    /// is parsed the same way the shielded top-up parses its unshield
-    /// destination: 21 storage bytes, the first being the address type.
+    private static var balanceTooLowMessage: String {
+        String(
+            localized: "Your Identity balance can't cover this amount plus the network fee. Enter a smaller amount and try again.",
+            comment: "Identity withdrawal — Platform refused the amount as more than the balance can cover")
+    }
+
+    private static func isBalanceTooLow(_ error: Error) -> Bool {
+        if case .insufficientIdentityCredits? = error as? PlatformWalletError { return true }
+        return PlatformRefusal.of(error) == .identityBalanceTooLow
+    }
+
+    /// Credits → the wallet's own Platform address of the type the network
+    /// credits at its proved protocol version; nothing is sent while that
+    /// version is unknown.
     private func transferToOwnPlatformAddress(
         identityId: Data,
         amountCredits: UInt64,
         wallet: ManagedPlatformWallet,
         signer: KeychainSigner
     ) async throws {
-        guard let destination = PlatformAddressSyncCoordinator.shared
-            .derivedAddresses.nextReceiveAddress?.address,
-            !destination.isEmpty,
-            let storageBytes = AddressTransformer.parseBech32mAddress(destination),
-            storageBytes.count == 21 else {
+        let coordinator = PlatformAddressSyncCoordinator.shared
+        let destination: PlatformAddressSyncCoordinator.OwnFundingAddress
+        do {
+            destination = try coordinator.ownFundingAddress(verifiedVersion: coordinator.verifiedProtocolVersion)
+        } catch let refusal as PlatformRecipientPolicy.OwnFundingRefusal {
+            throw refusal
+        } catch {
             // Typed so the generic catch surfaces THIS message instead of
             // overwriting it with an unrelated one.
             throw WithdrawError.noPlatformReceiveAddress
         }
-        let recipient = PlatformAddressCreditOutput(
-            addressType: storageBytes[storageBytes.startIndex],
-            hash: Data(storageBytes.dropFirst()),
-            credits: amountCredits)
         spendCalled = true
-        try await wallet.transferCreditsToAddresses(
-            fromIdentityId: identityId,
-            recipients: [recipient],
-            signer: signer)
+        switch destination.type {
+        case .classical:
+            let storageBytes = destination.storageBytes
+            let recipient = PlatformAddressCreditOutput(
+                addressType: storageBytes[storageBytes.startIndex],
+                hash: Data(storageBytes.dropFirst()),
+                credits: amountCredits)
+            try await wallet.transferCreditsToAddresses(
+                fromIdentityId: identityId,
+                recipients: [recipient],
+                signer: signer)
+        case .postQuantum:
+            try await wallet.transferCreditsToAddresses(
+                fromIdentityId: identityId,
+                destinations: [PlatformAddressDestinationCredit(
+                    destination: PlatformAddressDestination(storageBytes: destination.storageBytes),
+                    credits: amountCredits)],
+                signer: signer)
+        }
         Task { await PlatformAddressSyncCoordinator.shared.syncNow() }
     }
 }

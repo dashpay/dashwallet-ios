@@ -21,11 +21,7 @@ import Foundation
 /// of the three transfers is being confirmed.
 ///
 /// The sheet takes a balance route, an identity top-up or an identity
-/// withdrawal, and exactly one is ever set. Each row used to pick between them
-/// on its own, so the same three-way branch was written out four times and a
-/// fourth transfer kind would have to find all four. Resolving them together
-/// puts that decision in one place — and makes the "exactly one" assumption
-/// something a reader can check at a glance rather than infer.
+/// withdrawal, and exactly one is ever set.
 ///
 /// Every figure fails closed: an unavailable estimate becomes an em dash
 /// rather than a number the sheet cannot stand behind. `canContinue` has
@@ -43,18 +39,14 @@ struct TransferConfirmSummary {
     let networkFee: String
     let total: String
 
-    /// `networkFeeCredits` and `totalDuffs` are the ViewModel's resolved
-    /// figures, frozen into the submission at Continue (fee math is banned
-    /// inside View structs, and a re-resolve here could show a Total other
-    /// than the one that executes). Both are `nil` for the identity transfers,
-    /// which price themselves below.
+    /// `cost` is the ViewModel's, frozen into the submission at Continue (fee
+    /// math is banned inside View structs, and a re-resolve here could show a
+    /// Total other than the one that executes).
     init(
         route: InternalTransferRoute?,
         identityTopUp: IdentityTopUpTransfer?,
         identityWithdrawal: IdentityWithdrawalTransfer?,
-        dashDuffs: Int64,
-        networkFeeCredits: UInt64?,
-        totalDuffs: Int64?
+        cost: TransferCost
     ) {
         let identityName = InternalTransferSummaryFigures.identityEndpointName
         networkFeeLabel = InternalTransferSummaryFigures.feeRowLabel(route: route)
@@ -62,35 +54,21 @@ struct TransferConfirmSummary {
         if let identityTopUp {
             from = InternalTransferSummaryFigures.balanceName(identityTopUp.source)
             to = identityName
-            networkFee = InternalTransferSummaryFigures.identityTopUpFeeFiat(
-                source: identityTopUp.source) ?? Self.unavailable
-            total = InternalTransferSummaryFigures.identityTopUpTotal(dashDuffs: dashDuffs)
-            return
-        }
-
-        if let identityWithdrawal {
+        } else if let identityWithdrawal {
             from = identityName
             to = InternalTransferSummaryFigures.balanceName(identityWithdrawal.target.network)
-            networkFee = InternalTransferSummaryFigures.identityWithdrawalFeeFiat(
-                target: identityWithdrawal.target)
-            total = InternalTransferSummaryFigures.identityTopUpTotal(dashDuffs: dashDuffs)
-            return
-        }
-
-        guard let route else {
+        } else if let route {
+            let endpoints = InternalTransferSummaryFigures.endpoints(of: route)
+            from = InternalTransferSummaryFigures.balanceName(endpoints.from)
+            to = InternalTransferSummaryFigures.balanceName(endpoints.to)
+        } else {
             from = Self.unavailable
             to = Self.unavailable
             networkFee = Self.unavailable
             total = Self.unavailable
             return
         }
-
-        let endpoints = InternalTransferSummaryFigures.endpoints(of: route)
-        from = InternalTransferSummaryFigures.balanceName(endpoints.from)
-        to = InternalTransferSummaryFigures.balanceName(endpoints.to)
-        networkFee = InternalTransferSummaryFigures.networkFeeFiat(
-            credits: networkFeeCredits) ?? Self.unavailable
-        total = InternalTransferSummaryFigures.totalLeavingSource(
-            totalDuffs: totalDuffs) ?? Self.unavailable
+        networkFee = cost.feeText ?? Self.unavailable
+        total = cost.totalText ?? Self.unavailable
     }
 }

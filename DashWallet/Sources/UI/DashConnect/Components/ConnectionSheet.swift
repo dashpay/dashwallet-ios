@@ -442,8 +442,8 @@ private enum ConnectionSheetPreview {
 
     /// One key the app was given, as Platform shows it.
     static let key = AppConnect.PlatformKey(
-        id: 10, purpose: .authentication, securityLevel: .high, keyType: .ecdsaHash160,
-        data: Data(repeating: 3, count: 20), readOnly: false,
+        id: 10, purpose: .authentication, securityLevel: .high, keyType: .ecdsaSecp256k1,
+        data: Data(repeating: 3, count: 33), readOnly: false,
         bound: .documentType(contractId: Data(repeating: 1, count: 32), name: "post"), boundKnown: true,
         totalBudget: 1_000_000_000, expiresAt: 1_794_000_000_000, disabledAt: nil)
 

@@ -1,7 +1,7 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
 import SwiftData
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import SwiftUI
 import UIKit
 
@@ -39,7 +39,8 @@ final class ShieldedWithdrawalHistoryFixture: ObservableObject {
         if try container.mainContext.fetchCount(FetchDescriptor<PersistentWallet>()) == 0 {
             let wallet = PersistentWallet(walletId: Self.walletId)
             let account = PersistentAccount(wallet: wallet, accountType: 0, accountIndex: 0, accountTypeName: "BIP44")
-            let address = PersistentCoreAddress(address: Self.address, poolTypeTag: 0, addressIndex: 0, derivationPath: "fixture")
+            let address = PersistentCoreAddress(
+                address: Self.address, poolTypeTag: 0, addressIndex: 0, derivationPath: "fixture", walletId: Self.walletId)
             address.account = account
             wallet.accounts = [account]
             account.coreAddresses = [address]
@@ -98,6 +99,9 @@ final class ShieldedWithdrawalHistoryFixture: ObservableObject {
         output.coreAddress = address
         output.walletId = Self.walletId
         transaction.outputs = [output]
+        transaction.walletAccounting = [PersistentTransactionAccounting(
+            walletId: Self.walletId, txid: transaction.txid, netAmount: Int64(amountDuffs),
+            direction: 0, fee: nil, transaction: transaction)]
         container.mainContext.insert(transaction)
         container.mainContext.insert(output)
         try container.mainContext.save()

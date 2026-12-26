@@ -32,6 +32,7 @@ struct PlatformSyncStatusScreen: View {
     private weak var vc: UINavigationController?
 
     @ObservedObject private var coordinator = PlatformAddressSyncCoordinator.shared
+    @ObservedObject private var protocolCompatibility = SwiftDashSDKHost.shared.protocolCompatibility
 
     init(vc: UINavigationController?) {
         self.vc = vc
@@ -64,7 +65,14 @@ struct PlatformSyncStatusScreen: View {
                     if coordinator.syncCountSinceLaunch > 0 {
                         queriesCard
                     }
-                    addressesCard
+                    addressesCard(
+                        title: String(localized: "Platform Addresses (\(coordinator.derivedAddresses.count))", comment: "Sync diagnostics - count of derived Platform addresses"),
+                        addresses: coordinator.derivedAddresses)
+                    if !postQuantumAddresses.isEmpty {
+                        addressesCard(
+                            title: PostQuantumAddressTexts.sectionTitle(count: postQuantumAddresses.count),
+                            addresses: postQuantumAddresses)
+                    }
                     if let lastError = PlatformSyncStatusPresentationPolicy.visibleError(
                         availability: coordinator.platformAccountAvailability,
                         lastError: coordinator.lastError
@@ -79,6 +87,12 @@ struct PlatformSyncStatusScreen: View {
         }
         .background(Color.dash.primaryBackground)
         .navigationBarHidden(true)
+    }
+
+    private var postQuantumAddresses: [DerivedPlatformAddress] {
+        PlatformRecipientPolicy.listedPostQuantumAddresses(
+            coordinator.derivedPostQuantumAddresses,
+            verifiedVersion: protocolCompatibility.snapshot?.verifiedVersion)
     }
 
     // MARK: - Cards
@@ -130,28 +144,33 @@ struct PlatformSyncStatusScreen: View {
             row(
                 title: String(localized: "Active Addresses", comment: "Sync diagnostics"),
                 value: "\(coordinator.activeAddressCount)")
+            if coordinator.postQuantumPlatformBalance > 0 {
+                row(
+                    title: String(localized: "On Post-Quantum Addresses", comment: "Sync diagnostics - part of the Platform balance on the wallet's own post-quantum addresses"),
+                    value: PlatformCreditsFormatter.dashString(coordinator.postQuantumPlatformBalance))
+            }
         }
         .padding(16)
         .background(Color.dash.secondaryBackground)
         .cornerRadius(12)
     }
 
-    private var addressesCard: some View {
+    private func addressesCard(title: String, addresses: [DerivedPlatformAddress]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(String(localized: "Platform Addresses (\(coordinator.derivedAddresses.count))", comment: "Sync diagnostics - count of derived Platform addresses"))
+                Text(title)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
             }
-            if coordinator.derivedAddresses.isEmpty {
+            if addresses.isEmpty {
                 Text(String(localized: "No addresses derived yet", comment: "Sync diagnostics"))
                     .font(.system(size: 12))
                     .foregroundColor(Color.dash.secondaryText)
             } else {
-                ForEach(coordinator.derivedAddresses) { addr in
+                ForEach(addresses) { addr in
                     addressRow(addr)
-                    if addr.id != coordinator.derivedAddresses.last?.id {
+                    if addr.id != addresses.last?.id {
                         Divider()
                     }
                 }
@@ -179,7 +198,9 @@ struct PlatformSyncStatusScreen: View {
                             localized: "used",
                             comment: "Sync diagnostics - marks a derived address that has already been used"))
                     }
-                    if addr.balance > 0 {
+                    if !addr.isBalanceProven {
+                        Text(verbatim: "• —")
+                    } else if addr.balance > 0 {
                         Text(verbatim: "• \(PlatformCreditsFormatter.dashString(addr.balance))")
                     }
                 }
@@ -194,6 +215,7 @@ struct PlatformSyncStatusScreen: View {
                     .padding(6)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Copy address", comment: "Accessibility: copies the address shown next to the button"))
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())

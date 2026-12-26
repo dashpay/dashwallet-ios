@@ -206,6 +206,23 @@ final class ShieldedWithdrawalHistoryTests: XCTestCase {
         }
     }
 
+    func testShouldNotShowABlockForAPaymentASyncDated() throws {
+        let fixture = try fixture()
+        let row = try fixture.insertActivity(id: 1, status: 1)
+        row.hasBlockHeight = true
+        row.blockHeight = 100
+        try fixture.container.mainContext.save()
+        try fixture.reload()
+        XCTAssertEqual(fixture.items.first?.blockHeight, 100)
+
+        row.hasMinNotePosition = true
+        row.minNotePosition = 7
+        try fixture.container.mainContext.save()
+        try fixture.reload()
+        XCTAssertEqual(fixture.items.first?.minNotePosition, 7)
+        XCTAssertNil(fixture.items.first?.blockHeight)
+    }
+
     func testSavedFailureSurvivesStoreReopen() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -124,7 +124,7 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
     static let feeReserveCredits = IdentityWithdrawViewModel.feeReserveCredits(target: .transparent)
 
     /// The fee figure shown to the user: the Platform minimum and the Core fee.
-    static let estimatedFeeCredits = IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
+    static let estimatedFeeCredits = IdentityWithdrawViewModel.estimatedWithdrawalFeeCredits
 
     /// The least the destination may receive: 1000 duffs
     /// (`system_limits.min_withdrawal_amount`). The protocol's minimum is this
@@ -432,7 +432,7 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         } catch {
             Self.logger.error("🏛️ EVONODE :: withdrawal failed: \(error)")
             OwnerWithdrawalRefusal.log(error, screen: "wallet", role: "\(signingKey)")
-            phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? error.localizedDescription)
+            phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? PlatformRefusal.text(for: error))
         }
     }
 

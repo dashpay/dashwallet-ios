@@ -537,35 +537,42 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         dispatchOnPipeline { shared.enqueueFullReset(lastError: nil, forWipe: false) }
     }
 
-    /// Apply a devnet configuration change as one lifecycle operation.
+    /// Apply a configuration change of `kind` (devnet or the local network) as
+    /// one lifecycle operation.
     ///
-    /// A start reads the devnet values at several points — SDK construction
+    /// A start reads the configured values at several points — SDK construction
     /// (quorum URL), the Platform/SPV/shielded store directories
-    /// (`Network.persistenceScope`, from the devnet name) and SPV peer
-    /// discovery — with suspensions in between. Writing them from Devnet
-    /// Settings while a start was suspended let one start mix two devnets'
-    /// values. Here `apply` runs on the serial lifecycle queue, after every op
-    /// already queued has finished; when `restartIfRunningOnDevnet` is set and
-    /// the wallet runs on devnet, it runs between a full teardown and the
-    /// rebuild, so each start sees one configuration. Returns once the whole
-    /// operation, rebuild included, has run.
+    /// (`Network.persistenceScope`, from the chain name) and SPV peer
+    /// discovery — with suspensions in between. Writing them from the settings
+    /// page while a start was suspended let one start mix two chains' values.
+    /// Here `apply` runs on the serial lifecycle queue, after every op already
+    /// queued has finished; when `isChange` says so and the wallet runs on
+    /// `kind`, it runs between a full teardown and the rebuild, so each start
+    /// sees one configuration. Returns once the whole operation, rebuild
+    /// included, has run.
+    ///
+    /// `isChange` compares the new values with the stored ones. It is asked on
+    /// the queue too: an earlier save still queued at the tap can store other
+    /// values than the page showed, and a write without a restart would then
+    /// leave the runtime on another chain's stores.
     @MainActor
-    static func applyDevnetConfiguration(
-        restartIfRunningOnDevnet: Bool,
+    static func applyNetworkConfiguration(
+        of kind: WalletEnvironment.NetworkKind,
+        restartIfRunning isChange: @escaping @MainActor () -> Bool,
         _ apply: @escaping @MainActor () -> Void
     ) async {
         await shared.enqueueAwaitable {
-            let restart = restartIfRunningOnDevnet && WalletEnvironment.isDevnet
+            let restart = WalletEnvironment.networkKind == kind && isChange()
             if restart {
                 await shared.fullReset(lastError: nil, forWipe: false)
                 // A changed chain is a wallet-context transition, not a
                 // restart of the same one. The identity mirror is keyed by
-                // `Network`, which is `.devnet` for every devnet, so its
-                // cached snapshot cannot tell A from B: after registering a
-                // username on A, a fresh B — where that identity does not
-                // exist — would keep presenting A's identity, username and
-                // registration state. Cleared between the teardown and the
-                // rebuild, so nothing reads A's snapshot while B binds.
+                // `Network`, which is one value for every devnet and one for
+                // every local chain, so its cached snapshot cannot tell A from
+                // B: after registering a username on A, a fresh B — where that
+                // identity does not exist — would keep presenting A's identity,
+                // username and registration state. Cleared between the teardown
+                // and the rebuild, so nothing reads A's snapshot while B binds.
                 DWCurrentUserIdentityInfo.shared.resetForWalletRemoval()
             }
             apply()
@@ -573,11 +580,11 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                 await shared.refresh(trigger: .startIfReady)
                 // Published once the destination wallet is bound (or the start
                 // failed and none is). `refresh` publishes only for the
-                // material/network/rows triggers, and a devnet→devnet restart
-                // is none of them — without this, consumers that cache per
-                // active wallet (contacts, home, the identity banner) keep the
-                // snapshot they loaded on A.
-                shared.publishActiveWalletDidChange(reason: "devnet-chain-changed")
+                // material/network/rows triggers, and a restart on the same
+                // network is none of them — without this, consumers that cache
+                // per active wallet (contacts, home, the identity banner) keep
+                // the snapshot they loaded on A.
+                shared.publishActiveWalletDidChange(reason: "\(kind)-chain-changed")
             }
         }.value
     }
@@ -720,7 +727,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         if kind == .devnet, !DevnetConfiguration.isConfigured {
             throw SwitchError.devnetNotConfigured
         }
-        let targetNetwork: Network = sdkNetwork(for: kind)
+        let targetNetwork = kind.sdkNetwork
         // No-op check stays BEFORE the admission gate (read-only, never
         // consumes the gate); the gate itself rejects when ANY interactive
         // lifecycle operation — network switch, wallet switch, or removal —
@@ -755,15 +762,15 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         guard self.lifecycleState.tryBegin(.switchingNetwork(from: from, to: kind)) else {
             throw SwitchError.switchInProgress
         }
-        // Record which wallet devnet is being entered FROM before the network
-        // key moves. The transition phase carries the same fact, but only in
+        // Record which wallet a devnet or the local network is being entered
+        // FROM before the network key moves. The transition phase carries the same fact, but only in
         // memory: this switch persists the selection and then awaits peer
         // discovery and a full runtime start, and a termination inside that
-        // window would otherwise relaunch on devnet with no source wallet.
-        // See `WalletEnvironment.devnetProvisioningSourceWalletId`.
-        if kind == .devnet, from != .devnet {
-            WalletEnvironment.devnetProvisioningSourceWalletId =
-                WalletEnvironment.activeWalletId(for: from)
+        // window would otherwise relaunch there with no source wallet.
+        // See `WalletEnvironment.provisioningSourceWalletId(for:)`.
+        if targetNetwork.isDevelopmentNetwork, from != kind {
+            WalletEnvironment.setProvisioningSourceWalletId(
+                WalletEnvironment.activeWalletId(for: from), for: kind)
         }
         let transitionID = String(UUID().uuidString.prefix(8))
         let started = CFAbsoluteTimeGetCurrent()
@@ -833,7 +840,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
     func switchWallet(to walletId: Data) async throws {
         let network = try validateSwitchTarget(walletId)
 
-        let kind = registryNetworkKind(for: network)
+        let kind = WalletEnvironment.networkKind(for: network)
         if WalletEnvironment.activeWalletId(for: kind) == walletId,
            SwiftDashSDKHost.shared.wallet?.walletId == walletId {
             Self.logger.info("🧭 RUNTIME :: switchWallet — target already active; no-op")
@@ -896,25 +903,6 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             throw SwitchError.unknownWallet
         }
         return network
-    }
-
-    /// `WalletEnvironment.NetworkKind` for the SDK `Network`. Every network
-    /// the runtime can run (mainnet/testnet/devnet) has a registry key;
-    /// `.regtest` never reaches a persisted wallet (the host rejects it), so
-    /// the `default` maps to `.testnet` defensively to keep the return
-    /// non-optional.
-    private func registryNetworkKind(for network: Network) -> WalletEnvironment.NetworkKind {
-        WalletEnvironment.networkKind(for: network)
-    }
-
-    /// The SDK `Network` for an app `NetworkKind` — the inverse of
-    /// `registryNetworkKind(for:)`; total over the three selectable kinds.
-    private func sdkNetwork(for kind: WalletEnvironment.NetworkKind) -> Network {
-        switch kind {
-        case .mainnet: return .mainnet
-        case .testnet: return .testnet
-        case .devnet: return .devnet
-        }
     }
 
     /// Push one ordered step from any thread into the MainActor lifecycle.
@@ -1073,14 +1061,14 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             // transaction list reads. Offline that turned a reachable Platform
             // outage into an empty wallet with no retry.
             do {
-                // Devnet preflight BEFORE the SDK is built. `SDK.init` fetches
+                // Peer discovery preflight BEFORE the SDK is built. `SDK.init` fetches
                 // the same `/masternodes` endpoint and refuses to construct a
                 // devnet SDK without it, so an unset or unreachable quorum URL
                 // would otherwise fail inside `host.start` and surface as the
                 // generic wallet-import error rather than the actionable
                 // devnet one. The peers it discovers are handed to the SPV
                 // start below instead of being fetched twice.
-                try await SwiftDashSDKSPVCoordinator.shared.preflightDevnetStartIfNeeded(for: network)
+                try await SwiftDashSDKSPVCoordinator.shared.preflightPeerDiscoveryIfNeeded(for: network)
                 WalletLifecycleOverlayPresenter.shared.ensureActive()
                 let (manager, wallet) = try await self.lifecycleState.prepareWallet {
                     try await SwiftDashSDKHost.shared.start(network: network)
@@ -1099,7 +1087,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                 // up; a reset here would stop it a second time and surface a
                 // failure the switch immediately overwrites. Same quiet exit
                 // as a switch prepared during the reset above. Only that
-                // overtake takes it: a `superseded` from the devnet guards
+                // overtake takes it: a `superseded` from the discovery guards
                 // (the network key moved with no preparation and no refresh
                 // queued) falls through to the reset below, or the runtime
                 // would stay half-built with nothing left to tear it down.
@@ -1110,7 +1098,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
                 Self.logger.error("🧭 RUNTIME :: Core start failed: \(error)")
                 let failure = self.lifecycleState.preparationFailure ?? WalletPreparationFailure(error: error)
                 // Only a record the open classified names a category:
-                // the fallback for anything else (SPV start, devnet preflight)
+                // the fallback for anything else (SPV start, peer discovery preflight)
                 // bridges to OtherError codes and would mislabel the cause.
                 if let classified = self.lifecycleState.preparationFailure {
                     DWLogger.log("RUNTIME Core start failed category=\(classified.kind.rawValue) codes=\(classified.codes.joined(separator: ","))")
@@ -1247,7 +1235,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             return false
         }
 
-        let kind = registryNetworkKind(for: storedNetwork)
+        let kind = WalletEnvironment.networkKind(for: storedNetwork)
         Self.logger.info(
             "🧭 RUNTIME :: selecting sole persisted wallet network \(storedNetwork.networkName, privacy: .public)")
         return WalletEnvironment.switchToNetwork(kind)
@@ -1318,7 +1306,7 @@ final class SwiftDashSDKWalletRuntime: NSObject {
 
     private func resolveCurrentNetworkFromEnvironment() -> Result<Network, RuntimeError> {
         guard let network = WalletEnvironment.network else {
-            return .failure(.unsupportedCurrentNetwork("devnet"))
+            return .failure(.unsupportedCurrentNetwork(String(describing: WalletEnvironment.networkKind)))
         }
         return .success(network)
     }

@@ -165,7 +165,7 @@ def check_no_ignore_files(root, policy_texts):
     return problems
 
 
-def check_shared_cache_key(unit_tests, release):
+def check_separate_cache_keys(unit_tests, release):
     keys, problems = [], []
     for rel, doc in ((UNIT_TESTS, unit_tests), (RELEASE, release)):
         _, steps = job_with_step(doc, CACHE_STEP)
@@ -175,11 +175,14 @@ def check_shared_cache_key(unit_tests, release):
             problems.append("{}: step id xcode is not the select-xcode action".format(rel))
         if rust is None or "rust-toolchain.toml" not in (steps[rust].get("run") or ""):
             problems.append("{}: step id rust does not read platform's rust-toolchain.toml".format(rel))
-    if keys[0] != keys[1]:
-        problems.append("cache keys differ: {!r} vs {!r}".format(*keys))
-    for part in ("steps.xcode.outputs.version", "steps.rust.outputs.version"):
-        if part not in keys[0]:
-            problems.append("cache key does not take {}".format(part))
+    # The unit tests cache a simulator-only XCFramework; a release that restored
+    # it would have no device slice to archive.
+    if keys[0] == keys[1]:
+        problems.append("both workflows use one cache key: {!r}".format(keys[0]))
+    for rel, key in zip((UNIT_TESTS, RELEASE), keys):
+        for part in ("steps.xcode.outputs.version", "steps.rust.outputs.version", "env.PLATFORM_SHA"):
+            if part not in key:
+                problems.append("{}: cache key does not take {}".format(rel, part))
     return problems
 
 
@@ -340,12 +343,21 @@ class StaticChecks(unittest.TestCase):
             (Path(tmp) / ".shellcheckrc").write_text("disable=SC2086\n", encoding="utf-8")
             self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
 
-    def test_both_workflows_build_the_same_cache_key_from_the_single_sources(self):
+    def test_the_workflows_build_separate_cache_keys_from_the_single_sources(self):
         unit, release = load(UNIT_TESTS), load(RELEASE)
-        broken = with_steps(release, CACHE_STEP, lambda s: [
-            dict(x, **({"with": dict(x["with"], key=x["with"]["key"].replace("-v1-", "-v2-"))}
-                       if x.get("name") == CACHE_STEP else {})) for x in s])
-        self.assert_holds_and_catches(check_shared_cache_key, (unit, release), (unit, broken))
+
+        def with_key(doc, change):
+            return with_steps(doc, CACHE_STEP, lambda s: [
+                dict(x, **({"with": dict(x["with"], key=change(x["with"]["key"]))}
+                           if x.get("name") == CACHE_STEP else {})) for x in s])
+
+        _, unit_steps = job_with_step(unit, CACHE_STEP)
+        unit_key = unit_steps[index(unit_steps, name=CACHE_STEP)]["with"]["key"]
+        self.assert_holds_and_catches(check_separate_cache_keys, (unit, release),
+                                      (unit, with_key(release, lambda key: unit_key)))
+        for part in ("steps.xcode.outputs.version", "steps.rust.outputs.version", "env.PLATFORM_SHA"):
+            self.assertNotEqual(check_separate_cache_keys(
+                with_key(unit, lambda key, part=part: key.replace(part, "x")), release), [])
 
     def test_release_reads_its_toolchain_before_any_secret_and_the_build(self):
         release = load(RELEASE)

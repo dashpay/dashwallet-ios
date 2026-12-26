@@ -23,7 +23,7 @@ struct CoreShieldedDrainConfirmation: Equatable {
     /// The two fees behind `totalFeeCredits`, for both confirm sheets.
     @MainActor var feeBreakdownText: String {
         let coreFee = estimatedL1FeeDuffs.map { $0.dashAmount.formattedDashAmount } ?? "—"
-        let poolFee = InternalTransferSummaryFigures.networkFeeFiat(credits: poolFeeCredits) ?? "—"
+        let poolFee = TransferCost.fiatText(credits: poolFeeCredits, .estimate)
         return String(localized: "Estimated Core fee: \(coreFee)\nShielded pool fee: \(poolFee)", comment: "Drain fee breakdown")
     }
 }

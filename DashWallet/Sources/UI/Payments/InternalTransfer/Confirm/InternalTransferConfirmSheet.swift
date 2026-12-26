@@ -42,14 +42,14 @@ struct InternalTransferConfirmSheet: View {
 
     init(
         route: InternalTransferRoute?,
-        dashDuffs: Int64,
         amountDuffsUnsigned: UInt64,
         creditsAmount: UInt64,
         fiatText: String,
-        networkFeeCredits: UInt64? = nil,
-        totalDuffs: Int64? = nil,
+        cost: TransferCost,
         coreToPlatformLockDuffs: UInt64? = nil,
         coreAssetLockFeeDuffs: UInt64? = nil,
+        platformFeeLimitCredits: UInt64? = nil,
+        shieldedQuote: ShieldedSpendQuote? = nil,
         isFullShieldedSweep: Bool = false,
         platformShieldAmountWasMax: Bool = false,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -63,14 +63,14 @@ struct InternalTransferConfirmSheet: View {
             route: route,
             identityTopUp: identityTopUp,
             identityWithdrawal: identityWithdrawal,
-            dashDuffs: dashDuffs,
             amountDuffsUnsigned: amountDuffsUnsigned,
             creditsAmount: creditsAmount,
             fiatText: fiatText,
-            networkFeeCredits: networkFeeCredits,
-            totalDuffs: totalDuffs,
+            cost: cost,
             coreToPlatformLockDuffs: coreToPlatformLockDuffs,
             coreAssetLockFeeDuffs: coreAssetLockFeeDuffs,
+            platformFeeLimitCredits: platformFeeLimitCredits,
+            shieldedQuote: shieldedQuote,
             isFullShieldedSweep: isFullShieldedSweep,
             platformShieldAmountWasMax: platformShieldAmountWasMax,
             coreShieldedDrain: coreShieldedDrain))
@@ -128,6 +128,7 @@ struct InternalTransferConfirmSheet: View {
 
                     DashUIKit.DashButton(
                         text: String(localized: "Confirm", comment: "Payments"),
+                        isEnabled: viewModel.canConfirm,
                         isLoading: isSubmitting,
                         fillsWidth: true,
                         size: .large,
@@ -186,10 +187,8 @@ struct InternalTransferConfirmSheet: View {
 /// `ShieldedSubmittedUnconfirmedView` below.
 ///
 /// The fee and total rows are the screen's frozen figures rather than anything
-/// the sheet prices, so a canvas passes them in. A balance route gets a stand-in
-/// fee and the matching fee-on-top total (`nil` for either is the em-dash
-/// state); the identity samples pass neither, since those two rows are resolved
-/// from the transfer itself.
+/// the sheet prices, so a canvas passes a stand-in fee on top of the amount.
+/// Confirm stays off on the Shielded samples: they carry no plan to run.
 private func confirmSheetSample(
     route: InternalTransferRoute?,
     dash: Decimal = 0.5,
@@ -199,19 +198,12 @@ private func confirmSheetSample(
     identityWithdrawal: IdentityWithdrawalTransfer? = nil
 ) -> some View {
     let duffs = Int64(truncating: NSDecimalNumber(decimal: dash * 100_000_000))
-    // The Core-funded routes and Platform → Core charge on top of the
-    // amount; the others' total is the amount itself, as the ViewModel
-    // resolves it.
-    let chargesFeeOnTop = route == .coreToPlatform || route == .coreToShielded || route == .platformToCore
-    let isRoute = identityTopUp == nil && identityWithdrawal == nil
     return InternalTransferConfirmSheet(
         route: route,
-        dashDuffs: duffs,
         amountDuffsUnsigned: UInt64(duffs),
         creditsAmount: UInt64(duffs) * 1000,
         fiatText: "$32.75",
-        networkFeeCredits: isRoute ? UInt64(feeDuffs) * 1000 : nil,
-        totalDuffs: isRoute ? (chargesFeeOnTop ? duffs + feeDuffs : duffs) : nil,
+        cost: .estimatedOnTop(amountDuffs: UInt64(duffs), feeCredits: UInt64(feeDuffs) * 1000),
         coreToPlatformLockDuffs: route == .coreToPlatform
             ? UInt64(duffs + feeDuffs) : nil,
         isFullShieldedSweep: isFullShieldedSweep,
@@ -223,9 +215,7 @@ private func confirmSheetSample(
         onPlatformShieldCapacityChanged: { _, _ in })
 }
 
-/// Identity destination funded from `source`. Without a wallet the shielded
-/// funding's fee row renders "—"; the transparent-side sources price from
-/// the observed transition-fee constant, so their fee row shows a number.
+/// Identity destination funded from `source`.
 private func identityConfirmSheetSample(source: ChainNetwork) -> some View {
     confirmSheetSample(
         route: nil,
@@ -269,8 +259,7 @@ private func withdrawalConfirmSheetSample(target: IdentityWithdrawalTarget) -> s
             target: target))
 }
 
-/// Identity source: From reads "Identity" and the fee row is the em dash —
-/// neither withdrawal transition has an SDK fee estimate to print.
+/// Identity source: From reads "Identity".
 @available(iOS 17, *)
 #Preview("Identity → · Transparent") {
     withdrawalConfirmSheetSample(target: .transparent)

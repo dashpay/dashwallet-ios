@@ -28,13 +28,14 @@ enum RecoveryPhraseWalletNetwork: Int, CaseIterable, Hashable {
     case mainnet
     case testnet
     case devnet
+    case local
 
     init?(sdkNetwork: Network) {
         switch sdkNetwork {
         case .mainnet: self = .mainnet
         case .testnet: self = .testnet
         case .devnet: self = .devnet
-        case .regtest: return nil
+        case .regtest: self = .local
         }
     }
 
@@ -43,6 +44,7 @@ enum RecoveryPhraseWalletNetwork: Int, CaseIterable, Hashable {
         case .mainnet: self = .mainnet
         case .testnet: self = .testnet
         case .devnet: self = .devnet
+        case .local: self = .local
         }
     }
 
@@ -51,6 +53,7 @@ enum RecoveryPhraseWalletNetwork: Int, CaseIterable, Hashable {
         case .mainnet: return .mainnet
         case .testnet: return .testnet
         case .devnet: return .devnet
+        case .local: return .local
         }
     }
 
@@ -191,7 +194,8 @@ enum RecoveryPhraseInventory {
     ///
     /// Enumeration classifies every Keychain entry by derived wallet id,
     /// independent of what the build can select, so a devnet-scoped entry
-    /// resolves to `.devnet` even where devnet does not exist. Left unfiltered,
+    /// resolves to `.devnet` even where devnet does not exist (and a local one
+    /// to `.local`). Left unfiltered,
     /// a shipping build would label a picker row `Mainnet, Devnet`, and a
     /// devnet-only phrase would get a revealable row of its own — material
     /// `networkKind`, `switchToNetwork(_:)` and `hasWallet` deliberately hide
@@ -199,14 +203,19 @@ enum RecoveryPhraseInventory {
     /// already treats as real: an internal build replaced in place by a
     /// shipping one.
     ///
-    /// `devnetAvailable` is injected so the rule is testable in both build
-    /// shapes.
+    /// The availabilities are injected so the rule is testable in every build
+    /// shape.
     static func selectableEntries(
         _ entries: [RecoveryPhraseInventoryEntry],
-        devnetAvailable: Bool = WalletEnvironment.isDevnetAvailable
+        devnetAvailable: Bool = WalletEnvironment.isDevnetAvailable,
+        localAvailable: Bool = WalletEnvironment.isLocalAvailable
     ) -> [RecoveryPhraseInventoryEntry] {
-        guard !devnetAvailable else { return entries }
-        return entries.filter { $0.network != .devnet }
+        entries.filter {
+            WalletEnvironment.isSelectable(
+                $0.network.environmentKind,
+                devnetAvailable: devnetAvailable,
+                localAvailable: localAvailable)
+        }
     }
 
     static func route(for descriptors: [RecoveryPhraseWalletDescriptor]) -> RecoveryPhraseRoute {

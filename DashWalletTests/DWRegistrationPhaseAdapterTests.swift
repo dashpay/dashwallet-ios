@@ -330,7 +330,7 @@ final class PlatformPaymentIdentityFundingPolicyTests: XCTestCase {
 
     func test_exactFundingWithoutFeeHeadroomIsRejectedBeforeSDKCall() {
         XCTAssertThrowsError(
-            try PlatformPaymentIdentityFundingPolicy.makeInputs(
+            try PlatformPaymentIdentityFundingPolicy.requireFunding(
                 candidates: [
                     candidate(hashByte: 1, balance: 3_000_000_000)
                 ],
@@ -388,46 +388,6 @@ final class PlatformPaymentIdentityFundingPolicyTests: XCTestCase {
             PlatformPaymentIdentityFundingPolicy.canFund(
                 candidates: candidates,
                 fundingDuffs: standardFundingDuffs))
-    }
-
-    func test_singleInputLeavesFeeHeadroomUnclaimed() throws {
-        let inputs = try PlatformPaymentIdentityFundingPolicy.makeInputs(
-            candidates: [
-                candidate(hashByte: 1, balance: 4_000_000_000)
-            ],
-            targetCredits: 3_000_000_000)
-
-        XCTAssertEqual(inputs.count, 1)
-        XCTAssertEqual(inputs[0].hash, Data(repeating: 1, count: 20))
-        XCTAssertEqual(inputs[0].credits, 3_000_000_000)
-    }
-
-    func test_leadingAddressWithoutHeadroomIsNotSelectedAsInputZero() throws {
-        let inputs = try PlatformPaymentIdentityFundingPolicy.makeInputs(
-            candidates: [
-                candidate(hashByte: 1, balance: 100_000_000),
-                candidate(hashByte: 2, balance: 4_000_000_000)
-            ],
-            targetCredits: 3_000_000_000)
-
-        XCTAssertEqual(inputs.count, 1)
-        XCTAssertEqual(inputs[0].hash, Data(repeating: 2, count: 20))
-        XCTAssertEqual(inputs[0].credits, 3_000_000_000)
-    }
-
-    func test_multipleInputsReserveHeadroomOnlyOnBTreeMapInputZero() throws {
-        let inputs = try PlatformPaymentIdentityFundingPolicy.makeInputs(
-            candidates: [
-                candidate(hashByte: 2, balance: 2_500_000_000),
-                candidate(hashByte: 1, balance: 1_500_000_000)
-            ],
-            targetCredits: 3_000_000_000)
-
-        XCTAssertEqual(inputs.count, 2)
-        XCTAssertEqual(inputs[0].hash, Data(repeating: 1, count: 20))
-        XCTAssertEqual(inputs[0].credits, 1_300_000_000)
-        XCTAssertEqual(inputs[1].hash, Data(repeating: 2, count: 20))
-        XCTAssertEqual(inputs[1].credits, 1_700_000_000)
     }
 
     func test_sdkInsufficientFundsMessageIsRecognizedForFriendlyFallback() {

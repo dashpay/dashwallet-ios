@@ -1,30 +1,41 @@
 import Foundation
 
 enum SDKError: Error { case stateTransitionResultUnconfirmed(String); case networkError(String) }
+/// No error of this harness has a refusal sentence, so each keeps its own text.
+enum PlatformRefusal {
+    static func text(for error: Error) -> String { error.localizedDescription }
+    static func userMessage(for error: Error) -> String? { nil }
+}
+
 enum PlatformWalletError: Error {
     case transactionBroadcastUnconfirmed(String)
     case shieldedSpendUnconfirmed(String)
+    case shieldedPlanChanged(String)
+    case shieldedInsufficientBalance(String)
+    case shieldedSpendTooManyNotes(String)
     case walletOperation(String)
     case assetLockTooManyInputs
     case assetLockFeeAboveCeiling(feeDuffs: UInt64, maxFeeDuffs: UInt64, payment: PlatformPaymentClass? = nil)
-    /// A refusal carrying the class Rust gave it.
-    case classified(PlatformPaymentClass)
+    case unknown(String, payment: PlatformPaymentClass? = nil)
 
-    var delivery: PlatformPaymentDelivery? {
+    var payment: PlatformPaymentClass? {
         switch self {
-        case .classified(let payment): return payment.delivery
-        case .assetLockFeeAboveCeiling(_, _, let payment): return payment?.delivery
-        case .transactionBroadcastUnconfirmed, .shieldedSpendUnconfirmed, .walletOperation, .assetLockTooManyInputs:
-            return nil
+        case .assetLockFeeAboveCeiling(_, _, let payment), .unknown(_, let payment): return payment
+        default: return nil
         }
     }
+    var delivery: PlatformPaymentDelivery? { payment?.delivery }
 }
 enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
 enum TestBoundaryError: Error { case unusedRoute }
 final class ModelContainer {}
-struct TestAuthorizer { func authorize() async throws {} }
+@MainActor final class TestAuthorizer {
+    /// What happens while the PIN prompt is up.
+    var whilePrompted: () -> Void = {}
+    func authorize() async throws { whilePrompted() }
+}
 extension UInt64 {
     var dashAmount: UInt64 { self }
     var formattedDashAmountWithoutCurrencySymbol: String { String(self) }
@@ -35,61 +46,118 @@ struct KeychainSigner {
     init(modelContainer: ModelContainer, network: Network) { self.network = network }
 }
 enum SwiftDashSDKContactsService { enum ServiceError: Error { case noWallet } }
-enum AddressTransformer {
-    static func parseBech32mAddress(_ address: String) -> Data? { Data(repeating: 1, count: 21) }
-}
 enum PlatformPaymentIdentityFundingPolicy {
     static let creditsPerDuff: UInt64 = 1_000
     static let feeHeadroomCredits: UInt64 = 5
-    enum PlanningError: Error { case insufficient(UInt64, UInt64) }
-    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [Int] {
-        throw TestBoundaryError.unusedRoute
-    }
-    static func makeInputs(candidates: [Int], targetCredits: UInt64) throws -> [ManagedPlatformWallet.IdentityAddressInput] {
-        throw TestBoundaryError.unusedRoute
+    enum PlanningError: Error { case insufficient(required: UInt64, available: UInt64) }
+    static func candidates(walletId: Data, modelContainer: ModelContainer) throws -> [UInt64] { [7] }
+    /// The production mapping is tested in the app; here a refusal before
+    /// sending stands for a shortfall.
+    static func shortfall(behind error: Error, candidates: [UInt64], targetCredits: UInt64) -> Error {
+        guard case PlatformWalletError.unknown(_, let payment) = error, payment?.delivery == .notSent
+        else { return error }
+        return PlanningError.insufficient(required: targetCredits, available: candidates.reduce(0, +))
     }
 }
 
 @MainActor final class ManagedPlatformWallet {
-    struct IdentityAddressInput { let addressType: UInt8; let hash: Data; let credits: UInt64 }
+    struct ManagedIdentity {
+        let balance: UInt64
+        func getBalance() throws -> UInt64 { balance }
+    }
     var walletId = Data([1])
     /// Identities this wallet manages; `managedIdentity` throws for any other.
     var managedIdentityIds: Set<Data> = [Data([2])]
+    /// The managed identity's balance, which the SDK moves after a pool top-up.
+    var identityBalance: UInt64 = 40
     var topUpCalls = 0
+    var topUpAccounts: [UInt32] = []
+    var topUpCredits: [UInt64] = []
+    var topUpReserves: [UInt64] = []
     /// The network of the signer each identity top-up was given.
     var signerNetworks: [Network] = []
     var failure: Error?
-    var afterTopUp: () -> Void = {}
-    func managedIdentity(identityId: Data) throws -> Data {
+    func managedIdentity(identityId: Data) throws -> ManagedIdentity {
         guard managedIdentityIds.contains(identityId) else { throw TestBoundaryError.unusedRoute }
-        return identityId
+        return ManagedIdentity(balance: identityBalance)
+    }
+    /// What Platform answers for the balance; `nil` fails the read.
+    var networkBalance: UInt64?
+    func refreshIdentityBalance(identityId: Data) async throws -> UInt64 {
+        guard let networkBalance else { throw TestBoundaryError.unusedRoute }
+        return networkBalance
     }
     var fundingFailure: Error?
     func topUpIdentityWithFunding(identityId: Data, amountDuffs: UInt64, accountIndex: Int) async throws -> UInt64 {
         throw fundingFailure ?? TestBoundaryError.unusedRoute
     }
-    func topUpIdentityFromAddresses(
-        identityId: Data, inputs: [IdentityAddressInput], addressSigner: KeychainSigner
+    func topUpIdentityFromAccountAddresses(
+        identityId: Data, accountIndex: UInt32, amountCredits: UInt64, feeReserveCredits: UInt64,
+        signer: KeychainSigner
     ) async throws -> UInt64 {
         topUpCalls += 1
-        signerNetworks.append(addressSigner.network)
+        topUpAccounts.append(accountIndex)
+        topUpCredits.append(amountCredits)
+        topUpReserves.append(feeReserveCredits)
+        signerNetworks.append(signer.network)
         if let failure { throw failure }
-        afterTopUp()
         return 97
     }
 }
 
+// The SDK's plan of a spend from the shielded pool, with the fields the app reads.
+enum ShieldedSpendKind { case transfer, unshield, withdrawal, identityTopUp }
+enum ShieldedSpendAmount: Equatable { case exact(UInt64), sweepAll }
+struct ShieldedSpendPlan: Equatable {
+    let amount: UInt64
+    let fee: UInt64
+    var coreFeePerByte: UInt32 = 0
+    var totalDebited: UInt64 { amount + fee }
+}
+enum WithdrawalFees { static let defaultCoreFeePerByte: UInt32 = 1 }
+enum SwiftDashSDKReceiveAddressReader { static func receiveAddress() -> String? { nil } }
+
+typealias PlatformWalletManager = NativeManager
 @MainActor final class NativeManager {
-    var unshieldCalls = 0
-    var failure: Error?
-    var afterUnshield: () -> Void = {}
+    enum ShieldedFeeKind { case transfer, unshield, withdrawal, identityTopUpFromPool }
+    /// The pool fee of a plan made now; the notes the wallet holds decide it.
+    var poolFeeCredits: UInt64 = 10
+    /// The plan each pool top-up was told to run.
+    var poolTopUpPlans: [ShieldedSpendPlan] = []
+    func shieldedPlanSpend(
+        walletId: Data, account: UInt32, kind: ShieldedSpendKind, amount: ShieldedSpendAmount, coreFeePerByte: UInt32?
+    ) async throws -> ShieldedSpendPlan {
+        guard kind == .identityTopUp, case .exact(let credits) = amount else { throw TestBoundaryError.unusedRoute }
+        return ShieldedSpendPlan(amount: credits, fee: poolFeeCredits)
+    }
+    func shieldedPlanWithdrawal(
+        walletId: Data, account: UInt32, toCoreAddress: String, amount: ShieldedSpendAmount, coreFeePerByte: UInt32
+    ) async throws -> ShieldedSpendPlan { throw TestBoundaryError.unusedRoute }
+    func shieldedTransfer(
+        walletId: Data, resolver: MnemonicResolver, account: UInt32, recipientRaw43: Data, amount: UInt64,
+        memo: String?, plan: ShieldedSpendPlan
+    ) async throws { throw TestBoundaryError.unusedRoute }
     func shieldedUnshield(
-        walletId: Data, resolver: MnemonicResolver, account: Int, toPlatformAddress: String,
-        amount: UInt64
+        walletId: Data, resolver: MnemonicResolver, account: UInt32, toPlatformAddress: String, amount: UInt64,
+        plan: ShieldedSpendPlan
+    ) async throws { throw TestBoundaryError.unusedRoute }
+    func shieldedWithdraw(
+        walletId: Data, resolver: MnemonicResolver, account: UInt32, toCoreAddress: String, amount: UInt64,
+        coreFeePerByte: UInt32, plan: ShieldedSpendPlan
+    ) async throws { throw TestBoundaryError.unusedRoute }
+
+    var poolTopUpCredits: [UInt64] = []
+    var failure: Error?
+    /// What the SDK does to the wallet once the top-up landed.
+    var afterTopUp: () -> Void = {}
+    func shieldedIdentityTopUpFromPool(
+        walletId: Data, resolver: MnemonicResolver, account: UInt32, identityId: Data, amount: UInt64,
+        plan: ShieldedSpendPlan
     ) async throws {
-        unshieldCalls += 1
+        poolTopUpCredits.append(amount)
+        poolTopUpPlans.append(plan)
         if let failure { throw failure }
-        afterUnshield()
+        afterTopUp()
     }
 }
 
@@ -105,33 +173,34 @@ enum PlatformPaymentIdentityFundingPolicy {
 enum Network: Hashable { case testnet, mainnet }
 
 @MainActor final class PlatformAddressSyncCoordinator {
-    struct Address { let address: String }
-    struct Addresses { var nextReceiveAddress: Address? = .init(address: "destination") }
     static let shared = PlatformAddressSyncCoordinator()
-    var derivedAddresses = Addresses()
-    func refreshShieldedBalanceAfterSpend(using manager: NativeManager) {}
-    func syncNow() async {}
+    var fundingAccountIndex: UInt32?
+    var platformSyncs = 0
+    var shieldedRefreshes = 0
+    func syncAfterIdentityFunding() { platformSyncs += 1 }
+    func refreshShieldedBalanceAfterSpend(using manager: NativeManager) { shieldedRefreshes += 1 }
 }
 
 @MainActor final class IdentityTopUpViewModel {
     // PRODUCTION_FUNDING_SOURCE
-    var stepLabel: String?
     var isProcessing = false
     var submittedUnconfirmed = false
-    var movedToPlatform = false
     var failedAfterPossibleSend = false
     var errorMessage: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
     var failureSentNothing = false
     var spendCalled = false
-    var secondLegCalled = false
     let authorizer = TestAuthorizer()
     // PRODUCTION_TOP_UP
 }
 
 // SDK and logging edges for the production input-limit policy.
 enum ShieldedTransferCoordinator {
-    enum CoordinatorError: Error { case transferFailed(Error) }
+    enum CoordinatorError: Error {
+        case transferFailed(Error), shieldedFeeChanged(ShieldedSpendQuote), shieldedPlanChanged
+        case shieldedPoolFeeUnavailable, shieldedAmountExceedsBundle(UInt64), noManager
+    }
+    static func spendCeilingCredits(feeKind: PlatformWalletManager.ShieldedFeeKind) -> UInt64? { nil }
 }
 enum DWIdentityRegistrationCoordinator {
     enum CoordinatorError: Error { case identityRegistration(Error), identityTopUp(Error), purchase(Error) }
@@ -157,7 +226,7 @@ enum CoinJoinShieldPlanner { static let maxAssetLockInputs = 100 }
 // production methods; request metadata irrelevant to that dispatch is omitted.
 enum ChainNetwork { case core, platform, shielded }
 struct IdentityTopUpTransfer { let identityId: Data; let source: ChainNetwork }
-struct InternalTransferRequest { let amountDuffsUnsigned: UInt64 }
+struct InternalTransferRequest { let amountDuffsUnsigned: UInt64; let shieldedQuote: ShieldedSpendQuote? }
 @MainActor final class InternalTransferRunner {
     var phase: Phase = .idle
     var notice: Notice?

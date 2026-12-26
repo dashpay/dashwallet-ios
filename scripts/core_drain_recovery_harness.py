@@ -399,13 +399,14 @@ final class RecoveryFormTests: XCTestCase {
             closing += 1
         return source[offset:closing].replace("private func", "func", 1)
 
+    deletion_error = declaration("enum SwiftDashSDKWalletDeletionError")
     deletion = declaration("    static func deleteWalletFromSDK(")
     (sources / "WalletDeletion.swift").write_text(r'''
 import Foundation
 import OSLog
 // Only unrelated app state and SDK deletion are substituted. Tests inject
 // deletion success/failure and use the real drain store on temporary files.
-enum SwiftDashSDKWalletDeletionError: Error { case managerUnavailable }
+''' + deletion_error + r'''
 @MainActor final class SwiftDashSDKHost {
     static let shared = SwiftDashSDKHost()
     var manager: Manager? { nil }
@@ -422,6 +423,17 @@ typealias CoinJoinWithdrawalStore = UnrelatedPerWalletState
 typealias ShieldedWithdrawalStore = UnrelatedPerWalletState
 typealias AssetLockProbeStore = UnrelatedPerWalletState
 enum GeneratedWalletIdentityMarker { static func clear(walletId: Data) {} }
+// The app's databases, which WalletDeletion only empties for the wallet. The
+// unit tests of the app cover them (PlatformAddressActivityRestoreTests,
+// TransactionMetadataPerWalletTests).
+final class PlatformAddressActivityDAO {
+    static let shared = PlatformAddressActivityDAO()
+    func deleteAll(walletId: Data) -> Bool { true }
+}
+final class TransactionMetadataDAOImpl {
+    static let shared = TransactionMetadataDAOImpl()
+    func removeWallet(_ walletId: Data) {}
+}
 enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults: UserDefaults) {} }
 enum SPVChainStoreRebuild { static func finish(walletIds: [Data], scope: String) {} }
 @MainActor enum SwiftDashSDKWalletWiper {

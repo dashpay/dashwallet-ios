@@ -151,13 +151,26 @@ final class WithdrawalCoreFeeTests: XCTestCase {
             balance - 500_000_000 - fee)
     }
 
-    func testIdentityFeeRowAddsTheCoreFeeToTransparentOnly() {
+    func testIdentityToCoreFeeRowAddsTheCoreFeeToTheMinimum() {
+        let cost = IdentityWithdrawViewModel.confirmCost(amountDuffs: 5_000_000, target: .transparent)
         XCTAssertEqual(
-            IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent),
-            IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent) + fee)
-        XCTAssertEqual(
-            IdentityWithdrawViewModel.estimatedFeeCredits(target: .platform),
-            IdentityWithdrawViewModel.minimumFeeCredits(target: .platform))
+            cost.feeCredits, IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent) + fee)
+        XCTAssertEqual(cost.feePrecision, .estimate)
+    }
+
+    /// At protocol version 16 the network charged 31,027,120 credits for such
+    /// a transfer, 4.8 times the minimum: the row names the reserve, as a limit.
+    func testIdentityToPlatformFeeRowIsTheReserveAsALimit() {
+        let model = InternalTransferViewModel.makeForPreview(
+            target: .platform, identitySource: true, amountText: "0.05")
+        XCTAssertEqual(model.resolvedWithdrawalTarget, .platform)
+
+        let cost = model.confirmCost(shieldedQuote: nil)
+
+        XCTAssertEqual(cost.feeCredits, IdentityWithdrawViewModel.feeReserveCredits(target: .platform))
+        XCTAssertEqual(cost.feePrecision, .limit)
+        XCTAssertEqual(cost.totalDuffs, 5_200_000, "The amount and the most the fee can be")
+        XCTAssertEqual(cost.totalPrecision, .limit)
     }
 
     func testIdentityToTransparentMaxLeavesTheCoreFee() {

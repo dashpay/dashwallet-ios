@@ -705,4 +705,18 @@ final class MasternodeVoterRegistryVotingKeysTests: XCTestCase {
         XCTAssertEqual(keys.present, [a])
         XCTAssertFalse(keys.unreadable)
     }
+
+    func testAnUnreadableTrackedListIsNotAnEmptyOne() {
+        struct Unreadable: Error {}
+
+        let failed = MasternodeVoterRegistry.trackedVotableNodes(
+            excluding: [], tracked: { throw Unreadable() }, presence: { _ in .present })
+        XCTAssertTrue(failed.nodes.isEmpty)
+        XCTAssertTrue(failed.unreadable)
+
+        let empty = MasternodeVoterRegistry.trackedVotableNodes(
+            excluding: [], tracked: { [] }, presence: { _ in .present })
+        XCTAssertTrue(empty.nodes.isEmpty)
+        XCTAssertFalse(empty.unreadable)
+    }
 }

@@ -7,6 +7,7 @@
 //  never fire before that queued operation finishes.
 //
 
+import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
@@ -201,7 +202,7 @@ final class StoredWalletInventoryTests: XCTestCase {
         XCTAssertEqual(
             ids.count,
             SwiftDashSDKStoredWalletNetworkResolver.storableNetworks.count)
-        // All three ids distinct, not just mainnet vs testnet: a collision
+        // All ids distinct, not just mainnet vs testnet: a collision
         // would make one network's deletion remove another network's wallet.
         let distinctIds = Set(ids.values)
         XCTAssertEqual(distinctIds.count, ids.count)
@@ -216,16 +217,28 @@ final class StoredWalletInventoryTests: XCTestCase {
     /// wipe that skipped that scope would remove the shared mnemonic while
     /// those rows survive, leaving records nothing can enumerate afterwards.
     func testDevnetScopeDirectoriesIncludeTheBareScope() {
-        XCTAssertTrue(DevnetConfiguration.isDevnetScopeDirectory("devnet"))
-        XCTAssertTrue(DevnetConfiguration.isDevnetScopeDirectory("devnet-moutai"))
+        XCTAssertTrue(Network.devnet.ownsScopeDirectory("devnet"))
+        XCTAssertTrue(Network.devnet.ownsScopeDirectory("devnet-moutai"))
     }
 
     /// Mainnet and testnet stores sit in the same parent directory and must
     /// never be opened — or deleted — as devnet scopes.
     func testDevnetScopeDirectoriesExcludeOtherNetworks() {
-        XCTAssertFalse(DevnetConfiguration.isDevnetScopeDirectory("mainnet"))
-        XCTAssertFalse(DevnetConfiguration.isDevnetScopeDirectory("testnet"))
-        XCTAssertFalse(DevnetConfiguration.isDevnetScopeDirectory("devnetmoutai"))
+        XCTAssertFalse(Network.devnet.ownsScopeDirectory("mainnet"))
+        XCTAssertFalse(Network.devnet.ownsScopeDirectory("testnet"))
+        XCTAssertFalse(Network.devnet.ownsScopeDirectory("devnetmoutai"))
+    }
+
+    /// The local network keeps a store per chain label, and neither side may
+    /// open or delete the other's.
+    func testLocalScopeDirectoriesAreItsOwn() {
+        XCTAssertTrue(Network.regtest.ownsScopeDirectory("regtest"))
+        XCTAssertTrue(Network.regtest.ownsScopeDirectory("regtest-local"))
+        for other in ["mainnet", "testnet", "devnet", "devnet-moutai", "regtestlocal"] {
+            XCTAssertFalse(Network.regtest.ownsScopeDirectory(other), other)
+        }
+        XCTAssertFalse(Network.devnet.ownsScopeDirectory("regtest-local"))
+        XCTAssertFalse(Network.mainnet.ownsScopeDirectory("mainnet-local"))
     }
 
     func testDevnetNameRejectsWhitespaceAndSlash() {
@@ -659,6 +672,24 @@ final class RecoveryPhraseRoutingTests: XCTestCase {
         XCTAssertEqual(descriptors[0].networks, [.mainnet, .devnet])
     }
 
+    /// Local material follows its own availability, not devnet's: a build for
+    /// the team can offer devnet and never offers the local network.
+    func testLocalEntriesFollowTheirOwnAvailability() {
+        let devnetId = Data(repeating: 0x71, count: 32)
+        let localId = Data(repeating: 0x72, count: 32)
+        let entries = [
+            entry(walletId: devnetId, canonicalId: devnetId, mnemonic: seedA, network: .devnet),
+            entry(walletId: localId, canonicalId: devnetId, mnemonic: seedA, network: .local),
+        ]
+
+        XCTAssertEqual(
+            RecoveryPhraseInventory.selectableEntries(entries, devnetAvailable: true, localAvailable: false)
+                .map(\.walletId), [devnetId])
+        XCTAssertEqual(
+            RecoveryPhraseInventory.selectableEntries(entries, devnetAvailable: true, localAvailable: true)
+                .map(\.walletId), [devnetId, localId])
+    }
+
     private func entry(
         walletId: Data,
         canonicalId: Data,
@@ -807,7 +838,7 @@ final class DevnetProvisioningSourceTests: XCTestCase {
         "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
     func testNoRecordedSourceIsNotRecorded() {
-        let source = SwiftDashSDKHost.resolveDevnetProvisioningSource(
+        let source = SwiftDashSDKHost.resolveProvisioningSource(
             sourceWalletId: nil,
             storedWalletIds: { XCTFail("no Keychain read without a source"); return [] },
             readMnemonic: { _ in XCTFail("no Keychain read without a source"); return "" })
@@ -816,7 +847,7 @@ final class DevnetProvisioningSourceTests: XCTestCase {
     }
 
     func testReadableValidSourceYieldsItsPhrase() {
-        let source = SwiftDashSDKHost.resolveDevnetProvisioningSource(
+        let source = SwiftDashSDKHost.resolveProvisioningSource(
             sourceWalletId: sourceId,
             storedWalletIds: { [self.otherId, self.sourceId] },
             readMnemonic: { id in
@@ -828,7 +859,7 @@ final class DevnetProvisioningSourceTests: XCTestCase {
     }
 
     func testSourceAbsentFromACompleteReadIsDeleted() {
-        let source = SwiftDashSDKHost.resolveDevnetProvisioningSource(
+        let source = SwiftDashSDKHost.resolveProvisioningSource(
             sourceWalletId: sourceId,
             storedWalletIds: { [self.otherId] },
             readMnemonic: { _ in XCTFail("a deleted source has nothing to read"); return "" })
@@ -837,7 +868,7 @@ final class DevnetProvisioningSourceTests: XCTestCase {
     }
 
     func testEnumerationFailureIsUnavailableNotNotRecorded() {
-        let source = SwiftDashSDKHost.resolveDevnetProvisioningSource(
+        let source = SwiftDashSDKHost.resolveProvisioningSource(
             sourceWalletId: sourceId,
             storedWalletIds: { throw KeychainTestError.unreadable },
             readMnemonic: { _ in "" })
@@ -848,7 +879,7 @@ final class DevnetProvisioningSourceTests: XCTestCase {
     }
 
     func testUnreadableSourceMnemonicIsUnavailable() {
-        let source = SwiftDashSDKHost.resolveDevnetProvisioningSource(
+        let source = SwiftDashSDKHost.resolveProvisioningSource(
             sourceWalletId: sourceId,
             storedWalletIds: { [self.sourceId, self.otherId] },
             readMnemonic: { _ in throw KeychainTestError.unreadable })
@@ -860,7 +891,7 @@ final class DevnetProvisioningSourceTests: XCTestCase {
 
     func testInvalidOrEmptySourceMnemonicIsUnavailable() {
         for stored in ["", "not a valid mnemonic phrase at all"] {
-            let source = SwiftDashSDKHost.resolveDevnetProvisioningSource(
+            let source = SwiftDashSDKHost.resolveProvisioningSource(
                 sourceWalletId: sourceId,
                 storedWalletIds: { [self.sourceId] },
                 readMnemonic: { _ in stored })
@@ -872,7 +903,7 @@ final class DevnetProvisioningSourceTests: XCTestCase {
     }
 
     func testAnUnreadableUnrelatedWalletDoesNotBlockTheSource() {
-        let source = SwiftDashSDKHost.resolveDevnetProvisioningSource(
+        let source = SwiftDashSDKHost.resolveProvisioningSource(
             sourceWalletId: sourceId,
             storedWalletIds: { [self.otherId, self.sourceId] },
             readMnemonic: { id in

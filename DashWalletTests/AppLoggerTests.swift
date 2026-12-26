@@ -10,7 +10,7 @@
 import Combine
 import Moya
 import SQLite
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
@@ -477,22 +477,22 @@ final class AppLoggerTests: XCTestCase {
         let shield = randomAmount()
         try await assertRedactedInExport(
             ":: shield route amount=<private> credits external=false", amounts: [shield]) {
-            await coordinator().performShield(amountCredits: shield)
+            await coordinator().performShield(amountCredits: shield, maxFeeCredits: 1)
         }
         let withdraw = randomAmount()
         try await assertRedactedInExport(
             ":: withdraw route amount=<private> credits external=false", amounts: [withdraw]) {
-            await coordinator().performWithdraw(amountCredits: withdraw)
+            await coordinator().performWithdraw(amountCredits: withdraw, quote: nil)
         }
         let unshield = randomAmount()
         try await assertRedactedInExport(
             ":: unshield route amount=<private> credits external=false", amounts: [unshield]) {
-            await coordinator().performUnshield(amountCredits: unshield)
+            await coordinator().performUnshield(amountCredits: unshield, quote: nil)
         }
         let transfer = randomAmount()
         try await assertRedactedInExport(":: shielded→shielded send amount=<private> credits", amounts: [transfer]) {
             await coordinator().performShieldedTransfer(
-                amountCredits: transfer, recipientRaw43: Data(repeating: 1, count: 43))
+                amountCredits: transfer, quote: nil, recipientRaw43: Data(repeating: 1, count: 43))
         }
         let recipient = randomAmount()
         let lock = recipient + 1_000_000
@@ -625,7 +625,7 @@ final class AppLoggerTests: XCTestCase {
     func testIdentityRegistrationAmountsAreMarkedPrivate() throws {
         let coordinator = "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift"
         try assertPrivate(coordinator, line: ") identityFundingDuffs=", values: ["requiredIdentityFundingDuffs"])
-        try assertPrivate(coordinator, line: "IDENT-COORD :: PP inputs=", values: ["targetCredits"])
+        try assertPrivate(coordinator, line: "IDENT-COORD :: PP targetCredits=", values: ["targetCredits"])
         try assertPrivate(
             coordinator, line: "IDENT-COORD :: existing identity requiredCredits=",
             values: ["requiredCredits", "heldCredits", "topUpDuffs"])
@@ -1316,7 +1316,7 @@ final class AppLoggerTests: XCTestCase {
         DDLog.add(capture, with: .all)
         defer { DDLog.remove(capture) }
 
-        XCTAssertNil(ObservedTransaction(row: row, network: .testnet))
+        XCTAssertNil(ObservedTransaction(row: row, walletId: Data(repeating: 1, count: 32), network: .testnet))
         DDLog.flushLog()
 
         XCTAssertEqual(capture.flags, [.error], "\(capture.texts)")
@@ -1864,7 +1864,8 @@ final class AppLoggerTests: XCTestCase {
         let failureLines = [
             // updateCardDetails throws its failure to GiftCardDetailsViewModel, which logs it.
             "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 5,
-            "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 7,
+            // Its four reads share one line, which names the read.
+            "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 6,
             "Models/Tx Metadata/DAO/IconBitmapDAO.swift": 4,
             "Models/Swap/DAO/SwapOrdersDAO.swift": 6,
             "Models/Voting/VoteHistoryDAO.swift": 3,

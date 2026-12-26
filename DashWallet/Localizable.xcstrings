@@ -58880,6 +58880,9 @@
         }
       }
     },
+    "Address of the local network's quorum list service. The wallet reads the Core and Platform nodes from it. Leave it empty for the default." : {
+      "comment" : "Local network settings"
+    },
     "Address Pool" : {
       "comment" : "Wallet accounts",
       "localizations" : {
@@ -68405,6 +68408,9 @@
         }
       }
     },
+    "Amount unavailable" : {
+
+    },
     "Amounts and addresses are public on the blockchain" : {
       "comment" : "Balance info sheet",
       "localizations" : {
@@ -68668,6 +68674,9 @@
         }
       }
     },
+    "An earlier top-up of your identity from Shielded is still being confirmed. Nothing was sent now. Try again in a few minutes." : {
+      "comment" : "DashPay: existing identity top-up before a username"
+    },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "Usernames: unfinished identity top-up",
       "localizations" : {
@@ -68930,6 +68939,12 @@
           }
         }
       }
+    },
+    "An earlier withdrawal from your Identity is still being confirmed. Nothing was sent now. Wait for it to finish, then try again." : {
+      "comment" : "Identity withdrawal — refused while the outcome of an earlier one is unknown"
+    },
+    "An earlier withdrawal from your Identity went through, so nothing was sent now. Check your balance before you withdraw again." : {
+      "comment" : "Identity withdrawal — an earlier one turned out to have executed"
     },
     "An error occurred" : {
       "localizations" : {
@@ -109269,6 +109284,9 @@
         }
       }
     },
+    "Chain label" : {
+      "comment" : "Local network settings"
+    },
     "Chain Tip Height" : {
       "comment" : "Sync diagnostics",
       "localizations" : {
@@ -135578,6 +135596,9 @@
         }
       }
     },
+    "Contact requests are temporarily unavailable on this network. Your existing contacts and payments to them work as before." : {
+      "comment" : "DashPay Contacts: the network takes no new contact request"
+    },
     "Contact settings" : {
       "comment" : "DashPay Contacts",
       "localizations" : {
@@ -140617,6 +140638,9 @@
         }
       }
     },
+    "Copy address" : {
+      "comment" : "Accessibility: copies the address shown next to the button\nAccessibility: copies the receive address"
+    },
     "Copy challenge code" : {
       "comment" : "DashSpend"
     },
@@ -140938,6 +140962,9 @@
           }
         }
       }
+    },
+    "Copy memo" : {
+      "comment" : "Dash DEX, accessibility: copies the memo the transfer must include"
     },
     "Copy QR code" : {
       "comment" : "Receive: the QR image doubles as a copy control",
@@ -145146,6 +145173,9 @@
           }
         }
       }
+    },
+    "Could not check this amount against your Platform balance. Sync and try again." : {
+      "comment" : "Send from Platform: the transfer preflight failed"
     },
     "Could not check username availability. Please try again." : {
       "comment" : "DashPay registration recovery",
@@ -156253,6 +156283,9 @@
           }
         }
       }
+    },
+    "Couldn't read your tracked masternodes." : {
+      "comment" : "Tracked masternodes"
     },
     "Couldn't read your vote history." : {
       "comment" : "Voting",
@@ -170718,6 +170751,7 @@
     },
     "Dash was moved to your Platform balance. Finish the top-up from Platform after reviewing the amount again." : {
       "comment" : "Identity top-up stopped after successful unshield",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -194206,6 +194240,9 @@
         }
       }
     },
+    "Each label keeps its own wallet data. After the local network is reset, enter a new label: the old data does not match the new chain." : {
+      "comment" : "Local network settings"
+    },
     "Earlier" : {
       "comment" : "DashPay Notifications",
       "localizations" : {
@@ -199988,6 +200025,9 @@
           }
         }
       }
+    },
+    "Enter a web address, for example %@." : {
+      "comment" : "Local network settings"
     },
     "Enter address" : {
       "comment" : "Dash DEX",
@@ -214714,6 +214754,7 @@
     },
     "Fees are taken from the amount; from Shielded, a small remainder may stay in your Platform balance." : {
       "comment" : "Identity top-up sheet — fee note",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -228177,6 +228218,9 @@
           }
         }
       }
+    },
+    "From Core, fees are taken from the amount. From Shielded and Platform, they are added on top." : {
+      "comment" : "Identity top-up sheet — fee note"
     },
     "From Dash Wallet to any crypto" : {
       "comment" : "Dash DEX Portal",
@@ -244214,6 +244258,9 @@
           }
         }
       }
+    },
+    "Highest Used (Post-Quantum)" : {
+      "comment" : "Wallet accounts"
     },
     "History" : {
       "localizations" : {
@@ -292962,6 +293009,12 @@
         }
       }
     },
+    "Local" : {
+      "comment" : "Wallet network"
+    },
+    "LOCAL" : {
+      "comment" : "Badge on the home balance while the wallet runs on the developer's local network"
+    },
     "Local Currency" : {
       "comment" : "Settings\nTranslate it as short as possible! (24 symbols max)",
       "localizations" : {
@@ -293224,6 +293277,12 @@
           }
         }
       }
+    },
+    "Local Network Settings" : {
+      "comment" : "Local network settings"
+    },
+    "Local network settings changed while the runtime was starting" : {
+      "comment" : "Wallet setup error"
     },
     "Local requested amount: %@" : {
       "localizations" : {
@@ -333835,6 +333894,9 @@
         }
       }
     },
+    "No local network nodes could be discovered from %@/masternodes. Start the local network or check its address." : {
+      "comment" : "Core sync (SPV) error: the address of the developer's local network"
+    },
     "No locations found." : {
       "comment" : "Explore Dash",
       "localizations" : {
@@ -336200,6 +336262,9 @@
           }
         }
       }
+    },
+    "No nodes answered at %@. Start the local network or check the address." : {
+      "comment" : "Local network settings"
     },
     "No notifications match your search" : {
       "comment" : "DashPay Notifications",
@@ -345931,6 +345996,9 @@
           }
         }
       }
+    },
+    "Nodes of the local network" : {
+      "comment" : "Local network settings"
     },
     "Nodes, epoch day %d, %@ blocks proposed this epoch" : {
       "comment" : "Nodes shortcut accessibility",
@@ -358817,6 +358885,9 @@
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
     },
+    "Nothing was sent." : {
+      "comment" : "Platform refusal: added when the wallet refused before sending"
+    },
     "Notifications" : {
       "comment" : "DashPay Notifications\nHome nav bar",
       "localizations" : {
@@ -360394,6 +360465,9 @@
         }
       }
     },
+    "Old address — the network no longer accepts payments to it" : {
+      "comment" : "Receive, Platform option: the wallet's classical address from protocol 16"
+    },
     "On Bitcoin there is no name layer, so people share and reuse addresses out in the open — once an address is known, everything it ever received is linkable to its owner. With DashPay your username is public, but it never points at a payment address: addresses are exchanged privately per contact and rotate, so paying by name doesn't publish where your money goes. Both are transparent chains, so chain analysis still applies to the coins themselves." : {
       "comment" : "DashPay FAQ",
       "localizations" : {
@@ -360656,6 +360730,9 @@
           }
         }
       }
+    },
+    "On Post-Quantum Addresses" : {
+      "comment" : "Sync diagnostics - part of the Platform balance on the wallet's own post-quantum addresses"
     },
     "On the Dash network" : {
       "comment" : "DashPay Contacts: search results from DPNS, not the local contact list",
@@ -387536,6 +387613,7 @@
     },
     "Platform Addresses" : {
       "comment" : "Wallet accounts",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -399883,6 +399961,9 @@
         }
       }
     },
+    "Post-Quantum Addresses (%lld)" : {
+      "comment" : "Title of a list of the wallet's own post-quantum Platform addresses, with their count"
+    },
     "Powered by" : {
       "comment" : "DashSpend",
       "localizations" : {
@@ -404671,6 +404752,7 @@
     },
     "Private contact requests are in development and expected around September–October 2026. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted. Once private contact requests ship, you will have the choice of having your friendship be public or private." : {
       "comment" : "DashPay FAQ",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -404931,6 +405013,9 @@
           }
         }
       }
+    },
+    "Private contact requests are in development, with no date yet. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted." : {
+      "comment" : "DashPay FAQ"
     },
     "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet." : {
       "comment" : "DashPay intro: coming-soon body",
@@ -414183,6 +414268,12 @@
         }
       }
     },
+    "Quorum list URL" : {
+      "comment" : "Local network settings"
+    },
+    "Quorum list URL and chain label" : {
+      "comment" : "Local network settings"
+    },
     "Quorum URL" : {
       "comment" : "Devnet",
       "localizations" : {
@@ -422072,6 +422163,7 @@
     },
     "Recommended: a two-step transfer through your own Platform address keeps your identity unlinked from your transparent coins." : {
       "comment" : "Identity top-up sheet — shielded source note",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -422332,6 +422424,9 @@
           }
         }
       }
+    },
+    "Recommended: paying from your Shielded balance keeps your identity unlinked from your transparent coins." : {
+      "comment" : "Identity top-up sheet — shielded source note"
     },
     "Reconnect" : {
       "comment" : "DashConnect connection sheet",
@@ -431534,6 +431629,7 @@
     },
     "Regtest" : {
       "comment" : "Wallet network",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -454039,6 +454135,12 @@
           }
         }
       }
+    },
+    "Saved. The values apply when you switch to Local." : {
+      "comment" : "Local network settings"
+    },
+    "Saved. The wallet is reconnecting to the local network with the new settings." : {
+      "comment" : "Local network settings"
     },
     "Scan Dash QR" : {
       "comment" : "Payments",
@@ -500643,6 +500745,7 @@
     },
     "Step 1 of 2 — moving Dash out of your Shielded balance…" : {
       "comment" : "Identity top-up sheet — shielded route progress",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -500906,6 +501009,7 @@
     },
     "Step 2 of 2 — topping up your identity…" : {
       "comment" : "Identity top-up sheet — shielded route progress",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -501166,6 +501270,9 @@
           }
         }
       }
+    },
+    "Still calculating the largest amount you can send. Tap Max again in a moment." : {
+      "comment" : "Send from Platform: transfer preflight not resolved"
     },
     "Still calculating the withdrawable amount. Tap Max again in a moment." : {
       "comment" : "Platform withdrawal preflight not resolved",
@@ -526250,6 +526357,12 @@
         }
       }
     },
+    "The chain label cannot contain a slash." : {
+      "comment" : "Local network settings"
+    },
+    "The chain label cannot contain spaces." : {
+      "comment" : "Local network settings"
+    },
     "The chosen balance can't pay for this request. Check your balances and try again." : {
       "comment" : "Usernames: confirm the funding source",
       "localizations" : {
@@ -535884,6 +535997,7 @@
     },
     "The identity top-up result could not be confirmed. Check your balances before continuing." : {
       "comment" : "Identity top-up second leg cancelled",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -541142,6 +541256,9 @@
         }
       }
     },
+    "The most you can send is %@." : {
+      "comment" : "Send from Platform: amount above the maximum the wallet reported"
+    },
     "The most you can withdraw is %@." : {
       "comment" : "Platform to Core withdrawal: amount above the maximum the wallet reported",
       "localizations" : {
@@ -542247,6 +542364,24 @@
         }
       }
     },
+    "The network could not verify the wallet's signature. Please try again." : {
+      "comment" : "Platform refusal: invalid signature"
+    },
+    "The network does not accept the keys or key limits this change would give your identity." : {
+      "comment" : "Identity update: the network refuses an added key or its limits"
+    },
+    "The network does not accept the keys this version of the wallet gives a new identity. Update the wallet, then try again." : {
+      "comment" : "New identity: the network refuses its keys"
+    },
+    "The network does not accept this connection's expiry or spending limit. Ask the app for a new code." : {
+      "comment" : "DashConnect App Connect v2: the network refused the key's limits"
+    },
+    "The network does not accept this expiry or spending limit for a temporary key." : {
+      "comment" : "Platform refusal: a temporary key's limits are outside what the network allows"
+    },
+    "The network doesn't support this type of address yet. Ask the recipient for an address that starts with %@." : {
+      "comment" : "Send: post-quantum Platform address before the network accepts it; the placeholder is an address prefix such as dash1k"
+    },
     "The network fee for this payment is higher than shown. Nothing was sent." : {
       "comment" : "BIP70 payment error",
       "localizations" : {
@@ -542349,6 +542484,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Комісія мережі за цей переказ тепер %@ DASH. Нічого не відправлено. Перегляньте переказ і підтвердьте його ще раз."
+          }
+        }
+      }
+    },
+    "The network fee is %@ DASH, so %@ DASH leaves your Shielded balance." : {
+      "comment" : "Usernames: top-up of an existing identity from Shielded; both placeholders are DASH amounts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The network fee is %1$@ DASH, so %2$@ DASH leaves your Shielded balance."
           }
         }
       }
@@ -542615,6 +542761,24 @@
           }
         }
       }
+    },
+    "The network has paused this operation for now. Please try again later." : {
+      "comment" : "Platform refusal: an emergency switch is on"
+    },
+    "The network no longer accepts payments to this type of address. Ask the recipient for an address that starts with %@." : {
+      "comment" : "Send: old Platform address the network stopped accepting; the placeholder is an address prefix such as dash1q"
+    },
+    "The network no longer accepts payments to this type of Platform address." : {
+      "comment" : "Platform refusal: the receiving address is of the old type"
+    },
+    "The network no longer accepts this kind of request." : {
+      "comment" : "Platform refusal: the contract takes no new documents of this type"
+    },
+    "The network no longer accepts this type of key. Update the wallet, then try again." : {
+      "comment" : "Platform refusal: a key type the network stopped taking"
+    },
+    "The network refused the withdrawal and charged its fee. The amount is still in your Identity." : {
+      "comment" : "Identity withdrawal — failed in a block that charged for it"
     },
     "The network refused this sign-in for good. Ask the app for a new code." : {
       "comment" : "DashConnect App Connect v2",
@@ -547950,6 +548114,9 @@
           }
         }
       }
+    },
+    "The Platform fee for this transfer is now up to %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
+      "comment" : "Spend from Platform: the fee rose above the confirmed one; the placeholder is a DASH amount"
     },
     "The price is %@ higher than expected" : {
       "comment" : "DashSpend: the value is a percentage",
@@ -564081,6 +564248,9 @@
         }
       }
     },
+    "The withdrawal did not go through. The amount is still in your Identity. Please try again." : {
+      "comment" : "Identity withdrawal — proved never to execute"
+    },
     "The withdrawal settles through the network's withdrawal queue — usually a few minutes. You can close this sheet; \"Complete unban\" appears on the masternode until it's done." : {
       "comment" : "Masternode unban",
       "localizations" : {
@@ -566448,7 +566618,7 @@
       }
     },
     "There was an error, please try again later" : {
-      "comment" : "Coinbase\nCore to Platform funding fee estimate unavailable\nCore to Shielded pool fee estimate unavailable\nExternal send fee estimate unavailable\nInternal transfer fee estimate unavailable",
+      "comment" : "Coinbase\nCore to Platform funding fee estimate unavailable\nCore to Shielded pool fee estimate unavailable\nExternal send fee estimate unavailable\nInternal transfer fee estimate unavailable\nSpend from Platform: the confirmed fee is missing",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570138,6 +570308,9 @@
           }
         }
       }
+    },
+    "This amount cannot be sent right now." : {
+      "comment" : "Send from Platform refused without a reason"
     },
     "This amount cannot be withdrawn right now." : {
       "comment" : "Platform to Core withdrawal refused without a reason",
@@ -620359,7 +620532,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Retry drain preview\nUsernames\nVoting",
+      "comment" : "Retry drain preview\nTracked masternodes\nUsernames\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -634192,6 +634365,9 @@
           }
         }
       }
+    },
+    "Up to %@" : {
+      "comment" : "Send from Platform confirmation: the fee or the total is a limit; the placeholder is an amount with its currency"
     },
     "Up to 10 minutes to spend" : {
       "localizations" : {
@@ -670176,6 +670352,12 @@
           }
         }
       }
+    },
+    "We can't check yet whether the network supports this address. Check your connection and try again." : {
+      "comment" : "Send: post-quantum Platform address while the network's protocol version is unknown"
+    },
+    "We can't check yet which type of Platform address the network accepts. Check your connection and try again." : {
+      "comment" : "Moving funds to the wallet's own Platform balance while the network's protocol version is unknown"
     },
     "We could not confirm this purchase with CTX. If the payment went through, the gift card will appear in your transaction list shortly — please check there before buying again." : {
       "comment" : "DashSpend",
@@ -708817,6 +708999,9 @@
         }
       }
     },
+    "Your earlier payment is kept. Do not pay again." : {
+      "comment" : "New identity: its keys were refused after it was paid for"
+    },
     "Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded." : {
       "localizations" : {
         "ar" : {
@@ -711185,6 +711370,7 @@
     },
     "Your identity needs %@ DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again." : {
       "comment" : "DashPay: existing identity top-up before a username",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -719810,6 +719996,9 @@
           }
         }
       }
+    },
+    "Your Shielded balance changed. Nothing was sent. Review the transfer and confirm it again." : {
+      "comment" : "Spend from Shielded: the notes changed after the confirmation"
     },
     "Your shielded balance holds %@ of the %@ Dash a private registration needs. Add %@ Dash more, then let it rest a few hours." : {
       "comment" : "Usernames",

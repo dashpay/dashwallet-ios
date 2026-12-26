@@ -207,7 +207,7 @@ struct EvonodeWithdrawalScreen: View {
         Binding(
             get: { viewModel.amountText == "0" ? "" : viewModel.amountText },
             set: { newValue in
-                viewModel.amountText = newValue.isEmpty ? "0" : newValue
+                viewModel.amountText = newValue.isEmpty ? "0" : InternalTransferViewModel.keypadText(newValue)
             })
     }
 

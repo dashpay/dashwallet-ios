@@ -42,16 +42,12 @@ final class InternalTransferConfirmViewModel: ObservableObject {
     }
 
     let mode: Mode
-    let dashDuffs: Int64
     let fiatText: String
 
-    /// Fee row (credits) and Total row (duffs) as
-    /// `InternalTransferViewModel` resolved them at Continue. Frozen rather
-    /// than recomputed here: for a Core-funded route the Total IS the lock
-    /// value that executes, so a figure re-derived while the sheet is up could
-    /// differ from the one the user is confirming.
-    private let networkFeeCredits: UInt64?
-    private let totalDuffs: Int64?
+    /// Fee row and Total row as `InternalTransferViewModel` resolved them at
+    /// Continue. Frozen rather than recomputed here: a figure re-derived while
+    /// the sheet is up could differ from the one the user is confirming.
+    private let cost: TransferCost
 
     /// Forwarded from the runner: a nested `ObservableObject` does not
     /// republish through its owner. The sheet closes as soon as the transfer
@@ -72,14 +68,14 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         route: InternalTransferRoute?,
         identityTopUp: IdentityTopUpTransfer?,
         identityWithdrawal: IdentityWithdrawalTransfer?,
-        dashDuffs: Int64,
         amountDuffsUnsigned: UInt64,
         creditsAmount: UInt64,
         fiatText: String,
-        networkFeeCredits: UInt64?,
-        totalDuffs: Int64?,
+        cost: TransferCost,
         coreToPlatformLockDuffs: UInt64?,
         coreAssetLockFeeDuffs: UInt64? = nil,
+        platformFeeLimitCredits: UInt64? = nil,
+        shieldedQuote: ShieldedSpendQuote? = nil,
         isFullShieldedSweep: Bool,
         platformShieldAmountWasMax: Bool,
         coreShieldedDrain: CoreShieldedDrainConfirmation? = nil,
@@ -105,15 +101,15 @@ final class InternalTransferConfirmViewModel: ObservableObject {
                 creditsAmount: creditsAmount,
                 coreToPlatformLockDuffs: coreToPlatformLockDuffs,
                 coreAssetLockFeeDuffs: coreAssetLockFeeDuffs,
+                platformFeeLimitCredits: platformFeeLimitCredits,
+                shieldedQuote: shieldedQuote,
                 isFullShieldedSweep: isFullShieldedSweep,
                 platformShieldAmountWasMax: platformShieldAmountWasMax,
                 coreShieldedDrain: coreShieldedDrain))
         } ?? .unavailable
 
-        self.dashDuffs = dashDuffs
         self.fiatText = coreShieldedDrain.map { $0.estimatedRecipientCredits == nil ? "—" : "≈ " + fiatText } ?? fiatText
-        self.networkFeeCredits = networkFeeCredits
-        self.totalDuffs = totalDuffs
+        self.cost = cost
         self.runner = runner
 
         // `dropFirst` because the runner is shared: whatever a previous
@@ -155,9 +151,14 @@ final class InternalTransferConfirmViewModel: ObservableObject {
             route: routeOrNil,
             identityTopUp: topUpOrNil,
             identityWithdrawal: withdrawalOrNil,
-            dashDuffs: dashDuffs,
-            networkFeeCredits: networkFeeCredits,
-            totalDuffs: totalDuffs)
+            cost: cost)
+    }
+
+    /// A spend from the shielded pool is confirmed only with the exact fee and
+    /// total of the plan it runs.
+    var canConfirm: Bool {
+        guard let request else { return false }
+        return !request.kind.spendsShieldedPool || request.shieldedQuote != nil
     }
 
     var privacyTipContext: TransferPrivacyTip.Context? {
@@ -189,7 +190,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
 
     /// Runs the auth gate, then hands the transfer off.
     func confirm() async -> ConfirmResult {
-        guard case .transfer(let request) = mode else { return .staysOpen }
+        guard case .transfer(let request) = mode, canConfirm else { return .staysOpen }
         let outcome = await runner.start(request)
         if case .needsCoinConsolidation(let check) = outcome {
             coinConsolidationCheck = check

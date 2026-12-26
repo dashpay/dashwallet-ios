@@ -50,10 +50,11 @@ class Transaction: TransactionDataItem, Identifiable {
     /// once at wrap time. Holding values (not the SwiftData model) is what keeps
     /// a `Transaction` valid after the model's context is reset/rebuilt.
     private struct SDKSnapshot {
+        let walletId: Data?
         let txid: Data
         /// FFI direction encoding: 0=incoming, 1=outgoing, 2=internal, 3=coinjoin.
-        let direction: UInt32
-        let netAmount: Int64
+        let direction: UInt32?
+        let netAmount: Int64?
         let fee: UInt64?
         /// 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
         let context: UInt32
@@ -84,23 +85,21 @@ class Transaction: TransactionDataItem, Identifiable {
         /// Must be called on the thread that owns `p`'s `ModelContext` (the
         /// fetch thread) — reads `p`'s relationships (`outputs`/`inputs`),
         /// which are bound to that context.
-        init(_ p: PersistentTransaction, walletId: Data? = nil) {
+        init(_ p: PersistentTransaction, walletId: Data) {
+            self.walletId = walletId
             txid = p.txid
-            direction = p.direction
-            netAmount = p.netAmount
-            fee = p.fee
+            let view = WalletTransaction(record: p, walletId: walletId)
+            direction = view?.direction
+            netAmount = view?.netAmount
+            fee = view?.fee
             context = p.context
             blockHeight = p.blockHeight
             typeKind = p.transactionTypeKind
-            outputAddresses = Array(Set(p.outputs.map { $0.address }.filter { !$0.isEmpty }))
-            inputAddresses = Array(Set(p.inputs.map { $0.address }.filter { !$0.isEmpty }))
-            inputCount = p.inputs.count
-            let ownedInputs = walletId.map { id in
-                p.inputs.filter { $0.walletId == id }
-            } ?? p.inputs
-            let ownedOutputs = walletId.map { id in
-                p.outputs.filter { $0.walletId == id }
-            } ?? p.outputs
+            let ownedInputs = p.inputs.filter { $0.walletId == walletId }
+            let ownedOutputs = p.outputs.filter { $0.walletId == walletId }
+            outputAddresses = Array(Set(ownedOutputs.map { $0.address }.filter { !$0.isEmpty }))
+            inputAddresses = Array(Set(ownedInputs.map { $0.address }.filter { !$0.isEmpty }))
+            inputCount = ownedInputs.count
             ownedInputAmount = Self.totalAmount(ownedInputs)
             ownedOutputAmount = Self.totalAmount(ownedOutputs)
             externalSentAddresses = []
@@ -112,6 +111,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// persisted.
         init(syntheticTxid: Data, direction: UInt32, netAmount: Int64,
              fee: UInt64?, context: UInt32, externalSentAddresses: [String]) {
+            walletId = nil
             txid = syntheticTxid
             self.direction = direction
             self.netAmount = netAmount
@@ -138,6 +138,15 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     private let snapshot: SDKSnapshot
+    var snapshotWalletId: Data? { snapshot.walletId }
+    /// The wallet a synthetic row of a just-broadcast send went out from. Kept
+    /// apart from `snapshotWalletId`, which says whose accounting a row shows.
+    private var sendingWalletId: Data?
+    /// The wallet whose metadata (tax category, rate) belongs to this row; nil
+    /// for a demo row.
+    var metadataWalletId: Data? { snapshotWalletId ?? sendingWalletId }
+    /// Available even before accounting establishes the direction.
+    var ownedOutputAddresses: [String] { snapshot.outputAddresses }
 
     /// Number of inputs (UTXOs consumed) in this transaction. For a CoinJoin
     /// sweep this is the count of mixed coins the tx moved. Raw count — not
@@ -195,15 +204,21 @@ class Transaction: TransactionDataItem, Identifiable {
 
     var id: String { Self.displayHex(snapshot.txid) }
 
-    /// Live DashPay payment record for this tx (`PersistentDashpayPayment`
-    /// via `DashPayPaymentTxLookup`) — the authoritative direction/amount
-    /// for a DIP-15 contact payment. dash-spv's net-change view misreads an
-    /// outgoing contact payment as an incoming +amount (the jointly-derived
-    /// payment address is watched by our wallet while the spent inputs
-    /// aren't attributed), so the Rust payment history — which records the
-    /// true direction at send/sync time — wins.
+    /// Live DashPay payment record this tx's wallet holds for it
+    /// (`PersistentDashpayPayment` via `DashPayPaymentTxLookup`) — the
+    /// authoritative direction/amount for a DIP-15 contact payment. Another
+    /// wallet on the device may hold the opposite record for the same txid.
+    /// Nil for a synthetic transaction, which carries its own amount.
+    ///
+    /// dash-spv's net-change view misreads an outgoing contact payment as an
+    /// incoming +amount (the jointly-derived payment address is watched by
+    /// our wallet while the spent inputs aren't attributed), so the Rust
+    /// payment history — which records the true direction at send/sync
+    /// time — wins.
     var dashPayPayment: DashPayPaymentTxLookup.PaymentInfo? {
-        DashPayPaymentTxLookup.shared.info(forTxidHex: shieldedDisplayTxid)
+        snapshot.walletId.flatMap {
+            DashPayPaymentTxLookup.shared.info(forTxidHex: shieldedDisplayTxid, walletId: $0)
+        }
     }
 
     /// True when this tx is a recorded DashPay contact payment.
@@ -234,18 +249,21 @@ class Transaction: TransactionDataItem, Identifiable {
         // `received + fee == sent` check so the legacy code path that
         // still relies on `.moved` (e.g. "Internal Transfer" labelling)
         // keeps working uniformly.
-        switch snapshot.direction {
+        guard let direction = snapshot.direction, let netAmount = snapshot.netAmount else {
+            return .notAccountFunds
+        }
+        switch direction {
         case 0: return .received
         case 2: return .moved
         case 3: return .sent
         case 1:
             let fee = Int64(snapshot.fee ?? 0)
-            if fee > 0 && snapshot.netAmount == -fee {
+            if fee > 0 && netAmount == -fee {
                 return .moved
             }
             return .sent
         default:
-            return snapshot.netAmount >= 0 ? .received : .sent
+            return netAmount >= 0 ? .received : .sent
         }
     }()
 
@@ -431,17 +449,18 @@ class Transaction: TransactionDataItem, Identifiable {
         // instead of the 0 the generic logic below derives for a
         // self-directed move.
         if let locked = shieldedTransferAmountDuffs ?? platformFundingAmountDuffs ?? identityFundingAmountDuffs { return locked }
-        let fee = Int64(snapshot.fee ?? 0)
+        guard let netAmount = snapshot.netAmount else { return 0 }
         switch direction {
         case .received:
-            return snapshot.netAmount > 0 ? UInt64(snapshot.netAmount) : 0
+            return UInt64(clamping: netAmount)
         case .sent:
             // Gross amount paid to external recipients. For an
             // external send `netAmount = -(amount + fee)`, so the
             // user-visible amount = `-netAmount - fee`. abs(netAmount)
             // (the previous fallback) double-counted the fee and
             // collapsed self-sends to a fee-sized number on screen.
-            return UInt64(max(0, -snapshot.netAmount - fee))
+            let fee = snapshot.fee ?? 0
+            return netAmount < 0 && netAmount.magnitude > fee ? netAmount.magnitude - fee : 0
         case .moved:
             return 0
         case .notAccountFunds:
@@ -517,7 +536,14 @@ class Transaction: TransactionDataItem, Identifiable {
         return Int64(clamping: movedAmount)
     }
 
+    /// Synthetic rows and independently recorded transfers already have an amount.
+    var isAwaitingAccounting: Bool {
+        snapshot.netAmount == nil && dashPayPayment == nil && shieldedTransferAmountDuffs == nil
+            && platformFundingAmountDuffs == nil && identityFundingAmountDuffs == nil
+    }
+
     var fiatAmount: String {
+        if isAwaitingAccounting { return String(localized: "Not available", comment: "") }
         // The shielded / DashPay-payment amount is read live (see
         // `dashAmount`), so compute its fiat live too; other rows keep the
         // lazily-cached value.
@@ -533,7 +559,7 @@ class Transaction: TransactionDataItem, Identifiable {
 
     private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available", comment: "");
 
-    lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData)
+    lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData, walletId: metadataWalletId)
 
     var transactionType: `Type` { _transactionType }
     private lazy var _transactionType: `Type` = {
@@ -651,6 +677,7 @@ class Transaction: TransactionDataItem, Identifiable {
         }
         switch transactionType {
         case .classic:
+            if isAwaitingAccounting { return String(localized: "Amount unavailable", comment: "") }
             switch direction {
             case .sent:
                 if state == .processing {
@@ -678,7 +705,7 @@ class Transaction: TransactionDataItem, Identifiable {
         }
     }
 
-    init(persistentTransaction p: PersistentTransaction, walletId: Data? = nil) {
+    init(persistentTransaction p: PersistentTransaction, walletId: Data) {
         // Freeze every UI-read field now, on the thread where `p`'s model
         // context is alive. After this the wrapper never dereferences `p`
         // again, so it stays valid after a ModelContext reset (see SDKSnapshot).
@@ -705,9 +732,11 @@ class Transaction: TransactionDataItem, Identifiable {
     ///   - directionRaw: FFI direction encoding (0=incoming, 1=outgoing,
     ///     2=internal, 3=coinjoin).
     ///   - contextRaw: 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
+    ///   - sendingWalletId: the wallet a just-broadcast send went out from.
     init(syntheticTxid txid: Data, directionRaw: UInt32, netAmount: Int64,
          fee: UInt64?, contextRaw: UInt32, date: Date,
-         externalSentAddresses: [String] = []) {
+         externalSentAddresses: [String] = [], sendingWalletId: Data? = nil) {
+        self.sendingWalletId = sendingWalletId
         self.snapshot = SDKSnapshot(
             syntheticTxid: txid,
             direction: directionRaw,

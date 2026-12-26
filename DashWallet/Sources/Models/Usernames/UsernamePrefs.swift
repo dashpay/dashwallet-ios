@@ -223,11 +223,12 @@ class UsernamePrefs {
     /// cleared once a request for another name is written to Platform, when
     /// the instant name itself registers, when the contest resolves, or when
     /// Request details finds the name owned. `reason` is the raw error, worded
-    /// when shown.
+    /// when shown; `refusalCode` is the network's code when the error had one.
     struct FailedCompanion: Equatable, Codable {
         let username: String
         let contestedLabel: String
         let reason: String
+        var refusalCode: UInt32?
     }
 
     /// One scoped key holding the whole record, so it is written and cleared

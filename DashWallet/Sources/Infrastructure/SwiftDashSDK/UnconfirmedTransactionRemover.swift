@@ -312,13 +312,12 @@ struct UnconfirmedTransactionRemover {
     private static func finishRemoval(
         txidsWire: [Data], walletId: Data, oldestFirstSeen: UInt64
     ) async -> RemovalOutcome {
-        // App-side metadata (tax category override) keyed by the same
-        // hash — a fresh install knows nothing about a removed tx, and
-        // neither should this one.
+        // App-side metadata (tax category override) this wallet keeps under
+        // the same hash — a fresh install knows nothing about a removed tx.
+        // A row from before wallets were told apart stays: another wallet
+        // that holds the transaction may still read it.
         for txidWire in txidsWire {
-            if let metadata = TransactionMetadataDAOImpl.shared.get(by: txidWire) {
-                TransactionMetadataDAOImpl.shared.delete(dto: metadata)
-            }
+            TransactionMetadataDAOImpl.shared.delete(dto: TransactionMetadata(txHash: txidWire, walletId: walletId))
         }
 
         // How deep the recovery rescan reaches is decided HERE, before the

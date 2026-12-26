@@ -2,8 +2,9 @@
 //  DWDashPayIdentityKeys.swift
 //  DashWallet
 //
-//  Shared DashPay identity-key policy for registration-time creation
-//  and the lazy IdentityUpdate fallback.
+//  The DashPay key pair a new identity registers, and the check of a
+//  recipient's keys. The pair an existing identity lacks is the SDK's
+//  decision (`DWIdentityKeyUpgrader`).
 //
 
 import Foundation
@@ -37,14 +38,11 @@ enum DWDashPayIdentityKeys {
     }
 
     enum KeyError: LocalizedError {
-        case noIdentityRow
         case derivationMismatch
         case keychainWriteFailed
 
         var errorDescription: String? {
             switch self {
-            case .noIdentityRow:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
             case .derivationMismatch:
                 return String(localized: "Derived key didn't match its public key — refusing to broadcast.", comment: "DashPay identity key error")
             case .keychainWriteFailed:
@@ -53,14 +51,38 @@ enum DWDashPayIdentityKeys {
         }
     }
 
-    /// The registration-time pair appended after the SDK's four base
-    /// keys (AUTHENTICATION/MASTER, AUTHENTICATION/CRITICAL,
-    /// AUTHENTICATION/HIGH, TRANSFER/CRITICAL).
-    static func registrationSpecifications(firstKeyId: UInt32) -> [KeySpecification] {
-        [
+    /// The classical pair a new identity registers after `keySet`, the keys
+    /// the SDK decided for the network's protocol version: an ENCRYPTION and
+    /// a DECRYPTION key at the two ids after the highest one in the set.
+    /// Empty where the SDK refuses the pair in a new identity (protocol
+    /// version 16 on), which it answers with the set.
+    static func registrationSpecifications(
+        after keySet: ManagedPlatformWallet.NewIdentityKeySet
+    ) -> [KeySpecification] {
+        guard keySet.takesClassicalDashPayKeys else { return [] }
+        let firstKeyId = keySet.keys.map(\.keyId).max().map { $0 + 1 } ?? 0
+        return [
             KeySpecification(keyId: firstKeyId, purpose: .encryption),
             KeySpecification(keyId: firstKeyId + 1, purpose: .decryption),
         ]
+    }
+
+    /// Every key a new identity at `identityIndex` registers: the set the SDK
+    /// decides at the protocol version the network proves now, and the
+    /// classical DashPay pair where that version takes it. The private keys
+    /// are in the Keychain when this returns. Asks the network, sends nothing.
+    @MainActor
+    static func prepareRegistrationKeys(
+        wallet: ManagedPlatformWallet,
+        identityIndex: UInt32,
+        network: Network
+    ) async throws -> [ManagedPlatformWallet.IdentityPubkey] {
+        let keySet = try await wallet.prePersistIdentityKeysForRegistration(identityIndex: identityIndex)
+        return keySet.keys + (try deriveAndPersist(
+            wallet: wallet,
+            identityIndex: identityIndex,
+            specifications: registrationSpecifications(after: keySet),
+            network: network))
     }
 
     /// Match Platform's recipient-key selector: prefer DECRYPTION,
@@ -85,16 +107,12 @@ enum DWDashPayIdentityKeys {
     }
 
     /// Derive, validate, and Keychain-persist the requested DashPay
-    /// keys, then return the public rows for IdentityCreate or
-    /// IdentityUpdate.
-    ///
-    /// `identityIdString` is empty before IdentityCreate. The SDK
-    /// persister replaces that placeholder once the identity lands;
-    /// update flows pass the existing identity's base58 id.
+    /// keys, then return the public rows for IdentityCreate. The stored
+    /// keys name no identity: it does not exist yet, and the SDK persister
+    /// fills its id in once it lands.
     @MainActor
-    static func deriveAndPersist(
+    private static func deriveAndPersist(
         wallet: ManagedPlatformWallet,
-        identityIdString: String,
         identityIndex: UInt32,
         specifications: [KeySpecification],
         network: Network
@@ -120,7 +138,7 @@ enum DWDashPayIdentityKeys {
             let pubKeyHashHex = SwiftDashSDK.KeychainManager.computePublicKeyHashHex(
                 preview.publicKeyData)
             let metadata = IdentityPrivateKeyMetadata(
-                identityId: identityIdString,
+                identityId: "",
                 keyId: specification.keyId,
                 walletId: wallet.walletId.toHexString(),
                 identityIndex: identityIndex,

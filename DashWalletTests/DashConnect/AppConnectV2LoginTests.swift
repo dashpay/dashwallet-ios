@@ -23,6 +23,13 @@ final class AppConnectV2LoginTests: XCTestCase {
 
     /// The proved block time one minute after the vector's request was made.
     private static let blockTimeMs = createdAt + 60_000
+    /// What a network at protocol version 16 answers today.
+    private static let networkBounds = AppConnect.TemporaryKeyBounds(
+        lifetime: 14 * 24 * 60 * 60, budget: 10 * PlatformCreditsFormatter.creditsPerDash)
+
+    /// The latest expiry a plan made at `blockTimeMs` gives a key. The
+    /// vector asks for 90 days, so its keys get this one.
+    private static let latestExpiry = blockTimeMs + UInt64(networkBounds.lifetimeCap * 1000)
 
     private static func vectorUri() throws -> AppConnectUri {
         try DashConnectUri.parseConnectRequest(requestUri)
@@ -110,27 +117,31 @@ final class AppConnectV2LoginTests: XCTestCase {
         Data(SHA256.hash(data: Data(SHA256.hash(data: data))))
     }
 
-    func testAuthKeysAreRegisteredWithTheirBindingLevelAndLimits() throws {
+    /// Platform adds no ECDSA_HASH160 key from protocol version 16 on, and an
+    /// ECDSA_SECP256K1 authentication key only with an expiry.
+    func testAuthKeysAreRegisteredAsThePointWithTheirBindingLevelAndLimits() throws {
         let plan = try Self.vectorPlan()
-        let hash = Data(repeating: 0x11, count: 20)
+        let publicKey = Data([0x02]) + Data(repeating: 0x11, count: 32)
 
-        let group = AppConnect.authIdentityPubkey(plan.auth[0], keyId: 7, publicKeyHash160: hash)
+        let group = AppConnect.identityPubkey(of: AppConnect.authIntendedKey(plan.auth[0], keyId: 7, publicKey: publicKey))
         XCTAssertEqual(group.keyId, 7)
-        XCTAssertEqual(group.keyType, .ecdsaHash160)
+        XCTAssertEqual(group.keyType, .ecdsaSecp256k1)
         XCTAssertEqual(group.purpose, .authentication)
         XCTAssertEqual(group.securityLevel, .critical)
-        XCTAssertEqual(group.pubkeyBytes, hash)
+        XCTAssertEqual(group.pubkeyBytes, publicKey)
+        XCTAssertFalse(group.readOnly)
         XCTAssertEqual(group.contractBounds, .contractGroup(id: Self.groupId))
         XCTAssertEqual(group.totalBudget, 50_000_000_000)
-        XCTAssertEqual(group.expiresAt, Self.expiresAt)
+        XCTAssertEqual(group.expiresAt, Self.latestExpiry)
 
-        let profile = AppConnect.authIdentityPubkey(plan.auth[1], keyId: 8, publicKeyHash160: hash)
+        let profile = AppConnect.identityPubkey(of: AppConnect.authIntendedKey(plan.auth[1], keyId: 8, publicKey: publicKey))
+        XCTAssertEqual(profile.keyType, .ecdsaSecp256k1)
         XCTAssertEqual(profile.securityLevel, .high)
         XCTAssertEqual(
             profile.contractBounds,
             .singleContractDocumentType(id: Self.dashpayContractId, documentTypeName: "profile"))
         XCTAssertEqual(profile.totalBudget, 1_000_000_000)
-        XCTAssertEqual(profile.expiresAt, Self.expiresAt)
+        XCTAssertEqual(profile.expiresAt, Self.latestExpiry)
     }
 
     func testTheEncryptionKeyIsAMediumPointBoundToTheApp() throws {
@@ -164,7 +175,7 @@ final class AppConnectV2LoginTests: XCTestCase {
             expiresAt: Self.createdAt + 2 * 365 * Self.dayMilliseconds)
         let plan = try AppConnect.grantPlan(for: Self.uri(authBindings: [tooMuch]), blockTimeMs: Self.blockTimeMs)
         XCTAssertEqual(plan.auth[0].totalBudget, AppConnect.v2BudgetCapCredits)
-        XCTAssertEqual(plan.auth[0].expiresAt, Self.blockTimeMs + UInt64(AppConnect.v2LifetimeCap * 1000))
+        XCTAssertEqual(plan.auth[0].expiresAt, Self.blockTimeMs + UInt64(Self.networkBounds.lifetimeCap * 1000))
     }
 
     func testABindingWithoutLimitsGetsTheDefaultLifetimeAndNoBudget() throws {
@@ -173,13 +184,72 @@ final class AppConnectV2LoginTests: XCTestCase {
             totalBudget: nil, expiresAt: nil, documentTypeName: nil)
         let plan = try AppConnect.grantPlan(for: Self.uri(authBindings: [unlimited]), blockTimeMs: Self.blockTimeMs)
         XCTAssertNil(plan.auth[0].totalBudget, "a budget the app did not ask for is not added")
-        XCTAssertEqual(plan.auth[0].expiresAt, Self.blockTimeMs + UInt64(AppConnect.v2DefaultLifetime * 1000))
+        XCTAssertEqual(plan.auth[0].expiresAt, Self.blockTimeMs + UInt64(Self.networkBounds.lifetimeCap * 1000))
     }
 
     func testAProposalBelowTheCapsIsKeptAsItIs() throws {
-        let plan = try AppConnect.grantPlan(for: Self.uri(authBindings: [Self.groupBinding()]), blockTimeMs: Self.blockTimeMs)
+        let weekLater = Self.blockTimeMs + 7 * Self.dayMilliseconds
+        let plan = try AppConnect.grantPlan(
+            for: Self.uri(authBindings: [Self.groupBinding(expiresAt: weekLater)]), blockTimeMs: Self.blockTimeMs)
         XCTAssertEqual(plan.auth[0].totalBudget, 50_000_000_000)
-        XCTAssertEqual(plan.auth[0].expiresAt, Self.expiresAt)
+        XCTAssertEqual(plan.auth[0].expiresAt, weekLater)
+    }
+
+    /// From protocol version 16 Platform refuses, and charges for, a session
+    /// key that outlives or outspends its bounds for a temporary key. A plan
+    /// never gives a key more than the SDK reports, whatever the app asks for.
+    func testShouldKeepEveryKeyOfAPlanWithinTheBoundsTheNetworkReports() throws {
+        let bound = Self.latestExpiry
+        let unlimited = AppConnectRequest.AuthBinding(
+            kind: .singleContract, securityLevel: .high, id: Self.appId,
+            totalBudget: nil, expiresAt: nil, documentTypeName: nil)
+        let asks: [AppConnectRequest.AuthBinding] = [
+            Self.groupBinding(),
+            Self.groupBinding(expiresAt: bound + 1),
+            Self.groupBinding(budget: .max, expiresAt: .max),
+            unlimited,
+        ]
+        for ask in asks {
+            let plan = try AppConnect.grantPlan(for: Self.uri(authBindings: [ask]), blockTimeMs: Self.blockTimeMs)
+            XCTAssertLessThanOrEqual(plan.auth[0].expiresAt, bound, "\(ask)")
+            XCTAssertGreaterThan(plan.auth[0].expiresAt, Self.blockTimeMs, "\(ask)")
+            XCTAssertLessThanOrEqual(
+                plan.auth[0].totalBudget ?? 0, try XCTUnwrap(Self.networkBounds.budget), "\(ask)")
+        }
+        // The vector asks for 90 days: both of its keys are cut to the bound.
+        XCTAssertEqual(try Self.vectorPlan().auth.map(\.expiresAt), [bound, bound])
+    }
+
+    func testShouldFollowABoundBelowTheWalletsOwnCaps() throws {
+        let day: TimeInterval = 24 * 60 * 60
+        let bounds = AppConnect.TemporaryKeyBounds(lifetime: 5 * day, budget: PlatformCreditsFormatter.creditsPerDash)
+        let plan = try AppConnect.grantPlan(
+            for: Self.uri(authBindings: [Self.groupBinding(budget: .max, expiresAt: .max)]),
+            blockTimeMs: Self.blockTimeMs, deviceNowMs: Self.blockTimeMs, keyBounds: bounds)
+
+        XCTAssertEqual(plan.auth[0].expiresAt, Self.blockTimeMs + 5 * Self.dayMilliseconds)
+        XCTAssertEqual(plan.auth[0].totalBudget, PlatformCreditsFormatter.creditsPerDash)
+        XCTAssertEqual(AppConnect.expiryPresetDays(within: bounds), [3, 5])
+        XCTAssertFalse(AppConnect.isValidFundingLimit(PlatformCreditsFormatter.creditsPerDash + 1, within: bounds))
+        let now = Date(timeIntervalSince1970: TimeInterval(Self.blockTimeMs) / 1000)
+        XCTAssertTrue(AppConnect.isValidExpiry(AppConnect.expiry(days: 5, from: now), now: now, within: bounds))
+        XCTAssertFalse(AppConnect.isValidExpiry(AppConnect.expiry(days: 5, from: now) + 1, now: now, within: bounds))
+    }
+
+    func testShouldUseTheWalletsOwnCapsWhereTheNetworkHasNoBounds() {
+        let none = AppConnect.TemporaryKeyBounds(
+            ManagedPlatformWallet.TemporaryClassicalKeyBounds(maxLifetimeMilliseconds: nil, maxTotalBudget: nil))
+
+        XCTAssertEqual(none, .none)
+        XCTAssertEqual(none.lifetimeCap, AppConnect.lifetimeWithoutNetworkBound)
+        XCTAssertEqual(none.budgetCap, AppConnect.v2BudgetCapCredits)
+    }
+
+    func testShouldReadTheBoundsInTheUnitsTheSDKReportsThem() {
+        let bounds = AppConnect.TemporaryKeyBounds(
+            ManagedPlatformWallet.TemporaryClassicalKeyBounds(maxLifetimeMilliseconds: 90_000, maxTotalBudget: 7))
+
+        XCTAssertEqual(bounds, AppConnect.TemporaryKeyBounds(lifetime: 90, budget: 7))
     }
 
     // MARK: - Refusals
@@ -234,14 +304,14 @@ final class AppConnectV2LoginTests: XCTestCase {
     /// alone.
     func testTheExpiriesAreToldFromTheBlockTime() throws {
         let yearLater = Self.createdAt + 365 * Self.dayMilliseconds
-        let later = Self.groupBinding(expiresAt: yearLater + 2 * 365 * Self.dayMilliseconds)
+        let later = Self.groupBinding(expiresAt: yearLater + 365 * Self.dayMilliseconds)
         let unlimited = AppConnectRequest.AuthBinding(
             kind: .singleContract, securityLevel: .high, id: Self.appId,
             totalBudget: nil, expiresAt: nil, documentTypeName: nil)
         let plan = try AppConnect.grantPlan(
             for: Self.uri(authBindings: [later, unlimited], createdAt: yearLater), blockTimeMs: yearLater)
-        XCTAssertEqual(plan.auth[0].expiresAt, yearLater + 365 * Self.dayMilliseconds)
-        XCTAssertEqual(plan.auth[1].expiresAt, yearLater + 90 * Self.dayMilliseconds)
+        XCTAssertEqual(plan.auth[0].expiresAt, yearLater + UInt64(Self.networkBounds.lifetimeCap * 1000))
+        XCTAssertEqual(plan.auth[1].expiresAt, yearLater + UInt64(Self.networkBounds.lifetimeCap * 1000))
     }
 
     /// DIP App Connect: the age is judged by the wallet's clock. Mainnet
@@ -251,7 +321,7 @@ final class AppConnectV2LoginTests: XCTestCase {
         let uri = try Self.vectorUri()
         let minute: UInt64 = 60_000
         XCTAssertNoThrow(try AppConnect.grantPlan(
-            for: uri, blockTimeMs: Self.createdAt - 5 * minute, deviceNowMs: Self.createdAt))
+            for: uri, blockTimeMs: Self.createdAt - 5 * minute, deviceNowMs: Self.createdAt, keyBounds: Self.networkBounds))
     }
 
     func testTheAgeWindowIsJudgedByTheWalletsClock() throws {
@@ -260,11 +330,11 @@ final class AppConnectV2LoginTests: XCTestCase {
         let lagging = Self.createdAt - 15 * minute
         for deviceNowMs in [Self.createdAt + 10 * minute, Self.createdAt - 2 * minute] {
             XCTAssertNoThrow(try AppConnect.grantPlan(
-                for: uri, blockTimeMs: lagging, deviceNowMs: deviceNowMs), "\(deviceNowMs)")
+                for: uri, blockTimeMs: lagging, deviceNowMs: deviceNowMs, keyBounds: Self.networkBounds), "\(deviceNowMs)")
         }
         for deviceNowMs in [Self.createdAt + 10 * minute + 1, Self.createdAt - 2 * minute - 1] {
             XCTAssertThrowsError(try AppConnect.grantPlan(
-                for: uri, blockTimeMs: lagging, deviceNowMs: deviceNowMs), "\(deviceNowMs)") {
+                for: uri, blockTimeMs: lagging, deviceNowMs: deviceNowMs, keyBounds: Self.networkBounds), "\(deviceNowMs)") {
                 XCTAssertEqual(($0 as? AppConnect.Refusal)?.status, .stale)
             }
         }
@@ -274,7 +344,7 @@ final class AppConnectV2LoginTests: XCTestCase {
     /// as the DIP requires, however current the block time.
     func testARequestAheadOfASlowPhoneClockIsRefused() throws {
         XCTAssertThrowsError(try AppConnect.grantPlan(
-            for: try Self.vectorUri(), blockTimeMs: Self.createdAt, deviceNowMs: Self.createdAt - 3 * 60_000)) {
+            for: try Self.vectorUri(), blockTimeMs: Self.createdAt, deviceNowMs: Self.createdAt - 3 * 60_000, keyBounds: Self.networkBounds)) {
             XCTAssertEqual(($0 as? AppConnect.Refusal)?.reason, AppConnect.futureRequestMessage)
         }
     }
@@ -283,13 +353,13 @@ final class AppConnectV2LoginTests: XCTestCase {
     /// of block time.
     func testAStaleRequestIsRefusedByBlockTimeWhenThePhoneClockIsBehind() throws {
         XCTAssertThrowsError(try AppConnect.grantPlan(
-            for: try Self.vectorUri(), blockTimeMs: Self.createdAt + 11 * 60_000, deviceNowMs: Self.createdAt)) {
+            for: try Self.vectorUri(), blockTimeMs: Self.createdAt + 11 * 60_000, deviceNowMs: Self.createdAt, keyBounds: Self.networkBounds)) {
             XCTAssertEqual(($0 as? AppConnect.Refusal)?.status, .stale)
         }
     }
 
     func testAnExpiryThatDoesNotFitIsTheLargestTime() {
-        XCTAssertEqual(AppConnect.expiry(after: AppConnect.v2DefaultLifetime, from: .max - 1), .max)
+        XCTAssertEqual(AppConnect.expiry(after: Self.networkBounds.lifetimeCap, from: .max - 1), .max)
     }
 
     /// No proved block time: the wallet cannot judge the age. This is not a
@@ -987,6 +1057,9 @@ private extension AppConnect.KeyBinding {
 /// expiry at Platform's time, a budget on every key, and a balance failure
 /// that a top-up would fix.
 final class AppConnectConnectionTermsTests: XCTestCase {
+    /// What protocol version 16 answers: 14 days and 10 DASH.
+    private static let networkBounds = AppConnect.TemporaryKeyBounds(
+        lifetime: 14 * 24 * 60 * 60, budget: 10 * PlatformCreditsFormatter.creditsPerDash)
     private static let app = Data(repeating: 0xA1, count: 32)
     private static let platformTime: UInt64 = 1_791_676_800_000
     private static let hour: UInt64 = 60 * 60 * 1000
@@ -1097,10 +1170,10 @@ final class AppConnectConnectionTermsTests: XCTestCase {
     }
 
     func testAFundingLimitIsAboveZeroAndAtMostTheCap() {
-        XCTAssertFalse(AppConnect.isValidFundingLimit(0))
-        XCTAssertTrue(AppConnect.isValidFundingLimit(1))
-        XCTAssertTrue(AppConnect.isValidFundingLimit(AppConnect.v2BudgetCapCredits))
-        XCTAssertFalse(AppConnect.isValidFundingLimit(AppConnect.v2BudgetCapCredits + 1))
+        XCTAssertFalse(AppConnect.isValidFundingLimit(0, within: Self.networkBounds))
+        XCTAssertTrue(AppConnect.isValidFundingLimit(1, within: Self.networkBounds))
+        XCTAssertTrue(AppConnect.isValidFundingLimit(AppConnect.v2BudgetCapCredits, within: Self.networkBounds))
+        XCTAssertFalse(AppConnect.isValidFundingLimit(AppConnect.v2BudgetCapCredits + 1, within: Self.networkBounds))
     }
 
     func testAProfileKeyBesideAnAppKeyTakesTheProfileShare() {
@@ -1176,7 +1249,38 @@ final class AppConnectConnectionTermsTests: XCTestCase {
         XCTAssertNil(AppConnect.applying(terms(1, expiry), to: plan, now: Self.now), "one credit cannot fund two keys")
         XCTAssertNil(AppConnect.applying(terms(1000, Self.platformTime), to: plan, now: Self.now), "an expiry already past")
         XCTAssertNil(AppConnect.applying(
-            terms(1000, AppConnect.expiry(days: 366, from: Self.now)), to: plan, now: Self.now), "beyond a year")
+            terms(1000, AppConnect.expiry(days: 15, from: Self.now)), to: plan, now: Self.now),
+            "beyond the longest lifetime")
+        XCTAssertNil(AppConnect.applying(
+            terms(1000, AppConnect.expiry(days: 14, from: Self.now) + 1), to: plan, now: Self.now),
+            "a millisecond beyond the longest lifetime")
+    }
+
+    /// The terms a user can set hold every key within 14 days of the time
+    /// they are checked at, the bound Platform puts on a temporary key, and
+    /// each preset is such a term. The approval checks at a proved block
+    /// time, which the block that adds the keys is never earlier than.
+    func testTheLongestTermsAUserCanSetAreWithinPlatformsBound() throws {
+        let plan = Self.plan(budgets: [1000, 1000], expiresAt: Self.platformTime + Self.hour)
+        let bound = Self.platformTime + 14 * 24 * Self.hour
+        XCTAssertEqual(AppConnect.expiryPresetDays(within: Self.networkBounds), [3, 7, 14])
+        for days in AppConnect.expiryPresetDays(within: Self.networkBounds) {
+            let expiry = AppConnect.expiry(days: days, from: Self.now)
+            XCTAssertLessThanOrEqual(expiry, bound, "\(days) days")
+            let applied = try XCTUnwrap(
+                AppConnect.applying(AppConnect.ConnectionTerms(fundingLimit: 2000, expiresAt: expiry), to: plan, now: Self.now),
+                "\(days) days")
+            XCTAssertTrue(applied.auth.allSatisfy { $0.expiresAt == expiry })
+            XCTAssertNil(AppConnect.termsFailure(of: applied, platformTimeMs: Self.platformTime), "\(days) days")
+        }
+        let atBound = try XCTUnwrap(
+            AppConnect.applying(AppConnect.ConnectionTerms(fundingLimit: 2000, expiresAt: bound), to: plan, now: Self.now))
+        XCTAssertNil(AppConnect.termsFailure(of: atBound, platformTimeMs: Self.platformTime))
+        // A plan that reaches the approval with an expiry past the bound is
+        // refused there, before anything is submitted.
+        let tooLong = Self.plan(budgets: [1000], expiresAt: bound + 1)
+        XCTAssertEqual(AppConnect.termsFailure(of: tooLong, platformTimeMs: Self.platformTime), .approvalOutOfDate)
+        XCTAssertNil(AppConnect.termsFailure(of: tooLong, platformTimeMs: Self.platformTime + 1))
     }
 
     // MARK: Balance
@@ -1221,6 +1325,7 @@ private extension AppConnect {
     /// The wallet's clock reading the block time, for tests about anything
     /// but the clocks.
     static func grantPlan(for uri: AppConnectUri, blockTimeMs: UInt64?) throws -> GrantPlan {
-        try grantPlan(for: uri, blockTimeMs: blockTimeMs, deviceNowMs: blockTimeMs ?? 0)
+        try grantPlan(for: uri, blockTimeMs: blockTimeMs, deviceNowMs: blockTimeMs ?? 0, keyBounds: TemporaryKeyBounds(
+            lifetime: 14 * 24 * 60 * 60, budget: 10 * PlatformCreditsFormatter.creditsPerDash))
     }
 }

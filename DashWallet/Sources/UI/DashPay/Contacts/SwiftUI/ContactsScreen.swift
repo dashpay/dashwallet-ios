@@ -36,6 +36,11 @@ final class ContactsViewModel: ObservableObject {
     @Published var needsDashPayEnable = false
     @Published var isEnablingDashPay = false
 
+    /// Whether the tab is the "Enable DashPay" intro instead of the contacts.
+    var showsDashPayIntro: Bool {
+        needsDashPayEnable
+    }
+
     /// How many of the pair are missing (1 or 2 while
     /// `needsDashPayEnable`); sizes the fee estimate.
     private var missingDashPayKeyCount = 0
@@ -136,15 +141,17 @@ final class ContactsViewModel: ObservableObject {
               let ownerId = DWCurrentUserIdentityInfo.shared.identityId else { return }
         platformKeyCheckInFlight = true
         Task {
-            let missing = await service.missingDashPayKeyCountOnPlatform(identityId: ownerId)
+            let lacksKeys = await service.lacksDashPayKeysOnPlatform(identityId: ownerId)
             platformKeyCheckInFlight = false
             guard DWCurrentUserIdentityInfo.shared.identityId == ownerId else {
                 reconcileDashPayEnableWithPlatform()
                 return
             }
-            guard let missing else { return }
-            missingDashPayKeyCount = missing
-            needsDashPayEnable = missing > 0
+            // A pair Platform also lacks keeps the local count for the fee
+            // estimate.
+            guard lacksKeys == false else { return }
+            missingDashPayKeyCount = 0
+            needsDashPayEnable = false
         }
     }
 
@@ -259,6 +266,9 @@ struct ContactsScreen: View {
     @State private var filterText = ""
     @State private var showingAddContact = false
     @State private var showingEnableDashPay = false
+    /// Set by the confirm sheet's "Enable"; consumed on its dismissal to
+    /// start the action.
+    @State private var pendingEnableDashPay = false
     /// Set by the success sheet's CTA; consumed on its dismissal to open
     /// the add-contact sheet.
     @State private var pendingFirstContactRequest = false
@@ -331,7 +341,7 @@ struct ContactsScreen: View {
 
     @ViewBuilder
     private var content: some View {
-        if viewModel.needsDashPayEnable {
+        if viewModel.showsDashPayIntro {
             // Until the identity has its contact-key pair the tab is the
             // DashPay pitch: what it is, why enable it, and the one CTA.
             // The contacts UI (and its add affordances) appear only once
@@ -346,9 +356,24 @@ struct ContactsScreen: View {
                     viewModel: viewModel,
                     showingEnableDashPay: $showingEnableDashPay)
             }
-                .sheet(isPresented: $showingEnableDashPay) {
+                .sheet(
+                    isPresented: $showingEnableDashPay,
+                    onDismiss: {
+                        // The action begins with the PIN prompt, which cannot
+                        // be presented while this sheet is still leaving.
+                        if pendingEnableDashPay {
+                            pendingEnableDashPay = false
+                            viewModel.enableDashPay()
+                        }
+                    }
+                ) {
                     DashUIKit.BottomSheet(showBackButton: .constant(false)) {
-                        EnableDashPayConfirmSheet(viewModel: viewModel)
+                        EnableDashPayConfirmSheet(
+                            viewModel: viewModel,
+                            onEnable: {
+                                pendingEnableDashPay = true
+                                showingEnableDashPay = false
+                            })
                     }
                         // .medium can clip at large Dynamic Type sizes; the
                         // sheet content scrolls and .large stays reachable.
@@ -813,7 +838,7 @@ private struct DashPayFAQSheet: View {
             Item(
                 question: String(localized: "When will contact requests become private?", comment: "DashPay FAQ"),
                 answer: String(
-                    localized: "Private contact requests are in development and expected around September–October 2026. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted. Once private contact requests ship, you will have the choice of having your friendship be public or private.",
+                    localized: "Private contact requests are in development, with no date yet. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted.",
                     comment: "DashPay FAQ")),
             Item(
                 question: String(localized: "How does this compare to Bitcoin in terms of privacy?", comment: "DashPay FAQ"),
@@ -954,10 +979,12 @@ private struct EnableDashPaySuccessSheet: View {
 /// Fee-confirm sheet for the "Enable DashPay" banner: explains that
 /// confirming adds the contact-request key pair to the identity via one
 /// IdentityUpdate, shows the schedule-derived fee estimate in DASH and
-/// local currency, and hands off to the PIN gate on confirm. The
-/// transition is paid from the identity's credit balance.
+/// local currency, and hands off to the PIN gate on confirm: the
+/// presenter starts it once this sheet is gone. The transition is paid
+/// from the identity's credit balance.
 private struct EnableDashPayConfirmSheet: View {
     @ObservedObject var viewModel: ContactsViewModel
+    let onEnable: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1015,10 +1042,7 @@ private struct EnableDashPayConfirmSheet: View {
                 .foregroundColor(.dash.tertiaryText)
                 .padding(.top, 6)
 
-            Button {
-                dismiss()
-                viewModel.enableDashPay()
-            } label: {
+            Button(action: onEnable) {
                 Text(String(localized: "Enable", comment: "DashPay: confirm button of the Enable DashPay sheet"))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(Color.dash.whiteText)

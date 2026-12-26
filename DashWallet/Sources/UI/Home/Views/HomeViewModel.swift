@@ -463,13 +463,12 @@ class HomeViewModel: ObservableObject {
             .filter { Self.saveTouchesFeedRows($0) }
             // Inspected before the main-queue hop, like the filter above —
             // the userInfo object sets belong to the posting thread.
-            .map { Self.saveDeletesFeedRows($0) }
+            .map { Self.saveDeletesFeedRows($0) || TransactionObserver.saveTouchesAccounting($0) }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] deletedFeedRows in
+            .sink { [weak self] needsRefetch in
                 guard let self else { return }
-                if deletedFeedRows {
-                    // A deleted row is invisible to the lastUpdated delta —
-                    // flag the next reconcile to re-read the loaded window.
+                if needsRefetch {
+                    // Neither deletion nor a child-only save has to advance lastUpdated.
                     self.queue.async { self.pendingWindowRefetch = true }
                 }
                 self.txReloadRequests.send()
@@ -483,6 +482,28 @@ class HomeViewModel: ObservableObject {
                     await ShieldedTxLookup.shared.refresh(reason: "transaction-projection-changed")
                     self?.txReloadRequests.send()
                 }
+            }
+            .store(in: &cancellableBag)
+
+        // A transfer's title, amount, fiat value and "Pending" are read from
+        // the lock lookup, not from the transaction's row: the lookup is
+        // refreshed when a lock is saved, and the list when the lookup changes.
+        NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
+            .filter { Self.saveTouchesAssetLocks($0) }
+            .map { _ in }
+            .receive(on: DispatchQueue.main)
+            .throttle(for: .seconds(1), scheduler: DispatchQueue.main, latest: true)
+            .sink { _ in
+                Task { @MainActor in
+                    await ShieldedTxLookup.shared.refresh(reason: "asset-lock-saved")
+                }
+            }
+            .store(in: &cancellableBag)
+
+        Self.changes(of: .shared)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.txReloadRequests.send()
             }
             .store(in: &cancellableBag)
 
@@ -542,6 +563,7 @@ class HomeViewModel: ObservableObject {
     /// entries or real status upgrades, never on steady-state passes.
     private static let feedRowEntityNames: Set<String> = [
         "PersistentTransaction",
+        "PersistentTransactionAccounting",
         "PersistentTxo",
         "PersistentShieldedActivity",
     ]
@@ -570,6 +592,22 @@ class HomeViewModel: ObservableObject {
             }
         }
         return !sawInspectableChange
+    }
+
+    /// Whether a SwiftData save wrote or deleted an asset lock. Fails CLOSED
+    /// on a payload it cannot inspect: the lookup has its own refreshes too.
+    static func saveTouchesAssetLocks(_ notification: Notification) -> Bool {
+        [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey].contains { key in
+            (notification.userInfo?[key] as? Set<NSManagedObject>)?
+                .contains { $0.entity.name == "PersistentAssetLock" } ?? false
+        }
+    }
+
+    /// Fires whenever what `lookup` reports about the wallet's locks changes.
+    static func changes(of lookup: ShieldedTxLookup) -> AnyPublisher<Void, Never> {
+        NotificationCenter.default.publisher(for: .shieldedTxLookupDidChange, object: lookup)
+            .map { _ in }
+            .eraseToAnyPublisher()
     }
 
     /// Whether a SwiftData save DELETED feed rows (e.g.
@@ -882,6 +920,10 @@ class HomeViewModel: ObservableObject {
                 return nil
             }
 
+            // Both groups sum SDK net amounts. Keep pending rows individually visible.
+            guard wrappedTx.sdkNetAmount != nil else {
+                return .tx(wrappedTx, self.resolveMetadata(for: wrappedTx.txHashData, in: metadataSnapshots))
+            }
             if wrappedTx.isCoinJoinMixing {
                 // CoinJoin mixing tx — group it into the per-day
                 // "Mixing Transactions" set.
@@ -1651,7 +1693,10 @@ extension HomeViewModel {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 let canSwitchWallet = MainActor.assumeIsolated { WalletsViewModel.switchableWalletCount > 1 }
-                let hasEvonodes = MainActor.assumeIsolated { !EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes().isEmpty }
+                // A failed read is not "no evonodes": the saved Nodes slot stays.
+                let hasEvonodes = MainActor.assumeIsolated {
+                    (try? EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes())?.isEmpty != true
+                }
                 let isDashDEXAvailable = WalletEnvironment.isMainnet && SwapKitConstants.isConfigured
                 let items = ShortcutActionType.restoredBar(
                     saved: customShortcuts.map(\.intValue),
@@ -1874,6 +1919,103 @@ struct CoreWithdrawalReceiptMatchPolicy {
     private static func isWithinMatchWindow(_ date: Date, around anchor: Date) -> Bool {
         let delta = date.timeIntervalSince(anchor)
         return delta >= -3600 && delta <= 86_400
+    }
+}
+
+/// Which Received rows are the Shielded side of the wallet's own
+/// Core → Shielded transfers, already in the history as Core transactions.
+///
+/// Only a row of the wallet's own outputs can be: the scan recovers those with
+/// the wallet's outgoing viewing key, which reads nothing another wallet sent.
+/// So a payment from someone else keeps its row, whatever its amount.
+///
+/// Own outputs do not say which transfer made them, so the amount ties them to
+/// a lock: the note is the lock less the pool fee. A lock explains one note at
+/// most, and a row is covered when all its notes are explained.
+struct RestoredShieldingMatchPolicy {
+    struct Row: Equatable {
+        let entryId: Data
+        /// When a sync first saw the row's notes; nil for a row of the first
+        /// scan or a restore.
+        let date: Date?
+        /// The value of each of the row's notes. Empty when one of them is not
+        /// the wallet's own output.
+        let ownNoteCredits: [UInt64]
+    }
+
+    struct Lock: Equatable {
+        let txid: Data
+        let amountDuffs: UInt64
+        let date: Date
+        /// The lock has not been used yet, as far as the wallet knows.
+        let isPending: Bool
+    }
+
+    /// The pool fee a lock can have paid. It always holds the asset-lock base
+    /// cost. The upper end, 0.02 DASH, is above the fee of the largest batch:
+    /// 16 actions cost up to 0.0074 DASH, and from protocol 16 an archive fee
+    /// of at most 0.0044 DASH (65,535 bytes at 6,750 credits) comes on top.
+    static let feeCredits: ClosedRange<UInt64> = CoreToShieldedAmountPolicy.assetLockBaseCostCredits...2_000_000_000
+
+    private struct NoteID: Hashable {
+        let entryId: Data
+        let index: Int
+    }
+
+    /// `expectedFeeCredits` is the pool fee of a transfer made now; nil when
+    /// it is not known. Rows with a date take their locks first. Between
+    /// several notes a lock could explain, it takes the one whose fee is
+    /// closest to it.
+    static func coveredEntryIds(rows: [Row], locks: [Lock], expectedFeeCredits: UInt64?) -> Set<Data> {
+        let expected = expectedFeeCredits ?? feeCredits.lowerBound
+        var pairs: [(isDated: Bool, distance: UInt64, note: NoteID, lock: Data)] = []
+        for row in rows {
+            for (index, credits) in row.ownNoteCredits.enumerated() {
+                for lock in locks where canExplain(row, lock) {
+                    guard let fee = fee(lock: lock, noteCredits: credits) else { continue }
+                    pairs.append((
+                        row.date != nil, fee > expected ? fee - expected : expected - fee,
+                        NoteID(entryId: row.entryId, index: index), lock.txid))
+                }
+            }
+        }
+        pairs.sort {
+            guard $0.isDated == $1.isDated else { return $0.isDated }
+            guard $0.distance == $1.distance else { return $0.distance < $1.distance }
+            guard $0.note.entryId == $1.note.entryId else {
+                return $0.note.entryId.lexicographicallyPrecedes($1.note.entryId)
+            }
+            guard $0.note.index == $1.note.index else { return $0.note.index < $1.note.index }
+            return $0.lock.lexicographicallyPrecedes($1.lock)
+        }
+        var explained: Set<NoteID> = []
+        var usedLocks: Set<Data> = []
+        for pair in pairs where !explained.contains(pair.note) && !usedLocks.contains(pair.lock) {
+            explained.insert(pair.note)
+            usedLocks.insert(pair.lock)
+        }
+        return Set(rows.filter { row in
+            !row.ownNoteCredits.isEmpty && row.ownNoteCredits.indices.allSatisfy {
+                explained.contains(NoteID(entryId: row.entryId, index: $0))
+            }
+        }.map(\.entryId))
+    }
+
+    /// A row with a date belongs to a lock near it. A row without one can
+    /// belong to any lock but a pending one, which has credited nothing.
+    private static func canExplain(_ row: Row, _ lock: Lock) -> Bool {
+        guard let date = row.date else { return !lock.isPending }
+        let delta = lock.date.timeIntervalSince(date)
+        return delta >= -3600 && delta <= 86_400
+    }
+
+    /// The fee `lock` paid if it made a note of `noteCredits`; nil when that is
+    /// not a possible fee.
+    private static func fee(lock: Lock, noteCredits: UInt64) -> UInt64? {
+        let (locked, overflow) = lock.amountDuffs.multipliedReportingOverflow(by: 1_000)
+        guard noteCredits > 0, !overflow, locked > noteCredits,
+              feeCredits.contains(locked - noteCredits) else { return nil }
+        return locked - noteCredits
     }
 }
 
@@ -2113,7 +2255,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         var descriptor = FetchDescriptor<PersistentTransaction>(
             predicate: #Predicate { txids.contains($0.txid) },
             sortBy: [SortDescriptor(\.firstSeen, order: .reverse)])
-        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs]
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         let rows = (try? context.fetch(descriptor)) ?? []
         let transactions = rows
             .filter { isWalletMember($0, walletId: walletId) }
@@ -2166,12 +2308,14 @@ class SwiftDashSDKWalletSource: TransactionSource {
         coreTransactions: [Transaction] = []
     ) -> [ShieldedActivityItem] {
         guard let (container, walletId) = hostHandles() else { return [] }
-        let ownShieldedRaw43: Data? = onMain {
-            guard let manager = SwiftDashSDKHost.shared.manager else { return nil }
-            return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil)
+        let (ownShieldedRaw43, shieldingFeeCredits): (Data?, UInt64?) = onMain {
+            guard let manager = SwiftDashSDKHost.shared.manager else { return (nil, nil) }
+            return ((try? manager.shieldedDefaultAddress(walletId: walletId)) ?? nil,
+                    CoreToShieldedAmountPolicy.poolFeeCredits)
         }
         return fetchShieldedActivity(container: container, walletId: walletId,
-                                     coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43)
+                                     coreTransactions: coreTransactions, ownShieldedRaw43: ownShieldedRaw43,
+                                     shieldingFeeCredits: shieldingFeeCredits)
     }
 
     /// Explicit snapshot inputs keep the persistence reader usable without starting the wallet runtime.
@@ -2180,6 +2324,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         walletId: Data,
         coreTransactions: [Transaction] = [],
         ownShieldedRaw43: Data? = nil,
+        shieldingFeeCredits: UInt64? = nil,
         withdrawalStore: ShieldedWithdrawalStore = .shared
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
@@ -2208,6 +2353,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
 
         let noteValueByCmx = shieldedNoteValueByCmx(in: context, walletId: walletId)
         let outgoingNoteValueByCmx = outgoingShieldedNoteValueByCmx(in: context, walletId: walletId)
+
+        let receivedFromCore = receivedEntryIdsFromCore(
+            rows: Array(byEntry.values), coreTransactions: coreTransactions,
+            outgoingNoteValueByCmx: outgoingNoteValueByCmx, shieldingFeeCredits: shieldingFeeCredits)
 
         var failedWithdrawalDestinations: Set<String> = []
         var nonFailedWithdrawalDestinations: Set<String> = []
@@ -2255,7 +2404,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // unknown" for an own-initiated operation.
                 let address = unshieldDestinationAddress(counterparty: row.counterparty)
                 let isExternal = address.map {
-                    !isActiveWalletPlatformAddress($0, walletId: walletId, in: context)
+                    !isActiveWalletPlatformAddress(
+                        $0, storageBytes: row.counterparty, walletId: walletId, in: context)
                 } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -2263,21 +2413,16 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     destinationAddress: address,
                     isExternalDestination: isExternal))
             case ShieldedActivityItem.Kind.received.rawValue:
-                if matchingCoreInternalTransfer(
-                    for: row,
-                    amountDuffs: reconstructedAmountDuffs,
-                    route: .coreToShielded,
-                    in: coreTransactions) != nil {
-                    // Restored Core → Shielded transfers are already covered by
-                    // the authoritative L1 asset-lock row in the main list.
-                    continue
-                }
+                // Restored Core → Shielded transfers are already covered by
+                // the authoritative L1 asset-lock row in the main list.
+                guard !receivedFromCore.contains(row.entryId) else { continue }
                 items.append(ShieldedActivityItem(
                     row: row,
                     amountCreditsOverride: reconstructedAmountCredits))
             case ShieldedActivityItem.Kind.shieldedSpend.rawValue:
                 if let address = unshieldDestinationAddress(counterparty: row.counterparty) {
-                    let isExternal = !isActiveWalletPlatformAddress(address, walletId: walletId, in: context)
+                    let isExternal = !isActiveWalletPlatformAddress(
+                        address, storageBytes: row.counterparty, walletId: walletId, in: context)
                     items.append(ShieldedActivityItem(
                         row: row,
                         kindOverride: .unshield,
@@ -2408,33 +2553,39 @@ class SwiftDashSDKWalletSource: TransactionSource {
     ) -> UInt64 {
         if row.amount > 0 { return row.amount }
 
-        let incomingCredits = sumChunked32Values(from: row.noteCmxs, using: noteValueByCmx)
+        let incomingCredits = sumNoteValues(of: row, using: noteValueByCmx)
         if incomingCredits > 0 { return incomingCredits }
 
-        let outgoingCredits = sumChunked32Values(from: row.noteCmxs, using: outgoingNoteValueByCmx)
+        let outgoingCredits = sumNoteValues(of: row, using: outgoingNoteValueByCmx)
         if outgoingCredits > 0 { return outgoingCredits }
 
         return 0
     }
 
-    private static func matchingCoreInternalTransfer(
-        for row: PersistentShieldedActivity,
-        amountDuffs: UInt64,
-        route: Transaction.InternalTransferRoute,
-        in transactions: [Transaction]
-    ) -> Transaction? {
-        let rowDate = Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0)
-        let candidates = transactions.filter {
-            $0.internalTransferRoute == route
-                && isWithinProjectionMatchWindow($0.date, around: rowDate)
-        }
-
-        if amountDuffs > 0,
-           let exact = candidates.first(where: { $0.dashAmount == amountDuffs }) {
-            return exact
-        }
-
-        return candidates.count == 1 ? candidates.first : nil
+    /// The Received rows whose Core → Shielded transaction is among
+    /// `coreTransactions` (`RestoredShieldingMatchPolicy`).
+    /// `outgoingNoteValueByCmx` holds the wallet's own outputs.
+    private static func receivedEntryIdsFromCore(
+        rows: [PersistentShieldedActivity],
+        coreTransactions: [Transaction],
+        outgoingNoteValueByCmx: [Data: UInt64],
+        shieldingFeeCredits: UInt64?
+    ) -> Set<Data> {
+        RestoredShieldingMatchPolicy.coveredEntryIds(
+            rows: rows.filter { $0.kindTag == ShieldedActivityItem.Kind.received.rawValue }.map { row in
+                let cmxs = noteCmxs(of: row)
+                let values = cmxs.compactMap { outgoingNoteValueByCmx[$0] }
+                return .init(
+                    entryId: row.entryId,
+                    date: row.createdAtMs > 0 ? Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0) : nil,
+                    ownNoteCredits: values.count == cmxs.count ? values : [])
+            },
+            locks: coreTransactions.filter(\.isShieldedTransfer).map {
+                .init(
+                    txid: $0.txHashData, amountDuffs: $0.dashAmount, date: $0.date,
+                    isPending: $0.isPendingShieldedTransfer)
+            },
+            expectedFeeCredits: shieldingFeeCredits)
     }
 
     private static func matchingCoreReceipt(
@@ -2480,11 +2631,6 @@ class SwiftDashSDKWalletSource: TransactionSource {
             in: transactions) != nil
     }
 
-    private static func isWithinProjectionMatchWindow(_ date: Date, around anchor: Date) -> Bool {
-        let delta = date.timeIntervalSince(anchor)
-        return delta >= -3600 && delta <= 86_400
-    }
-
     private static func shieldedNoteValueByCmx(
         in context: ModelContext,
         walletId: Data
@@ -2505,34 +2651,27 @@ class SwiftDashSDKWalletSource: TransactionSource {
         return Dictionary(uniqueKeysWithValues: rows.map { ($0.cmx, $0.value) })
     }
 
-    private static func sumChunked32Values(
-        from data: Data,
-        using map: [Data: UInt64]
-    ) -> UInt64 {
-        guard !data.isEmpty else { return 0 }
-
-        var total: UInt64 = 0
-        var index = data.startIndex
-        while index < data.endIndex {
-            let next = data.index(index, offsetBy: 32, limitedBy: data.endIndex) ?? data.endIndex
-            guard data.distance(from: index, to: next) == 32 else { break }
-            let chunk = Data(data[index..<next])
-            total += map[chunk] ?? 0
-            index = next
-        }
-        return total
+    /// The commitments of the row's notes, each once: the scan lists a note
+    /// the wallet sent to itself both as received and as sent.
+    private static func noteCmxs(of row: PersistentShieldedActivity) -> Set<Data> {
+        let bytes = row.noteCmxs
+        return Set(stride(from: 0, to: bytes.count - bytes.count % 32, by: 32).map {
+            Data(bytes.dropFirst($0).prefix(32))
+        })
     }
 
-    /// Decode an unshield entry's counterparty (21-byte serialized
-    /// PlatformAddress) to its bech32m string (`dash1…` / `tdash1…`).
+    private static func sumNoteValues(of row: PersistentShieldedActivity, using map: [Data: UInt64]) -> UInt64 {
+        noteCmxs(of: row).reduce(0) { $0 + (map[$1] ?? 0) }
+    }
+
+    /// Decode an unshield entry's counterparty (a serialized PlatformAddress:
+    /// 21 bytes, 33 for a post-quantum one) to its bech32m string
+    /// (`dash1…` / `tdash1…`).
     private static func unshieldDestinationAddress(counterparty: Data) -> String? {
-        guard counterparty.count == 21 else { return nil }
-        return AddressTransformer.formatAddress(
-            counterparty,
-            asBech32m: true,
-            // Testnet-style prefixes on every non-mainnet network (devnet
-            // shares testnet's address encoding).
-            isTestnet: !WalletEnvironment.isMainnet)
+        // Testnet-style prefixes on every non-mainnet network (devnet
+        // shares testnet's address encoding).
+        DashAddressClassifier.platformAddressText(
+            storageBytes: counterparty, isMainnet: WalletEnvironment.isMainnet)
     }
 
     /// Decode a shielded send's counterparty (43-byte raw Orchard address) to
@@ -2554,9 +2693,19 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// as `isActiveWalletCoreAddress`).
     private static func isActiveWalletPlatformAddress(
         _ address: String,
+        storageBytes: Data,
         walletId: Data,
         in context: ModelContext
     ) -> Bool {
+        // A post-quantum address (type byte 0x02, then the 32-byte hash) has
+        // its own store, which keeps the hash and no text.
+        if storageBytes.count == 33, storageBytes.first == 0x02 {
+            let hash = Data(storageBytes.dropFirst())
+            var descriptor = FetchDescriptor<PersistentPlatformP2pqkhAddress>(
+                predicate: #Predicate { $0.addressHash == hash && $0.walletId == walletId })
+            descriptor.fetchLimit = 1
+            return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
+        }
         var descriptor = FetchDescriptor<PersistentPlatformAddress>(
             predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1
@@ -2572,7 +2721,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                   let network = SwiftDashSDKHost.shared.runningNetwork else {
                 return nil
             }
-            return (walletId, Int64(network.rawValue))
+            return (walletId, network.platformLedgerKey)
         }
         guard let handles else { return [] }
         return PlatformAddressActivityDAO.shared
@@ -2600,10 +2749,9 @@ class SwiftDashSDKWalletSource: TransactionSource {
         in context: ModelContext
     ) -> Bool {
         var descriptor = FetchDescriptor<PersistentCoreAddress>(
-            predicate: #Predicate { $0.address == address })
+            predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1
-        guard let row = (try? context.fetch(descriptor))?.first else { return false }
-        return row.account?.wallet.walletId == walletId
+        return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
     }
 
     /// Whether an active wallet is configured — the same truth
@@ -2691,7 +2839,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// classification (cached — see `cachedIsCoinJoinMixingTx`).
     private static func wrap(_ row: PersistentTransaction, walletId: Data) -> Transaction {
         let tx = Transaction(persistentTransaction: row, walletId: walletId)
-        tx.sdkCoinJoinMixing = cachedIsCoinJoinMixingTx(row)
+        tx.sdkCoinJoinMixing = cachedIsCoinJoinMixingTx(row, walletId: walletId)
         return tx
     }
 
@@ -2754,7 +2902,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             },
             sortBy: [SortDescriptor(\.firstSeen, order: .reverse)])
         if let limit { descriptor.fetchLimit = limit }
-        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs]
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         return try context.fetch(descriptor)
     }
 
@@ -2962,17 +3110,16 @@ class SwiftDashSDKWalletSource: TransactionSource {
         let txos = (try? context.fetch(txoDescriptor)) ?? []
 
         var rollup = WalletTxRollup()
-        // The three classification ingredients (rules 1–3 of
-        // `isCoinJoinMixingTx`), accumulated per txid.
-        var kindOrDepositMixing: Set<Data> = []
+        // Mirror the wallet's input and output roles in isCoinJoinMixingTx.
+        var depositsToCoinJoin: Set<Data> = []
         var spendsCoinJoin: Set<Data> = []
         var depositsToStandard: Set<Data> = []
         for txo in txos {
             let ownerType = ownerAccountType(txo)
             if let producing = txo.transaction {
                 rollup.txids.insert(producing.txid)
-                if producing.typedKind == .coinJoin || ownerType == coinJoinAccountType {
-                    kindOrDepositMixing.insert(producing.txid)
+                if ownerType == coinJoinAccountType {
+                    depositsToCoinJoin.insert(producing.txid)
                 }
                 if ownerType == PersistentAccount.standardAccountType {
                     depositsToStandard.insert(producing.txid)
@@ -2980,15 +3127,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
             }
             if let spending = txo.spendingTransaction {
                 rollup.txids.insert(spending.txid)
-                if spending.typedKind == .coinJoin {
-                    kindOrDepositMixing.insert(spending.txid)
-                }
                 if ownerType == coinJoinAccountType {
                     spendsCoinJoin.insert(spending.txid)
                 }
             }
         }
-        rollup.mixingTxids = kindOrDepositMixing
+        rollup.mixingTxids = depositsToCoinJoin
             .union(spendsCoinJoin.subtracting(depositsToStandard))
 
         // Payload-only membership (e.g. a ProRegTx matched purely through
@@ -3003,9 +3147,6 @@ class SwiftDashSDKWalletSource: TransactionSource {
             for account in wallet.accounts {
                 for transaction in account.involvedTransactions {
                     rollup.txids.insert(transaction.txid)
-                    if transaction.typedKind == .coinJoin {
-                        rollup.mixingTxids.insert(transaction.txid)
-                    }
                 }
             }
         }
@@ -3028,7 +3169,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         // Prefetch what the wrap reads (`SDKSnapshot` walks `outputs` +
         // `inputs`) — without this every wrapped row costs two more store
         // round-trips.
-        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs]
+        descriptor.relationshipKeyPathsForPrefetching = [\.outputs, \.inputs, \.walletAccounting]
         let rows: [PersistentTransaction]
         do {
             rows = try context.fetch(descriptor)
@@ -3042,7 +3183,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             tx.sdkCoinJoinMixing = isMixing
             // Seed the per-row cache so subsequent scoped fetches skip the
             // relationship traversal for rows this pass already classified.
-            storeMixingClassification(txid: row.txid, stamp: row.lastUpdated, isMixing: isMixing)
+            storeMixingClassification(walletId: walletId, txid: row.txid, stamp: row.lastUpdated, isMixing: isMixing)
             return tx
         }
     }
@@ -3058,16 +3199,20 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// thread fetched the row). Capacity-bounded: population tracks wallet
     /// size, and blowing the bound just resets to a cold cache.
     private static let mixingCacheLock = NSLock()
-    private static var mixingCache: [Data: (stamp: Date, isMixing: Bool)] = [:]
+    private struct MixingKey: Hashable {
+        let walletId: Data
+        let txid: Data
+    }
+    private static var mixingCache: [MixingKey: (stamp: Date, isMixing: Bool)] = [:]
     private static let mixingCacheCapacity = 20_000
 
-    private static func storeMixingClassification(txid: Data, stamp: Date, isMixing: Bool) {
+    private static func storeMixingClassification(walletId: Data, txid: Data, stamp: Date, isMixing: Bool) {
         mixingCacheLock.lock()
         defer { mixingCacheLock.unlock() }
-        if mixingCache.count >= mixingCacheCapacity, mixingCache[txid] == nil {
+        if mixingCache.count >= mixingCacheCapacity, mixingCache[MixingKey(walletId: walletId, txid: txid)] == nil {
             mixingCache.removeAll(keepingCapacity: true)
         }
-        mixingCache[txid] = (stamp, isMixing)
+        mixingCache[MixingKey(walletId: walletId, txid: txid)] = (stamp, isMixing)
     }
 
     /// Cached front for `isCoinJoinMixingTx` on the scoped fetch paths: a
@@ -3075,15 +3220,15 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// seeds. Must run on the row's fetch thread (the compute path traverses
     /// relationships). The full-wallet pass doesn't call this — it derives
     /// every classification from its single TXO scan and seeds the cache.
-    private static func cachedIsCoinJoinMixingTx(_ row: PersistentTransaction) -> Bool {
+    private static func cachedIsCoinJoinMixingTx(_ row: PersistentTransaction, walletId: Data) -> Bool {
         let txid = row.txid
         let stamp = row.lastUpdated
         mixingCacheLock.lock()
-        let hit = mixingCache[txid]
+        let hit = mixingCache[MixingKey(walletId: walletId, txid: txid)]
         mixingCacheLock.unlock()
         if let hit, hit.stamp == stamp { return hit.isMixing }
-        let isMixing = isCoinJoinMixingTx(row)
-        storeMixingClassification(txid: txid, stamp: stamp, isMixing: isMixing)
+        let isMixing = isCoinJoinMixingTx(row, walletId: walletId)
+        storeMixingClassification(walletId: walletId, txid: txid, stamp: stamp, isMixing: isMixing)
         return isMixing
     }
 
@@ -3108,14 +3253,13 @@ class SwiftDashSDKWalletSource: TransactionSource {
     ///      collateral spend (the tiny "Sent 0.0001" txs). A Standard output
     ///      marks the CoinJoin→BIP44 sweep or an internal transfer out, which
     ///      must stay an individual row — matching DashSync's "Send" exclusion.
-    private static func isCoinJoinMixingTx(_ p: PersistentTransaction) -> Bool {
-        if p.typedKind == .coinJoin { return true }
-        if p.outputs.contains(where: { ownerAccountType($0) == coinJoinAccountType }) {
+    static func isCoinJoinMixingTx(_ p: PersistentTransaction, walletId: Data) -> Bool {
+        if p.outputs.contains(where: { $0.walletId == walletId && ownerAccountType($0) == coinJoinAccountType }) {
             return true
         }
-        let spendsCoinJoin = p.inputs.contains { ownerAccountType($0) == coinJoinAccountType }
+        let spendsCoinJoin = p.inputs.contains { $0.walletId == walletId && ownerAccountType($0) == coinJoinAccountType }
         guard spendsCoinJoin else { return false }
-        let depositsToStandard = p.outputs.contains { ownerAccountType($0) == PersistentAccount.standardAccountType }
+        let depositsToStandard = p.outputs.contains { $0.walletId == walletId && ownerAccountType($0) == PersistentAccount.standardAccountType }
         return !depositsToStandard
     }
 }

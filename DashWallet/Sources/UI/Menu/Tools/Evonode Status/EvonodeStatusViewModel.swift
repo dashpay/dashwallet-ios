@@ -139,6 +139,7 @@ final class EvonodeStatusViewModel: ObservableObject {
              .cryptoError(let detail), .notFound(let detail), .notImplemented(let detail),
              .internalError(let detail), .unknown(let detail),
              .stateTransitionResultUnconfirmed(let detail),
+             .identityCreateKeysRefused(let detail),
              .consensusRejection(_, let detail):
             return .failed(
                 title: String(localized: "Couldn't get the evonode's status.", comment: "Evonode status"),
