@@ -1193,6 +1193,14 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             throw CoordinatorError.identityRegistration(AssetLockInputLimit.TooManyInputsError(check: inputCheck))
         }
 
+        // The shielded route proves at the end of this flow. Confirming it
+        // before the PIN prompt lets any proving-key build start while the
+        // prompt is up: the warm-up runs on the main actor, so it could not
+        // start during the synchronous key derivation below.
+        let shieldedProofTiming = currentFundingSource == .shielded
+            ? ShieldedProverWarmup.shared.beginProofOperation(.identityFromShieldedPool)
+            : nil
+
         // PIN / biometric gate. Throws on cancel / failure; the
         // controller stays at `.idle` so the UI doesn't show
         // "Processing payment" for a cancellation.
@@ -1291,7 +1299,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 wallet: wallet, network: network, modelContainer: modelContainer,
                 signer: signer, pubkeys: pubkeys, fundingSource: fundingSource,
                 username: username, invitationURI: invitationURI,
-                requiredIdentityFundingDuffs: requiredIdentityFundingDuffs)
+                requiredIdentityFundingDuffs: requiredIdentityFundingDuffs,
+                shieldedProofTiming: shieldedProofTiming)
             // An invitation never reuses a local identity or resumes a lock:
             // it claims. Only a repeated claim probes the pinned slot (see
             // `createFundedIdentity`).
@@ -1340,6 +1349,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         let username: String
         let invitationURI: String?
         let requiredIdentityFundingDuffs: UInt64
+        /// Started when the user authorized a shielded-funded create.
+        let shieldedProofTiming: ShieldedProofTiming?
     }
 
     /// Submit only the selected funding route when no paid lock or identity exists.
@@ -1398,7 +1409,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             }
 
         case .shielded:
-            identityId = try await createIdentityFromShieldedPool(context)
+            identityId = try await createIdentityFromShieldedPool(
+                context,
+                proofTiming: context.shieldedProofTiming
+                    ?? ShieldedProverWarmup.shared.beginProofOperation(.identityFromShieldedPool))
 
         case .invitation:
             // DIP-13 claim: register the invitee's identity funded
@@ -3478,7 +3492,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// pending-spend redrive persists the identity row on a later sync
     /// and the next attempt resumes past IdentityCreate via
     /// `lookupExistingIdentityId`.
-    private func createIdentityFromShieldedPool(_ context: IdentityCreationContext) async throws -> Identifier {
+    private func createIdentityFromShieldedPool(
+        _ context: IdentityCreationContext,
+        proofTiming: ShieldedProofTiming
+    ) async throws -> Identifier {
         let username = context.username
         let walletId = context.wallet.walletId
         let network = context.network
@@ -3530,19 +3547,21 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
 
         Self.logger.info("🪪 IDENT-COORD :: shielded create denomination=\(denomination, privacy: .private) contested=\(contested, privacy: .public)")
         do {
-            self.clearShieldedChargedFailureRecord(walletId: walletId, network: network)
-            let identityId = try await manager.shieldedIdentityCreateFromPool(
-                walletId: walletId,
-                // Per-operation Orchard spend authority (seedless
-                // shielded bind) — same pattern as the app's other
-                // shielded spends in `ShieldedTransferCoordinator`.
-                resolver: MnemonicResolver(),
-                account: 0,
-                identityIndex: Self.pinnedIdentityIndex,
-                identityPubkeys: pubkeys,
-                denomination: denomination,
-                sendToAddressOnCreationFailure: fallbackAddressBytes,
-                identitySigner: signer)
+            let identityId = try await proofTiming.measure {
+                self.clearShieldedChargedFailureRecord(walletId: walletId, network: network)
+                return try await manager.shieldedIdentityCreateFromPool(
+                    walletId: walletId,
+                    // Per-operation Orchard spend authority (seedless
+                    // shielded bind) — same pattern as the app's other
+                    // shielded spends in `ShieldedTransferCoordinator`.
+                    resolver: MnemonicResolver(),
+                    account: 0,
+                    identityIndex: Self.pinnedIdentityIndex,
+                    identityPubkeys: pubkeys,
+                    denomination: denomination,
+                    sendToAddressOnCreationFailure: fallbackAddressBytes,
+                    identitySigner: signer)
+            }
             PlatformAddressSyncCoordinator.shared
                 .refreshShieldedBalanceAfterSpend(using: manager)
             return identityId
