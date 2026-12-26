@@ -132,7 +132,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
     @MainActor
     func testALockThisAppBuiltToPaySomeoneElseIsASendEvenWhenItsRecipientCannotBeRead() {
         let cases: [(Info, [Data]?, neverFinishes: Bool)] = [
-            (platformLock(recorded: true), nil, false), (platformLock(recorded: true), [], true),
+            (platformLock(recorded: true), nil, false), (platformLock(recorded: true), [], false),
             (platformLock(recorded: false), nil, true), (identityLock(nil), [Self.platformStorage], true),
         ]
         for (info, platform, neverFinishes) in cases {
@@ -184,7 +184,14 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
     private func assertNeitherPaidNorPending(_ tx: Transaction, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(tx.isUnsettledExternalLock, file: file, line: line)
         XCTAssertFalse(tx.isExternalAssetLockSend, file: file, line: line)
-        XCTAssertNotEqual(tx.direction, .sent, file: file, line: line)
+        // Never an own transfer: no own route (icons, internal-move glyph, unsigned amount), a Core debit in the
+        // direction and the sign (the Watch reads the direction), and not the Internal Transfer tax default.
+        XCTAssertNil(tx.internalTransferRoute, file: file, line: line)
+        XCTAssertNil(HomeTransactionRoute.symbols(of: tx), file: file, line: line)
+        XCTAssertEqual(tx.direction, .sent, file: file, line: line)
+        XCTAssertEqual(tx.signedDashAmount, -Int64(amount), file: file, line: line)
+        XCTAssertNotEqual(tx.defaultTaxCategory, .internalTransfer, file: file, line: line)
+        XCTAssertEqual(tx.defaultTaxCategory, .transferOut, file: file, line: line)
         XCTAssertEqual(tx.stateTitle, "Completion unknown", file: file, line: line)
         XCTAssertFalse(TaxReportGenerator.isReported(tx), file: file, line: line)
         XCTAssertFalse(tx.isPendingOwnFunding, file: file, line: line)

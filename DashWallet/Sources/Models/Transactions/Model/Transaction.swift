@@ -232,7 +232,9 @@ class Transaction: TransactionDataItem, Identifiable {
         // paying someone else's Shielded or Platform address or identity,
         // proven, is money leaving the Transparent balance. An undecided owner
         // reads as an own lock.
-        if isExternalAssetLockSend { return .sent }
+        // A payment to someone else whose lock is neither paid nor pending (`isUnsettledExternalLock`) left the Core
+        // balance all the same: never an own move.
+        if assetLockRecipientAddress != nil { return .sent }
         return _direction
     }
     private lazy var _direction: TransactionDirection = {
@@ -357,8 +359,9 @@ class Transaction: TransactionDataItem, Identifiable {
     /// A Core payment to someone else's identity or Platform address whose lock is neither paid nor pending, as the
     /// SDK reads such a lock: RecoveredFromChain (whether Platform used it is unknown), or a lock that records no
     /// recipient, which no resume can finish. Every reader takes it the same way: titled "Completion unknown" (the
-    /// details' status of a RecoveredFromChain lock), not a send in the direction or the tax report, its recipient
-    /// still named in the pill and the details' To row.
+    /// details' status of a RecoveredFromChain lock), never an own transfer (no own route, a Core debit in the direction
+    /// and the sign, the Transfer Out tax default), left out of the tax report as a payment, its recipient still named
+    /// in the pill and the details' To row.
     var isUnsettledExternalLock: Bool {
         guard assetLockRecipientAddress != nil,
               let lock = platformFundingLockInfo ?? identityFundingLockInfo else { return false }
@@ -456,8 +459,9 @@ class Transaction: TransactionDataItem, Identifiable {
     var internalTransferRoute: InternalTransferRoute? {
         if isShieldedTransfer { return shieldedRecipientAddress != nil ? nil : .coreToShielded }
         if isShieldedWithdrawalReceipt { return .shieldedToCore }
-        if isPlatformFundingTransfer { return isExternalAssetLockSend ? nil : .coreToPlatform }
-        if isIdentityFundingTransfer { return isExternalAssetLockSend ? nil : .coreToIdentity }
+        // A lock paying someone else, settled or not (`isUnsettledExternalLock`), is never an own route.
+        if isPlatformFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToPlatform }
+        if isIdentityFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToIdentity }
         if direction == .moved { return .coreToCore }
         return nil
     }

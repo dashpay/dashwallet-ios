@@ -116,6 +116,8 @@ enum TaxReportGenerator {
     /// details read it (`isAwaitingAccounting`).
     static func isReported(_ transaction: Transaction) -> Bool {
         if transaction.isAwaitingAccounting { return false }
+        // A payment to someone else whose lock is neither paid nor pending is no payment yet.
+        if transaction.isUnsettledExternalLock { return false }
         if transaction.isExternalAssetLockSend { return true }
         return transaction.direction != .moved && !transaction.sdkCoinJoinMixing
     }
