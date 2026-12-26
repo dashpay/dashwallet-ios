@@ -69,7 +69,7 @@ NS_ASSUME_NONNULL_BEGIN
         DWSeedPhraseTitledView *verificationSeedPhraseView = [[DWSeedPhraseTitledView alloc] initWithType:DWSeedPhraseType_Verify];
         verificationSeedPhraseView.translatesAutoresizingMaskIntoConstraints = NO;
         verificationSeedPhraseView.title = NSLocalizedString(@"Verify",
-            @"Setup › Verify recovery phrase: title of the area where the user taps the words of the recovery phrase in order. Verify is a verb: check it.");
+                                                             @"Setup › Verify recovery phrase: title of the area where the user taps the words of the recovery phrase in order. Verify is a verb: check it.");
         [self addSubview:verificationSeedPhraseView];
         _verificationSeedPhraseView = verificationSeedPhraseView;
 
