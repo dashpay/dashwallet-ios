@@ -15648,9 +15648,6 @@
         }
       }
     },
-    "%@ was sent to this recipient. Your new payment was not sent: you can send it now." : {
-      "comment" : "External send: an earlier payment to the same recipient finished"
-    },
     "%@, so the source was changed to %@." : {
       "comment" : "External send",
       "localizations" : {
@@ -68721,9 +68718,6 @@
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "External send"
     },
-    "An earlier payment of %@ to this recipient is not finished. Finish it before you send a new payment." : {
-      "comment" : "External send"
-    },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "Usernames: unfinished identity top-up",
       "localizations" : {
@@ -85558,9 +85552,6 @@
           }
         }
       }
-    },
-    "Back to Send" : {
-      "comment" : "External send: after an earlier payment's Finish"
     },
     "Back Up Now" : {
       "localizations" : {
@@ -194561,12 +194552,6 @@
           }
         }
       }
-    },
-    "Earlier payment not finished" : {
-      "comment" : "External send"
-    },
-    "Earlier payment sent" : {
-      "comment" : "External send"
     },
     "Earliest app hash" : {
       "comment" : "Evonode status",
@@ -715519,9 +715504,6 @@
           }
         }
       }
-    },
-    "Your new payment was not sent." : {
-      "comment" : "External send: after an earlier payment's Finish"
     },
     "Your payment was sent, but the network has not confirmed it yet." : {
       "comment" : "BIP70 payment error",

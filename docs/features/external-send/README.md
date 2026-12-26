@@ -152,6 +152,10 @@ Code comments name the screens by these ids.
 - **A Core payment to someone else's identity whose lock records no identity** (a lock rebuilt from
   the chain after a restore) cannot be finished from the app yet: the SDK needs a recipient assigned
   first (`assignTopUpRecipient`), and the app has no screen for that.
+- **A second Core payment to a recipient whose earlier lock is unfinished is possible**: Send does not
+  refuse a Core payment to someone else's identity or Platform address while an earlier lock to the same
+  recipient waits to be finished, so finishing that lock later pays the recipient twice
+  ([#1855](https://github.com/dashpay/dashwallet-ios/issues/1855)).
 - **History shows the lock amount** of a Core payment to someone else (the amount plus the Platform
   fee reserve), as for a Shielded recipient. For a Platform address the unused reserve returns to the
   holder's own Platform address.

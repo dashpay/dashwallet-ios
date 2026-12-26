@@ -2399,14 +2399,17 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination))
             case ShieldedActivityItem.Kind.identityTopUp.rawValue:
-                // Shielded → an identity: the row names the credited identity. Someone else's is money leaving: by the
-                // app's record of the send (`ExternalAssetLockRecords.recordIdentityPayment`), else by a row of
-                // another wallet. One of the wallet's own, or one neither can tell (no record, and no row or no wallet
-                // link), is an Internal Transfer.
+                // Shielded → an identity: the row names the credited identity. The wallet's store decides when it
+                // holds the identity (one of the wallet's own, or another wallet's); without a row, the app's record
+                // that the send paid someone else's identity (`ExternalAssetLockRecords.recordIdentityPayment`)
+                // decides. Neither (undecided) reads as the wallet's own: an Internal Transfer.
                 let identity = row.identityId.count == 32 ? ScriptAddressCodec.base58Encode(row.identityId) : nil
                 let isExternal = identity.map {
-                    identityPayments.paidIdentityAsSomeoneElse(walletId: walletId, identityId: row.identityId)
-                        || isIdentity($0, ofWallet: walletId, in: context) == false
+                    switch isIdentity($0, ofWallet: walletId, in: context) {
+                    case true?: return false
+                    case false?: return true
+                    case nil: return identityPayments.paidIdentityAsSomeoneElse(walletId: walletId, identityId: row.identityId)
+                    }
                 } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,

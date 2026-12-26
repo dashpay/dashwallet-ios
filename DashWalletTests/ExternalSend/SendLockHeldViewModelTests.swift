@@ -49,32 +49,6 @@ final class SendLockHeldViewModelTests: XCTestCase {
         return viewModel
     }
 
-    /// An earlier payment's Finish keeps its ending on the sheet, which says the new payment was not sent; a failure it
-    /// can try again keeps Finish.
-    func testAnEarlierPaymentsEndingStaysOnTheSheetAndSaysTheNewPaymentWasNotSent() async {
-        let earlier = HeldAssetLock(fundingTypeRaw: 4, txidWire: Data(repeating: 0x2B, count: 32), vout: 0,
-                                    earlierPaymentDuffs: 500_000)
-        let notSent = "Your new payment was not sent."
-        for (result, sent) in [(Result<AssetLockRecoveryService.Outcome, Error>.success(.completionUnconfirmed), false),
-                               (.success(.completed), true)] {
-            resumer.result = result
-            let viewModel = SendLockHeldViewModel(lock: earlier, resumer: resumer)
-            viewModel.onFinished = { [unowned self] in results.append($0) }
-            await viewModel.finish()
-            XCTAssertTrue(results.isEmpty, "the flow is not ended: \(results)")
-            XCTAssertEqual(viewModel.isEarlierPaymentSent, sent)
-            XCTAssertEqual(viewModel.message, viewModel.earlierPaymentEnding)
-            XCTAssertTrue(viewModel.message.contains(sent ? "Your new payment was not sent: you can send it now." : notSent),
-                          viewModel.message)
-        }
-        resumer.result = .failure(ResumeFailure())
-        let viewModel = SendLockHeldViewModel(lock: earlier, resumer: resumer)
-        await viewModel.finish()
-        XCTAssertNil(viewModel.earlierPaymentEnding)
-        XCTAssertEqual(viewModel.state, .failed)
-        XCTAssertEqual(viewModel.title, "Earlier payment not finished")
-    }
-
     func testLiveResumerPassesTheHeldOutpointAndFundingTypeToTheRetry() async throws {
         for fundingTypeRaw in [4, 5] {
             let held = HeldAssetLock(fundingTypeRaw: fundingTypeRaw, txidWire: Data(repeating: 0x2A, count: 32), vout: 3)

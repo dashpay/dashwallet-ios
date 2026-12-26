@@ -73,11 +73,10 @@ final class ShieldedIdentityActivityTests: XCTestCase {
         XCTAssertTrue(item.isInternalMove)
     }
 
-    /// History reads a Shielded top-up's identity from the app's record of the send first: a payment to a stranger,
-    /// whose identity this wallet has no row for, reads as Sent; an own top-up with no identity row and no record
-    /// reads as an Internal Transfer.
+    /// A Shielded top-up's identity: the wallet's store decides when it holds a row; without one, the app's record
+    /// of a payment to someone else's identity decides; with neither, the top-up reads as the wallet's own.
     @MainActor
-    func testAShieldedTopUpReadsTheAppsRecordBeforeAMissingIdentityRow() throws {
+    func testAShieldedTopUpReadsAnOwnRowThenTheAppsRecord() throws {
         let suite = "ShieldedIdentityActivity-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -87,13 +86,21 @@ final class ShieldedIdentityActivityTests: XCTestCase {
         container.mainContext.insert(row(kind: .identityTopUp, direction: .outgoing))
         try container.mainContext.save()
 
-        func item() -> ShieldedActivityItem? {
+        func title() -> String? {
             SwiftDashSDKWalletSource.fetchShieldedActivity(container: container, walletId: walletId, identityPayments: records)
-                .first { $0.kind == .identityTopUp }
+                .first { $0.kind == .identityTopUp }?.title
         }
-        XCTAssertEqual(item()?.title, String(localized: "Internal Transfer", comment: ""), "no record, no row")
+        XCTAssertEqual(title(), String(localized: "Internal Transfer", comment: ""), "no record, no row")
         records.recordIdentityPayment(walletId: walletId, identityId: identityId)
-        XCTAssertEqual(item()?.title, String(localized: "Sent", comment: ""), "the app paid it as someone else's")
+        XCTAssertEqual(title(), String(localized: "Sent", comment: ""), "a stranger the app paid as someone else's")
+
+        let wallet = PersistentWallet(walletId: walletId)
+        container.mainContext.insert(wallet)
+        let ownIdentity = PersistentIdentity(identityId: identityId, network: .testnet)
+        ownIdentity.wallet = wallet
+        container.mainContext.insert(ownIdentity)
+        try container.mainContext.save()
+        XCTAssertEqual(title(), String(localized: "Internal Transfer", comment: ""), "an own row wins over the record")
     }
 
     func testOnlyAnUnknownKindIsAShieldedSpend() {

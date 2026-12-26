@@ -28,9 +28,9 @@ import Foundation
 /// The record outlives the wallet's removal, so a re-imported wallet does not read such a lock as its own; a full
 /// wipe clears it.
 ///
-/// It also records the identities a wallet paid from its Shielded balance as someone else's
+/// It also records the identities a wallet paid from its Shielded balance, proven someone else's
 /// (`recordIdentityPayment`): the SDK's Shielded activity row of such a top-up names only the identity, and History
-/// reads this record before the wallet's store, which has no row for someone else's identity.
+/// reads this record when the wallet's store has no row for the identity.
 ///
 /// `shared` holds the one record the send routes write and the resume paths read, across every send and recovery
 /// screen; tests build their own over a separate `UserDefaults`.
@@ -63,8 +63,8 @@ final class ExternalAssetLockRecords: @unchecked Sendable {
         return lock.withLock { (defaults.stringArray(forKey: Self.key) ?? []).contains(entry) }
     }
 
-    /// Records that `walletId` paid `identityId` from its Shielded balance as someone else's identity, before the
-    /// send runs. An identity's owner never changes, so one record answers every such send to it.
+    /// Records that `walletId` paid `identityId` from its Shielded balance as someone else's identity, proven, before
+    /// the send runs. An identity's owner never changes, so one record answers every such send to it.
     func recordIdentityPayment(walletId: Data, identityId: Data) {
         let entry = Self.hex(walletId) + ":" + Self.hex(identityId)
         lock.withLock {

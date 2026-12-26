@@ -76,22 +76,7 @@ final class SendLockHeldViewModel: ObservableObject {
 
     var isFinishing: Bool { state == .finishing }
 
-    /// The lock is an earlier payment to the recipient of a new send the wallet refused while it is pending
-    /// (`HeldAssetLock.earlierPaymentDuffs`). Its sheet names that payment by the lock's own amount, keeps its Finish
-    /// result on the sheet, and its Close goes back to Send, the new send not sent.
-    var isEarlierPayment: Bool { lock.earlierPaymentDuffs != nil }
-
-    /// How Finish ended for an earlier payment: what the sheet says in place of `message`, its Finish gone.
-    @Published private(set) var earlierPaymentEnding: String?
-    /// That ending is the earlier payment sent.
-    @Published private(set) var isEarlierPaymentSent = false
-
-    var title: String {
-        guard isEarlierPayment else { return Self.titleText }
-        return isEarlierPaymentSent
-            ? String(localized: "Earlier payment sent", comment: "External send")
-            : String(localized: "Earlier payment not finished", comment: "External send")
-    }
+    var title: String { Self.titleText }
 
     private static var titleText: String {
         String(localized: "Transfer not finished", comment: "External send")
@@ -105,13 +90,7 @@ final class SendLockHeldViewModel: ObservableObject {
     }
 
     var message: String {
-        if let earlierPaymentEnding { return earlierPaymentEnding }
-        if let duffs = lock.earlierPaymentDuffs {
-            return String(
-                localized: "An earlier payment of \(duffs.formattedDashAmount) to this recipient is not finished. Finish it before you send a new payment.",
-                comment: "External send")
-        }
-        return String(
+        String(
             localized: "Your Dash is held for this transfer. Finish it now, or later from the transaction details.",
             comment: "External send")
     }
@@ -184,33 +163,10 @@ final class SendLockHeldViewModel: ObservableObject {
         case .inProgress, .failed: state = .failed
         }
         if isLeft { return reportLate(ending) }
-        if let duffs = lock.earlierPaymentDuffs, let text = Self.earlierPaymentText(ending, duffs: duffs) {
-            isEarlierPaymentSent = ending == .result(.completed)
-            earlierPaymentEnding = text
-            return
-        }
         switch ending {
         case .result(let result): onFinished?(result)
         case .refused: onFinished?(.info(Self.refusedText))
         case .authCancelled, .inProgress, .failed: break
-        }
-    }
-
-    /// What an earlier payment's sheet says once Finish ended with a result or a refusal; nil while Finish can run again.
-    private static func earlierPaymentText(_ ending: Ending, duffs: UInt64) -> String? {
-        let notSent = String(
-            localized: "Your new payment was not sent.", comment: "External send: after an earlier payment's Finish")
-        switch ending {
-        case .result(.completed):
-            return String(
-                localized: "\(duffs.formattedDashAmount) was sent to this recipient. Your new payment was not sent: you can send it now.",
-                comment: "External send: an earlier payment to the same recipient finished")
-        case .result(.info(let message)):
-            return SendOutcomeText.joined(title: message, message: notSent)
-        case .refused:
-            return SendOutcomeText.joined(title: refusedText, message: notSent)
-        case .authCancelled, .inProgress, .failed:
-            return nil
         }
     }
 

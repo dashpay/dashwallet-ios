@@ -171,6 +171,14 @@ enum CreditSendDestinationOwner: Equatable {
     case someoneElse
     /// The site does not know: the ledger reads the spending wallet's store.
     case unknownToSite
+
+    /// The wallet a `.spendingWallet` hint names; nil for the other cases.
+    var spendingWalletId: Data? {
+        switch self {
+        case .spendingWallet(let walletId): return walletId
+        case .someoneElse, .unknownToSite: return nil
+        }
+    }
 }
 
 /// How a send's row ends once its SDK call is over.
@@ -387,35 +395,6 @@ enum CreditSendLedger {
         }
     }
 
-    /// Whose `send`'s destination is, decided once per send: `destinationOwner` when the site knows, else the spending
-    /// wallet's store (`paysSpendingWallet`), an unknown answer counting as someone else's. The ledger's choke point
-    /// and the app's record of a Shielded → identity send (`ExternalAssetLockRecords.recordIdentityPayment`) read it.
-    static func isOwnDestination(
-        _ send: CreditSend, spendingWalletId: Data, destinationOwner: CreditSendDestinationOwner,
-        modelContainer: ModelContainer?
-    ) -> Bool {
-        let answer: Bool?
-        switch destinationOwner {
-        case .spendingWallet(let walletId) where walletId == spendingWalletId:
-            answer = true
-        case .spendingWallet:
-            DWLogger.log(
-                "Credit send owner hint is for another wallet: \(send.destinationKind) destination read from the store")
-            answer = paysSpendingWallet(send, walletId: spendingWalletId, in: modelContainer)
-        case .someoneElse:
-            answer = false
-        case .unknownToSite:
-            answer = paysSpendingWallet(send, walletId: spendingWalletId, in: modelContainer)
-        }
-        switch answer {
-        case true?: return true
-        case false?: return false
-        case nil:
-            DWLogger.log("Credit send owner unknown: \(send.destinationKind) destination recorded as someone else's")
-            return false
-        }
-    }
-
     /// The recording choke point every site calls. Decides once whose the destination is: `destinationOwner` when
     /// the site knows, else the spending wallet's store (`paysSpendingWallet`), an unknown answer counting as someone
     /// else's. A send to the wallet's own Platform or Core address writes no row (dashpay/dashwallet-ios#1688); every
@@ -428,9 +407,27 @@ enum CreditSendLedger {
         classify: (Error) -> SendOutcome = SendOutcome.init(error:),
         _ spend: () async throws -> T
     ) async throws -> T {
-        let isOwn = isOwnDestination(
-            send, spendingWalletId: spendingWalletId, destinationOwner: destinationOwner,
-            modelContainer: context.modelContainer)
+        let answer: Bool?
+        switch destinationOwner {
+        case .spendingWallet(let walletId) where walletId == spendingWalletId:
+            answer = true
+        case .spendingWallet:
+            DWLogger.log(
+                "Credit send owner hint is for another wallet: \(send.destinationKind) destination read from the store")
+            answer = paysSpendingWallet(send, walletId: spendingWalletId, in: context.modelContainer)
+        case .someoneElse:
+            answer = false
+        case .unknownToSite:
+            answer = paysSpendingWallet(send, walletId: spendingWalletId, in: context.modelContainer)
+        }
+        let isOwn: Bool
+        switch answer {
+        case true?: isOwn = true
+        case false?: isOwn = false
+        case nil:
+            DWLogger.log("Credit send owner unknown: \(send.destinationKind) destination recorded as someone else's")
+            isOwn = false
+        }
         if isOwn {
             switch send.destinationKind {
             case .platform, .core:

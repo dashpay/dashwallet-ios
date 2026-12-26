@@ -457,8 +457,6 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// A Core lock's Max ceiling over the coins; `maxLockAnswer` answers instead when set.
     private var maxLockFee: UInt64 = 1_500
     private var maxLockAnswer: AssetLockFeeQuote.MaxAnswer?
-    /// The lock a Core payment to the recipient is still pending in, as the lookup answers it.
-    private var pendingLockAnswer: ShieldedTxLookup.PendingLockAnswer = .none
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
     private let shieldedPlans = FakeShieldedPlans()
     /// The published Shielded balance while an earlier spend confirms; nil when none waits.
@@ -504,8 +502,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 if let maxLockAnswer { return maxLockAnswer }
                 guard let spendable = balances.spendable, spendable > platformFee + maxLockFee else { return .cannotCover }
                 return .max(amountDuffs: spendable - platformFee - maxLockFee, feeDuffs: maxLockFee)
-            },
-            pendingLock: { [unowned self] _, _ in pendingLockAnswer })
+            })
     }
 
     private func destination(for route: SendRoute) -> Destination {
@@ -1055,70 +1052,38 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(twoStep.runs.isEmpty)
     }
 
-    /// A Core payment to a recipient still pending in a lock is not prepared: Confirm hands on the lock-held Finish,
-    /// with what the earlier lock pays. The same check at dispatch.
-    func testACorePaymentToARecipientPendingInALockIsNotPrepared() async throws {
-        let held = HeldAssetLock(fundingTypeRaw: 2, txidWire: Data(repeating: 0x71, count: 32), vout: 0,
-                                 earlierPaymentDuffs: 300_000)
-        pendingLockAnswer = .pending(held)
-        defer { pendingLockAnswer = .none }
-        do {
-            _ = try await prepare(makeExecutor(), .coreToIdentity)
-            XCTFail("prepared while pending")
-        } catch {
-            XCTAssertEqual(error as? ExternalSendError, .pendingLock(held))
-        }
-        pendingLockAnswer = .none
-        let executor = makeExecutor()
-        let prepared = try await prepare(executor, .coreToIdentity)
-        pendingLockAnswer = .pending(held)
-        guard case .lockHeld(held) = await executor.send(prepared) else { return XCTFail("the dispatch check") }
-        XCTAssertTrue(twoStep.runs.isEmpty)
-    }
-
-    /// Whether a payment to the recipient is pending cannot be read: nothing is built, at prepare or at dispatch, and
-    /// the holder is told to try again in a moment.
-    func testAnUnreadablePendingCheckRefusesWithNothingSent() async throws {
-        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
-            pendingLockAnswer = .unknown
-            do {
-                _ = try await prepare(makeExecutor(), route)
-                XCTFail("prepared while unknown")
-            } catch {
-                XCTAssertEqual(error as? ExternalSendError, .refused(.earlierPaymentPending), "\(route)")
-            }
-            pendingLockAnswer = .none
-            let executor = makeExecutor()
-            let prepared = try await prepare(executor, route)
-            pendingLockAnswer = .unknown
-            guard case .notSent(.earlierPaymentPending) = await executor.send(prepared) else {
-                return XCTFail("the dispatch check, \(route)")
-            }
-            pendingLockAnswer = .none
-        }
-        XCTAssertTrue(twoStep.runs.isEmpty)
-    }
-
-    /// The app's record of a Shielded → identity send: written only when the identity is someone else's, by the
-    /// ledger's one reading of the destination's owner.
+    /// The app's record of a Shielded → identity send: written only when the identity is proven someone else's (the
+    /// screen said so, or the store holds it under another wallet); an own identity or an owner that cannot be told
+    /// writes nothing.
     @MainActor
-    func testAShieldedPaymentToSomeoneElsesIdentityIsRecorded() throws {
+    func testAShieldedPaymentIsRecordedOnlyToAnIdentityProvenSomeoneElses() throws {
         let suite = "ShieldedIdentityPayments-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let records = ExternalAssetLockRecords(defaults: defaults)
         let walletId = Data(repeating: 1, count: 32)
         let stranger = Data(repeating: 7, count: 32)
+        let unknown = Data(repeating: 6, count: 32)
+        let foreign = Data(repeating: 5, count: 32)
         let own = Data(repeating: 8, count: 32)
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        let otherWallet = PersistentWallet(walletId: Data(repeating: 2, count: 32))
+        container.mainContext.insert(otherWallet)
+        let foreignIdentity = PersistentIdentity(identityId: foreign, network: .testnet)
+        foreignIdentity.wallet = otherWallet
+        container.mainContext.insert(foreignIdentity)
+        try container.mainContext.save()
         let destination = { (id: Data) in Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(id)) }
-        ExternalSendExecutor.recordShieldedIdentityPayment(
-            destination: destination(stranger), walletId: walletId, destinationOwner: .someoneElse,
-            modelContainer: nil, records: records)
-        ExternalSendExecutor.recordShieldedIdentityPayment(
-            destination: destination(own), walletId: walletId, destinationOwner: .spendingWallet(walletId),
-            modelContainer: nil, records: records)
+        for (id, owner) in [(stranger, CreditSendDestinationOwner.someoneElse), (own, .spendingWallet(walletId)),
+                            (unknown, .unknownToSite), (foreign, .unknownToSite)] {
+            ExternalSendExecutor.recordShieldedIdentityPayment(
+                destination: destination(id), walletId: walletId, destinationOwner: owner,
+                modelContainer: container, records: records)
+        }
         XCTAssertTrue(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: stranger))
+        XCTAssertTrue(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: foreign), "another wallet's row")
         XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: own))
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: unknown), "unknown owner")
         XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: Data(repeating: 2, count: 32), identityId: stranger))
         records.resetForWipe()
         XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: stranger), "the full wipe")

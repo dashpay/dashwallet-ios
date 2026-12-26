@@ -21,9 +21,7 @@ import Foundation
 
 /// Wallet-scoped, unverified consumption reports for exact asset-lock outpoints.
 /// Automatic recovery skips these reports; an explicit authenticated user action
-/// can recheck the same lock. A report never proves success or authorizes a new lock. The pending-lock check of a
-/// Core payment to someone else (`ShieldedTxLookup.pendingExternalLock`) reads a reported lock as no longer pending:
-/// Platform will not consume it again, so a new payment to its recipient cannot pay twice.
+/// can recheck the same lock. A report never proves success or authorizes a new lock.
 final class AssetLockProbeStore {
 
     static let shared = AssetLockProbeStore()
