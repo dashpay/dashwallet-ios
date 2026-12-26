@@ -229,9 +229,10 @@ class Transaction: TransactionDataItem, Identifiable {
             return payment.isOutgoing ? .sent : .received
         }
         // The net-change view reads an asset lock as a move of own funds; one
-        // paying someone else's Shielded address, proven, is money leaving the
-        // Transparent balance. An undecided owner reads as an own lock.
-        if isExternalShieldedSend { return .sent }
+        // paying someone else's Shielded or Platform address or identity,
+        // proven, is money leaving the Transparent balance. An undecided owner
+        // reads as an own lock.
+        if isExternalAssetLockSend { return .sent }
         return _direction
     }
     private lazy var _direction: TransactionDirection = {
@@ -315,28 +316,37 @@ class Transaction: TransactionDataItem, Identifiable {
     var isShieldedTransfer: Bool { shieldedLockInfo != nil }
 
     /// The recorded recipient of a "to Shielded" asset lock, in its display
-    /// form, when it is proven someone else's. Nil for an own recipient, one
-    /// whose owner cannot be told now (it reads as an own lock: an Internal
-    /// Transfer), a lock that recorded none, and every other transaction.
-    /// Drives the route, the recipient pill, the details' To row and "Amount
-    /// locked"; `direction` and `TaxReportGenerator.isReported` read
-    /// `isExternalShieldedSend` and `stateTitle` the recipient itself, all
-    /// from `ShieldedTxLookup.resolvingRecipients`.
+    /// form, when it is proven someone else's (`assetLockRecipientAddress` of a
+    /// Shielded lock). Drives the Shielded route and the details' To row and
+    /// "Amount locked", which name the Shielded pool fee in the lock.
     var shieldedRecipientAddress: String? {
-        switch shieldedLockInfo?.recipient {
+        isShieldedTransfer ? assetLockRecipientAddress : nil
+    }
+
+    /// Whose the recorded recipient of this tx's asset lock is: a Shielded
+    /// address, a Platform address (type 4) or an identity (type 2), resolved
+    /// by `ShieldedTxLookup`; nil for a lock without a recorded recipient and
+    /// for every other transaction.
+    var assetLockRecipient: ShieldedTxLookup.ShieldedLockInfo.Recipient? {
+        shieldedLockInfo?.recipient ?? platformFundingLockInfo?.recipient ?? identityFundingLockInfo?.recipient
+    }
+
+    /// The recorded recipient of an asset lock, in its display form, when it
+    /// is proven someone else's. Nil for an own recipient, one whose owner
+    /// cannot be told now (it reads as an own lock), a lock that recorded
+    /// none, and every other transaction. The one read that takes any asset
+    /// lock out of its own-transfer reading: the direction, the route, the
+    /// title, the recipient pill, the details' To row and the tax report.
+    var assetLockRecipientAddress: String? {
+        switch assetLockRecipient {
         case .external(let address)?: return address
         case .own?, .undecided?, nil: return nil
         }
     }
 
-    /// The lock pays someone else's Shielded address, proven: what makes it a
-    /// send in `direction` and a payment in `TaxReportGenerator.isReported`.
-    var isExternalShieldedSend: Bool {
-        switch shieldedLockInfo?.recipient {
-        case .external?: return true
-        case .own?, .undecided?, nil: return false
-        }
-    }
+    /// The lock pays someone else, proven: what makes it a send in
+    /// `direction` and a payment in `TaxReportGenerator.isReported`.
+    var isExternalAssetLockSend: Bool { assetLockRecipientAddress != nil }
 
     /// Live info for this tx as a Core → Platform address funding (a Type-8
     /// asset lock with funding type 4). Same live-read rationale as
@@ -414,8 +424,8 @@ class Transaction: TransactionDataItem, Identifiable {
     var internalTransferRoute: InternalTransferRoute? {
         if isShieldedTransfer { return shieldedRecipientAddress != nil ? nil : .coreToShielded }
         if isShieldedWithdrawalReceipt { return .shieldedToCore }
-        if isPlatformFundingTransfer { return .coreToPlatform }
-        if isIdentityFundingTransfer { return .coreToIdentity }
+        if isPlatformFundingTransfer { return isExternalAssetLockSend ? nil : .coreToPlatform }
+        if isIdentityFundingTransfer { return isExternalAssetLockSend ? nil : .coreToIdentity }
         if direction == .moved { return .coreToCore }
         return nil
     }
@@ -664,7 +674,9 @@ class Transaction: TransactionDataItem, Identifiable {
     var stateTitle: String {
         // Identity funding locks name their purpose — they buy identity
         // credits rather than moving between the wallet's balances.
-        if let identityType = identityFundingLockInfo?.fundingTypeRaw {
+        // A top-up of someone else's identity is a payment, not a purchase of
+        // the wallet's own credits.
+        if let identityType = identityFundingLockInfo?.fundingTypeRaw, !isExternalAssetLockSend {
             switch identityType {
             case 0:
                 return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
@@ -690,14 +702,15 @@ class Transaction: TransactionDataItem, Identifiable {
         // Covers the asset-lock fundings (which the generic .moved logic
         // would also label "Internal Transfer", but with a 0 amount) and the
         // Shielded → Transparent payout (which would read "Received").
-        // A lock paying someone else's Shielded address, proven: Core
-        // confirms the lock before Platform credits the recipient, so "Sent"
-        // waits for the lock to be complete. An undecided owner reads as
-        // an own lock.
-        switch shieldedLockInfo?.recipient {
+        // A lock paying someone else's Shielded or Platform address or
+        // identity, proven: Core confirms the lock before Platform credits the
+        // recipient, so "Sent" waits for the lock to be complete. An undecided
+        // owner reads as an own lock.
+        switch assetLockRecipient {
         case .external?:
             // The one terminal predicate: consumed, or a proven Max drain (DrainCompleted).
-            return shieldedLockInfo.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
+            let lock = shieldedLockInfo ?? platformFundingLockInfo ?? identityFundingLockInfo
+            return lock.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
                 ? String(localized: "Sent", comment: "")
                 : String(localized: "Sending", comment: "")
         case .own?, .undecided?, nil:
