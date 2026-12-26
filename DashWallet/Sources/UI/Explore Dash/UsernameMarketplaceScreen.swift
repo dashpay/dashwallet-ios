@@ -39,9 +39,11 @@ final class UsernameMarketplaceViewModel: ObservableObject {
 
         var title: String {
             switch self {
-            case .find: return String(localized: "Find Names", comment: "Username marketplace: search segment")
+            case .find: return String(localized: "Find Names",
+                comment: "Explore › Username Marketplace: segment tab, a verb phrase: search for usernames. Keep it short: one of three tabs.")
             case .mine: return String(localized: "My Names", comment: "Username marketplace: owned names segment")
-            case .browse: return String(localized: "Browse", comment: "Username marketplace: browse-for-sale segment")
+            case .browse: return String(localized: "Browse",
+                comment: "Explore › Username Marketplace: segment tab, a verb: look through recent sales and listings. Keep it short: one of three tabs.")
             }
         }
     }
@@ -476,8 +478,9 @@ struct UsernameMarketplaceScreen: View {
             })
 
             TopIntro(
-                title: String(localized: "Username Marketplace", comment: "Username marketplace"),
-                subtitle: String(localized: "Search usernames, buy ones that are for sale, and sell or transfer your own.", comment: "Username marketplace: screen subtitle")
+                title: String(localized: "Username Marketplace", comment: "Explore › Username Marketplace: screen title. Users buy, sell and transfer Dash usernames here."),
+                subtitle: String(localized: "Search usernames, buy ones that are for sale, and sell or transfer your own.",
+                    comment: "Explore › Username Marketplace: description under the screen title.")
             )
             .padding(.leading, 20)
             .padding(.trailing, 60)
@@ -571,7 +574,7 @@ struct UsernameMarketplaceScreen: View {
     private var findSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             ContactsSearchField(
-                placeholder: String(localized: "Search usernames", comment: "Username marketplace: search placeholder"),
+                placeholder: String(localized: "Search usernames", comment: "Explore › Username Marketplace › Find Names: placeholder of the search field."),
                 text: $viewModel.query)
                 .padding(.horizontal, 20)
                 .onChange(of: viewModel.query) { _, _ in viewModel.updateSearch() }
@@ -678,11 +681,14 @@ struct UsernameMarketplaceScreen: View {
             Date(timeIntervalSince1970: Double(row.event.createdAtMs) / 1000))
         let subtitle: String
         if viewModel.browseFeed == .priceChanges {
-            subtitle = String(localized: "Listed for \(eventDash) DASH · \(eventDate)", comment: "Username marketplace: price-change feed row — event price, then date")
+            subtitle = String(localized: "Listed for \(eventDash) DASH · \(eventDate)",
+                comment: "Explore › Username Marketplace › Browse › Price changes: feed row subtitle. First %@ = the price without its currency (e.g. 1.5), second %@ = the date.")
         } else if let seller = row.event.sellerIdBase58, let buyer = row.event.buyerIdBase58 {
-            subtitle = String(localized: "Sold for \(eventDash) DASH · \(eventDate) · \(shortBase58(seller)) → \(shortBase58(buyer))", comment: "Username marketplace: purchases feed row — price paid, date, then seller → buyer short ids")
+            subtitle = String(localized: "Sold for \(eventDash) DASH · \(eventDate) · \(shortBase58(seller)) → \(shortBase58(buyer))",
+                comment: "Username Marketplace › Browse: sale row. First %@ = price (e.g. 1.5), second %@ = date, third %@ = seller ID, fourth %@ = buyer ID (shortened).")
         } else {
-            subtitle = String(localized: "Sold for \(eventDash) DASH · \(eventDate)", comment: "Username marketplace: purchases feed row — price paid, then date")
+            subtitle = String(localized: "Sold for \(eventDash) DASH · \(eventDate)",
+                comment: "Explore › Username Marketplace › Browse › Purchases: feed row subtitle. First %@ = the price without its currency (e.g. 1.5), second %@ = the date.")
         }
         return Button {
             selectedLabel = SelectedMarketplaceLabel(label: row.label)
@@ -705,10 +711,12 @@ struct UsernameMarketplaceScreen: View {
                 Spacer()
                 if let live = row.live, live.isForSale, let priceDuffs = live.priceDuffs {
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text(String(localized: "For sale", comment: "Username marketplace: listed badge"))
+                        Text(String(localized: "For sale",
+                            comment: "Explore › Username Marketplace: badge above the price of a username, an adjective: the username is offered for sale. Keep it short."))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.dashGolden)
-                        Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH")
+                        Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                            comment: "Explore › Username Marketplace: price of a username for sale. %@ = a Dash amount without its currency (e.g. 1.5). DASH is the currency code.")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.dash.primaryText)
                     }
@@ -792,10 +800,12 @@ struct UsernameMarketplaceScreen: View {
                 Spacer()
                 if name.isForSale, let priceDuffs = name.priceDuffs {
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text(String(localized: "For sale", comment: "Username marketplace: listed badge"))
+                        Text(String(localized: "For sale",
+                            comment: "Explore › Username Marketplace: badge above the price of a username, an adjective: the username is offered for sale. Keep it short."))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.dashGolden)
-                        Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH")
+                        Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                            comment: "Explore › Username Marketplace: price of a username for sale. %@ = a Dash amount without its currency (e.g. 1.5). DASH is the currency code.")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.dash.primaryText)
                     }
@@ -815,7 +825,7 @@ struct UsernameMarketplaceScreen: View {
 
     private func subtitle(for name: DpnsMarketplaceName, isMine: Bool) -> String {
         if isMine {
-            return String(localized: "Owned by you", comment: "Username marketplace")
+            return String(localized: "Owned by you", comment: "Explore › Username Marketplace: status line under a username, it belongs to the user's own identity.")
         }
         if name.isForSale {
             return String(localized: "For sale by an independent user", comment: "Username marketplace: seller-clarity row line — the seller is another user, not Dash or the app")
@@ -846,10 +856,12 @@ struct UsernameMarketplaceScreen: View {
                 Spacer()
                 if row.isForSale, let priceDuffs = row.priceDuffs {
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text(String(localized: "For sale", comment: "Username marketplace: listed badge"))
+                        Text(String(localized: "For sale",
+                            comment: "Explore › Username Marketplace: badge above the price of a username, an adjective: the username is offered for sale. Keep it short."))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.dashGolden)
-                        Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH")
+                        Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                            comment: "Explore › Username Marketplace: price of a username for sale. %@ = a Dash amount without its currency (e.g. 1.5). DASH is the currency code.")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.dash.primaryText)
                     }
@@ -894,11 +906,13 @@ struct UsernameMarketplaceScreen: View {
         case .owned:
             return row.isForSale
                 ? String(localized: "Listed by you", comment: "Username marketplace: own listed name")
-                : String(localized: "Owned by you", comment: "Username marketplace")
+                : String(localized: "Owned by you", comment: "Explore › Username Marketplace: status line under a username, it belongs to the user's own identity.")
         case .sold(let buyer):
-            return String(localized: "Sold to \(shortId(buyer))", comment: "Username marketplace: departed-name line — buyer identity")
+            return String(localized: "Sold to \(shortId(buyer))",
+                comment: "Explore › Username Marketplace › My Names: status line under a username the user sold. %@ = the buyer's identity ID, shortened.")
         case .transferred(let recipient):
-            return String(localized: "Transferred to \(shortId(recipient))", comment: "Username marketplace: departed-name line — recipient identity")
+            return String(localized: "Transferred to \(shortId(recipient))",
+                comment: "Explore › Username Marketplace › My Names: status line under a username the user gave away. %@ = the recipient's identity ID, shortened.")
         }
     }
 
@@ -950,7 +964,8 @@ struct UsernameMarketplaceScreen: View {
         guard let state = viewModel.contestStates[label] else {
             return String(localized: "Requested — waiting for the network vote", comment: "Username marketplace: contested request not yet indexed by Platform")
         }
-        return String(localized: "Network vote ends \(DWDateFormatter.sharedInstance.shortStringFromDate(state.endTime))", comment: "Username marketplace: contested request line — voting deadline")
+        return String(localized: "Network vote ends \(DWDateFormatter.sharedInstance.shortStringFromDate(state.endTime))",
+            comment: "Explore › Username Marketplace › My Names: status line under a requested username that masternodes vote on. %@ = the date the vote ends.")
     }
 
     private func registerRow(_ label: String) -> some View {
@@ -1211,10 +1226,12 @@ private struct MarketplaceNameDetailSheet: View {
     private func saleState(_ name: DpnsMarketplaceName) -> some View {
         if let priceDuffs = name.priceDuffs {
             VStack(spacing: 2) {
-                Text(String(localized: "For sale", comment: "Username marketplace: listed badge"))
+                Text(String(localized: "For sale",
+                    comment: "Explore › Username Marketplace: badge above the price of a username, an adjective: the username is offered for sale. Keep it short."))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.dashGolden)
-                Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH")
+                Text("\(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                    comment: "Explore › Username Marketplace: price of a username for sale. %@ = a Dash amount without its currency (e.g. 1.5). DASH is the currency code.")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(.dash.primaryText)
                 Text(CurrencyExchanger.shared.fiatAmountString(for: priceDuffs.dashAmount))
@@ -1254,13 +1271,14 @@ private struct MarketplaceNameDetailSheet: View {
     private func infoCard(_ name: DpnsMarketplaceName) -> some View {
         VStack(spacing: 0) {
             detailRow(
-                String(localized: "Owner", comment: "Username marketplace"),
+                String(localized: "Owner", comment: "Explore › Username marketplace › username details: row title, a noun: the identity that owns the username."),
                 isMine
                     ? String(localized: "You", comment: "Username marketplace: owner is the current user")
                     : shortId(name.ownerId))
             if let createdAtMs = name.createdAtMs {
                 detailRow(
-                    String(localized: "Registered", comment: "Username marketplace: registration date"),
+                    String(localized: "Registered",
+                        comment: "Explore › Username Marketplace › Username details: row title, a past participle; the row shows the date the username was registered."),
                     DWDateFormatter.sharedInstance.shortStringFromDate(
                         Date(timeIntervalSince1970: Double(createdAtMs) / 1000)))
             }
@@ -1339,16 +1357,20 @@ private struct MarketplaceNameDetailSheet: View {
     private func historyText(_ event: DpnsNameHistoryEvent) -> String {
         switch event {
         case .registered:
-            return String(localized: "Registered", comment: "Username marketplace: registration date")
+            return String(localized: "Registered",
+                comment: "Explore › Username Marketplace › Username details › History: entry text, a past participle: the username was registered.")
         case .priceSet(let price, _, _):
-            return String(localized: "Listed for \((price / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Username marketplace: history — price set")
+            return String(localized: "Listed for \((price / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                comment: "Explore › Username Marketplace › Username details › History: the owner put it up for sale. %@ = the price without its currency (e.g. 1.5).")
         case .purchased(let price, let seller, let buyer, _, _):
-            return String(localized: "Bought by \(participant(buyer)) from \(participant(seller)) for \((price / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Username marketplace: history — purchase with buyer, seller, price")
+            return String(localized: "Bought by \(participant(buyer)) from \(participant(seller)) for \((price / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                comment: "Username Marketplace › Username history: First %@ = buyer, second %@ = seller (a short identity ID or the word you), third %@ = price (e.g. 1.5).")
         case .transferred(let from, let to, _, _):
             if from == to {
                 return String(localized: "Removed from sale", comment: "Username marketplace: history — delist (transfer to self)")
             }
-            return String(localized: "Transferred from \(participant(from)) to \(participant(to))", comment: "Username marketplace: history — transfer with both identities")
+            return String(localized: "Transferred from \(participant(from)) to \(participant(to))",
+                comment: "Explore › Username Marketplace › Username history: First %@ = the old owner, second %@ = the new owner (a short identity ID or the word you).")
         }
     }
 
@@ -1370,34 +1392,40 @@ private struct MarketplaceNameDetailSheet: View {
         VStack(spacing: 10) {
             if isMine {
                 if name.isForSale {
-                    primaryButton(String(localized: "Change Price", comment: "Username marketplace")) {
+                    primaryButton(String(localized: "Change Price",
+                        comment: "Explore › Username Marketplace › Username details: button, a verb: set a new price for the user's username that is for sale.")) {
                         showingSetPrice = true
                     }
-                    secondaryButton(String(localized: "Remove From Sale", comment: "Username marketplace")) {
+                    secondaryButton(String(localized: "Remove From Sale",
+                        comment: "Explore › Username Marketplace › Username details: button and its confirmation, a verb: take the user's username off sale.")) {
                         confirmDelist = true
                     }
                 } else {
-                    primaryButton(String(localized: "Put Up For Sale", comment: "Username marketplace")) {
+                    primaryButton(String(localized: "Put Up For Sale",
+                        comment: "Explore › Username Marketplace › Username details: button, a verb: offer the user's username for sale at a price.")) {
                         showingSetPrice = true
                     }
                 }
-                secondaryButton(String(localized: "Transfer to Another Identity", comment: "Username marketplace")) {
+                secondaryButton(String(localized: "Transfer to Another Identity",
+                    comment: "Explore › Username Marketplace › Username details: button. Identity = a Dash Platform account that owns usernames.")) {
                     showingTransfer = true
                 }
             } else if name.isForSale, let priceDuffs = name.priceDuffs {
                 identityBalanceLine(name)
-                primaryButton(String(localized: "Buy for \(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Username marketplace: purchase button")) {
+                primaryButton(String(localized: "Buy for \(priceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                    comment: "Explore › Username Marketplace › Username details: button that buys the username. %@ = the price, a Dash amount without its currency (e.g. 1.5).")) {
                     confirmBuy = true
                 }
             }
         }
         .disabled(viewModel.isPerformingAction)
         .confirmationDialog(
-            String(localized: "Buy “\(label)”?", comment: "Username marketplace: purchase confirmation title"),
+            String(localized: "Buy “\(label)”?", comment: "Explore › Username Marketplace › Username details: title of the dialog that confirms a purchase. %@ = the username."),
             isPresented: $confirmBuy,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Buy", comment: "Username marketplace"), role: .none) {
+            Button(String(localized: "Buy",
+                comment: "Explore › Username Marketplace › Username details: confirm button of the purchase dialog, a verb: buy this username."), role: .none) {
                 // The Buy button only renders for a listed name, but never
                 // let a nil price fall through as a 0-credit purchase.
                 guard let expected = name.priceCredits else {
@@ -1406,7 +1434,8 @@ private struct MarketplaceNameDetailSheet: View {
                 }
                 viewModel.perform(
                     progressText: String(localized: "Completing your purchase…", comment: "Username marketplace: activity overlay while the purchase transition runs"),
-                    successText: String(localized: "\(label) is now yours", comment: "Username marketplace: purchase success"),
+                    successText: String(localized: "\(label) is now yours",
+                        comment: "Explore › Username Marketplace: message shown after a purchase succeeds. %@ = the username bought."),
                     onSuccess: { dismiss() }) {
                     try await viewModel.service.purchase(name: label, expectedPriceCredits: expected)
                 }
@@ -1416,14 +1445,17 @@ private struct MarketplaceNameDetailSheet: View {
             Text(String(localized: "You are buying from an independent user, not from Dash or this app. The price plus a small network fee is paid from your identity balance, and the name moves to your identity immediately.", comment: "Username marketplace: purchase confirmation body with seller clarity"))
         }
         .confirmationDialog(
-            String(localized: "Remove “\(label)” from sale?", comment: "Username marketplace: delist confirmation title"),
+            String(localized: "Remove “\(label)” from sale?",
+                comment: "Explore › Username Marketplace › Username details: title of the dialog that confirms removing a listing. %@ = the username."),
             isPresented: $confirmDelist,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Remove From Sale", comment: "Username marketplace"), role: .destructive) {
+            Button(String(localized: "Remove From Sale",
+                comment: "Explore › Username Marketplace › Username details: button and its confirmation, a verb: take the user's username off sale."), role: .destructive) {
                 viewModel.perform(
                     progressText: String(localized: "Removing the listing…", comment: "Username marketplace: activity overlay while the delist transition runs"),
-                    successText: String(localized: "\(label) is no longer for sale", comment: "Username marketplace: delist success"),
+                    successText: String(localized: "\(label) is no longer for sale",
+                        comment: "Explore › Username Marketplace: message shown after a listing is removed. %@ = the username."),
                     onSuccess: { dismiss() }) {
                     try await viewModel.service.removeFromSale(name: label)
                 }
@@ -1449,7 +1481,8 @@ private struct MarketplaceNameDetailSheet: View {
                     .font(.system(size: 12))
                     .foregroundColor(.dash.secondaryText)
                 Spacer()
-                Text("\((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH")
+                Text("\((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                    comment: "Explore › Username Marketplace: identity balance value. %@ = a Dash amount without its currency (e.g. 0.25). DASH is the currency code.")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(available > needed ? .dash.primaryText : .orange)
             }
@@ -1528,7 +1561,8 @@ private struct SetNamePriceSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text(String(localized: "Set a price for “\(label)”", comment: "Username marketplace: set price sheet title"))
+                Text(String(localized: "Set a price for “\(label)”",
+                    comment: "Explore › Username Marketplace › Set price sheet: title. %@ = the username the user puts up for sale."))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.dash.primaryText)
                     .multilineTextAlignment(.center)
@@ -1545,7 +1579,8 @@ private struct SetNamePriceSheet: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     TextField(
-                        String(localized: "Price in DASH", comment: "Username marketplace: price placeholder"),
+                        String(localized: "Price in DASH",
+                            comment: "Explore › Username Marketplace › Set price sheet: placeholder of the price field. Keep DASH, the currency code."),
                         text: $priceText)
                         .keyboardType(.decimalPad)
                         .focused($fieldFocused)
@@ -1574,7 +1609,8 @@ private struct SetNamePriceSheet: View {
                     guard let duffs = priceDuffs else { return }
                     viewModel.perform(
                         progressText: String(localized: "Listing for sale…", comment: "Username marketplace: activity overlay while the set-price transition runs"),
-                        successText: String(localized: "\(label) listed for \(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Username marketplace: listing success — name, then price"),
+                        successText: String(localized: "\(label) listed for \(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                            comment: "Explore › Username Marketplace: message after a username is put up for sale. First %@ = the username, second %@ = the price (e.g. 1.5)."),
                         onSuccess: { onDone() }) {
                         try await viewModel.service.setPrice(name: label, priceDuffs: duffs)
                     }
@@ -1633,7 +1669,8 @@ private struct TransferNameSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text(String(localized: "Transfer “\(label)”", comment: "Username marketplace: transfer sheet title"))
+                Text(String(localized: "Transfer “\(label)”",
+                    comment: "Explore › Username Marketplace › Transfer sheet: title. %@ = the username the user gives to another identity."))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.dash.primaryText)
                     .padding(.top, 28)
@@ -1744,7 +1781,8 @@ private struct TransferNameSheet: View {
     private func run(recipientBase58: String) {
         viewModel.perform(
             progressText: String(localized: "Transferring the username…", comment: "Username marketplace: activity overlay while the transfer transition runs"),
-            successText: String(localized: "\(label) transferred", comment: "Username marketplace: transfer success"),
+            successText: String(localized: "\(label) transferred",
+                comment: "Explore › Username Marketplace: message shown after a username was given to another identity. %@ = the username."),
             onSuccess: { onDone() }) {
             try await viewModel.service.transfer(name: label, toIdentityBase58: recipientBase58)
         }
@@ -1793,8 +1831,10 @@ private struct RegisterNameSheet: View {
 
                 Text(String.localizedStringWithFormat(
                     isContested
-                        ? String(localized: "Request “%@”", comment: "Username marketplace: contested register sheet title")
-                        : String(localized: "Register “%@”", comment: "Username marketplace: register sheet title"),
+                        ? String(localized: "Request “%@”",
+                            comment: "Explore › Username Marketplace › Register sheet: title for a contested username, one decided by a masternode vote. %@ = the username.")
+                        : String(localized: "Register “%@”",
+                            comment: "Explore › Username Marketplace › Register sheet: title, a verb: register this free username. %@ = the username."),
                     label))
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.dash.primaryText)
@@ -1814,7 +1854,8 @@ private struct RegisterNameSheet: View {
                     confirmButton(String(localized: "Register", comment: "Username marketplace: confirm register button")) {
                         viewModel.perform(
                             progressText: String(localized: "Registering the username…", comment: "Username marketplace: activity overlay while the registration transition runs"),
-                            successText: String(localized: "\(label) registered", comment: "Username marketplace: registration success"),
+                            successText: String(localized: "\(label) registered",
+                                comment: "Explore › Username Marketplace: message shown after a username is registered. %@ = the username."),
                             onSuccess: { dismiss() }) {
                             try await viewModel.service.register(label: label)
                         }
@@ -1904,7 +1945,8 @@ private struct RegisterNameSheet: View {
             confirmButton(String(localized: "Request Username", comment: "Username marketplace: confirm contested request button")) {
                 viewModel.perform(
                     progressText: String(localized: "Submitting your username request…", comment: "Username marketplace: activity overlay while the contested request transition runs"),
-                    successText: String(localized: "Request for \(label) submitted — masternodes now vote on it", comment: "Username marketplace: contested request success"),
+                    successText: String(localized: "Request for \(label) submitted — masternodes now vote on it",
+                        comment: "Explore › Username Marketplace: message shown after a contested username was requested. %@ = the username."),
                     onSuccess: { dismiss() }) {
                     try await viewModel.service.requestContestedName(label: label)
                 }
@@ -1929,7 +1971,8 @@ private struct RegisterNameSheet: View {
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                 Spacer()
-                Text(String(localized: "\(viewModel.contestFundDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH + network fee", comment: "Username marketplace: contested request cost value — the vote-resolution fund amount"))
+                Text(String(localized: "\(viewModel.contestFundDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH + network fee",
+                    comment: "Explore › Username Marketplace › Register sheet: Request cost value. %@ = the masternode vote fund without its currency (e.g. 0.2)."))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
             }
@@ -1940,7 +1983,8 @@ private struct RegisterNameSheet: View {
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                 Spacer()
-                Text("\((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH")
+                Text("\((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                    comment: "Explore › Username Marketplace: identity balance value. %@ = a Dash amount without its currency (e.g. 0.25). DASH is the currency code.")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(viewModel.coversContestFund(available) ? .dash.primaryText : .orange)
             }
@@ -1997,7 +2041,9 @@ private struct RegisterNameSheet: View {
                         tally: contender.voteTally,
                         emphasized: contender.identityId == viewModel.ownIdentityId)
                 }
-                voteRow(String(localized: "Abstain", comment: "Username marketplace: masternode abstain votes"), tally: state.abstainVotes, emphasized: false)
+                voteRow(String(localized: "Abstain",
+                    comment: "Explore › Username Marketplace › Register sheet › votes: row title, a noun: masternodes that chose not to vote for any contender."),
+                    tally: state.abstainVotes, emphasized: false)
                 voteRow(String(localized: "Lock the name", comment: "Username marketplace: masternode votes to lock the name so nobody wins"), tally: state.lockVotes, emphasized: false)
                 Divider().padding(.horizontal, 14).padding(.vertical, 4)
                 deadlineRow(
@@ -2007,7 +2053,8 @@ private struct RegisterNameSheet: View {
                 deadlineRow(
                     String(localized: "New contenders", comment: "Username marketplace: until when other identities can join the contest"),
                     value: joinDeadline > Date()
-                        ? String(localized: "can join until \(Self.deadlineText(joinDeadline))", comment: "Username marketplace: join deadline still open — value of the New contenders row")
+                        ? String(localized: "can join until \(Self.deadlineText(joinDeadline))",
+                            comment: "Explore › Username Marketplace › Register sheet: New contenders row value, lowercase. %@ = the date until which others may also request it.")
                         : String(localized: "joining closed", comment: "Username marketplace: the contest's join window has passed — value of the New contenders row"))
                     .padding(.bottom, 8)
             }

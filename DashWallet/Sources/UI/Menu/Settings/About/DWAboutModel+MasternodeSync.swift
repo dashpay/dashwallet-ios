@@ -27,12 +27,14 @@ extension DWAboutModel {
     @objc(masternodeListSyncLine)
     func masternodeListSyncLine() -> String {
         guard let masternodes = SwiftDashSDKSPVCoordinator.shared.syncProgress.masternodes else {
-            return String(localized: "Masternode list: not synced", comment: "About screen tech info")
+            return String(localized: "Masternode list: not synced", comment: "Settings › About › technical info: line shown while the list of masternodes has not been synced.")
         }
         if masternodes.targetHeight > masternodes.currentHeight {
-            return String(format: String(localized: "Masternode list: %u of %u", comment: "About screen tech info"), masternodes.currentHeight, masternodes.targetHeight)
+            return String(format: String(localized: "Masternode list: %u of %u",
+                comment: "About › tech info: masternode list sync. First %u = block height reached, second %u = target."), masternodes.currentHeight, masternodes.targetHeight)
         }
-        return String(format: String(localized: "Masternode list: synced at %u", comment: "About screen tech info"), masternodes.currentHeight)
+        return String(format: String(localized: "Masternode list: synced at %u",
+            comment: "Settings › About › technical info: line when the masternode list is synced. %u = the block height it is synced at."), masternodes.currentHeight)
     }
 
     /// The block line of the About tech-info status, sourced from SwiftDashSDK
@@ -41,7 +43,8 @@ extension DWAboutModel {
     @objc(blockSyncLine)
     func blockSyncLine() -> String {
         let spv = SwiftDashSDKSPVCoordinator.shared
-        return String(format: String(localized: "Block #%d of %d", comment: ""), spv.tipHeight, spv.bestPeerHeight)
+        return String(format: String(localized: "Block #%d of %d",
+            comment: "Settings › About › tech info: block sync. First %d = the wallet's block height, second %d = the network's block height."), spv.tipHeight, spv.bestPeerHeight)
     }
 
     /// The SPV connection line of the About tech-info status. Replaces the

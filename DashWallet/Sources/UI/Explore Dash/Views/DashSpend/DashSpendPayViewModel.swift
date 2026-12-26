@@ -225,7 +225,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         let discountPercent = NSDecimalNumber(decimal: savingsToDisplay * 100).doubleValue
         let discountText = PercentageFormatter.format(percent: discountPercent, includePercent: false)
 
-        return String(localized: "You are buying a \(originalPrice) gift card for \(formattedDiscountedPrice) (\(discountText)% discount)", comment: "DashSpend")
+        return String(localized: "You are buying a \(originalPrice) gift card for \(formattedDiscountedPrice) (\(discountText)% discount)",
+            comment: "DashSpend › Buy gift card: First %@ = the card value (e.g. $50.00), second %@ = the discounted price (e.g. $45.00), third %@ = the discount number.")
     }
     var showCost: Bool {
         if error != nil { return false }
@@ -258,7 +259,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #if PIGGYCARDS_ENABLED
         if provider == .piggyCards {
             let formatted = fiatFormatter.string(for: PiggyCardsConstants.maxOrderAmount) ?? "$2,500"
-            return String(localized: "You can buy up to \(formatted) in gift cards per order", comment: "DashSpend")
+            return String(localized: "You can buy up to \(formatted) in gift cards per order",
+                comment: "DashSpend › Buy gift card screen: note about the order limit of the PiggyCards provider. %@ = an amount with its currency (e.g. $2,500.00).")
         }
         #endif
         return nil
@@ -598,7 +600,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
             // Process the payment using the payment URL
             guard let url = response.paymentUrls?.first?.value else {
-                throw DashSpendError.paymentProcessingError(String(localized: "No payment URL received", comment: "DashSpend"))
+                throw DashSpendError.paymentProcessingError(String(localized: "No payment URL received",
+                    comment: "DashSpend: error reason when the CTX gift card provider sent no payment link for the order."))
             }
 
             giftCardNote = response.id
@@ -722,7 +725,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// `nil` when the provider has no support channel: the error dialog then offers no support action.
     var contactSupportButtonText: String? {
         guard provider.supportEmail != nil else { return nil }
-        return String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
+        return String(localized: "Contact \(provider.displayName) Support",
+            comment: "DashSpend: button that opens the gift card provider's support. %@ = the provider's name (e.g. CTX, PiggyCards).")
     }
 
     func contactSupport() {
@@ -1041,7 +1045,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                     self.error = dashError
                 } else {
                     self.error = DashSpendError.customError(
-                        String(localized: "Unable to load merchant details. Please try again.", comment: "DashSpend")
+                        String(localized: "Unable to load merchant details. Please try again.",
+                            comment: "DashSpend › Buy gift card screen: error message when the store's gift card options could not be loaded.")
                     )
                 }
             }

@@ -185,7 +185,8 @@ final class WalletAccountDetailViewModel: ObservableObject {
             sections = items.isEmpty
                 ? []
                 : [AccountAddressSection(
-                    name: String(localized: "Platform Addresses", comment: "Wallet accounts"),
+                    name: String(localized: "Platform Addresses",
+                        comment: "Menu › Wallets › account details: name of the account's Dash Platform addresses group, shown as a card title."),
                     items: items)]
         } else {
             sections = [UInt8(0), 1, 2, 3].compactMap { tag in

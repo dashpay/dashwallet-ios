@@ -44,13 +44,13 @@ struct ResetWalletInfoScreen: View {
                 Image("icon_warning")
                     .accessibilityHidden(true)
 
-                Text(String(localized: "Warning", comment: ""))
+                Text(String(localized: "Warning", comment: "Security › Reset Wallet: title above the warning that resetting removes this wallet from the device. A noun."))
                     .dashFont(.title3)
                     .foregroundColor(.dash.primaryText)
 
                 Text(String(
                     localized: "You are about to wipe this wallet from this device. Funds associated with this wallet can only be retrieved if you have your recovery phrase.",
-                    comment: ""))
+                    comment: "Security › Reset Wallet: warning text under Warning, before the user confirms removing this wallet from the device."))
                     .dashFont(.callout)
                     .foregroundColor(.dash.secondaryText)
             }

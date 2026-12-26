@@ -68,11 +68,11 @@ enum OwnerWithdrawalRefusal {
         case .payoutDiffers:
             return String(
                 localized: "Withdrawing with the owner key is blocked: the payout address doesn't match the node's registration. Nothing was sent. If the node has a payout key, use it; otherwise wait for an update.",
-                comment: "Masternode withdrawal refused")
+                comment: "Masternodes › Withdraw: error when the withdrawal was refused before sending: the payout address differs from the node's registration.")
         case .payoutUnverifiable:
             return String(
                 localized: "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Refreshing the node's details may help; otherwise use the payout key if the node has one, or wait for an update.",
-                comment: "Masternode withdrawal refused")
+                comment: "Masternodes › Withdraw: error when the withdrawal was refused before anything was sent, because the payout address could not be checked.")
         case nil:
             return nil
         }
@@ -195,7 +195,8 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
     var destinationErrorMessage: String? {
         let trimmed = destinationText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !destinationIsValid else { return nil }
-        return String(localized: "Not a valid Dash address for this network", comment: "Evonode withdrawal")
+        return String(localized: "Not a valid Dash address for this network",
+            comment: "Masternodes › Withdraw: error under the address field when the text is not a Dash address of the network the wallet uses (mainnet or testnet).")
     }
 
     func resetDestinationToPayoutAddress() {
@@ -283,13 +284,15 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         if maxWithdrawableCredits == 0 {
             return String(
                 localized: "The claimable balance is too small to cover the Platform withdrawal fee.",
-                comment: "Evonode withdrawal")
+                comment: "Masternodes › Withdraw: error under the amount when the evonode's withdrawable balance is smaller than the Platform withdrawal fee.")
         }
         if credits > maxWithdrawableCredits {
-            return String(localized: "You can withdraw up to \(maxWithdrawableDashFormatted) DASH — the rest stays to cover the Platform fee. Tap Max to use it.", comment: "Evonode withdrawal")
+            return String(localized: "You can withdraw up to \(maxWithdrawableDashFormatted) DASH — the rest stays to cover the Platform fee. Tap Max to use it.",
+                comment: "Masternodes › Withdraw: error under the amount. %@ = the largest amount, a Dash number without the currency. Max = the button's title.")
         }
         if credits < Self.minWithdrawalCredits {
-            return String(localized: "The minimum withdrawal is \((Self.minWithdrawalCredits / Self.creditsPerDuff).formattedDashAmountWithoutCurrencySymbol) DASH.", comment: "Evonode withdrawal")
+            return String(localized: "The minimum withdrawal is \((Self.minWithdrawalCredits / Self.creditsPerDuff).formattedDashAmountWithoutCurrencySymbol) DASH.",
+                comment: "Masternodes › Withdraw: error under the amount when it is too small. %@ = the minimum, a Dash number without the currency (e.g. 0.001).")
         }
         return nil
     }
@@ -361,13 +364,15 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
     var signingKeyLabel: String {
         switch signingKey {
         case .transfer:
-            return String(localized: "Payout address key", comment: "Evonode withdrawal signing key")
+            return String(localized: "Payout address key",
+                comment: "Masternodes › Withdraw › confirmation: value of the Signed with row: the withdrawal is signed with the key of the evonode's payout address.")
         case .owner:
             let ownership = PersistentMasternode.keyOwnershipLabel(
                 inWallet: keys.ownerKeyInWallet,
                 accountType: 9,
                 index: keys.ownerKeyIndex ?? 0)
-            return String(localized: "Owner key (\(ownership))", comment: "Evonode withdrawal signing key")
+            return String(localized: "Owner key (\(ownership))",
+                comment: "Masternodes › Withdraw › confirmation: Signed with value: the evonode's owner key. %@ = where the key is (e.g. in this wallet).")
         case nil:
             return String(localized: "Not available", comment: "")
         }
@@ -388,7 +393,8 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         guard let manager = SwiftDashSDKHost.shared.manager,
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
             OwnerWithdrawalRefusal.logNotStarted("wallet not ready", screen: "wallet")
-            phase = .failed(String(localized: "Wallet is not ready. Try again in a moment.", comment: "Evonode withdrawal"))
+            phase = .failed(String(localized: "Wallet is not ready. Try again in a moment.",
+                comment: "Error message when the wallet is still loading and the action cannot start yet (masternode tools, voting keys). The user should retry shortly."))
             return
         }
 

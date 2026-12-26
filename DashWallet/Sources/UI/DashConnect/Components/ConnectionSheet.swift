@@ -253,7 +253,8 @@ struct ConnectionSheet: View {
                             .dashFont(.footnote)
                             .foregroundColor(Color.dash.tertiaryText)
                         ForEach(Array(funding.enumerated()), id: \.offset) { _, line in
-                            Text(String(localized: "\(line.title): \(line.value)", comment: "DashConnect connection sheet: a key's name, then its budget"))
+                            Text(String(localized: "\(line.title): \(line.value)",
+                                comment: "DashConnect › connected app sheet › Funding left: first %@ = a key's name (e.g. App key), second %@ = what is left of its budget."))
                                 .dashFont(.subhead)
                                 .foregroundColor(Color.dash.primaryText)
                         }

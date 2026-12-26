@@ -328,14 +328,14 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             icon: .system("exclamationmark.triangle"),
             heading: String(localized: "Check date & time settings", comment: "TimeSkew"),
             textBlock1: message,
-            positiveButtonText: String(localized: "Settings", comment: ""),
+            positiveButtonText: String(localized: "Settings", comment: "Home › Check date and time settings dialog: button that opens the iOS Settings app. A noun, the iOS app."),
             positiveButtonAction: hasSettings ? {
                 self.viewModel.showTimeSkewAlertDialog = false
                 if let url = settingsURL {
                     UIApplication.shared.open(url)
                 }
             } : nil,
-            negativeButtonText: String(localized: "Dismiss", comment: ""),
+            negativeButtonText: String(localized: "Dismiss", comment: "Home › Check date and time settings dialog: button, a verb: close the dialog."),
             negativeButtonAction: {
                 self.viewModel.showTimeSkewAlertDialog = false
             }
@@ -352,7 +352,8 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             textBlock2: viewModel.coinJoinMoveText,
             // Without a quote that can move anything there is nothing to confirm.
             positiveButtonText: viewModel.canMoveCoinJoin
-                ? String(localized: "Move funds", comment: "CoinJoin") : String(localized: "OK", comment: ""),
+                ? String(localized: "Move funds",
+                    comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance.") : String(localized: "OK", comment: ""),
             positiveButtonAction: !viewModel.canMoveCoinJoin ? { self.viewModel.showCoinJoinSweepDialog = false } : {
                 DWLogger.log("HomeViewController: sweep invoked from Home popup")
                 self.viewModel.showCoinJoinSweepDialog = false
@@ -378,7 +379,8 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
                     self.showModalDialog(
                         style: .error,
                         icon: .system("exclamationmark.triangle"),
-                        heading: String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+                        heading: String(localized: "Move CoinJoin Funds",
+                            comment: "Home › CoinJoin funds: title of the error dialog when moving the CoinJoin mixed coins to the spendable balance failed."),
                         textBlock1: errorMessage,
                         positiveButtonText: String(localized: "OK", comment: ""),
                         positiveButtonAction: nil

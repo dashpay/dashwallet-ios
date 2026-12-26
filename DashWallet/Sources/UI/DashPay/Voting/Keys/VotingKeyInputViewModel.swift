@@ -103,7 +103,8 @@ final class VotingKeyInputViewModel: ObservableObject {
         }
 
         guard let manager = tracker() else {
-            error = String(localized: "Wallet is not ready. Try again in a moment.", comment: "Evonode withdrawal")
+            error = String(localized: "Wallet is not ready. Try again in a moment.",
+                comment: "Error message when the wallet is still loading and the action cannot start yet (masternode tools, voting keys). The user should retry shortly.")
             return .failed
         }
 

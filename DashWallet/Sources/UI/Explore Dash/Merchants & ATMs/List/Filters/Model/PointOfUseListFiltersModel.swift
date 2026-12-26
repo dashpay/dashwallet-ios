@@ -21,11 +21,11 @@ extension PointOfUseListFilters.SortBy {
     var filterLocalizedString: String {
         switch self {
         case .distance:
-            return String(localized: "Sorted by distance", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by distance", comment: "Explore › Where to Spend: applied filter shown under Filtered by, the list is sorted by distance.")
         case .name:
-            return String(localized: "Sorted by name", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by name", comment: "Explore › Where to Spend: applied filter shown under Filtered by, the list is sorted by name.")
         case .discount:
-            return String(localized: "Sorted by discount", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by discount", comment: "Explore › Where to Spend: applied filter shown under Filtered by, the list is sorted by gift card discount.")
         }
     }
 }
@@ -45,12 +45,14 @@ struct PointOfUseListFilters: Equatable {
         var filterLocalizedString: String {
             switch self {
             case .dash:
-                return String(localized: "Pay with Dash", comment: "Explore Dash/Filters")
+                return String(localized: "Pay with Dash", comment: "Explore › Where to Spend: applied filter shown under Filtered by, merchants that accept Dash directly.")
             case .ctx:
-                return String(localized: "CTX gift card", comment: "Explore Dash/Filters")
+                return String(localized: "CTX gift card",
+                    comment: "Explore › Where to Spend: applied filter shown under Filtered by, merchants paid with CTX gift cards. CTX is a provider name.")
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
-                return String(localized: "PiggyCards gift card", comment: "Explore Dash/Filters")
+                return String(localized: "PiggyCards gift card",
+                    comment: "Explore › Where to Spend: applied filter shown under Filtered by, merchants paid with PiggyCards gift cards, a provider name.")
             #endif
             case .cardsRelay:
                 return String(localized: "CardsRelay gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
@@ -104,17 +106,17 @@ struct PointOfUseListFilters: Equatable {
         var displayText: String {
             if Locale.usesMetricMeasurementSystem {
                 switch self {
-                case .one: return String(localized: "2 km", comment: "Explore Dash: Filters")
-                case .five: return String(localized: "8 km", comment: "Explore Dash: Filters")
-                case .twenty: return String(localized: "32 km", comment: "Explore Dash: Filters")
-                case .fifty: return String(localized: "80 km", comment: "Explore Dash: Filters")
+                case .one: return String(localized: "2 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
+                case .five: return String(localized: "8 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
+                case .twenty: return String(localized: "32 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
+                case .fifty: return String(localized: "80 km", comment: "Explore › Where to Spend › Filters: radius option, a distance in kilometres. Translate the unit only.")
                 }
             } else {
                 switch self {
-                case .one: return String(localized: "1 mile", comment: "Explore Dash: Filters")
-                case .five: return String(localized: "5 miles", comment: "Explore Dash: Filters")
-                case .twenty: return String(localized: "20 miles", comment: "Explore Dash: Filters")
-                case .fifty: return String(localized: "50 miles", comment: "Explore Dash: Filters")
+                case .one: return String(localized: "1 mile", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
+                case .five: return String(localized: "5 miles", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
+                case .twenty: return String(localized: "20 miles", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
+                case .fifty: return String(localized: "50 miles", comment: "Explore › Where to Spend › Filters: radius option, a distance in miles. Translate the unit only.")
                 }
             }
         }

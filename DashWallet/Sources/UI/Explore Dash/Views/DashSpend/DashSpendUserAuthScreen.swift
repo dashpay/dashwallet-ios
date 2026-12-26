@@ -27,22 +27,25 @@ enum DashSpendUserAuthType {
     var screenTitle: String {
         switch self {
         case .createAccount:
-            return String(localized: "Create account", comment: "DashSpend")
+            return String(localized: "Create account", comment: "DashSpend › Sign-in screen: screen title when the user creates an account with the gift card provider.")
         case .signIn:
-            return String(localized: "Log in to your account", comment: "DashSpend")
+            return String(localized: "Log in to your account", comment: "DashSpend › Sign-in screen: screen title when the user signs in to the gift card provider.")
         case .otp:
-            return String(localized: "Enter verification code", comment: "DashSpend")
+            return String(localized: "Enter verification code", comment: "DashSpend › Sign-in screen: screen title when the user types the one-time code sent by email.")
         }
     }
     
     var screenSubtitle: String {
         switch self {
         case .createAccount:
-            return String(localized: "Your email is only used to send a one-time password.", comment: "DashSpend")
+            return String(localized: "Your email is only used to send a one-time password.",
+                comment: "DashSpend › Sign-in screen: description under the title, about the email field.")
         case .signIn:
-            return String(localized: "Your email is only used to send a one-time password.", comment: "DashSpend")
+            return String(localized: "Your email is only used to send a one-time password.",
+                comment: "DashSpend › Sign-in screen: description under the title, about the email field.")
         case .otp:
-            return String(localized: "Check your email and enter the verification code.", comment: "DashSpend")
+            return String(localized: "Check your email and enter the verification code.",
+                comment: "DashSpend › Sign-in screen: description under the title of the verification code screen.")
         }
     }
     

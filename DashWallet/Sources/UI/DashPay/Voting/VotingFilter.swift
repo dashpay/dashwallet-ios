@@ -60,7 +60,7 @@ enum VotingTypeFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .all: return String(localized: "All", comment: "Voting")
+        case .all: return String(localized: "All", comment: "Username voting › Filters: option, show requests of every kind. Keep it short.")
         case .approved: return String(localized: "I have approved", comment: "Voting")
         case .notVoted: return String(localized: "I have not voted", comment: "Voting")
         case .hasBlockedVotes: return String(localized: "Has blocked votes", comment: "Voting")

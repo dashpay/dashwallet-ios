@@ -44,7 +44,8 @@ struct VotingFiltersSheet: View {
                         block(title: String(localized: "Sort by", comment: "Voting")) {
                             ForEach(ContestSort.allCases) { sortRow($0) }
                         }
-                        block(title: String(localized: "Type", comment: "Voting")) {
+                        block(title: String(localized: "Type",
+                            comment: "Voting › Filters sheet: header of the options that filter usernames by kind (e.g. all, only contested). A noun.")) {
                             ForEach(VotingTypeFilter.allCases) { type in
                                 DashUIKit.RadioButtonRow(
                                     title: type.title,
@@ -88,7 +89,7 @@ struct VotingFiltersSheet: View {
                     style: .plainBlack) { dismiss() }
             },
             central: {
-                Text(String(localized: "Filters", comment: "Voting"))
+                Text(String(localized: "Filters", comment: "Voting › Filters sheet: sheet title; the sheet sorts and filters the list of username votes. A noun, plural."))
                     .dashFont(.subheadMedium)
                     .foregroundStyle(Color.dash.primaryText)
                     .accessibilityAddTraits(.isHeader)

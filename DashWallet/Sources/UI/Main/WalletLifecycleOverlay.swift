@@ -355,7 +355,7 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
     /// export; with no PIN on record the export fails closed.
     func exportDiagnosticLogs(authenticated: Bool = false) {
         guard !isBusy else { return }
-        let title = String(localized: "Export Logs", comment: "Log export")
+        let title = String(localized: "Export Logs", comment: "Wallet loading screen: title of the PIN prompt before the diagnostic logs are exported. A verb phrase.")
         if authenticated,
            !requirePin(for: title, message: String(
                localized: "Unlock with your wallet PIN to export logs.", comment: "Log export")) {
@@ -702,7 +702,8 @@ struct WalletLifecycleOverlayView: View {
             if viewModel.isExportingLogs {
                 SwiftUI.ProgressView(String(localized: "Preparing logs…", comment: "Log export progress"))
             } else {
-                actionButton(String(localized: "Export Logs", comment: "Log export"), prominent: false) {
+                actionButton(String(localized: "Export Logs",
+                    comment: "Wallet loading screen, after the wallet failed to load: button that exports the diagnostic logs. A verb phrase."), prominent: false) {
                     viewModel.exportDiagnosticLogs(authenticated: authenticatedExport)
                 }
                 .disabled(viewModel.isBusy)

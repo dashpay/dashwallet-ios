@@ -47,14 +47,16 @@ struct EvonodeStatusScreen: View {
                     }
                 },
                 central: {
-                    Text(String(localized: "Node status", comment: "Evonode status"))
+                    Text(String(localized: "Node status",
+                        comment: "Masternodes › Node status: screen title; the screen shows what an evonode (a Dash Platform server) reports about itself."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 },
                 trailing: {
                     DashUIKit.NavigationBarCircleButton(
                         .system("arrow.clockwise"),
-                        accessibilityLabel: Text(String(localized: "Refresh", comment: "")),
+                        accessibilityLabel: Text(String(localized: "Refresh",
+                            comment: "Masternodes › Node status: VoiceOver label of the button that asks the evonode for its status again. A verb.")),
                         action: { Task { await viewModel.request() } })
                         .disabled(viewModel.isLoading)
                 })
@@ -100,7 +102,8 @@ struct EvonodeStatusScreen: View {
             // Explicitly SwiftUI's — the app declares its own `ProgressView`
             // UIKit class that shadows it here.
             SwiftUI.ProgressView()
-            Text(String(localized: "Asking the evonode…", comment: "Evonode status"))
+            Text(String(localized: "Asking the evonode…",
+                comment: "Masternodes › Node status: status text next to a spinner while the app waits for the evonode (a Dash Platform server) to answer."))
                 .font(.subheadline)
                 .foregroundColor(Color.dash.secondaryText)
             if let address = viewModel.address {

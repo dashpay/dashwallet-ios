@@ -48,7 +48,8 @@ struct SecurityMenuScreen: View {
                 }
             })
 
-            TopIntro(title: String(localized: "Security", comment: ""))
+            TopIntro(title: String(localized: "Security",
+                comment: "Security: screen title; the screen holds the wallet's security options (recovery phrase, PIN, biometrics). A noun."))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
@@ -93,39 +94,42 @@ struct SecurityMenuScreen: View {
         .onReceive(recoveryPhraseFlow.$navigationEvent.compactMap { $0 }) { event in
             handleRecoveryPhraseNavigation(event)
         }
-        .alert(String(localized: "Biometrics Access Required", comment: ""), isPresented: $showBiometricsAlert) {
+        .alert(String(localized: "Biometrics Access Required",
+            comment: "Security: title of the alert shown when the app is not allowed to use Face ID or Touch ID."), isPresented: $showBiometricsAlert) {
             Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
-            Button(String(localized: "Settings", comment: "")) {
+            Button(String(localized: "Settings", comment: "Security › Biometrics Access Required alert: button that opens the iOS Settings app. A noun, the iOS app.")) {
                 openAppSettings()
             }
         } message: {
             Text(biometricsAlertMessage)
         }
         .alert(
-            String(localized: "Multiple Wallets Found", comment: "Security — reset wallet"),
+            String(localized: "Multiple Wallets Found",
+                comment: "Security: title of the alert shown when the user taps Reset Wallet while several wallets are stored on the device."),
             isPresented: $showMultipleWalletsResetAlert
         ) {
             Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
-            Button(String(localized: "Open Wallets", comment: "Security — reset wallet")) {
+            Button(String(localized: "Open Wallets",
+                comment: "Security › Multiple Wallets Found alert: button that opens the Wallets screen. Wallets is the name of that screen.")) {
                 openWallets()
             }
         } message: {
             Text(String(
                 localized: "Reset Wallet is unavailable while multiple wallets are stored. Open Wallets and remove each wallet individually using its recovery phrase.",
-                comment: "Security — reset wallet"))
+                comment: "Security › Multiple Wallets Found alert: message. Reset Wallet and Wallets are names of screens in the app."))
         }
         .alert(
-            String(localized: "No Wallet Found", comment: "Security — reset wallet"),
+            String(localized: "No Wallet Found", comment: "Security: title of the alert shown when the user taps Reset Wallet but no wallet is stored on the device."),
             isPresented: $showNoWalletResetAlert
         ) {
             Button(String(localized: "OK", comment: ""), role: .cancel) { }
         } message: {
             Text(String(
                 localized: "There are no wallets stored on this device to reset.",
-                comment: "Security — reset wallet"))
+                comment: "Security › No Wallet Found alert: message shown when there is no wallet to reset."))
         }
         .alert(
-            String(localized: "Could Not Read Wallets", comment: "Security — reset wallet"),
+            String(localized: "Could Not Read Wallets", comment: "Security: title of the alert shown when the wallets stored on the device could not be read for Reset Wallet."),
             isPresented: $showResetWalletInventoryError
         ) {
             Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
@@ -209,11 +213,13 @@ struct SecurityMenuScreen: View {
     private var biometricsAlertMessage: String {
         let displayName = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? ""
         if viewModel.hasTouchID {
-            return String(localized: "\(displayName) is not allowed to access Touch ID. Allow Touch ID access in Settings", comment: "")
+            return String(localized: "\(displayName) is not allowed to access Touch ID. Allow Touch ID access in Settings",
+                comment: "Security › Biometrics Access Required alert: message. %@ = the app's name (e.g. DashPay). Settings = the iOS Settings app.")
         } else if viewModel.hasFaceID {
-            return String(localized: "\(displayName) is not allowed to access Face ID. Allow Face ID access in Settings", comment: "")
+            return String(localized: "\(displayName) is not allowed to access Face ID. Allow Face ID access in Settings",
+                comment: "Security › Biometrics Access Required alert: message. %@ = the app's name (e.g. DashPay). Settings = the iOS Settings app.")
         } else {
-            return String(localized: "Biometrics Access Required", comment: "")
+            return String(localized: "Biometrics Access Required", comment: "Security › Biometrics Access Required alert: message used when the device's biometry type is unknown.")
         }
     }
     

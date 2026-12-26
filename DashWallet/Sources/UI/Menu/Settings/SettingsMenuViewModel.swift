@@ -193,7 +193,8 @@ class SettingsMenuViewModel: ObservableObject {
     private func refreshMenuItems() {
         self.items = [
             MenuItemModel(
-                title: String(localized: "Local Currency", comment: ""),
+                title: String(localized: "Local Currency",
+                    comment: "Settings: row title that opens the choice of the local currency, the money such as USD or EUR used to show values."),
                 subtitle: localCurrencyCode,
                 icon: .custom("image.currency", maxHeight: 30),
                 action: { [weak self] in
@@ -202,7 +203,8 @@ class SettingsMenuViewModel: ObservableObject {
             ),
             notificationsMenuItem(),
             MenuItemModel(
-                title: String(localized: "Network", comment: ""),
+                title: String(localized: "Network",
+                    comment: "Settings: row that opens the choice of the Dash network (Mainnet or Testnet); the current one is shown under it. A noun."),
                 subtitle: networkName,
                 icon: .custom("image.network.monitor", maxHeight: 30),
                 action: { [weak self] in
@@ -216,8 +218,9 @@ class SettingsMenuViewModel: ObservableObject {
         if WalletEnvironment.isDevnetAvailable {
             items.append(
                 MenuItemModel(
-                    title: String(localized: "Devnet Settings", comment: "Devnet"),
-                    subtitle: String(localized: "Quorum URL, name and contract ids", comment: "Devnet"),
+                    title: String(localized: "Devnet Settings", comment: "Settings: row that opens the settings of the devnet, a developer test network (internal builds only)."),
+                    subtitle: String(localized: "Quorum URL, name and contract ids",
+                        comment: "Settings: subtitle of the Devnet Settings row, the values it sets. Quorum URL is a technical term; ids = identifiers."),
                     icon: .custom("image.network.monitor", maxHeight: 30),
                     action: { [weak self] in
                         self?.navigationDestination = .devnetSettings
@@ -228,7 +231,7 @@ class SettingsMenuViewModel: ObservableObject {
 
         items.append(
             MenuItemModel(
-                title: String(localized: "About", comment: ""),
+                title: String(localized: "About", comment: "Settings: row that opens the About screen with the app version and technical info. A noun: About the app."),
                 icon: .custom("image.about", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .about
@@ -240,8 +243,10 @@ class SettingsMenuViewModel: ObservableObject {
         if hasCoinJoinLeftover {
             items.append(
                 MenuItemModel(
-                    title: String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
-                    subtitle: String(localized: "CoinJoin is no longer supported", comment: "CoinJoin"),
+                    title: String(localized: "Move CoinJoin Funds",
+                        comment: "Settings: row that moves the leftover CoinJoin mixed coins to the spendable balance. CoinJoin is no longer supported."),
+                    subtitle: String(localized: "CoinJoin is no longer supported",
+                        comment: "Subtitle of the Move CoinJoin Funds row (Settings and Tools). CoinJoin is the name of the old coin mixing feature."),
                     icon: .custom("image.coinjoin.menu", maxHeight: 22),
                     action: { [weak self] in
                         guard let self else { return }
@@ -254,7 +259,8 @@ class SettingsMenuViewModel: ObservableObject {
         #if DASHPAY
         items.append(contentsOf: [
             MenuItemModel(
-                title: String(localized: "Enable Voting", comment: "Voting"),
+                title: String(localized: "Enable Voting",
+                    comment: "Settings: title of the switch that adds the Voting item, where masternode owners vote on usernames, to the More menu. A verb phrase."),
                 showToggle: true,
                 isToggled: VotingPrefs.shared.votingEnabled,
                 action: { [weak self] in
@@ -296,9 +302,10 @@ class SettingsMenuViewModel: ObservableObject {
     private func notificationsMenuItem() -> MenuItemModel {
         if notificationPermissionState == .blockedBySystem {
             return MenuItemModel(
-                title: String(localized: "Notifications", comment: ""),
-                subtitle: String(localized: "Turned off in iOS Settings", comment: "Notifications"),
-                details: String(localized: "Open Settings", comment: "Notifications"),
+                title: String(localized: "Notifications", comment: "Settings: row title of the switch that turns the app's push notifications on or off. A noun, plural."),
+                subtitle: String(localized: "Turned off in iOS Settings",
+                    comment: "Settings: subtitle of the Notifications row when notifications for the app are turned off in the iOS Settings app."),
+                details: String(localized: "Open Settings", comment: "Settings › Notifications row: link text that opens the iOS Settings app. A verb phrase. Keep it short."),
                 icon: .custom("image.notifications", maxHeight: 30),
                 action: {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -308,7 +315,7 @@ class SettingsMenuViewModel: ObservableObject {
             )
         }
         return MenuItemModel(
-            title: String(localized: "Notifications", comment: ""),
+            title: String(localized: "Notifications", comment: "Settings: row title of the switch that turns the app's push notifications on or off. A noun, plural."),
             icon: .custom("image.notifications", maxHeight: 30),
             showToggle: true,
             // `.awaitingAuthorization` renders like `.on`: the user's

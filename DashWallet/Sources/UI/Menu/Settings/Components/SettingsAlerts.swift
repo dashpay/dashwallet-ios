@@ -33,7 +33,7 @@ private struct NetworkChoiceAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            String(localized: "Network", comment: ""),
+            String(localized: "Network", comment: "Settings › Network: title of the dialog where the user picks the Dash network (Mainnet, Testnet). A noun."),
             isPresented: $isPresented
         ) {
             Button(WalletEnvironment.displayName(of: WalletEnvironment.NetworkKind.mainnet), action: onMainnet)
@@ -58,7 +58,7 @@ private struct NetworkSwitchErrorAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(
-            String(localized: "Network", comment: ""),
+            String(localized: "Network", comment: "Settings › Network: title of the alert when switching the Dash network was refused. A noun."),
             isPresented: Binding(
                 get: { message != nil },
                 set: { if !$0 { message = nil } }
@@ -94,21 +94,24 @@ private struct CoinJoinSweepAlerts: ViewModifier {
     func body(content: Content) -> some View {
         content
             .alert(
-                String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+                String(localized: "Move CoinJoin Funds", comment: "Settings › Move CoinJoin Funds: title of the alert that asks to confirm moving the mixed coins."),
                 isPresented: $isConfirming
             ) {
                 if canMove {
-                    Button(String(localized: "Move funds", comment: "CoinJoin"), action: onConfirm)
+                    Button(String(localized: "Move funds",
+                        comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance."), action: onConfirm)
                     Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
                 } else {
                     Button(String(localized: "OK", comment: ""), role: .cancel) { }
                 }
             } message: {
-                Text(String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin")
+                Text(String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.",
+                    comment: "CoinJoin funds alert (Settings or Tools): message. %@ = an amount with its currency (e.g. 0.5 DASH). Mixed coins = coins mixed by CoinJoin.")
                      + "\n\n" + moveText)
             }
             .alert(
-                String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+                String(localized: "Move CoinJoin Funds",
+                    comment: "Settings › Move CoinJoin Funds: title of the error alert when moving the mixed coins to the spendable balance failed."),
                 isPresented: Binding(
                     get: { errorMessage != nil },
                     set: { if !$0 { errorMessage = nil } }

@@ -184,7 +184,7 @@ struct PaymentsLandingScreen: View {
         .transientToast(
             isPresented: $showsCopiedToast,
             style: .copied,
-            message: String(localized: "Copied", comment: ""))
+            message: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
         .transientToast(
             isPresented: $viewModel.showsDestinationChangedToast,
             style: .info,

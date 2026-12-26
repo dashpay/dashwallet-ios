@@ -216,7 +216,7 @@ struct HomeBalanceView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(String(localized: "Notifications", comment: "Home nav bar")))
+        .accessibilityLabel(Text(String(localized: "Notifications", comment: "Home: VoiceOver label of the bell button that opens the DashPay notifications. A noun, plural.")))
     }
     #endif
 

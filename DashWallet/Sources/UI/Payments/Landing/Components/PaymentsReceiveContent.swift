@@ -266,7 +266,8 @@ struct PaymentsReceiveContent: View {
                                 .onTapGesture { onCopyAddress() }
                                 .accessibilityElement(children: .combine)
                                 .accessibilityAddTraits(.isButton)
-                                .accessibilityHint(Text(String(localized: "Copy", comment: "")))
+                                .accessibilityHint(Text(String(localized: "Copy",
+                                    comment: "Receive: VoiceOver hint on the receive address: tapping it copies the address. A verb.")))
                             } else {
                                 // Same full-width, leading slot the address takes,
                                 // so the copy button stays on the trailing edge
@@ -416,7 +417,7 @@ struct PaymentsReceiveContent: View {
             .onTapGesture(perform: action)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint(Text(String(localized: "Copy", comment: "")))
+            .accessibilityHint(Text(String(localized: "Copy", comment: "Receive: VoiceOver hint on a value row (an address or a key): tapping it copies the value. A verb.")))
 
             DashUIKit.DashButton(
                 leadingIcon: .custom(DashIcon.Icons.copyOutline.rawValue, bundle: .dashUIKit),
@@ -514,7 +515,8 @@ private struct ReceiveReceiptCard: View {
                     for: receipt.amountDuffs.dashAmount))
 
             VStack(spacing: 8) {
-                row(String(localized: "Balance", comment: "Receive receipt rail"),
+                row(String(localized: "Balance",
+                    comment: "Receive › payment received: row title; the value names the balance the payment arrived in (e.g. Core, Platform or Shielded). A noun."),
                     receipt.rail.balanceName)
                 row(String(localized: "Status", comment: "Receive receipt status"),
                     receipt.statusTitle)

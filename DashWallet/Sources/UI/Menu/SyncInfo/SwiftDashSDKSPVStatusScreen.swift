@@ -104,7 +104,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
 
             // Header
             HStack {
-                Text(String(localized: "Core Sync Status", comment: "SPV diagnostics"))
+                Text(String(localized: "Core Sync Status",
+                    comment: "Sync Info › Core Sync Status: screen title; the screen shows the sync of the Dash blockchain (Core). Core is the name of the main Dash chain."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -138,21 +139,25 @@ struct SwiftDashSDKSPVStatusScreen: View {
         .background(Color.dash.primaryBackground)
         .navigationBarHidden(true)
         .confirmationDialog(
-            String(localized: "Rescan Filters", comment: "SPV diagnostics"),
+            String(localized: "Rescan Filters",
+                comment: "Sync Info › Core Sync Status: title of the menu that chooses where the rescan of the block filters starts. A verb phrase."),
             isPresented: $showRescanChoices,
             titleVisibility: .visible
         ) {
             if let birthHeight = walletBirthHeight {
-                Button(String(localized: "From wallet creation", comment: "SPV diagnostics")) {
+                Button(String(localized: "From wallet creation",
+                    comment: "Sync Info › Core Sync Status › Rescan Filters menu: option that rescans from the block when the wallet was created.")) {
                     performRescan(fromHeight: birthHeight)
                 }
             }
-            Button(String(localized: "From height…", comment: "SPV diagnostics")) {
+            Button(String(localized: "From height…",
+                comment: "Sync Info › Core Sync Status › Rescan Filters menu: option that asks for a block height to rescan from. Height = a block number.")) {
                 heightEntryText = ""
                 showHeightEntry = true
             }
             Button(
-                String(localized: "Full rescan (from 0) — slow", comment: "SPV diagnostics"),
+                String(localized: "Full rescan (from 0) — slow",
+                    comment: "Sync Info › Core Sync Status › Rescan Filters menu: option that rescans the whole blockchain from its first block, which takes long."),
                 role: .destructive
             ) {
                 performRescan(fromHeight: 0)
@@ -161,49 +166,52 @@ struct SwiftDashSDKSPVStatusScreen: View {
         } message: {
             Text(String(
                 localized: "Re-checks the compact block filters from the chosen height for this wallet's transactions, re-downloading and re-matching them. Rescans are floored at the wallet's creation height and at the locally stored chain data — to recover history below that, lower the wallet birth height instead.",
-                comment: "SPV diagnostics"))
+                comment: "Sync Info › Core Sync Status › Rescan Filters menu: explanation. Floored = never starts below. Birth height = the block when the wallet was created."))
         }
         .alert(
-            String(localized: "Rescan from height", comment: "SPV diagnostics"),
+            String(localized: "Rescan from height", comment: "Sync Info › Core Sync Status: title of the dialog where the user enters the block height to rescan from."),
             isPresented: $showHeightEntry
         ) {
             TextField(
                 String(localized: "Block height", comment: "SPV diagnostics"),
                 text: $heightEntryText)
                 .keyboardType(.numberPad)
-            Button(String(localized: "Rescan", comment: "SPV diagnostics")) {
+            Button(String(localized: "Rescan", comment: "Sync Info › Core Sync Status › Rescan from height dialog: button that starts the rescan. A verb.")) {
                 startRescanFromEnteredHeight()
             }
             Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "Enter the core block height to re-check filters from.",
-                comment: "SPV diagnostics"))
+                comment: "Sync Info › Core Sync Status › Rescan from height dialog: message above the block height field. Core = the main Dash chain."))
         }
         .alert(
-            String(localized: "Edit birth height", comment: "SPV diagnostics"),
+            String(localized: "Edit birth height",
+                comment: "Sync Info › Core Sync Status: title of the dialog that changes the wallet birth height, the block when the wallet was created."),
             isPresented: $showBirthHeightEntry
         ) {
             TextField(
                 String(localized: "Block height", comment: "SPV diagnostics"),
                 text: $birthHeightEntryText)
                 .keyboardType(.numberPad)
-            Button(String(localized: "Save", comment: "")) {
+            Button(String(localized: "Save", comment: "Sync Info › Core Sync Status › Edit birth height dialog: button, a verb: save the entered block height.")) {
                 saveEnteredBirthHeight()
             }
             Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it.",
-                comment: "SPV diagnostics"))
+                comment: "Sync Info › Core Sync Status › Edit birth height dialog: explanation. Keep From wallet creation as the name of the menu option. Floor = lower limit."))
         }
         .confirmationDialog(
-            String(localized: "Drop unconfirmed transactions?", comment: "SPV diagnostics"),
+            String(localized: "Drop unconfirmed transactions?",
+                comment: "Sync Info › Core Sync Status: title of the dialog that asks to confirm removing this wallet's unconfirmed transactions from the device."),
             isPresented: $showDropUnconfirmedConfirm,
             titleVisibility: .visible
         ) {
             Button(
-                String(localized: "Drop & rescan", comment: "SPV diagnostics"),
+                String(localized: "Drop & rescan",
+                    comment: "Sync Info › Core Sync Status › Drop unconfirmed transactions dialog: button that removes them and rescans the block filters. Drop = remove."),
                 role: .destructive
             ) {
                 dropUnconfirmedAndRescan()
@@ -212,10 +220,11 @@ struct SwiftDashSDKSPVStatusScreen: View {
         } message: {
             Text(String(
                 localized: "Deletes this wallet's unconfirmed transactions from this device only and frees the coins they tried to spend. The filter rescan restores any of them that is actually on the blockchain. Nothing is sent to the network.",
-                comment: "SPV diagnostics"))
+                comment: "Sync Info › Core Sync Status › Drop unconfirmed transactions dialog: message explaining what the action does."))
         }
         .alert(
-            String(localized: "Clear chain data and resync?", comment: "SPV diagnostics"),
+            String(localized: "Clear chain data and resync?",
+                comment: "Sync Info › Core Sync Status: title of the alert that asks to confirm deleting the downloaded blockchain data and syncing it again."),
             isPresented: Binding(
                 get: { pendingResyncConfirmHeight != nil },
                 set: { if !$0 { pendingResyncConfirmHeight = nil } }
@@ -223,7 +232,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
             presenting: pendingResyncConfirmHeight
         ) { height in
             Button(
-                String(localized: "Clear & resync", comment: "SPV diagnostics"),
+                String(localized: "Clear & resync",
+                    comment: "Sync Info › Core Sync Status › Clear chain data alert: button that deletes the downloaded blockchain data and syncs it again."),
                 role: .destructive
             ) {
                 pendingResyncConfirmHeight = nil
@@ -236,7 +246,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             Text(String(
                 format: String(
                     localized: "Confirming saves birth height %u and clears this network's chain data at the next app launch, re-downloading it and rescanning filters from that height. Fully close and relaunch the app to start; the in-app Restart button does not apply this reset.",
-                    comment: "SPV diagnostics"),
+                    comment: "Sync Info › Core Sync Status › Clear chain data alert: message. %u = the new wallet birth height, a block number. Restart = a button name."),
                 height))
         }
     }
@@ -261,7 +271,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
     private var progressCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(String(localized: "Aggregate Progress", comment: "SPV diagnostics"))
+                Text(String(localized: "Aggregate Progress", comment: "Sync Info › Core Sync Status: title of the card with the overall sync progress of all steps together."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
@@ -289,15 +299,18 @@ struct SwiftDashSDKSPVStatusScreen: View {
 
     private var heightsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            row(title: String(localized: "Tip height", comment: "SPV diagnostics"), value: "\(coordinator.tipHeight)")
-            row(title: String(localized: "Best peer height", comment: "SPV diagnostics"), value: "\(coordinator.bestPeerHeight)")
+            row(title: String(localized: "Tip height",
+                comment: "Sync Info › Core Sync Status: row title, the height of the newest synced block. Tip = the newest block."), value: "\(coordinator.tipHeight)")
+            row(title: String(localized: "Best peer height",
+                comment: "Sync Info › Core Sync Status: row title, the highest block height reported by peers. Peer = a network node."), value: "\(coordinator.bestPeerHeight)")
             // Birth height (the wallet's filter-scan floor) with an
             // edit affordance — the escape hatch for wallets stamped
             // with a wrong creation height (e.g. imports made before
             // the import-birth-height fix): set 0 and rescan to
             // recover pre-import history.
             HStack {
-                Text(String(localized: "Wallet birth height", comment: "SPV diagnostics"))
+                Text(String(localized: "Wallet birth height",
+                    comment: "Sync Info › Core Sync Status: row title, the block when the wallet was created, where scans start. Birth height is a technical term."))
                     .font(.system(size: 13))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
@@ -324,7 +337,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
     private var connectedPeersCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(String(localized: "Connected Peers", comment: "SPV diagnostics"))
+                Text(String(localized: "Connected Peers",
+                    comment: "Sync Info › Core Sync Status: title of the card that lists the network nodes the wallet is connected to. Peers = other nodes."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
@@ -336,7 +350,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
             .padding(.bottom, 4)
 
             if coordinator.connectedPeers.isEmpty {
-                Text(String(localized: "No peers connected", comment: "SPV diagnostics"))
+                Text(String(localized: "No peers connected",
+                    comment: "Sync Info › Core Sync Status › Connected Peers: shown when the wallet is not connected to any network node."))
                     .font(.system(size: 13))
                     .foregroundColor(Color.dash.secondaryText)
             } else {
@@ -370,10 +385,13 @@ struct SwiftDashSDKSPVStatusScreen: View {
 
     private func peerBadgeLabel(_ nodeType: PlatformSpvPeerNodeType) -> String {
         switch nodeType {
-        case .evonode:    return String(localized: "Evonode", comment: "SPV sync peer type")
-        case .masternode: return String(localized: "Masternode", comment: "SPV sync peer type")
-        case .normal:     return String(localized: "Node", comment: "SPV sync peer type")
-        case .unknown:    return String(localized: "Unclassified", comment: "SPV sync peer type")
+        case .evonode:    return String(localized: "Evonode",
+            comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
+        case .masternode: return String(localized: "Masternode",
+            comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun.")
+        case .normal:     return String(localized: "Node",
+            comment: "Home sync details and Sync Info › Core Sync Status: type of a network peer the wallet syncs from, an ordinary full node that is not a masternode. A noun.")
+        case .unknown:    return String(localized: "Unclassified", comment: "Sync Info › Core Sync Status › Connected Peers: type of a peer whose kind is not known. An adjective.")
         }
     }
 
@@ -388,7 +406,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
 
     private var perPhaseCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Per-Phase Progress", comment: "SPV diagnostics"))
+            Text(String(localized: "Per-Phase Progress", comment: "Sync Info › Core Sync Status: title of the card with the progress of each sync step separately."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.dash.primaryText)
                 .padding(.bottom, 4)
@@ -401,21 +419,24 @@ struct SwiftDashSDKSPVStatusScreen: View {
                 target: coordinator.syncProgress.headers?.targetHeight
             )
             phaseRow(
-                title: String(localized: "Filter Headers", comment: "SPV diagnostics"),
+                title: String(localized: "Filter Headers",
+                    comment: "Sync Info › Core Sync Status › Per-Phase Progress: name of the sync step that downloads the headers of the compact block filters. A noun, plural."),
                 state: coordinator.syncProgress.filterHeaders?.state,
                 percentage: coordinator.syncProgress.filterHeaders?.percentage,
                 current: coordinator.syncProgress.filterHeaders?.currentHeight,
                 target: coordinator.syncProgress.filterHeaders?.targetHeight
             )
             phaseRow(
-                title: String(localized: "Filters", comment: "SPV diagnostics"),
+                title: String(localized: "Filters",
+                    comment: "Home sync details and Sync Info › Core Sync Status: name of the sync step that downloads compact block filters. A noun, plural."),
                 state: coordinator.syncProgress.filters?.state,
                 percentage: coordinator.syncProgress.filters?.percentage,
                 current: coordinator.syncProgress.filters?.currentHeight,
                 target: coordinator.syncProgress.filters?.targetHeight
             )
             phaseRow(
-                title: String(localized: "Masternodes", comment: "SPV diagnostics"),
+                title: String(localized: "Masternodes",
+                    comment: "Menu › Sync Info › Core Sync Status: row title for the sync phase that downloads the list of masternodes (Dash network servers)."),
                 state: coordinator.syncProgress.masternodes?.state,
                 percentage: nil,
                 current: coordinator.syncProgress.masternodes?.currentHeight,
@@ -429,13 +450,14 @@ struct SwiftDashSDKSPVStatusScreen: View {
 
     private var rescanFiltersCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Filters", comment: "SPV diagnostics"))
+            Text(String(localized: "Filters",
+                comment: "Sync Info › Core Sync Status: title of the card that rescans the compact block filters. A noun, plural, not search filters."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.dash.primaryText)
 
             Text(String(
                 localized: "Rewind this wallet's filter scan to re-download and re-match compact block filters, rediscovering any missed transactions.",
-                comment: "SPV diagnostics"))
+                comment: "Sync Info › Core Sync Status › Filters card: description of the Rescan Filters button. Compact block filters is a technical term."))
                 .font(.system(size: 12))
                 .foregroundColor(Color.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -444,7 +466,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
                 rescanResultMessage = nil
                 showRescanChoices = true
             }) {
-                Text(String(localized: "Rescan Filters", comment: "SPV diagnostics"))
+                Text(String(localized: "Rescan Filters",
+                    comment: "Sync Info › Core Sync Status: button that opens the choice of where to rescan the block filters from. A verb phrase."))
                     .font(.system(size: 14, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -457,7 +480,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             if !rescanEnabled {
                 Text(String(
                     localized: "Available only while SPV is running with a wallet bound.",
-                    comment: "SPV diagnostics"))
+                    comment: "Sync Info › Core Sync Status: note under a disabled button; it works only while the chain sync (SPV) is running for a wallet. Bound = linked."))
                     .font(.system(size: 12))
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -487,19 +510,21 @@ struct SwiftDashSDKSPVStatusScreen: View {
     private var pendingTransfersCard: some View {
         if !pendingRecoveries.isEmpty || isRecoveringPending || recoveryResultMessage != nil {
             VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "Unfinished Transfers", comment: "SPV diagnostics"))
+                Text(String(localized: "Unfinished Transfers",
+                    comment: "Sync Info › Core Sync Status › Unfinished Transfers: card title; transfers to Dash Platform whose result was lost by a wallet restore."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
 
                 Text(String(
                     localized: "Restoring a wallet loses the local record of whether each balance transfer finished on Platform, so they come back marked unknown. This asks the network about every one of them at once, finishing the transfers that are still open and marking the rest as already spent. It never builds a new transaction, so it cannot spend anything twice.",
-                    comment: "SPV diagnostics"))
+                    comment: "Sync Info › Core Sync Status › Unfinished Transfers: description of the card and of its Finish Transfers button. Platform = Dash Platform."))
                     .font(.system(size: 12))
                     .foregroundColor(Color.dash.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
                 row(
-                    title: String(localized: "Awaiting completion", comment: "SPV diagnostics"),
+                    title: String(localized: "Awaiting completion",
+                        comment: "Sync Info › Core Sync Status › Unfinished Transfers: row title, the number of transfers still waiting to be finished. Awaiting = waiting for."),
                     value: "\(pendingRecoveries.count)")
 
                 Button(action: { runPendingRecovery() }) {
@@ -538,29 +563,34 @@ struct SwiftDashSDKSPVStatusScreen: View {
 
     private var recoveryButtonTitle: String {
         if let recoveryProgress, isRecoveringPending {
-            return String(format: String(localized: "Finishing %1$d of %2$d…", comment: "SPV diagnostics"),
+            return String(format: String(localized: "Finishing %1$d of %2$d…",
+                comment: "Sync Info › Core Sync Status › Unfinished Transfers: button label while finishing. %1$d = how many are done, %2$d = how many in all."),
                           recoveryProgress.done, recoveryProgress.total)
         }
         return isRecoveringPending
-            ? String(localized: "Finishing…", comment: "SPV diagnostics")
-            : String(localized: "Finish Transfers", comment: "SPV diagnostics")
+            ? String(localized: "Finishing…",
+                comment: "Sync Info › Core Sync Status › Unfinished Transfers: button label while the transfers are being finished and their number is not known yet.")
+            : String(localized: "Finish Transfers",
+                comment: "Sync Info › Core Sync Status › Unfinished Transfers: button that finishes the open transfers to Dash Platform after the PIN. A verb phrase.")
     }
 
     private var dropUnconfirmedCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Unconfirmed Transactions", comment: "SPV diagnostics"))
+            Text(String(localized: "Unconfirmed Transactions",
+                comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: card title; the card removes the wallet's transactions not yet confirmed."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.dash.primaryText)
 
             Text(String(
                 localized: "Drop this wallet's transactions still waiting for the network (never locked or mined) from this device, make the coins they tried to spend available again, and rescan recent filters. A dropped transaction that is actually on the blockchain comes back on its own during the rescan. Nothing is sent to the network.",
-                comment: "SPV diagnostics"))
+                comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: card description. Drop = remove from this device. Locked or mined = confirmed."))
                 .font(.system(size: 12))
                 .foregroundColor(Color.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             row(
-                title: String(localized: "Unconfirmed now", comment: "SPV diagnostics"),
+                title: String(localized: "Unconfirmed now",
+                    comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: row title, the number of this wallet's unconfirmed transactions right now."),
                 value: "\(UnconfirmedTransactionRemover.unconfirmedCount())")
 
             Button(action: {
@@ -573,8 +603,10 @@ struct SwiftDashSDKSPVStatusScreen: View {
                             .controlSize(.small)
                     }
                     Text(isDroppingUnconfirmed
-                        ? String(localized: "Dropping…", comment: "SPV diagnostics")
-                        : String(localized: "Drop Unconfirmed & Rescan", comment: "SPV diagnostics"))
+                        ? String(localized: "Dropping…",
+                            comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: button label while the unconfirmed transactions are being removed. Drop = remove.")
+                        : String(localized: "Drop Unconfirmed & Rescan",
+                            comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: button that removes them from this device and rescans filters. Drop = remove."))
                         .font(.system(size: 14, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -588,7 +620,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             if !rescanEnabled {
                 Text(String(
                     localized: "Available only while SPV is running with a wallet bound.",
-                    comment: "SPV diagnostics"))
+                    comment: "Sync Info › Core Sync Status: note under a disabled button; it works only while the chain sync (SPV) is running for a wallet. Bound = linked."))
                     .scaledSystemFont(size: 12, relativeTo: .caption)
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -608,7 +640,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
 
     private func errorCard(message: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Last Error", comment: "SPV diagnostics"))
+            Text(String(localized: "Last Error", comment: "Sync Info › a sync status screen: title of the card with the last error message of the sync. A noun phrase."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.red)
             Text(message)
@@ -642,7 +674,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
         Button(action: {
             SwiftDashSDKWalletRuntime.stopCoreSPV()
         }) {
-            Text(String(localized: "Stop", comment: "SPV diagnostics"))
+            Text(String(localized: "Stop", comment: "Sync Info › Core Sync Status: button that stops the sync of the Dash blockchain. A verb."))
                 .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity)
@@ -723,17 +755,18 @@ struct SwiftDashSDKSPVStatusScreen: View {
     private var stateLabel: String {
         switch coordinator.state {
         case .waitForEvents:
-            return String(localized: "Waiting for events", comment: "SPV diagnostics")
+            return String(localized: "Waiting for events",
+                comment: "Sync Info › Core Sync Status: sync state when the wallet is fully synced and waits for new blocks. A technical state name.")
         case .waitingForConnections:
-            return String(localized: "Waiting for connections", comment: "SPV diagnostics")
+            return String(localized: "Waiting for connections", comment: "Sync Info › Core Sync Status: sync state while the wallet waits to connect to network nodes.")
         case .syncing:
-            return String(localized: "Syncing \(percentageText)", comment: "SPV diagnostics: state with the percentage done")
+            return String(localized: "Syncing \(percentageText)", comment: "Sync Info › Core Sync Status: sync state while syncing. %@ = the percentage done (e.g. 45.2%).")
         case .synced:
-            return String(localized: "Synced", comment: "SPV diagnostics")
+            return String(localized: "Synced", comment: "Sync Info › Core Sync Status: sync state when the wallet has caught up with the network. An adjective.")
         case .error:
             return String(localized: "Error", comment: "SPV diagnostics")
         case .idle:
-            return String(localized: "Idle", comment: "SPV diagnostics")
+            return String(localized: "Idle", comment: "Menu › Sync Info › Core Sync Status: state label, an adjective: the chain sync is not running and has nothing to do.")
         case .unknown:
             return String(localized: "Unknown", comment: "SPV diagnostics")
         }
@@ -865,7 +898,8 @@ extension SwiftDashSDKSPVStatusScreen {
 
             if let authFailure = outcome.authFailureMessage {
                 recoveryResultIsError = true
-                recoveryResultMessage = String(localized: "Couldn't authenticate: \(authFailure)", comment: "SPV diagnostics")
+                recoveryResultMessage = String(localized: "Couldn't authenticate: \(authFailure)",
+                    comment: "Sync Info › Core Sync Status › Unfinished Transfers: error when the PIN check before finishing failed. %@ = the reason, a system message.")
                 return
             }
 
@@ -877,7 +911,8 @@ extension SwiftDashSDKSPVStatusScreen {
 
             if outcome.cancelled, outcome.attempted == 0, outcome.inProgress == 0 {
                 recoveryResultIsError = false
-                recoveryResultMessage = String(localized: "Cancelled.", comment: "SPV diagnostics")
+                recoveryResultMessage = String(localized: "Cancelled.",
+                    comment: "Sync Info › Core Sync Status › Unfinished Transfers: message when the user cancelled the PIN check, so nothing was finished.")
                 return
             }
 
@@ -891,7 +926,7 @@ extension SwiftDashSDKSPVStatusScreen {
         guard let height = UInt32(trimmed) else {
             rescanResultIsError = true
             rescanResultMessage = String(
-                localized: "Enter a valid block height.", comment: "SPV diagnostics")
+                localized: "Enter a valid block height.", comment: "Sync Info › Core Sync Status: error when the entered block height is not a whole number.")
             return
         }
         performRescan(fromHeight: height)
@@ -910,13 +945,14 @@ extension SwiftDashSDKSPVStatusScreen {
             rescanResultIsError = true
             rescanResultMessage = String(
                 localized: "Available only while SPV is running with a wallet bound.",
-                comment: "SPV diagnostics")
+                comment: "Sync Info › Core Sync Status: note under a disabled button; it works only while the chain sync (SPV) is running for a wallet. Bound = linked.")
             return
         }
         do {
             try manager.spvRescanFilters(walletId: wallet.walletId, fromHeight: fromHeight)
             rescanResultIsError = false
-            rescanResultMessage = String(format: String(localized: "Rescan started from height %u — watch the Filters row.", comment: "SPV diagnostics"), fromHeight)
+            rescanResultMessage = String(format: String(localized: "Rescan started from height %u — watch the Filters row.",
+                comment: "Sync Info › Core Sync Status: message after a filter rescan started. %u = the block height it starts from. Filters = a row name."), fromHeight)
             Self.logger.info("🛰️ SPV-STATUS :: rescan filters armed from height \(fromHeight, privacy: .public)")
         } catch {
             rescanResultIsError = true
@@ -938,17 +974,19 @@ extension SwiftDashSDKSPVStatusScreen {
                     dropResultIsError = false
                     dropResultMessage = String(
                         localized: "No unconfirmed transactions to drop.",
-                        comment: "SPV diagnostics")
+                        comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: message when there are no unconfirmed transactions to remove. Drop = remove.")
                 } else {
                     switch outcome.outcome {
                     case .rescanArmed:
                         dropResultIsError = false
-                        dropResultMessage = String(localized: "Dropped \(outcome.dropped) unconfirmed transaction(s) — rescanning filters, watch the Filters row.", comment: "SPV diagnostics")
+                        dropResultMessage = String(localized: "Dropped \(outcome.dropped) unconfirmed transaction(s) — rescanning filters, watch the Filters row.",
+                            comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: message after removing. %lld = the number removed. Filters = a row name.")
                     case .rescanUnavailable:
                         // The drop finished but the recovery rescan didn't
                         // arm — flag it instead of claiming the safety net ran.
                         dropResultIsError = true
-                        dropResultMessage = String(localized: "Dropped \(outcome.dropped) unconfirmed transaction(s), but the filter rescan couldn't start — run Rescan Filters above.", comment: "SPV diagnostics")
+                        dropResultMessage = String(localized: "Dropped \(outcome.dropped) unconfirmed transaction(s), but the filter rescan couldn't start — run Rescan Filters above.",
+                            comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: error after removing. %lld = the number removed. Rescan Filters = a button.")
                     case .runtimeStopped:
                         // Rescan Filters above is disabled while SPV is
                         // stopped, so restarting comes first — and it has to
@@ -957,7 +995,8 @@ extension SwiftDashSDKSPVStatusScreen {
                         // that rescan is the only on-chain safety check the
                         // dropped transactions ever get.
                         dropResultIsError = true
-                        dropResultMessage = String(localized: "Dropped \(outcome.dropped) unconfirmed transaction(s), but the wallet stopped and the filter rescan never ran. Restart the wallet (reopen the app, or Sync Now in Platform sync), then run Rescan Filters above.", comment: "SPV diagnostics")
+                        dropResultMessage = String(localized: "Dropped \(outcome.dropped) unconfirmed transaction(s), but the wallet stopped and the filter rescan never ran. Restart the wallet (reopen the app, or Sync Now in Platform sync), then run Rescan Filters above.",
+                            comment: "Sync Info › Core Sync Status › Unconfirmed Transactions: error after removing. %lld = the number removed. Sync Now, Rescan Filters: buttons.")
                     }
                 }
                 Self.logger.info("🛰️ SPV-STATUS :: bulk unconfirmed drop finished — \(outcome.dropped, privacy: .public) tx(s), outcome=\(String(describing: outcome.outcome), privacy: .public)")
@@ -998,7 +1037,7 @@ extension SwiftDashSDKSPVStatusScreen {
         guard let height = UInt32(trimmed) else {
             rescanResultIsError = true
             rescanResultMessage = String(
-                localized: "Enter a valid block height.", comment: "SPV diagnostics")
+                localized: "Enter a valid block height.", comment: "Sync Info › Core Sync Status: error when the entered block height is not a whole number.")
             return
         }
         guard let (row, walletId, network) = boundWalletRow() else { return }
@@ -1019,7 +1058,7 @@ extension SwiftDashSDKSPVStatusScreen {
             rescanResultIsError = true
             rescanResultMessage = String(
                 localized: "Available only while SPV is running with a wallet bound.",
-                comment: "SPV diagnostics")
+                comment: "Sync Info › Core Sync Status: note under a disabled button; it works only while the chain sync (SPV) is running for a wallet. Bound = linked.")
             return nil
         }
         let walletId = wallet.walletId
@@ -1030,14 +1069,14 @@ extension SwiftDashSDKSPVStatusScreen {
             rescanResultIsError = true
             rescanResultMessage = String(
                 localized: "No persisted wallet row found for the bound wallet.",
-                comment: "SPV diagnostics")
+                comment: "Sync Info › Core Sync Status: error when the wallet's saved record could not be found, so the resync cannot be set up. Technical diagnostics text.")
             return nil
         }
         guard let network = row.network else {
             rescanResultIsError = true
             rescanResultMessage = String(
                 localized: "The persisted wallet row has no network — cannot arm a resync.",
-                comment: "SPV diagnostics")
+                comment: "Sync Info › Core Sync Status: error when the wallet's saved record has no network, so a resync cannot be scheduled. Arm = schedule.")
             return nil
         }
         return (row, walletId, network)
@@ -1065,7 +1104,7 @@ extension SwiftDashSDKSPVStatusScreen {
         rescanResultIsError = false
         rescanResultMessage = String(
             localized: "Birth height saved — the raised scan floor applies from the next launch.",
-            comment: "SPV diagnostics")
+            comment: "Sync Info › Core Sync Status: message after the wallet birth height was saved; the new start block for scans applies after a restart.")
     }
 
     /// Confirmed clear-and-resync: write the birth height, rewind the row's
@@ -1097,7 +1136,7 @@ extension SwiftDashSDKSPVStatusScreen {
         rescanResultMessage = String(
             format: String(
                 localized: "Resync armed from height %u. Fully close the app, then launch it again to start. The in-app Restart button does not apply this reset.",
-                comment: "SPV diagnostics"),
+                comment: "Sync Info › Core Sync Status: message after a resync was scheduled. %u = the block height it starts from. Restart is a button name."),
             height)
     }
 }

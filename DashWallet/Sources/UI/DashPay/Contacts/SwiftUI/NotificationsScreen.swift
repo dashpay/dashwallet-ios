@@ -56,7 +56,7 @@ struct NotificationsScreen: View {
                         }
                     },
                     central: {
-                        Text(String(localized: "Notifications", comment: "DashPay Notifications"))
+                        Text(String(localized: "Notifications", comment: "DashPay › Notifications: screen title; the screen lists contact requests and payments. A noun, plural."))
                             .font(.subheadMedium)
                             .foregroundColor(.dash.primaryText)
                     }

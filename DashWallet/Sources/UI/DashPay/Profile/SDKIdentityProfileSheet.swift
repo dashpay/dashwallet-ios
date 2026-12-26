@@ -466,7 +466,7 @@ struct SDKIdentityProfileSheet: View {
     // MARK: - Side effects
 
     private func showCopyToast() {
-        copyToast = String(localized: "Copied", comment: "SDK identity profile sheet — copy confirmation")
+        copyToast = String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             withAnimation { copyToast = nil }
         }
@@ -517,7 +517,8 @@ final class IdentityTopUpViewModel: ObservableObject {
             switch self {
             case .shielded: return String(localized: "Shielded", comment: "The private shielded balance")
             case .platform: return String(localized: "Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
-            case .transparent: return String(localized: "Core", comment: "Identity top-up sheet — the Core wallet balance")
+            case .transparent: return String(localized: "Core",
+                comment: "DashPay › Identity top-up sheet: option for the source of the top-up: the wallet's balance on the main Dash chain (Dash Core). Keep it short.")
             }
         }
     }

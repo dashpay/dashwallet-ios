@@ -136,14 +136,14 @@ struct DashSpendConfirmationDialog: View {
                 }
             }
 
-            detailsRow(title: String(localized: "Gift card total", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "Gift card total", comment: "DashSpend › Confirm purchase sheet: row title, the value of the gift cards before the discount.")) {
                 Text(fiatFormatter.string(from: NSDecimalNumber(decimal: originalPrice)) ?? "")
                     .font(.subhead)
                     .foregroundColor(.dash.primaryText)
             }
 
             if !quantityLines.isEmpty {
-                detailsRow(title: String(localized: "Quantity", comment: "DashSpend")) {
+                detailsRow(title: String(localized: "Quantity", comment: "DashSpend › Confirm purchase sheet: row title, a noun: how many gift cards of each value are bought.")) {
                     VStack(alignment: .trailing, spacing: 2) {
                         ForEach(quantityLines, id: \.self) { line in
                             Text(line)
@@ -154,13 +154,13 @@ struct DashSpendConfirmationDialog: View {
                 }
             }
 
-            detailsRow(title: String(localized: "Discount", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "Discount", comment: "DashSpend › Confirm purchase sheet: row title, a noun: the percentage the user saves on the gift card.")) {
                 Text(PercentageFormatter.format(percent: NSDecimalNumber(decimal: discount * 100).doubleValue))
                     .font(.subhead)
                     .foregroundColor(.dash.primaryText)
             }
 
-            detailsRow(title: String(localized: "You pay", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "You pay", comment: "DashSpend › Confirm purchase sheet: row title, the amount the user pays after the discount.")) {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(fiatFormatter.string(from: NSDecimalNumber(decimal: youPayAmount)) ?? "")
                         .font(.subhead)
@@ -258,7 +258,8 @@ struct DashSpendDashFigure: View {
         }
         .foregroundColor(color)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(text) DASH", comment: "DashSpend: a Dash amount read by VoiceOver"))
+        .accessibilityLabel(String(localized: "\(text) DASH",
+            comment: "DashSpend: VoiceOver label of a Dash amount. %@ = the amount without its currency (e.g. ~0.1234). DASH is the currency code."))
     }
 }
 

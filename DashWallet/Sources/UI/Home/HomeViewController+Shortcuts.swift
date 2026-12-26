@@ -271,7 +271,7 @@ extension HomeViewController {
         let controller = MerchantListViewController()
         controller.initialSegment = .all
         controller.customNavBar = MerchantListViewController.CustomNavBarConfiguration(
-            title: String(localized: "Where to Spend", comment: ""),
+            title: String(localized: "Where to Spend", comment: "Explore › Where to Spend: screen title, the list of merchants that accept Dash."),
             leading: .close,
             onBack: { [weak controller] in controller?.dismiss(animated: true) },
             onInfo: nil

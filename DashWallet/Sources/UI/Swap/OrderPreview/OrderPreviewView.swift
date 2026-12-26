@@ -239,7 +239,7 @@ struct OrderPreviewView: View {
     /// Execution network row — AC#5: shows which provider (Maya, NEAR, …) runs this swap.
     private var networkRow: some View {
         OrderPreviewTableRow(
-            leading: String(localized: "Network", comment: "Dash DEX"),
+            leading: String(localized: "Network", comment: "Dash DEX › Order preview: row title; the value is the swap service that runs this swap (e.g. Maya, NEAR). A noun."),
             trailing: viewModel.resolvedExecutionNetwork,
             rowHPadding: Layout.rowHPadding,
             rowVPadding: Layout.rowVPadding,

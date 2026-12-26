@@ -94,7 +94,8 @@ final class AddMasternodeViewModel: ObservableObject {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard let manager = SwiftDashSDKHost.shared.manager else {
-            searchError = String(localized: "Wallet is not ready. Try again in a moment.", comment: "Evonode withdrawal")
+            searchError = String(localized: "Wallet is not ready. Try again in a moment.",
+                comment: "Error message when the wallet is still loading and the action cannot start yet (masternode tools, voting keys). The user should retry shortly.")
             return
         }
         searching = true
@@ -109,11 +110,11 @@ final class AddMasternodeViewModel: ObservableObject {
             case .notRequested:
                 platformLookupNote = String(
                     localized: "That could also be an owner or payout key — turn on “Search Platform too” to check.",
-                    comment: "Add masternode")
+                    comment: "Masternodes › Add masternode: note under the results when only the masternode list was searched. Search Platform too = the switch.")
             case .unavailable:
                 platformLookupNote = String(
                     localized: "Platform could not be reached, so owner and payout keys were not checked.",
-                    comment: "Add masternode")
+                    comment: "Masternodes › Add masternode: note under the results when Dash Platform did not answer. Payout keys = keys of reward addresses.")
             case .notNeeded, .done:
                 platformLookupNote = nil
             }
@@ -132,7 +133,8 @@ final class AddMasternodeViewModel: ObservableObject {
     func track(_ match: MasternodeLocateMatch) async {
         guard !tracking, trackedRecord == nil else { return }
         guard let manager = SwiftDashSDKHost.shared.manager else {
-            trackError = String(localized: "Wallet is not ready. Try again in a moment.", comment: "Evonode withdrawal")
+            trackError = String(localized: "Wallet is not ready. Try again in a moment.",
+                comment: "Error message when the wallet is still loading and the action cannot start yet (masternode tools, voting keys). The user should retry shortly.")
             return
         }
         tracking = true
@@ -171,7 +173,7 @@ final class AddMasternodeViewModel: ObservableObject {
         } catch {
             refreshNote = String(
                 localized: "Could not load the node's registration details — owner and payout keys will verify later.",
-                comment: "Add masternode")
+                comment: "Masternodes › Add masternode: note in Keys when the node's registration failed to load; owner and payout keys are checked later.")
         }
         revalidateKeys()
     }

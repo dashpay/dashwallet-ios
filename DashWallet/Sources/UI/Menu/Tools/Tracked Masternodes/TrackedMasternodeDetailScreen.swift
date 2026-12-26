@@ -93,7 +93,8 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
     /// identity id IS the proTxHash in display (reversed) order.
     func fetchClaimableBalance() async {
         guard let sdk = SwiftDashSDKHost.shared.sdk else {
-            balanceError = String(localized: "Platform SDK not ready", comment: "Masternodes")
+            balanceError = String(localized: "Platform SDK not ready",
+                comment: "Masternodes › node details: error under Claimable balance when the app's Dash Platform connection has not started. SDK = software library.")
             return
         }
         let identityId = Data(record.proTxHash.reversed())
@@ -110,12 +111,14 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
             case .noIdentity:
                 DWLogger.log("🧱 MASTERNODE :: claimable balance (tracked): no Platform identity")
                 claimableCredits = nil
-                balanceError = String(localized: "This masternode has no Platform identity yet.", comment: "Masternodes")
+                balanceError = String(localized: "This masternode has no Platform identity yet.",
+                    comment: "Masternodes › node details: error under Claimable balance: the evonode has no Dash Platform identity (account) yet, so no balance there.")
             }
         } catch {
             logger.warning("🧱 MASTERNODE :: claimable balance (tracked): read failed with \(String(describing: type(of: error)), privacy: .public)")
             claimableCredits = nil
-            balanceError = String(localized: "Couldn't fetch the balance (network error). Try Refresh.", comment: "Masternodes")
+            balanceError = String(localized: "Couldn't fetch the balance (network error). Try Refresh.",
+                comment: "Masternodes › node details: error under Claimable balance when the balance failed to load. Refresh = the button below, translate as there.")
         }
         balanceLoading = false
     }
@@ -230,7 +233,7 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
             OwnerWithdrawalRefusal.logNotStarted("signing key missing", screen: "tracked")
             withdrawError = String(
                 localized: "The signing key is missing from the keychain — re-add it and try again.",
-                comment: "Tracked masternodes")
+                comment: "Masternodes › tracked node › Withdraw: error when the signing key is not in the device's keychain (secure key storage).")
             return false
         }
 
@@ -256,7 +259,7 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
                 Task { await fetchClaimableBalance() }
                 withdrawError = String(
                     localized: "The withdrawal was sent but its result couldn't be confirmed. The balance is being re-checked — don't retry until it settles.",
-                    comment: "Tracked masternodes")
+                    comment: "Masternodes › tracked node › Withdraw: error when the withdrawal was sent but its outcome is unknown; the balance reloads.")
             } else {
                 withdrawError = OwnerWithdrawalRefusal.message(for: error) ?? error.errorDescription
             }
@@ -337,11 +340,12 @@ struct TrackedMasternodeDetailScreen: View {
                 .presentationDragIndicator(.hidden)
         }
         .confirmationDialog(
-            String(localized: "Stop tracking this masternode?", comment: "Tracked masternodes"),
+            String(localized: "Stop tracking this masternode?", comment: "Masternodes › node details: title of the confirmation that removes a tracked masternode from the list."),
             isPresented: $showStopConfirm,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "Stop tracking", comment: "Tracked masternodes"), role: .destructive) {
+            Button(String(localized: "Stop tracking",
+                comment: "Masternodes › node details: destructive button in the dialog: remove the node from the tracked list."), role: .destructive) {
                 if viewModel.stopTracking() {
                     onChanged()
                     vc?.popAfterPresentationEnds()
@@ -350,7 +354,7 @@ struct TrackedMasternodeDetailScreen: View {
         } message: {
             Text(String(
                 localized: "Any keys you added for it are deleted from this device's keychain too.",
-                comment: "Tracked masternodes"))
+                comment: "Masternodes › node details: message of the confirmation that removes a tracked masternode. Keychain = the device's secure key storage."))
         }
     }
 
@@ -370,7 +374,8 @@ struct TrackedMasternodeDetailScreen: View {
                 Label(viewModel.record.typeName, systemImage: "server.rack")
                     .font(.headline)
                 Spacer()
-                Text(String(localized: "Tracked", comment: "Tracked masternodes"))
+                Text(String(localized: "Tracked",
+                    comment: "Masternodes › node details: badge, an adjective: the user added this masternode to watch it; it is not one of the wallet's own."))
                     .font(.caption)
                     .fontWeight(.medium)
                     .padding(.horizontal, 6)
@@ -384,9 +389,11 @@ struct TrackedMasternodeDetailScreen: View {
                     .foregroundColor(viewModel.record.statusColor)
             }
             if let service = viewModel.record.serviceAddress {
-                MasternodeDetailRow(label: String(localized: "Service", comment: "Masternodes"), value: service)
+                MasternodeDetailRow(label: String(localized: "Service",
+                    comment: "Masternodes › node details: row title; the value is the IP address and port. Service = where the node serves."), value: service)
             }
-            TextField(String(localized: "Label (optional)", comment: "Add masternode"), text: $labelDraft)
+            TextField(String(localized: "Label (optional)",
+                comment: "Masternodes › node details: placeholder of the field for a name the user gives the tracked masternode."), text: $labelDraft)
                 .onSubmit {
                     viewModel.setLabel(labelDraft)
                     onChanged()
@@ -399,30 +406,39 @@ struct TrackedMasternodeDetailScreen: View {
     }
 
     private var registrationSection: some View {
-        Section(String(localized: "Registration", comment: "Masternodes")) {
+        Section(String(localized: "Registration",
+            comment: "Masternodes › node details: section title, a noun: the masternode's registration on the Dash network (its ID, collateral and keys).")) {
             MasternodeCopyRow(label: "proTxHash", value: viewModel.record.proTxHashHex)
             if viewModel.record.hasRegistration {
                 MasternodeDetailRow(
-                    label: String(localized: "Registered at", comment: "Masternodes"),
-                    value: String(format: String(localized: "Height %u", comment: "Masternodes"), viewModel.record.registrationHeight))
+                    label: String(localized: "Registered at",
+                        comment: "Masternodes › node details: row title; the value is the block number where the masternode was registered (e.g. Height 1,234,567)."),
+                    value: String(format: String(localized: "Height %u",
+                        comment: "Masternodes › node details: value of the Registered at row. %u = a block number."), viewModel.record.registrationHeight))
             }
             if let collateral = viewModel.record.collateralDisplay {
-                MasternodeCopyRow(label: String(localized: "Outpoint", comment: "Masternodes"), value: collateral)
+                MasternodeCopyRow(label: String(localized: "Outpoint",
+                    comment: "Masternodes › node details: row title; the value is the output holding the 1000 Dash collateral (transaction ID:index)."), value: collateral)
             }
             if let owner = viewModel.record.ownerAddress {
-                MasternodeCopyRow(label: String(localized: "Owner address", comment: "Masternodes"), value: owner)
+                MasternodeCopyRow(label: String(localized: "Owner address",
+                    comment: "Masternodes › node details: row title; the value is the address of the masternode's owner key."), value: owner)
             }
             if let voting = viewModel.record.votingAddress {
-                MasternodeCopyRow(label: String(localized: "Voting address", comment: "Masternodes"), value: voting)
+                MasternodeCopyRow(label: String(localized: "Voting address",
+                    comment: "Masternodes › node details: row title; the value is the address of the masternode's voting key."), value: voting)
             }
             if let operatorKey = viewModel.record.operatorPublicKeyHex {
-                MasternodeCopyRow(label: String(localized: "Operator public key (BLS)", comment: "Masternodes"), value: operatorKey)
+                MasternodeCopyRow(label: String(localized: "Operator public key (BLS)",
+                    comment: "Masternodes › node details: row title; the value is the operator's public key. Keep BLS (a key type)."), value: operatorKey)
             }
             if let nodeId = viewModel.record.platformNodeIdHex {
-                MasternodeCopyRow(label: String(localized: "Platform Node ID", comment: ""), value: nodeId)
+                MasternodeCopyRow(label: String(localized: "Platform Node ID",
+                    comment: "Masternodes › node details: row title; the value is the evonode's node identifier on Dash Platform. ID = identifier."), value: nodeId)
             }
             if let payout = viewModel.record.payoutAddress {
-                MasternodeCopyRow(label: String(localized: "Payout address", comment: "Masternodes"), value: payout)
+                MasternodeCopyRow(label: String(localized: "Payout address",
+                    comment: "Masternodes › node details: row title; the value is the address that receives the masternode's rewards."), value: payout)
             }
         }
     }
@@ -435,7 +451,8 @@ struct TrackedMasternodeDetailScreen: View {
                         .font(.subheadline)
                     Spacer()
                     if viewModel.attachedRoles.contains(role) {
-                        Label(String(localized: "On this device", comment: "Tracked masternodes"), systemImage: "key.fill")
+                        Label(String(localized: "On this device",
+                            comment: "Masternodes › node details: badge by a key type: the user's key for it is saved on this device."), systemImage: "key.fill")
                             .font(.caption)
                             .foregroundColor(.green)
                         Button(role: .destructive) {
@@ -446,7 +463,8 @@ struct TrackedMasternodeDetailScreen: View {
                         }
                         .buttonStyle(.borderless)
                     } else {
-                        Text(String(localized: "Not added", comment: "Tracked masternodes"))
+                        Text(String(localized: "Not added",
+                            comment: "Masternodes › node details: badge next to a key type in Keys on this device, an adjective: no key for it is saved on this device."))
                             .font(.caption)
                             .foregroundColor(Color.dash.tertiaryText)
                     }
@@ -455,30 +473,34 @@ struct TrackedMasternodeDetailScreen: View {
             Button {
                 showKeysSheet = true
             } label: {
-                Label(String(localized: "Add keys", comment: "Tracked masternodes"), systemImage: "plus")
+                Label(String(localized: "Add keys",
+                    comment: "Masternodes › node details: button that opens the sheet to enter the masternode's private keys. A verb phrase."), systemImage: "plus")
             }
         } header: {
-            Text(String(localized: "Keys on this device", comment: "Tracked masternodes"))
+            Text(String(localized: "Keys on this device", comment: "Masternodes › node details: section title: the masternode's private keys the user saved on this device."))
         } footer: {
             Text(String(
                 localized: "Keys are stored in this device's keychain and never leave it except to sign the action you request.",
-                comment: "Tracked masternodes"))
+                comment: "Masternodes › node details: note under Keys on this device. Keychain = the device's secure key storage."))
         }
     }
 
     @ViewBuilder
     private var balanceSection: some View {
         if viewModel.record.isEvonode {
-            Section(String(localized: "Claimable balance", comment: "Masternodes")) {
+            Section(String(localized: "Claimable balance",
+                comment: "Masternodes › node details: section title: the evonode's balance on Dash Platform that can be withdrawn. Claimable = available to withdraw.")) {
                 if viewModel.balanceLoading {
                     HStack(spacing: 8) {
                         SwiftUI.ProgressView().scaleEffect(0.8)
-                        Text(String(localized: "Fetching…", comment: "Masternodes"))
+                        Text(String(localized: "Fetching…",
+                            comment: "Masternodes › node details: status in the Claimable balance section while the balance loads, next to a spinner."))
                             .foregroundColor(Color.dash.secondaryText)
                     }
                 } else if let balance = viewModel.claimableBalanceText {
                     MasternodeDetailRow(
-                        label: String(localized: "Balance", comment: "Masternodes"),
+                        label: String(localized: "Balance",
+                            comment: "Masternodes › node details: row title in the Claimable balance section, a noun: the evonode's Dash Platform balance."),
                         value: balance)
                 } else if let error = viewModel.balanceError {
                     Text(error)
@@ -489,7 +511,7 @@ struct TrackedMasternodeDetailScreen: View {
                 Button {
                     Task { await viewModel.fetchClaimableBalance() }
                 } label: {
-                    Label(String(localized: "Refresh", comment: ""), systemImage: "arrow.clockwise")
+                    Label(String(localized: "Refresh", comment: "Masternodes › node details: button, a verb: load the claimable balance again."), systemImage: "arrow.clockwise")
                 }
                 .disabled(viewModel.balanceLoading)
 
@@ -498,13 +520,14 @@ struct TrackedMasternodeDetailScreen: View {
                         Button {
                             showWithdrawSheet = true
                         } label: {
-                            Label(String(localized: "Withdraw", comment: "Evonode withdrawal"), systemImage: "arrow.down.circle")
+                            Label(String(localized: "Withdraw",
+                                comment: "Masternodes › node details: button, a verb: withdraw the evonode's Dash Platform balance."), systemImage: "arrow.down.circle")
                                 .foregroundColor(Color.dash.blue)
                         }
                     } else {
                         Text(String(
                             localized: "Add this node's owner key or payout address key to withdraw from here.",
-                            comment: "Tracked masternodes"))
+                            comment: "Masternodes › node details: note when no key needed to withdraw is saved. Payout address key = the key of the reward address."))
                             .font(.caption)
                             .foregroundColor(Color.dash.secondaryText)
                     }
@@ -528,10 +551,12 @@ struct TrackedMasternodeDetailScreen: View {
                 if viewModel.refreshing {
                     HStack(spacing: 8) {
                         SwiftUI.ProgressView().scaleEffect(0.8)
-                        Text(String(localized: "Refreshing…", comment: "Tracked masternodes"))
+                        Text(String(localized: "Refreshing…",
+                            comment: "Masternodes › node details: label of the refresh button while the masternode's details reload, next to a spinner."))
                     }
                 } else {
-                    Label(String(localized: "Refresh details", comment: "Tracked masternodes"), systemImage: "arrow.clockwise")
+                    Label(String(localized: "Refresh details",
+                        comment: "Masternodes › node details: button that reloads the masternode's details from the network. A verb phrase."), systemImage: "arrow.clockwise")
                 }
             }
             .disabled(viewModel.refreshing)
@@ -539,7 +564,8 @@ struct TrackedMasternodeDetailScreen: View {
             Button(role: .destructive) {
                 showStopConfirm = true
             } label: {
-                Label(String(localized: "Stop tracking", comment: "Tracked masternodes"), systemImage: "eye.slash")
+                Label(String(localized: "Stop tracking",
+                    comment: "Masternodes › node details: destructive button: remove this masternode from the tracked list. A verb phrase."), systemImage: "eye.slash")
                     .foregroundColor(.red)
             }
         }
@@ -555,7 +581,7 @@ struct TrackedMasternodeDetailScreen: View {
         if unbanSubmitted {
             Text(String(
                 localized: "Unban submitted — the masternode list updates within a few blocks.",
-                comment: "Masternode unban"))
+                comment: "Masternodes › node details: note after an unban was sent. Unban = make a banned masternode valid again."))
                 .font(.caption)
                 .foregroundColor(Color.dash.secondaryText)
         } else if viewModel.record.masternodeStatus == .inactive || pending {
@@ -565,15 +591,17 @@ struct TrackedMasternodeDetailScreen: View {
                 } label: {
                     Label(
                         pending
-                            ? String(localized: "Complete unban", comment: "Masternode unban")
-                            : String(localized: "Unban masternode", comment: "Masternode unban"),
+                            ? String(localized: "Complete unban",
+                                comment: "Masternodes › node details: button that finishes an unban waiting for funds. Unban = make a banned masternode valid again.")
+                            : String(localized: "Unban masternode",
+                                comment: "Masternodes › node details: button, a verb phrase: open the unban sheet. Unban = make a banned masternode valid again."),
                         systemImage: "arrow.up.heart")
                         .foregroundColor(Color.dash.blue)
                 }
             } else if viewModel.record.masternodeStatus == .inactive {
                 Text(String(
                     localized: "Add this masternode's operator key to unban it from here.",
-                    comment: "Masternode unban"))
+                    comment: "Masternodes › node details: note when the masternode is banned and its operator key is not saved. Unban = make it valid again."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -592,7 +620,8 @@ struct TrackedMasternodeDetailScreen: View {
                     animated: true)
             } label: {
                 ListDisclosureRow {
-                    Label(String(localized: "Request status", comment: "Evonode status"), systemImage: "antenna.radiowaves.left.and.right")
+                    Label(String(localized: "Request status",
+                        comment: "Masternodes › node details: button, a verb phrase: ask the evonode for its status."), systemImage: "antenna.radiowaves.left.and.right")
                         .foregroundColor(Color.dash.blue)
                 }
             }
@@ -612,7 +641,7 @@ private struct TrackedWithdrawalSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Withdraw", comment: "Evonode withdrawal"),
+            title: String(localized: "Withdraw", comment: "Masternodes › tracked node › Withdraw: sheet title, a verb: withdraw the evonode's Dash Platform balance."),
             showBackButton: .constant(false),
             background: Color(UIColor.systemGroupedBackground)
         ) {
@@ -622,12 +651,13 @@ private struct TrackedWithdrawalSheet: View {
                         label: String(localized: "Available", comment: "Evonode withdrawal"),
                         value: viewModel.maxWithdrawText)
                     TextField(
-                        String(localized: "Amount (DASH)", comment: "Evonode withdrawal"),
+                        String(localized: "Amount (DASH)", comment: "Masternodes › tracked node › Withdraw: placeholder of the amount field; the amount is in Dash."),
                         text: $viewModel.withdrawAmountText)
                         .keyboardType(.decimalPad)
                     if viewModel.withdrawalRole == .ownerPayout {
                         TextField(
-                            String(localized: "Destination address (optional)", comment: "Tracked masternodes"),
+                            String(localized: "Destination address (optional)",
+                                comment: "Masternodes › tracked node › Withdraw: placeholder of the receiving address field; empty = the payout address."),
                             text: $viewModel.withdrawDestination)
                             .font(.system(.footnote, design: .monospaced))
                             .autocorrectionDisabled()
@@ -637,10 +667,10 @@ private struct TrackedWithdrawalSheet: View {
                     Text(viewModel.withdrawalRole == .owner
                         ? String(
                             localized: "Signing with the owner key — the withdrawal goes to the registered payout address.",
-                            comment: "Tracked masternodes")
+                            comment: "Masternodes › tracked node › Withdraw: note when signing with the owner key. Payout address = where the rewards are paid.")
                         : String(
                             localized: "Signing with the payout address key. Leave the destination empty to withdraw to the payout address.",
-                            comment: "Tracked masternodes"))
+                            comment: "Masternodes › tracked node › Withdraw: note under the fields when the withdrawal is signed with the payout address key."))
                 }
 
                 Section {
@@ -654,11 +684,12 @@ private struct TrackedWithdrawalSheet: View {
                         if viewModel.withdrawing {
                             HStack(spacing: 8) {
                                 SwiftUI.ProgressView().scaleEffect(0.8)
-                                Text(String(localized: "Withdrawing…", comment: "Tracked masternodes"))
+                                Text(String(localized: "Withdrawing…",
+                                    comment: "Masternodes › tracked node › Withdraw: label of the Withdraw button while the withdrawal is sent, next to a spinner."))
                             }
                             .frame(maxWidth: .infinity)
                         } else {
-                            Text(String(localized: "Withdraw", comment: "Evonode withdrawal"))
+                            Text(String(localized: "Withdraw", comment: "Masternodes › tracked node › Withdraw: button, a verb: send the withdrawal."))
                                 .fontWeight(.semibold)
                                 .frame(maxWidth: .infinity)
                         }
@@ -690,7 +721,7 @@ private struct TrackedKeyManagementSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Add keys", comment: "Tracked masternodes"),
+            title: String(localized: "Add keys", comment: "Masternodes › tracked node › Add keys: sheet title; the user enters the masternode's private keys. A verb phrase."),
             showBackButton: .constant(false),
             background: Color(UIColor.systemGroupedBackground)
         ) {
@@ -702,7 +733,7 @@ private struct TrackedKeyManagementSheet: View {
                             dismiss()
                         }
                     } label: {
-                        Text(String(localized: "Save keys", comment: "Tracked masternodes"))
+                        Text(String(localized: "Save keys", comment: "Masternodes › tracked node › Add keys: button, a verb phrase: save the entered keys on this device."))
                             .fontWeight(.semibold)
                             .frame(maxWidth: .infinity)
                     }
@@ -711,7 +742,7 @@ private struct TrackedKeyManagementSheet: View {
                     if !viewModel.canSaveKeys {
                         Text(String(
                             localized: "A key doesn't match this masternode — fix or clear it to continue.",
-                            comment: "Add masternode"))
+                            comment: "Masternodes › masternode keys: error under the key fields when an entered key does not belong to this masternode."))
                             .foregroundColor(.red)
                     }
                 }

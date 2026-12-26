@@ -80,7 +80,8 @@ struct ExtendedPublicKeySheet: View {
 
             // Title + tappable key text
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Extended public key (BIP44)", comment: ""))
+                Text(String(localized: "Extended public key (BIP44)",
+                    comment: "Menu › Tools › Extended public key: sheet title; the key (xpub) of the wallet's BIP44 standard account. Keep BIP44 as is."))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundColor(.dash.primaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,7 +106,7 @@ struct ExtendedPublicKeySheet: View {
                 .overlay(
                     Group {
                         if isCopied {
-                            Text(String(localized: "Copied", comment: ""))
+                            Text(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
                                 .font(.caption)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -124,7 +125,7 @@ struct ExtendedPublicKeySheet: View {
 
             // Share key button
             DashButton(
-                text: String(localized: "Share key", comment: ""),
+                text: String(localized: "Share key", comment: "Menu › Tools › Extended public key: button, a verb phrase: share the extended public key with another app."),
                 style: .tintedBlue,
                 action: { showShareSheet = true }
             )

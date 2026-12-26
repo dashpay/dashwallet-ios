@@ -74,11 +74,11 @@ struct WalletAccountDetailScreen: View {
                     }
                 } else {
                     ContentUnavailableView(
-                        String(localized: "Account Not Found", comment: "Wallet accounts"),
+                        String(localized: "Account Not Found", comment: "Wallets › account details: title shown when the account opened no longer exists in the wallet."),
                         systemImage: "exclamationmark.triangle",
                         description: Text(String(
                             localized: "This account is no longer in the wallet's store.",
-                            comment: "Wallet accounts")))
+                            comment: "Wallets › account details: text under Account Not Found.")))
                 }
 
                 Spacer(minLength: 0)
@@ -97,7 +97,8 @@ struct WalletAccountDetailScreen: View {
             })
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(viewModel.detail?.typeName ?? String(localized: "Account", comment: "Wallet accounts"))
+                Text(viewModel.detail?.typeName ?? String(localized: "Account",
+                    comment: "Menu › Wallets › wallet › Accounts › account details: screen title used when the account's type is not known yet. A noun."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -117,36 +118,41 @@ struct WalletAccountDetailScreen: View {
 
     private func overviewCard(_ detail: WalletAccountDetail) -> some View {
         card(
-            title: String(localized: "Account Information", comment: "Wallet accounts"),
+            title: String(localized: "Account Information", comment: "Wallets › account details: title of the card with the account's type, index and network."),
             systemImage: "info.circle.fill"
         ) {
-            infoRow(String(localized: "Type", comment: "Wallet accounts"), detail.typeName)
-            infoRow(String(localized: "Index", comment: "Wallet accounts"), "#\(detail.accountIndex)", monospaced: true)
-            infoRow(String(localized: "Network", comment: "Wallet accounts"), detail.networkName)
+            infoRow(String(localized: "Type",
+                comment: "Wallets › account details: row title; the value is the kind of account (e.g. BIP44). A noun."), detail.typeName)
+            infoRow(String(localized: "Index",
+                comment: "Menu › Wallets › account details: row title, a noun; the value is the account's number (e.g. #0)."), "#\(detail.accountIndex)", monospaced: true)
+            infoRow(String(localized: "Network",
+                comment: "Menu › Wallets › account details: row title, a noun; the value is the Dash network (e.g. Mainnet or Testnet)."), detail.networkName)
         }
     }
 
     private func balanceCard(_ detail: WalletAccountDetail) -> some View {
         card(
-            title: String(localized: "Balance", comment: ""),
+            title: String(localized: "Balance", comment: "Menu › Wallets › wallet › Accounts › account details: card title, a noun: the account's balance."),
             systemImage: detail.isPlatformPayment ? "creditcard" : "circle.hexagongrid.fill"
         ) {
             if detail.isPlatformPayment {
                 infoRow(
-                    String(localized: "Platform Credits", comment: "Wallet accounts"),
+                    String(localized: "Platform Credits",
+                        comment: "Wallets › account details: row title of the balance of a Platform payment account, in Platform credits, the unit of Dash Platform."),
                     Self.formatCredits(detail.platformCredits))
                 infoRow(
-                    String(localized: "Raw Credits", comment: "Wallet accounts"),
+                    String(localized: "Raw Credits", comment: "Wallets › account details: row title of the same Platform balance as a plain whole number of credits, unformatted."),
                     "\(detail.platformCredits)",
                     monospaced: true)
             } else {
-                infoRow(String(localized: "Confirmed", comment: "Wallet accounts"), detail.confirmed.formattedDashAmount)
+                infoRow(String(localized: "Confirmed",
+                    comment: "Wallets › account details: row title of the confirmed balance, funds the network has confirmed. An adjective."), detail.confirmed.formattedDashAmount)
                 if detail.unconfirmed > 0 {
                     infoRow(String(localized: "Pending", comment: "Wallet accounts"), detail.unconfirmed.formattedDashAmount)
                 }
                 Divider()
                 HStack {
-                    Text(String(localized: "Total Balance", comment: "Wallet accounts"))
+                    Text(String(localized: "Total Balance", comment: "Wallets › account details: title of the account's total balance, confirmed plus pending."))
                         .font(.footnote)
                         .foregroundColor(.dash.secondaryText)
                     Spacer()
@@ -160,39 +166,50 @@ struct WalletAccountDetailScreen: View {
 
     private func poolSummaryCard(_ detail: WalletAccountDetail) -> some View {
         card(
-            title: String(localized: "Address Pool", comment: "Wallet accounts"),
+            title: String(localized: "Address Pool",
+                comment: "Wallets › account details: title of the card about the account's address pool, the addresses the wallet has generated in advance."),
             systemImage: "square.stack.3d.up.fill"
         ) {
             if detail.isPlatformPayment {
                 // DIP-17 pools are flat — no external/internal split, no
                 // core transactions, no UTXOs.
-                infoRow(String(localized: "Total Addresses", comment: "Wallet accounts"), "\(detail.platformAddressesTotal)")
-                infoRow(String(localized: "Addresses Used", comment: "Wallet accounts"), "\(detail.platformAddressesUsed)")
+                infoRow(String(localized: "Total Addresses",
+                    comment: "Wallets › account details › Address Pool: row title, the number of addresses generated for this account."), "\(detail.platformAddressesTotal)")
+                infoRow(String(localized: "Addresses Used",
+                    comment: "Wallets › account details › Address Pool: row title, the number of addresses that have received funds."), "\(detail.platformAddressesUsed)")
                 infoRow(
-                    String(localized: "Highest Used", comment: "Wallet accounts"),
+                    String(localized: "Highest Used",
+                        comment: "Wallets › account details › Address Pool: row title; the value is the index of the last address that was used. Highest = largest number."),
                     detail.platformHighestUsed.map { "\($0)" } ?? "—")
             } else {
                 if detail.externalPoolSize > 0 {
-                    infoRow(String(localized: "Pool Size (External)", comment: "Wallet accounts"), "\(detail.externalPoolSize)")
+                    infoRow(String(localized: "Pool Size (External)",
+                        comment: "Wallets › account details: count of receiving addresses made ahead. External = addresses given out to receive."), "\(detail.externalPoolSize)")
                 }
                 if detail.internalPoolSize > 0 {
-                    infoRow(String(localized: "Pool Size (Internal)", comment: "Wallet accounts"), "\(detail.internalPoolSize)")
+                    infoRow(String(localized: "Pool Size (Internal)",
+                        comment: "Wallets › account details: count of change addresses made ahead. Internal = addresses for the wallet's change."), "\(detail.internalPoolSize)")
                 }
                 infoRow(
-                    String(localized: "Highest Used (External)", comment: "Wallet accounts"),
+                    String(localized: "Highest Used (External)",
+                        comment: "Wallets › account details › Address Pool: index of the last receiving address used. External = addresses given out to receive."),
                     detail.externalHighestUsed.map { "\($0)" } ?? "—")
                 infoRow(
-                    String(localized: "Highest Used (Internal)", comment: "Wallet accounts"),
+                    String(localized: "Highest Used (Internal)",
+                        comment: "Wallets › account details › Address Pool: index of the last change address used. Internal = addresses for the wallet's own change."),
                     detail.internalHighestUsed.map { "\($0)" } ?? "—")
-                infoRow(String(localized: "Transactions", comment: ""), "\(detail.transactionCount)")
-                infoRow(String(localized: "TXOs", comment: "Wallet accounts"), "\(detail.txoCount)")
+                infoRow(String(localized: "Transactions",
+                    comment: "Menu › Wallets › wallet › Accounts › account details: row title, a noun: the number of transactions of this account."), "\(detail.transactionCount)")
+                infoRow(String(localized: "TXOs",
+                    comment: "Wallets › account details › Address Pool: number of this account's transaction outputs. TXO = transaction output."), "\(detail.txoCount)")
             }
         }
     }
 
     private func addressListCard(_ section: AccountAddressSection, isPlatform: Bool) -> some View {
         card(
-            title: String(format: String(localized: "%@ Addresses (%d)", comment: "Wallet accounts — pool name + count"), section.name, section.items.count),
+            title: String(format: String(localized: "%@ Addresses (%d)",
+                comment: "Menu › Wallets › account details: card title. %@ = an address group (e.g. External), %d = how many addresses."), section.name, section.items.count),
             systemImage: Self.poolIcon(for: section.name)
         ) {
             ForEach(Array(section.items.enumerated()), id: \.element.id) { idx, item in
@@ -219,7 +236,8 @@ struct WalletAccountDetailScreen: View {
                     }
                     if item.balance > 0 {
                         Text(isPlatform
-                            ? "• " + String(localized: "\(item.balance) credits", comment: "Wallet accounts — a Platform address balance in credits")
+                            ? "• " + String(localized: "\(item.balance) credits",
+                                comment: "Menu › Wallets › account details: balance of a Platform address. %llu = the amount in credits, Platform's unit.")
                             : "• \(item.balance.formattedDashAmount)")
                     }
                 }
@@ -228,7 +246,7 @@ struct WalletAccountDetailScreen: View {
             }
             Spacer()
             if copiedAddress == item.address {
-                Label(String(localized: "Copied", comment: ""), systemImage: "checkmark")
+                Label(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."), systemImage: "checkmark")
                     .font(.caption2)
                     .foregroundColor(.green)
             } else {
@@ -248,13 +266,14 @@ struct WalletAccountDetailScreen: View {
     /// balance. The per-index derived keys live in Tools → Masternode Keys.
     private func extendedPublicKeyCard(_ detail: WalletAccountDetail) -> some View {
         card(
-            title: String(localized: "Extended Public Key", comment: "Wallet accounts"),
+            title: String(localized: "Extended Public Key",
+                comment: "Menu › Wallets › wallet › Accounts › account details: card title: the account's extended public key (xpub), from which its addresses are derived."),
             systemImage: "key.horizontal.fill"
         ) {
             if let hex = detail.extendedPublicKeyHex, !hex.isEmpty {
                 Text(String(
                     localized: "This account derives masternode keys. It has no on-chain addresses or balance.",
-                    comment: "Wallet accounts"))
+                    comment: "Wallets › account details › Extended Public Key: note on a masternode key account, which has no addresses or balance."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                 Text(hex)
@@ -264,7 +283,7 @@ struct WalletAccountDetailScreen: View {
             } else {
                 Text(String(
                     localized: "No extended public key has been persisted for this account yet.",
-                    comment: "Wallet accounts"))
+                    comment: "Wallets › account details › Extended Public Key: shown instead of the key when none has been saved for this account."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
             }
@@ -318,7 +337,8 @@ struct WalletAccountDetailScreen: View {
         switch name {
         case "External": return "arrow.down.circle"
         case "Internal": return "arrow.triangle.2.circlepath"
-        case String(localized: "Platform Addresses", comment: "Wallet accounts"): return "creditcard"
+        case String(localized: "Platform Addresses",
+            comment: "Menu › Wallets › account details: name of the account's Dash Platform addresses group, shown as a card title."): return "creditcard"
         default: return "square.stack"
         }
     }

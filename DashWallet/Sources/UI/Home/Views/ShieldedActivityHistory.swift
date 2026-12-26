@@ -391,7 +391,8 @@ struct ShieldedActivityDetailsView: View {
 
             VStack(spacing: 0) {
                 if let details = item.detailsText {
-                    infoRow(String(localized: "Type", comment: ""), details)
+                    infoRow(String(localized: "Type",
+                        comment: "Home › Shielded activity › operation details: row title; the value says where the money moved (e.g. Platform → Shielded). A noun."), details)
                 }
                 // Internal moves are self-originated BY CONSTRUCTION: the
                 // shield/unshield kinds are only ever live-recorded for
@@ -410,12 +411,14 @@ struct ShieldedActivityDetailsView: View {
                     // address (the counterparty the SDK recorded), not
                     // just "your Platform balance".
                     if !item.isExternalDestination, let address = item.destinationAddress {
-                        copyableRow(String(localized: "Address", comment: ""), address)
+                        copyableRow(String(localized: "Address",
+                            comment: "Home › Shielded activity › operation details: title of the row with the receiving Dash address, which can be copied. A noun."), address)
                     }
                 }
                 infoRow(
                     String(localized: "Status", comment: ""),
-                    item.trailingStatusText ?? String(localized: "Confirmed", comment: ""))
+                    item.trailingStatusText ?? String(localized: "Confirmed",
+                        comment: "Home › Shielded activity › operation details: value of the Status row when the operation is final on the network. An adjective."))
                 if let height = item.blockHeight {
                     infoRow(String(localized: "Block", comment: "Block height of a confirmed shielded operation"), "\(height)")
                 }

@@ -61,7 +61,7 @@ struct GiftCardPurchaseSelectionSheet: View {
             } else if needsSignIn {
                 Text(String(
                     localized: "Sign in to DashSpend and reopen this purchase to see your gift card.",
-                    comment: "DashSpend"
+                    comment: "DashSpend › Gift card details: text shown instead of the gift card when the user is signed out of the provider. DashSpend is a feature name."
                 ))
                 .font(.subheadline)
                 .foregroundColor(.dash.tertiaryText)
@@ -69,7 +69,8 @@ struct GiftCardPurchaseSelectionSheet: View {
                 .padding(.horizontal, 24)
             } else if loadingError != nil {
                 VStack(spacing: 6) {
-                    Text(orderEndedMessage ?? String(localized: "Could not load your gift card", comment: "DashSpend"))
+                    Text(orderEndedMessage ?? String(localized: "Could not load your gift card",
+                        comment: "DashSpend › Gift card details › Card list: error message when the gift cards of the order could not be loaded."))
                         .font(.footnote)
                         .foregroundColor(.dash.red)
                         .multilineTextAlignment(.center)
@@ -84,13 +85,14 @@ struct GiftCardPurchaseSelectionSheet: View {
                 }
                 .padding(.horizontal, 24)
             } else if hasBeenPollingForLongTime {
-                Text(String(localized: "As soon as your code is generated, it will be displayed here", comment: "DashSpend"))
+                Text(String(localized: "As soon as your code is generated, it will be displayed here",
+                    comment: "DashSpend › Gift card details: text shown while the provider is still creating the gift card code."))
                     .font(.footnote)
                     .foregroundColor(.dash.tertiaryText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
             } else {
-                Text(String(localized: "Gift card is being prepared", comment: "DashSpend"))
+                Text(String(localized: "Gift card is being prepared", comment: "DashSpend › Gift card details › Card list: status text while the provider creates the gift cards."))
                     .font(.subheadline)
                     .foregroundColor(.dash.tertiaryText)
             }

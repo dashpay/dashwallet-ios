@@ -125,7 +125,7 @@ struct SendScreen: View {
     private var addressField: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(String(localized: "Address", comment: ""))
+                Text(String(localized: "Address", comment: "Send screen: caption above the recipient's Dash address field. A noun."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
                 Spacer()
@@ -987,7 +987,7 @@ private struct SendAddressSummary: View {
         HStack {
             Text(isContactRecipient
                 ? String(localized: "To", comment: "")
-                : String(localized: "Address", comment: ""))
+                : String(localized: "Address", comment: "Send screen: caption above the recipient's Dash address field. A noun."))
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()

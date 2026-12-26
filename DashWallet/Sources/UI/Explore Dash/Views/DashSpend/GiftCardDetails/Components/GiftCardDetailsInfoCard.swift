@@ -67,7 +67,8 @@ struct GiftCardDetailsInfoCard: View {
 
                 if isLoadingCardDetails {
                     if hasBeenPollingForLongTime {
-                        Text(String(localized: "As soon as your code is generated, it will be displayed here", comment: "DashSpend"))
+                        Text(String(localized: "As soon as your code is generated, it will be displayed here",
+                            comment: "DashSpend › Gift card details: text shown while the provider is still creating the gift card code."))
                             .font(.footnote)
                             .foregroundColor(.dash.tertiaryText)
                             .multilineTextAlignment(.center)
@@ -79,7 +80,8 @@ struct GiftCardDetailsInfoCard: View {
                     }
                 } else if loadingError != nil {
                     VStack(spacing: 6) {
-                        Text(orderEndedMessage ?? String(localized: "Failed to load barcode", comment: "DashSpend"))
+                        Text(orderEndedMessage ?? String(localized: "Failed to load barcode",
+                            comment: "DashSpend › Gift card details: error message when the gift card's barcode could not be loaded."))
                             .font(.footnote)
                             .foregroundColor(.dash.red)
                             .multilineTextAlignment(.center)
@@ -94,7 +96,8 @@ struct GiftCardDetailsInfoCard: View {
                         }
                     }
                 } else if card?.needsNumberAtCashier == true {
-                    Text(String(localized: "Show the card number to the cashier", comment: "DashSpend"))
+                    Text(String(localized: "Show the card number to the cashier",
+                        comment: "DashSpend › Gift card details: text shown in place of a barcode when the cashier needs the card number."))
                         .font(.footnote)
                         .foregroundColor(.dash.tertiaryText)
                         .multilineTextAlignment(.center)
@@ -111,13 +114,13 @@ struct GiftCardDetailsInfoCard: View {
         if isClaimLink {
             VStack(spacing: 20) {
                 textValueRow(
-                    title: String(localized: "Original Price", comment: "DashSpend"),
+                    title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."),
                     value: formattedPrice
                 )
 
                 if let challengeCode = card?.challengeCode {
                     cardValueRow(
-                        title: String(localized: "Challenge", comment: "DashSpend"),
+                        title: String(localized: "Challenge", comment: "DashSpend › Gift card details: row title, a noun: the challenge code the gift card web page asks for."),
                         value: challengeCode,
                         onCopy: {
                             onCopy(challengeCode)
@@ -128,8 +131,10 @@ struct GiftCardDetailsInfoCard: View {
                 if let redeemLink = card?.redeemLink {
                     DashButton(
                         text: copiesCodeOnRedeem
-                            ? String(localized: "Copy code and open link", comment: "DashSpend")
-                            : String(localized: "Redeem gift card", comment: "DashSpend"),
+                            ? String(localized: "Copy code and open link",
+                                comment: "DashSpend › Gift card details: button that copies the challenge code and opens the gift card web page.")
+                            : String(localized: "Redeem gift card",
+                                comment: "DashSpend › Gift card details: button, a verb phrase: open the web page where the gift card is claimed."),
                         style: .filledBlue,
                         action: { onRedeemLink(redeemLink) }
                     )
@@ -141,13 +146,13 @@ struct GiftCardDetailsInfoCard: View {
         } else {
             VStack(spacing: 2) {
                 textValueRow(
-                    title: String(localized: "Original Price", comment: "DashSpend"),
+                    title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."),
                     value: formattedPrice
                 )
 
                 if let cardNumber = card?.cardNumber {
                     cardValueRow(
-                        title: String(localized: "Card number", comment: "DashSpend"),
+                        title: String(localized: "Card number", comment: "DashSpend › Gift card details: row title, the gift card's number."),
                         value: cardNumber,
                         onCopy: {
                             onCopy(cardNumber)
@@ -157,7 +162,7 @@ struct GiftCardDetailsInfoCard: View {
 
                 if let cardPin = card?.cardPin {
                     cardValueRow(
-                        title: String(localized: "Card PIN", comment: "DashSpend"),
+                        title: String(localized: "Card PIN", comment: "DashSpend › Gift card details: row title, the gift card's PIN code."),
                         value: cardPin,
                         onCopy: {
                             onCopy(cardPin)
@@ -166,10 +171,10 @@ struct GiftCardDetailsInfoCard: View {
                 }
 
                 multilineValueRow(
-                    title: String(localized: "Cashier instructions", comment: "DashSpend"),
+                    title: String(localized: "Cashier instructions", comment: "DashSpend › Gift card details: row title, what to tell the cashier."),
                     value: String(
                         localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
-                        comment: "DashSpend"
+                        comment: "DashSpend › Gift card details: in-store instruction for paying with the gift card. Pin = the card's PIN code."
                     )
                 )
             }

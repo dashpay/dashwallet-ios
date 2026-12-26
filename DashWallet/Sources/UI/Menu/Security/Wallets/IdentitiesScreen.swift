@@ -89,7 +89,7 @@ struct IdentitiesScreen: View {
         }
         // Find-identities outcome ("Found N new identities" / none found).
         .alert(
-            String(localized: "Find identities", comment: "Identities"),
+            String(localized: "Find identities", comment: "Identities: title of the alert with the result of searching the network for this wallet's identities."),
             isPresented: Binding(
                 get: { viewModel.infoMessage != nil },
                 set: { if !$0 { viewModel.infoMessage = nil } })
@@ -135,7 +135,8 @@ struct IdentitiesScreen: View {
                         }
                     }
                     .disabled(viewModel.isDiscovering || viewModel.isRefreshing)
-                    .accessibilityLabel(String(localized: "Find identities", comment: "Identities"))
+                    .accessibilityLabel(String(localized: "Find identities",
+                        comment: "Identities: VoiceOver label of the button that searches the network for this wallet's identities. A verb phrase."))
     
                     Button(action: { Task { await viewModel.refreshFromNetwork() } }) {
                         if viewModel.isRefreshing {
@@ -150,12 +151,12 @@ struct IdentitiesScreen: View {
                         }
                     }
                     .disabled(viewModel.isRefreshing || viewModel.isDiscovering)
-                    .accessibilityLabel(String(localized: "Refresh", comment: ""))
+                    .accessibilityLabel(String(localized: "Refresh", comment: "Menu › Identities: VoiceOver label of the button that reloads the identities. A verb."))
                 }
             })
 
             HStack {
-                Text(String(localized: "Identities", comment: "Identities"))
+                Text(String(localized: "Identities", comment: "Identities: screen title; the screen lists the Dash Platform identities of this device's wallets. A noun, plural."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -174,13 +175,13 @@ struct IdentitiesScreen: View {
                 .font(.system(size: 40))
                 .foregroundColor(.dash.secondaryText)
 
-            Text(String(localized: "No Identities", comment: "Identities"))
+            Text(String(localized: "No Identities", comment: "Identities: title of the empty state when this device has no Dash Platform identity."))
                 .font(.headline)
                 .foregroundColor(.dash.primaryText)
 
             Text(String(
                 localized: "Your Dash Platform identity appears here once you register a username.",
-                comment: "Identities"))
+                comment: "Identities: text of the empty state under No Identities. A username is registered in the DashPay part of the app."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -195,7 +196,8 @@ struct IdentitiesScreen: View {
                     } else {
                         Image(systemName: "person.crop.circle.badge.questionmark")
                     }
-                    Text(String(localized: "Find identities", comment: "Identities"))
+                    Text(String(localized: "Find identities",
+                        comment: "Identities: button on the empty screen that searches the network for this wallet's identities. A verb phrase."))
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(.dash.blue)
@@ -267,12 +269,14 @@ private struct IdentityRowView: View {
         HStack(spacing: 6) {
             if row.type == .masternode {
                 IdentityBadge(
-                    text: String(localized: "Masternode", comment: "Identities"),
+                    text: String(localized: "Masternode",
+                        comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun."),
                     icon: "server.rack",
                     color: .purple)
             } else if row.type == .evonode {
                 IdentityBadge(
-                    text: String(localized: "Evonode", comment: "Identities"),
+                    text: String(localized: "Evonode",
+                        comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode."),
                     icon: "server.rack",
                     color: .indigo)
             }
@@ -281,7 +285,8 @@ private struct IdentityRowView: View {
             // incidental rows (observed identities nobody tracks).
             if !row.isLocal {
                 IdentityBadge(
-                    text: String(localized: "Observed", comment: "Identities"),
+                    text: String(localized: "Observed",
+                        comment: "Identities: badge on an identity that is only watched, not owned by any wallet on this device. An adjective: watched."),
                     icon: "eye",
                     color: .gray)
             }
@@ -386,11 +391,11 @@ struct IdentityDetailScreen: View {
         // swipe-back gesture.
         .onAppear { viewModel.reload() }
         .alert(
-            String(localized: "Set as Main Identity", comment: "Identities"),
+            String(localized: "Set as Main Identity", comment: "Identities › identity details: title of the alert that asks to confirm making this identity the main one."),
             isPresented: $confirmSetMain
         ) {
             Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
-            Button(String(localized: "Set as Main", comment: "Identities")) {
+            Button(String(localized: "Set as Main", comment: "Identities › Set as Main Identity alert: button that confirms making this identity the main one. Keep it short.")) {
                 viewModel.setMainIdentity(row)
                 if viewModel.errorMessage == nil {
                     isMain = true
@@ -399,7 +404,7 @@ struct IdentityDetailScreen: View {
         } message: {
             Text(String(
                 localized: "Your username, profile, and contacts will follow this identity.",
-                comment: "Identities"))
+                comment: "Identities › Set as Main Identity alert: message; after the change, the app uses this identity's username, profile and contacts."))
         }
         .alert(
             String(localized: "Error", comment: ""),
@@ -447,7 +452,8 @@ struct IdentityDetailScreen: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundColor(.dash.blue)
-                    Text(String(localized: "This is your main identity", comment: "Identities"))
+                    Text(String(localized: "This is your main identity",
+                        comment: "Identities › identity details: note shown when this identity is the main one, the one the username and profile use."))
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(.dash.primaryText)
                 }
@@ -455,10 +461,10 @@ struct IdentityDetailScreen: View {
                     row.pendingContestedName == nil
                         ? String(
                             localized: "Your username, profile, and contacts follow this identity.",
-                            comment: "Identities")
+                            comment: "Identities › identity details: text under This is your main identity; the app uses its username, profile and contacts.")
                         : String(
                             localized: "This identity is being used for your pending username request.",
-                            comment: "Identities")
+                            comment: "Identities › identity details: text under This is your main identity while a requested username is still being voted on.")
                 )
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
@@ -466,7 +472,8 @@ struct IdentityDetailScreen: View {
                 Button(action: { confirmSetMain = true }) {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.seal")
-                        Text(String(localized: "Set as Main Identity", comment: "Identities"))
+                        Text(String(localized: "Set as Main Identity",
+                            comment: "Identities › identity details: button that makes this identity the main one, the one the username and profile use."))
                     }
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(Color.dash.whiteText)
@@ -478,7 +485,7 @@ struct IdentityDetailScreen: View {
             } else {
                 Text(String(
                     localized: "The main identity can only be chosen from the active wallet",
-                    comment: "Identities"))
+                    comment: "Identities › identity details: note or error shown for an identity of another wallet; only the active wallet's identity can become the main one."))
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
             }
@@ -503,8 +510,9 @@ struct IdentityDetailScreen: View {
                 HStack(spacing: 6) {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     Text(copied
-                        ? String(localized: "Copied", comment: "")
-                        : String(localized: "Copy", comment: ""))
+                        ? String(localized: "Copied",
+                            comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")
+                        : String(localized: "Copy", comment: "Menu › Identities › identity details: button, a verb: copy the identity ID. Keep it short."))
                 }
                 .font(.system(size: 14, weight: .medium))
                 .foregroundColor(.dash.blue)
@@ -519,11 +527,11 @@ struct IdentityDetailScreen: View {
     private var infoCard: some View {
         VStack(spacing: 0) {
             detailRow(
-                label: String(localized: "Balance", comment: ""),
+                label: String(localized: "Balance", comment: "Menu › Identities › identity details: row title, a noun: the identity's Dash Platform balance."),
                 value: row.balanceDetailText)
             divider
             detailRow(
-                label: String(localized: "Type", comment: "Identities"),
+                label: String(localized: "Type", comment: "Identities › identity details: row title; the value is the kind of identity (User, Masternode or Evonode). A noun."),
                 value: typeName)
             // A Status row only for the rare incidental case — every
             // wallet identity is local, so an always-on "Local" row
@@ -533,22 +541,25 @@ struct IdentityDetailScreen: View {
                 divider
                 detailRow(
                     label: String(localized: "Status", comment: ""),
-                    value: String(localized: "Observed", comment: "Identities"))
+                    value: String(localized: "Observed",
+                        comment: "Identities › identity details: value of the Status row for an identity that is only watched, not owned by this device. An adjective."))
             }
             if let walletName = row.walletName {
                 divider
                 detailRow(
-                    label: String(localized: "Wallet", comment: "Identities"),
+                    label: String(localized: "Wallet",
+                        comment: "Menu › Identities › identity details: row title, a noun: the wallet the identity belongs to; the value is the wallet's name."),
                     value: walletName)
             }
             divider
             detailRow(
-                label: String(localized: "Identity index", comment: "Identities"),
+                label: String(localized: "Identity index",
+                    comment: "Identities › identity details: row title; the value is the identity's number in the wallet (e.g. #0). A noun."),
                 value: "#\(row.identityIndex)")
             divider
             Button(action: showPublicKeys) {
                 HStack {
-                    Text(String(localized: "Public keys", comment: "Identities"))
+                    Text(String(localized: "Public keys", comment: "Identities › identity details: row that opens the list of the identity's public keys. A noun, plural."))
                         .font(.system(size: 14))
                         .foregroundColor(.dash.secondaryText)
                     Spacer()
@@ -610,7 +621,7 @@ struct IdentityDetailScreen: View {
             if currentRow.dpnsNames.count > 1 {
                 Text(String(
                     localized: "Select the username to display for this identity.",
-                    comment: "Identities"))
+                    comment: "Identities › identity details: hint under the list of this identity's usernames, when it has more than one."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
             }
@@ -658,7 +669,8 @@ struct IdentityDetailScreen: View {
 
     private var pendingNameCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Username request", comment: "Usernames"))
+            Text(String(localized: "Username request",
+                comment: "Identities › identity details: caption of the card about a requested username that is still waiting for approval. A noun."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
             HStack {
@@ -676,7 +688,8 @@ struct IdentityDetailScreen: View {
             // estimate first, Platform's own `endTime` once it indexes the
             // contest — so show it here too.
             if let endTime = row.pendingVotingEndTime {
-                Text(String(localized: "Voting ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: endTime))", comment: "Usernames"))
+                Text(String(localized: "Voting ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: endTime))",
+                    comment: "Identities › identity details › Username request card: when the vote on the requested username ends. %@ = an estimated date and time."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
             }
@@ -689,9 +702,11 @@ struct IdentityDetailScreen: View {
 
     private var typeName: String {
         switch row.type {
-        case .user: return String(localized: "User", comment: "Identities")
-        case .masternode: return String(localized: "Masternode", comment: "Identities")
-        case .evonode: return String(localized: "Evonode", comment: "Identities")
+        case .user: return String(localized: "User", comment: "Identities: kind of identity of an ordinary user, as opposed to Masternode or Evonode. A noun.")
+        case .masternode: return String(localized: "Masternode",
+            comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun.")
+        case .evonode: return String(localized: "Evonode",
+            comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
         }
     }
 
@@ -814,7 +829,7 @@ struct IdentityPublicKeysScreen: View {
                 }
             })
 
-            Text(String(localized: "Public keys", comment: "Identities"))
+            Text(String(localized: "Public keys", comment: "Identities › Public keys: screen title; the screen lists the identity's public keys. A noun, plural."))
                 .font(.title)
                 .fontWeight(.bold)
                 .foregroundColor(.dash.primaryText)
@@ -833,7 +848,8 @@ struct IdentityPublicKeysScreen: View {
     private func keyCard(_ key: IdentityKeyRowModel) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(String(format: String(localized: "Key #%d", comment: "Identities: one identity public key, by its DPP key id"), key.keyId))
+                Text(String(format: String(localized: "Key #%d",
+                    comment: "Identities › Public keys: title of one key's card. %d = the key's number within the identity (e.g. 0, 1, 2)."), key.keyId))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
@@ -858,7 +874,7 @@ struct IdentityPublicKeysScreen: View {
                     label: String(localized: "Security level", comment: "Identities: DPP security level of a public key"),
                     value: key.securityLevelText)
                 attributeRow(
-                    label: String(localized: "Type", comment: "Identities"),
+                    label: String(localized: "Type", comment: "Identities › Public keys: row title; the value is the key's cryptographic type (e.g. ECDSA). A noun."),
                     value: key.keyTypeText)
             }
 
@@ -876,8 +892,10 @@ struct IdentityPublicKeysScreen: View {
                 HStack(spacing: 6) {
                     Image(systemName: copiedKeyId == key.keyId ? "checkmark" : "doc.on.doc")
                     Text(copiedKeyId == key.keyId
-                        ? String(localized: "Copied", comment: "")
-                        : String(localized: "Copy", comment: ""))
+                        ? String(localized: "Copied",
+                            comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")
+                        : String(localized: "Copy",
+                            comment: "Menu › Identities › identity details: button under a public key of the identity, a verb: copy the key. Keep it short."))
                 }
                 .font(.system(size: 14, weight: .medium))
                 .foregroundColor(.dash.blue)
