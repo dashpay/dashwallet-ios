@@ -19,8 +19,8 @@ import DashUIKit
 import SwiftUI
 
 /// SCR-06 Confirm and SCR-08 Sending. Draws the ViewModel's state for a send the flow already prepared; Cancel and the
-/// close button both call `cancel()`, which does nothing while sending, and the sheet's swipe-down is locked until the
-/// outcome.
+/// close button both call `cancel()`. While Send's checks run and while sending, Cancel and the close button are
+/// hidden and the sheet's swipe-down is locked.
 struct ConfirmSheet: View {
     @ObservedObject var viewModel: ConfirmViewModel
 
@@ -144,6 +144,17 @@ struct ConfirmSheet: View {
                     action: { Task { await viewModel.confirm() } })
                     .accessibilityIdentifier("send_confirm_button")
             }
+        } else if viewModel.isChecking {
+            // Send's checks run before its prompt: no Cancel, nothing else to tap.
+            DashUIKit.DashButton(
+                text: String(localized: "Confirm", comment: "External send"),
+                isLoading: true,
+                fillsWidth: true,
+                size: .large,
+                style: .filledBlue)
+                // The busy button shows only a spinner; VoiceOver still names it.
+                .accessibilityLabel(String(localized: "Confirm", comment: "External send"))
+                .accessibilityIdentifier("send_confirm_checking")
         } else {
             VStack(spacing: 8) {
                 if viewModel.isWaitingForNetwork {
@@ -162,6 +173,7 @@ struct ConfirmSheet: View {
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue)
+                    .accessibilityLabel(String(localized: "Sending…", comment: "External send"))
                 if viewModel.isWaitingForNetwork {
                     DashUIKit.DashButton(
                         text: String(localized: "Close", comment: "External send"),
@@ -312,6 +324,8 @@ private final class PreviewExecutor: ExternalSendExecuting {
         throw ExternalSendError.feeUnavailable
     }
 
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization { .authorized }
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome { .sent }
     func discard(_ prepared: PreparedExternalSend) {}
 }
@@ -388,6 +402,12 @@ private let identityDestination = Destination(type: .identityID, text: previewId
     previewSheet(route: .shieldedToPlatform, destination: Destination(type: .platformAddress, text: previewAddress),
                  amount: 6_082, fee: 7_001, amountRounded: true)
 }
+
+/// Send's checks before its prompt: Confirm busy, no Cancel, no close button, no swipe.
+#Preview("Checking") { previewSheet(state: .checking) }
+
+/// The PIN prompt is up: Confirm off, Cancel stays.
+#Preview("Authorizing") { previewSheet(state: .authorizing) }
 
 #Preview("Sending") { previewSheet(state: .sending) }
 

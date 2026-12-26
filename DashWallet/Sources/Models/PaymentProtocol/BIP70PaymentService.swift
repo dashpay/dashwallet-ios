@@ -355,6 +355,11 @@ final class BIP70PaymentService {
         try wallet.refuseIfSignerChanged(built.prepared)
     }
 
+    /// Throws `expired` if `built`'s request expired by `clock`: Confirm's Send checks it before its prompt.
+    func refuseIfExpired(_ built: BuiltSend) throws {
+        try Self.assertNotExpired(built.confirmation.request.details.expires, now: clock())
+    }
+
     /// The second half of the send: POST the Payment, then broadcast. Spends the claim `buildForSend` took.
     /// Re-checks expiry first: Confirm builds when it opens and this runs at the tap, so the request may have
     /// expired in between. An expired request releases the claim with nothing POSTed or broadcast. Checks it again
