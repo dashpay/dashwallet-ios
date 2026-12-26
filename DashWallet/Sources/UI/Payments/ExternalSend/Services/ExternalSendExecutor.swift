@@ -1082,8 +1082,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
               !(prepared.isMax && (route == .coreToShielded || route == .platformToCore)) else { return nil }
         do {
             if route.isDecidedBySDKPreflight {
-                _ = try await withdrawalPreflightFee(amountDuffs: prepared.amount)
+                // A fee above the one Confirm shows would be a debit the prompt does not count.
+                guard try await withdrawalPreflightFee(amountDuffs: prepared.amount) <= prepared.fee else {
+                    return SendDecision(.notSent(.failed), cause: "feeRose")
+                }
             } else {
+                // A typed Core to Shielded lock also needs coins that cover it with its own miner fee.
+                if route == .coreToShielded,
+                   lockMinerFee(prepared.amount + (prepared.fee - prepared.assetLockMinerFee)) == nil {
+                    throw ExternalSendError.balanceNotEnough
+                }
                 try await requireFits(route: route, amount: prepared.amount, fee: prepared.fee, isMax: prepared.isMax)
                 try await requireFundable(
                     route: route, amount: prepared.amount, fee: prepared.fee, isMax: prepared.isMax)

@@ -4505,6 +4505,26 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
     }
 
+    func testCoinsThatNoLongerCoverTheShieldedLockRefuseBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare(executor, .coreToShielded)
+        lockFeeQuoteUnavailable = true
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    func testAWithdrawalFeeThatRoseSinceContinueRefusesBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        balances.spendable = Self.amount * 10
+        let prepared = try await prepare(executor, .platformToCore)
+        platformFunding.withdrawal = .withdrawal(.answer(
+            Self.amount * 1000, canWithdraw: true, feeCredits: (prepared.fee + 1) * 1000))
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
     /// The minimum refusal's line, written before the prompt, names the refusal.
     func testTheOutcomeLineOfAMinimumRefusalIsWrittenBeforeThePrompt() async throws {
         let line = try await sendLine(makeExecutor(), .coreToIdentity, amount: 1)

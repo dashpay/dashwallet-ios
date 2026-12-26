@@ -33,10 +33,12 @@ this section describes the flow as it works once all three are in.
   without a prompt, Confirm shows the prepared fee and total, and its Send asks for the PIN (or
   biometrics) for the amount plus the fee, then broadcasts. Every refusal that needs no PIN comes
   before the prompt, on every route, and is the send's outcome with its one log line: the wallet,
-  network or Current identity changed, offline, another send running, the amount below the
+  network or Current identity changed, offline, another send running (on Core routes), the amount below the
   minimum, a Max no longer confirmed, an asset-lock route's own checks (a removal reloading the
   wallet, too many inputs), Platform to Shielded's shield capacity, a Shielded Max's sweep and the
-  Core to Shielded Max drain's preview. They run in one place (`ExternalSendExecutor.preflight`)
+  Core to Shielded Max drain's preview, and the balance and funding checks Continue made on every route
+  but a Shielded source (a typed amount now short fails as not sent; some refusals still come after the
+  prompt: dashwallet-ios#1857). They run in one place (`ExternalSendExecutor.preflight`)
   within 30 seconds; meanwhile Confirm is in progress (Send busy, no Cancel, no swipe), and a close
   of the flow ends them without a prompt. The send runs them all again after the prompt. A
   cancelled or failed prompt sends nothing, releases the prepared send and goes back to Send
