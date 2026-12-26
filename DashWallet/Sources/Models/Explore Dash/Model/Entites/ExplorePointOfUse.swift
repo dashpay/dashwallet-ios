@@ -40,25 +40,18 @@ extension ExplorePointOfUse {
             let savingsPercentage: Int
             let denominationsType: String
             let sourceId: String?
+            /// nil: the mark could not be read (never treated as enabled).
+            let isEnabled: Bool?
 
-            init(providerId: String, savingsPercentage: Int = 0, denominationsType: String = "", sourceId: String? = nil) {
+            init(providerId: String, savingsPercentage: Int = 0, denominationsType: String = "", sourceId: String? = nil,
+                 isEnabled: Bool? = nil) {
                 self.providerId = providerId
                 self.savingsPercentage = savingsPercentage
                 self.denominationsType = denominationsType
                 self.sourceId = sourceId
-                switch providerId.lowercased() {
-                case "ctx":
-                    self.provider = .ctx
-                #if PIGGYCARDS_ENABLED
-                case "piggycards", "piggy cards":
-                    self.provider = .piggyCards
-                #endif
-                case CardsRelayConstants.exploreProviderId.lowercased():
-                    // CardsRelay is offered on testnet only; elsewhere its listing maps to no provider.
-                    self.provider = WalletEnvironment.networkKind == .testnet ? .cardsRelay : nil
-                default:
-                    self.provider = nil
-                }
+                self.isEnabled = isEnabled
+                // Which providers are shown is decided by the offered snapshot, not here.
+                self.provider = GiftCardProvider.from(exploreId: providerId)
             }
         }
 
@@ -93,6 +86,8 @@ extension ExplorePointOfUse {
         let denominations: [Int]
         let redeemType: String?
         let giftCardProviders: [GiftCardProviderInfo]
+        /// Set when several CardsRelay entries were collapsed to one.
+        var duplicateNote: CardsRelayEntryPicker.DuplicateNote?
         
         init(merchantId: String, paymentMethod: PaymentMethod, type: `Type`?, deeplink: String?, savingsBasisPoints: Int, denominationsType: String?, denominations: [Int] = [], redeemType: String?, giftCardProviders: [GiftCardProviderInfo] = []) {
             self.merchantId = merchantId
@@ -105,11 +100,20 @@ extension ExplorePointOfUse {
             self.redeemType = redeemType
             self.giftCardProviders = giftCardProviders
         }
-        
-        func toSavingPercentages() -> Double {
-            return Double(savingsBasisPoints) / 100
+
+        /// The one entry of `provider` that the details row and the pay screen read: an enabled entry before a disabled
+        /// one, then its best savings, a tie going to the earlier explore row. The explore data can list one provider
+        /// twice (two CTX rows, or PiggyCards under both of its ids).
+        func entry(for provider: GiftCardProvider) -> GiftCardProviderInfo? {
+            giftCardProviders.reduce(nil) { best, info in
+                guard info.provider == provider else { return best }
+                guard let best else { return info }
+                let isEnabled = info.isEnabled == true
+                if isEnabled != (best.isEnabled == true) { return isEnabled ? info : best }
+                return info.savingsPercentage > best.savingsPercentage ? info : best
+            }
         }
-        
+
         func toSavingsFraction() -> Double {
             return Double(savingsBasisPoints) / 10000
         }

@@ -73,6 +73,35 @@ struct PointOfUseRowModel: Equatable {
     let accessory: Accessory
 }
 
+// MARK: - MerchantListSavings
+
+/// The savings label of a merchant row. Savings are basis points (400 = 4%).
+enum MerchantListSavings {
+    /// The row label of a merchant, or nil when it shows none.
+    static func text(for merchant: ExplorePointOfUse.Merchant) -> String? {
+        let basisPoints = basisPoints(providers: merchant.giftCardProviders,
+                                      merchantLevelBasisPoints: merchant.savingsBasisPoints)
+        guard let basisPoints else { return nil }
+        return text(basisPoints: basisPoints)
+    }
+
+    /// The best positive savings among the enabled provider entries, in basis points.
+    /// Without provider entries, the merchant-level discount (legacy) is used.
+    static func basisPoints(providers: [ExplorePointOfUse.Merchant.GiftCardProviderInfo],
+                            merchantLevelBasisPoints: Int) -> Int? {
+        let basisPoints = providers.isEmpty
+            ? merchantLevelBasisPoints
+            : providers.filter { $0.isEnabled == true }.map { $0.savingsPercentage }.max() ?? 0
+        return basisPoints > 0 ? basisPoints : nil
+    }
+
+    /// Converts basis points to a percentage rounded to the nearest whole number (e.g., 400 -> ~4%).
+    static func text(basisPoints: Int) -> String {
+        let discountPercentage = (Double(basisPoints) / 100).rounded()
+        return String(format: String(localized: "~%.0f%%", comment: "Savings percentage"), discountPercentage)
+    }
+}
+
 // MARK: - PointOfUseListViewModel
 
 /// State and behaviour of a point-of-use list (ATMs, Where to Spend): the
@@ -362,12 +391,7 @@ final class PointOfUseListViewModel: ObservableObject {
             subtitle = distanceText(to: pointOfUse, from: origin)
         }
 
-        // The best discount across providers; the merchant-level value when
-        // there are none. Both are basis points (400 = 4%).
-        let basisPoints = merchant.giftCardProviders.map(\.savingsPercentage).max() ?? merchant.savingsBasisPoints
-        let savings = basisPoints > 0
-            ? String(format: String(localized: "~%.0f%%", comment: "Savings percentage"), (Double(basisPoints) / 100).rounded())
-            : nil
+        let savings = MerchantListSavings.text(for: merchant)
 
         return PointOfUseRowModel(title: pointOfUse.name, logoURL: logoURL, subtitle: subtitle,
                                   accessory: .merchant(savings: savings,

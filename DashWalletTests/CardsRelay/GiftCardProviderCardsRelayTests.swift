@@ -4,7 +4,7 @@
 //
 //  CardsRelay is a gift card provider the app always compiles and offers on testnet only
 //  (AC-14), without changing CTX or PiggyCards (AC-15). These tests pin the explore
-//  mapping per network, the provider's facts, the factory's single repository and that a
+//  mapping (the same on every network; the offered snapshot decides what is shown), the provider's facts, the factory's single repository and that a
 //  purchase for CardsRelay never succeeds before its ordering exists.
 //
 
@@ -100,6 +100,14 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         return infos.compactMap { $0.provider }
     }
 
+    /// The providers a wallet user on `network` is offered for a merchant listing the given provider ids:
+    /// the mapping is the same on every network, and the offered snapshot decides (ADR-0109).
+    private func offeredProviders(_ providerIds: [String],
+                                  on network: WalletEnvironment.NetworkKind) -> [GiftCardProvider] {
+        let offered = OfferedGiftCardProviders(network: network, piggyCardsRestricted: false)
+        return mappedProviders(providerIds).filter { offered.contains($0) }
+    }
+
     // MARK: AC-14, explore mapping
 
     func testCardsRelayProviderIdMapsToCardsRelayOnTestnet() {
@@ -107,32 +115,35 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         XCTAssertEqual(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "cardsrelay").provider, .cardsRelay)
     }
 
+    func testCardsRelayProviderIdMapsToCardsRelayOnEveryNetwork() {
+        for network in WalletEnvironment.NetworkKind.allCases {
+            use(network)
+            XCTAssertEqual(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "cardsrelay").provider,
+                           .cardsRelay, "\(network)")
+        }
+    }
+
     /// The id is compared without case on both sides: the explore data may spell it as Android writes it.
-    func testCardsRelayProviderIdInAnyCaseMapsToCardsRelayOnTestnet() {
-        use(.testnet)
+    func testCardsRelayProviderIdInAnyCaseMapsToCardsRelay() {
         for id in ["CardsRelay", "CARDSRELAY", CardsRelayConstants.exploreProviderId.uppercased()] {
             XCTAssertEqual(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: id).provider, .cardsRelay, id)
         }
     }
 
-    func testCardsRelayProviderIdMapsToNoProviderOnMainnet() {
-        use(.mainnet)
-        XCTAssertNil(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "cardsrelay").provider)
+    func testCardsRelayIsNotOfferedOnMainnet() {
+        XCTAssertFalse(OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false).contains(.cardsRelay))
     }
 
-    func testCardsRelayProviderIdMapsToNoProviderOnDevnet() {
-        use(.devnet)
-        XCTAssertNil(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "cardsrelay").provider)
+    func testCardsRelayIsNotOfferedOnDevnet() {
+        XCTAssertFalse(OfferedGiftCardProviders(network: .devnet, piggyCardsRestricted: false).contains(.cardsRelay))
     }
 
-    func testMainnetMerchantListingCardsRelayAndCTXMapsOnlyCTX() {
-        use(.mainnet)
-        XCTAssertEqual(mappedProviders(["cardsrelay", "ctx"]), [.ctx])
+    func testMainnetMerchantListingCardsRelayAndCTXOffersOnlyCTX() {
+        XCTAssertEqual(offeredProviders(["cardsrelay", "ctx"], on: .mainnet), [.ctx])
     }
 
-    func testMainnetMerchantListingOnlyCardsRelayMapsNoProvider() {
-        use(.mainnet)
-        XCTAssertEqual(mappedProviders(["cardsrelay"]), [])
+    func testMainnetMerchantListingOnlyCardsRelayOffersNoProvider() {
+        XCTAssertEqual(offeredProviders(["cardsrelay"], on: .mainnet), [])
     }
 
     func testTestnetMerchantListingCardsRelayAndCTXMapsBoth() {
@@ -153,9 +164,20 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
 
     func testCardsRelayFacts() {
         XCTAssertEqual(GiftCardProvider.cardsRelay.displayName, "CardsRelay")
-        XCTAssertEqual(GiftCardProvider.cardsRelay.logoName, "dashspend.logo")
-        XCTAssertNil(GiftCardProvider.cardsRelay.termsUrl)
+        XCTAssertEqual(GiftCardProvider.cardsRelay.logoName, "cardsrelay.logo")
+        XCTAssertEqual(GiftCardProvider.cardsRelay.termsUrl, "https://cardsrelay.com/terms")
+        XCTAssertEqual(GiftCardProvider.cardsRelay.termsUrl, CardsRelayConstants.termsUrl)
         XCTAssertNil(GiftCardProvider.cardsRelay.supportEmail)
+    }
+
+    /// AC-08: the logo asset is in the app's catalog.
+    func testCardsRelayLogoAssetExistsInTheApp() {
+        let bundle = Bundle(for: CardsRelayRepository.self)
+        XCTAssertNotNil(UIImage(named: "cardsrelay.logo", in: bundle, compatibleWith: nil))
+        // `UIImage(named:)` reads «.small» as a file extension and falls back to the wordmark when the small asset is
+        // missing, so the size tells the two apart: the small icon is the logo pack's 24x12 chevrons.
+        let small = UIImage(named: "cardsrelay.logo.small", in: bundle, compatibleWith: nil)
+        XCTAssertEqual(small?.size, CGSize(width: 24, height: 12), "the filter row's small icon")
     }
 
     // MARK: Factory

@@ -90,6 +90,7 @@ where they disagree, ADR-0001 wins.
 | [0098](0098-retire-unremovable-sessions-in-a-list-outside-the-keychain.md) | Retire unremovable CardsRelay sessions in a list outside the Keychain | storage | Proposed | |
 | [0099](0099-sign-out-of-cardsrelay-through-its-own-throwing-call.md) | Sign out of CardsRelay through its own throwing call | payments | Proposed | |
 | [0101](0101-redeem-ctx-link-gift-cards-in-a-restricted-in-app-web-view.md) | Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback | ui | Proposed | |
+| [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

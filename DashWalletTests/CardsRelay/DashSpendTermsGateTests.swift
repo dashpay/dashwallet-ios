@@ -24,10 +24,25 @@ import XCTest
 /// The terms checkbox: a provider with a terms link asks for it to be opened first; one without ticks at once
 /// (AC-01, AC-15).
 final class DashSpendTermsGateTests: XCTestCase {
-    func testProviderWithoutATermsLinkTicksAtOnce() {
-        XCTAssertNil(GiftCardProvider.cardsRelay.termsUrl)
-        XCTAssertTrue(GiftCardProvider.cardsRelay.acceptsTermsTick(hasViewedTerms: false))
+    /// AC-08: CardsRelay has its own terms link, so it is gated like CTX and PiggyCards (replaces MO-1196's
+    /// "ticks on the first tap", which held only while CardsRelay had no link).
+    func testCardsRelayIsGatedUntilItsTermsLinkIsOpened() {
+        XCTAssertNotNil(GiftCardProvider.cardsRelay.termsUrl)
+        XCTAssertFalse(GiftCardProvider.cardsRelay.acceptsTermsTick(hasViewedTerms: false))
         XCTAssertTrue(GiftCardProvider.cardsRelay.acceptsTermsTick(hasViewedTerms: true))
+    }
+
+    func testPiggyCardsIsGatedUntilItsTermsLinkIsOpened() {
+        XCTAssertNotNil(GiftCardProvider.piggyCards.termsUrl)
+        XCTAssertFalse(GiftCardProvider.piggyCards.acceptsTermsTick(hasViewedTerms: false))
+        XCTAssertTrue(GiftCardProvider.piggyCards.acceptsTermsTick(hasViewedTerms: true))
+    }
+
+    /// AC-08: the terms screen shows CardsRelay's logo for CardsRelay only; CTX and PiggyCards keep dashspend.logo.
+    func testTermsScreenIconIsCardsRelayLogoForCardsRelayOnly() {
+        XCTAssertEqual(DashSpendTermsScreen.iconName(for: .cardsRelay), "cardsrelay.logo")
+        XCTAssertEqual(DashSpendTermsScreen.iconName(for: .ctx), "dashspend.logo")
+        XCTAssertEqual(DashSpendTermsScreen.iconName(for: .piggyCards), "dashspend.logo")
     }
 
     func testProviderWithATermsLinkIsGatedUntilItIsOpened() {

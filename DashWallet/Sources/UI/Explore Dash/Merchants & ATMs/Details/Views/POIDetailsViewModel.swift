@@ -27,6 +27,21 @@ private var isRunningInPreview: Bool {
     ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
 }
 
+/// What one «Select gift card provider» row, or the single-provider block, shows.
+struct GiftCardProviderRowState: Equatable {
+    let provider: GiftCardProvider
+    let title: String
+    /// «Fixed amounts», «Flexible amounts» or «Temporarily unavailable».
+    let statusText: String
+    /// `nil` when nothing is shown: no savings, or a disabled entry.
+    let figure: GiftCardSavingsFigure?
+    let isSelected: Bool
+    /// `false` greys the row and refuses taps and VoiceOver activation.
+    let isEnabled: Bool
+    let accessibilityLabel: String
+    let accessibilityValue: String
+}
+
 @MainActor
 class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, NetworkReachabilityHandling, DWLocationObserver {
     private var cancellableBag = Set<AnyCancellable>()
@@ -38,36 +53,38 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         var piggyCards: (any DashSpendRepository)?
         #endif
         var cardsRelay: any CardsRelaySessionControl
-        var isTestnet: () -> Bool
         /// Whether the app can open a merchant's deeplink.
         var canOpenURL: (URL) -> Bool
         /// CTX's answer whether it sells this merchant now; `nil` when `ctx` cannot ask (CTX's repository asks).
         var ctxMerchantEnabled: ((String) async throws -> Bool)?
+        /// The providers offered on this network and in this region; the merchant's other providers are not shown.
+        var offered: OfferedGiftCardProviders
 
         #if PIGGYCARDS_ENABLED
         /// `nil` leaves PiggyCards out.
         init(ctx: any DashSpendRepository,
              piggyCards: (any DashSpendRepository)? = nil,
              cardsRelay: any CardsRelaySessionControl,
-             isTestnet: @escaping () -> Bool,
              canOpenURL: @escaping (URL) -> Bool = { UIApplication.shared.canOpenURL($0) },
-             ctxMerchantEnabled: ((String) async throws -> Bool)? = nil) {
+             ctxMerchantEnabled: ((String) async throws -> Bool)? = nil,
+             offered: OfferedGiftCardProviders? = nil) {
             self.ctx = ctx
             self.piggyCards = piggyCards
             self.cardsRelay = cardsRelay
-            self.isTestnet = isTestnet
             self.canOpenURL = canOpenURL
             self.ctxMerchantEnabled = ctxMerchantEnabled ?? Self.merchantEnabled(of: ctx)
+            self.offered = offered ?? .current()
         }
         #else
-        init(ctx: any DashSpendRepository, cardsRelay: any CardsRelaySessionControl, isTestnet: @escaping () -> Bool,
+        init(ctx: any DashSpendRepository, cardsRelay: any CardsRelaySessionControl,
              canOpenURL: @escaping (URL) -> Bool = { UIApplication.shared.canOpenURL($0) },
-             ctxMerchantEnabled: ((String) async throws -> Bool)? = nil) {
+             ctxMerchantEnabled: ((String) async throws -> Bool)? = nil,
+             offered: OfferedGiftCardProviders? = nil) {
             self.ctx = ctx
             self.cardsRelay = cardsRelay
-            self.isTestnet = isTestnet
             self.canOpenURL = canOpenURL
             self.ctxMerchantEnabled = ctxMerchantEnabled ?? Self.merchantEnabled(of: ctx)
+            self.offered = offered ?? .current()
         }
         #endif
 
@@ -76,18 +93,16 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
             return { try await repository.getMerchant(merchantId: $0).enabled }
         }
 
-        /// The app's shared repositories and the network the wallet is on.
+        /// The app's shared repositories; the offered snapshot is read once, when the dependencies are made.
         @MainActor
         static var live: Dependencies {
             let factory = DashSpendRepositoryFactory.shared
-            let isTestnet = { WalletEnvironment.networkKind == .testnet }
             #if PIGGYCARDS_ENABLED
             return Dependencies(ctx: factory.create(provider: .ctx), piggyCards: factory.create(provider: .piggyCards),
-                                cardsRelay: factory.cardsRelayRepository, isTestnet: isTestnet)
+                                cardsRelay: factory.cardsRelayRepository)
             #else
             return Dependencies(ctx: factory.create(provider: .ctx),
-                                cardsRelay: factory.cardsRelayRepository,
-                                isTestnet: isTestnet)
+                                cardsRelay: factory.cardsRelayRepository)
             #endif
         }
     }
@@ -153,7 +168,10 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
     /// A gift-card merchant follows its chosen provider; its deeplink opens only when no provider is chosen.
     var buyAction: BuyAction {
         guard isGiftCardMerchant else { return deeplinkToOpen.map(BuyAction.openDeeplink) ?? .payWithDash }
-        guard let provider = selectedProvider else { return deeplinkToOpen.map(BuyAction.openDeeplink) ?? .none }
+        guard let provider = selectedProvider else {
+            // Providers are shown but none can be chosen: Buy does nothing, not even the merchant's link.
+            return showsProviderBlock ? .none : (deeplinkToOpen.map(BuyAction.openDeeplink) ?? .none)
+        }
         switch provider {
         case .cardsRelay:
             // Buying from CardsRelay is not offered yet: a signed-in or still-held session leaves Buy disabled.
@@ -279,7 +297,8 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
             self.currentSearchRadius = radius
         }
 
-        setupProviders(isPreview: isRunningInPreview)
+        setupProviders()
+        logDuplicateNote()
 
         guard !isRunningInPreview else { return }
 
@@ -318,8 +337,65 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         }
     }
     
+    /// Whether the user can choose this provider: only while the entry its row shows (`Merchant.entry(for:)`, an
+    /// enabled one when there is one) is marked enabled, for every provider. CTX's live check does not change it.
+    func isChoosable(_ provider: GiftCardProvider) -> Bool {
+        guard case .merchant(let m) = merchant.category else { return false }
+        return m.entry(for: provider)?.isEnabled == true
+    }
+
+    /// What the provider's row shows; `nil` when the provider is not one of this merchant's shown providers.
+    func providerRowState(for provider: GiftCardProvider) -> GiftCardProviderRowState? {
+        guard sortedProviders.contains(provider), let data = supportedProviders[provider] else { return nil }
+        let isEnabled = isChoosable(provider)
+        let statusText: String
+        let figure: GiftCardSavingsFigure?
+        if !isEnabled {
+            // A disabled entry, of any provider, is unavailable and shows no figure.
+            statusText = Self.unavailableText
+            figure = nil
+        } else {
+            switch provider {
+            case .cardsRelay:
+                statusText = Self.denominationText(isFixed: data.isFixed)
+            case .ctx:
+                // CTX's own live check changes the text only; the row stays choosable.
+                statusText = merchantEnabled ? Self.denominationText(isFixed: data.isFixed) : Self.unavailableText
+            #if PIGGYCARDS_ENABLED
+            case .piggyCards:
+                statusText = Self.denominationText(isFixed: data.isFixed)
+            #endif
+            }
+            figure = GiftCardSavingsFigure(basisPoints: data.discount)
+        }
+        let shownFigure = figure.flatMap { $0.isVisible ? $0 : nil }
+        return GiftCardProviderRowState(
+            provider: provider, title: provider.displayName, statusText: statusText, figure: shownFigure,
+            isSelected: selectedProvider == provider, isEnabled: isEnabled,
+            accessibilityLabel: provider.displayName,
+            accessibilityValue: [statusText, shownFigure?.text].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// The single-provider block's content; `nil` unless exactly one provider is shown.
+    var singleProviderState: GiftCardProviderRowState? {
+        guard sortedProviders.count == 1, let provider = sortedProviders.first else { return nil }
+        return providerRowState(for: provider)
+    }
+
+    private static var unavailableText: String { String(localized: "Temporarily unavailable", comment: "DashSpend") }
+
+    private static func denominationText(isFixed: Bool) -> String {
+        isFixed
+            ? String(localized: "Fixed amounts", comment: "DashSpend")
+            : String(localized: "Flexible amounts", comment: "DashSpend")
+    }
+
+    /// The only writer of `selectedProvider`; a provider that cannot be chosen is refused.
     func selectProvider(_ provider: GiftCardProvider) {
+        guard isChoosable(provider) else { return }
         selectedProvider = provider
+        // Observe the chosen provider and fetch CTX's status in the live app only.
+        guard !isRunningInPreview else { return }
         observeDashSpendState(provider: provider)
         fetchCTXMerchantStatusOnce()
     }
@@ -391,11 +467,12 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         showSignOutProblem = false
     }
 
-    /// Renews the CardsRelay session when the merchant lists CardsRelay, on testnet; the repository answers from the
-    /// stored session. Only a session that ended shows the session-expired dialog, and not when a sign-out started
+    /// Renews the CardsRelay session when the CardsRelay row is shown and can be chosen: shown means the opening's
+    /// offered snapshot has CardsRelay (testnet only), so no other network read is needed. The repository answers
+    /// from the stored session. Only a session that ended shows the session-expired dialog, and not when a sign-out started
     /// during the check; the other outcomes keep the session and show nothing.
     func checkCardsRelaySession() async {
-        guard listsCardsRelay, dependencies.isTestnet() else { return }
+        guard sortedProviders.contains(.cardsRelay), isChoosable(.cardsRelay) else { return }
         let signOutsBefore = cardsRelaySignOuts
 
         do {
@@ -453,11 +530,6 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         }
     }
 
-    private var listsCardsRelay: Bool {
-        guard case .merchant(let m) = merchant.category else { return false }
-        return m.giftCardProviders.contains { $0.providerId.lowercased() == CardsRelayConstants.exploreProviderId.lowercased() }
-    }
-    
     deinit {
         syncMonitor.remove(observer: self)
         stopNetworkMonitoring()
@@ -496,24 +568,30 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         distanceText = ExploreDash.distanceFormatter.string(from: measurement)
     }
     
-    private func setupProviders(isPreview: Bool) {
+    /// One line per opening of a merchant whose several CardsRelay entries were collapsed to one.
+    private func logDuplicateNote() {
+        guard case .merchant(let m) = merchant.category, let note = m.duplicateNote else { return }
+        let kept: String
+        switch note.keptKind {
+        case .fixed: kept = "fixed"
+        case .range: kept = "range"
+        }
+        DWLogger.log(CardsRelayLog.prefix + "call=details merchantId=\(CardsRelayLog.clean(m.merchantId)) "
+            + "kept=\(kept) enabled=\(note.keptIsEnabled) dropped=\(note.droppedCount)")
+    }
+
+    private func setupProviders() {
         guard case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard else {
             return
         }
 
-        // Collect providers with their info for sorting
+        // Collect providers with their info for sorting: each provider once, from the one entry the pay screen
+        // reads too (`Merchant.entry(for:)`).
         var providerList: [(provider: GiftCardProvider, isFixed: Bool, discount: Int)] = []
 
-        // Get gift card providers from the merchant data
-        for providerInfo in m.giftCardProviders {
-            guard let provider = providerInfo.provider else { continue }
-
-            #if PIGGYCARDS_ENABLED
-            // Filter out PiggyCards if the user is in a restricted region (Russia or Cuba)
-            if provider == .piggyCards && GeoRestrictionService.shared.isPiggyCardsRestricted {
-                continue
-            }
-            #endif
+        for provider in GiftCardProvider.allCases {
+            // Drop providers not offered here (CardsRelay off testnet, PiggyCards in a restricted region).
+            guard dependencies.offered.contains(provider), let providerInfo = m.entry(for: provider) else { continue }
 
             let isFixed = providerInfo.denominationsType == DenominationType.Fixed.rawValue
             let discount = providerInfo.savingsPercentage
@@ -523,7 +601,11 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
 
         // Sort providers by discount (highest first)
         // If discounts are equal, PiggyCards comes first
+        // CardsRelay goes after CTX and PiggyCards whatever its discount (stable partition keeps their order).
         providerList.sort { first, second in
+            if (first.provider == .cardsRelay) != (second.provider == .cardsRelay) {
+                return second.provider == .cardsRelay
+            }
             if first.discount == second.discount {
                 #if PIGGYCARDS_ENABLED
                 // If discounts are equal, prefer PiggyCards
@@ -535,28 +617,18 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
             return first.discount > second.discount
         }
 
-        // Build the supportedProviders dictionary and maintain sorted order array
-        supportedProviders.removeAll()
-        sortedProviders.removeAll()
-        for item in providerList {
-            supportedProviders[item.provider] = (isFixed: item.isFixed, discount: item.discount)
-            sortedProviders.append(item.provider)
-        }
+        // The picker, its rows and the single-provider block all read this one list.
+        supportedProviders = Dictionary(uniqueKeysWithValues: providerList.map {
+            ($0.provider, (isFixed: $0.isFixed, discount: $0.discount))
+        })
+        sortedProviders = providerList.map(\.provider)
 
         // Determine if we need to show the provider picker
-        showProviderPicker = supportedProviders.count > 1
+        showProviderPicker = sortedProviders.count > 1
 
-        // Select the first provider (highest discount or PiggyCards if tied)
-        selectedProvider = providerList.first?.provider
-
-        // Start observing the selected provider in the live app only.
-        if !isPreview, let selectedProvider = selectedProvider {
-            observeDashSpendState(provider: selectedProvider)
-        }
-
-        // Fetch merchant enabled status from API in the live app only.
-        if !isPreview {
-            fetchCTXMerchantStatusOnce()
+        // Choose the first row that can be chosen (highest discount or PiggyCards if tied); none leaves nothing chosen.
+        if let first = sortedProviders.first(where: isChoosable) {
+            selectProvider(first)
         }
     }
 
@@ -695,7 +767,7 @@ private extension POIDetailsViewModel.Dependencies {
     /// Repositories that hold no state and make no calls.
     @MainActor
     static var preview: POIDetailsViewModel.Dependencies {
-        POIDetailsViewModel.Dependencies(ctx: PreviewRepository(), cardsRelay: PreviewRepository(), isTestnet: { true })
+        POIDetailsViewModel.Dependencies(ctx: PreviewRepository(), cardsRelay: PreviewRepository())
     }
 }
 

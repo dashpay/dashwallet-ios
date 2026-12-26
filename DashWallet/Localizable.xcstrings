@@ -108225,6 +108225,12 @@
         }
       }
     },
+    "CardsRelay gift card" : {
+      "comment" : "Explore Dash: filter summary chip naming the CardsRelay gift card option"
+    },
+    "CardsRelay gift cards" : {
+      "comment" : "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards"
+    },
     "Cashier instructions" : {
       "comment" : "DashSpend",
       "localizations" : {

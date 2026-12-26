@@ -27,19 +27,13 @@ class MerchantFiltersViewModel: ObservableObject {
     @Published var sortByDiscount = false
     
     @Published var payWithDash = false
-    @Published var ctxGiftCards = false {
+    /// The checked provider options, a subset of `providerOptions`.
+    @Published var checkedProviders: Set<PointOfUseListFilters.SpendingOptions> = [] {
         didSet {
             refreshSortOptions()
         }
     }
-    #if PIGGYCARDS_ENABLED
-    @Published var piggyGiftCards = false {
-        didSet {
-            refreshSortOptions()
-        }
-    }
-    #endif
-    
+
     @Published var sortOptions: [PointOfUseListFilters.SortBy]
     
     @Published var denominationFixed = false
@@ -52,12 +46,58 @@ class MerchantFiltersViewModel: ObservableObject {
 
     #if PIGGYCARDS_ENABLED
     /// Whether PiggyCards is available (not in a geo-restricted region)
-    /// Uses the thread-safe free function to avoid MainActor isolation issues
     var isPiggyCardsAvailable: Bool {
-        !isPiggyCardsGeoRestricted()
+        offeredProviders.contains(.piggyCards)
     }
     #endif
+
+    /// The providers offered to this wallet user (build, network, region), in display order (ADR-0109).
+    let providerOptions: [PointOfUseListFilters.SpendingOptions]
+    private let offeredProviders: OfferedGiftCardProviders
     
+    // MARK: - Provider Rows
+
+    /// A «Spending options» row of a gift card provider.
+    struct ProviderRow: Equatable {
+        let option: PointOfUseListFilters.SpendingOptions
+        let title: String
+        let iconName: String
+        let isChecked: Bool
+    }
+
+    /// The rows after «Dash» in «Spending options», in `providerOptions` order.
+    var providerRows: [ProviderRow] {
+        guard showPaymentTypes else { return [] }
+
+        return providerOptions.compactMap { option in
+            let title: String
+            let iconName: String
+            switch option {
+            case .dash:
+                return nil
+            case .ctx:
+                title = String(localized: "CTX gift cards", comment: "Explore Dash: Filters")
+                iconName = "ctx.logo"
+            #if PIGGYCARDS_ENABLED
+            case .piggyCards:
+                guard isPiggyCardsAvailable else { return nil }
+                title = String(localized: "Piggy Cards gift cards", comment: "Explore Dash: Filters")
+                iconName = "piggycards.logo.small"
+            #endif
+            case .cardsRelay:
+                title = String(localized: "CardsRelay gift cards", comment: "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards")
+                iconName = "cardsrelay.logo.small"
+            }
+            return ProviderRow(option: option, title: title, iconName: iconName,
+                               isChecked: checkedProviders.contains(option))
+        }
+    }
+
+    /// «Gift card types» is offered while any gift card provider is checked.
+    var showsGiftCardTypes: Bool {
+        showGiftCardTypes && !checkedProviders.isEmpty
+    }
+
     // MARK: - Computed Properties
     
     var canApply: Bool {
@@ -75,59 +115,39 @@ class MerchantFiltersViewModel: ObservableObject {
         let defaultSortByName = !isNearbySegment
         let defaultSortByDiscount = false
         let defaultPayWithDash = true
-        let defaultCtxGiftCards = true
         let defaultDenominationFixed = true
         let defaultDenominationFlexible = true
         let defaultRadius = PointOfUseListFilters.Radius.twenty
         let defaultTerritory: Territory? = nil
 
-        let baseSame = sortByDistance == defaultSortByDistance &&
+        return sortByDistance == defaultSortByDistance &&
             sortByName == defaultSortByName &&
             sortByDiscount == defaultSortByDiscount &&
             payWithDash == defaultPayWithDash &&
-            ctxGiftCards == defaultCtxGiftCards &&
+            checkedProviders == Set(providerOptions) &&
             denominationFixed == defaultDenominationFixed &&
             denominationFlexible == defaultDenominationFlexible &&
             selectedRadius == defaultRadius &&
             selectedTerritory == defaultTerritory
-
-        #if PIGGYCARDS_ENABLED
-        let defaultPiggyGiftCards = true
-        return baseSame && piggyGiftCards == defaultPiggyGiftCards
-        #else
-        return baseSame
-        #endif
     }
     
     private var hasChanges: Bool {
-        let baseChanges = sortByDistance != initialSortByDistance ||
+        sortByDistance != initialSortByDistance ||
             sortByName != initialSortByName ||
             sortByDiscount != initialSortByDiscount ||
             payWithDash != initialPayWithDash ||
-            ctxGiftCards != initialCtxGiftCard ||
+            checkedProviders != initialCheckedProviders ||
             denominationFixed != initialDenominationFixed ||
             denominationFlexible != initialDenominationFlexible ||
             selectedRadius != initialRadius ||
             selectedTerritory != initialTerritory
-
-        #if PIGGYCARDS_ENABLED
-        return baseChanges || piggyGiftCards != initialPiggyGiftCard
-        #else
-        return baseChanges
-        #endif
     }
     
     private var hasAnyFiltersApplied: Bool {
-        let baseFilters = sortByDistance || sortByName || sortByDiscount ||
-            payWithDash || ctxGiftCards ||
+        sortByDistance || sortByName || sortByDiscount ||
+            payWithDash || !checkedProviders.isEmpty ||
             denominationFixed || denominationFlexible ||
             selectedRadius != nil || selectedTerritory != nil
-
-        #if PIGGYCARDS_ENABLED
-        return baseFilters || piggyGiftCards
-        #else
-        return baseFilters
-        #endif
     }
     
     // MARK: - Initial State
@@ -136,10 +156,7 @@ class MerchantFiltersViewModel: ObservableObject {
     private let initialSortByName: Bool
     private let initialSortByDiscount: Bool
     private let initialPayWithDash: Bool
-    private let initialCtxGiftCard: Bool
-    #if PIGGYCARDS_ENABLED
-    private let initialPiggyGiftCard: Bool
-    #endif
+    private let initialCheckedProviders: Set<PointOfUseListFilters.SpendingOptions>
     private let initialDenominationFixed: Bool
     private let initialDenominationFlexible: Bool
     private let initialRadius: PointOfUseListFilters.Radius?
@@ -171,8 +188,11 @@ class MerchantFiltersViewModel: ObservableObject {
         filterGroups: [PointOfUseListFiltersGroup],
         territoriesDataSource: TerritoryDataSource? = nil,
         sortOptions: [PointOfUseListFilters.SortBy] = [.name, .distance],
-        currentSegment: PointOfUseListSegment? = nil
+        currentSegment: PointOfUseListSegment? = nil,
+        offeredProviders: OfferedGiftCardProviders = .current()
     ) {
+        self.offeredProviders = offeredProviders
+        self.providerOptions = offeredProviders.filterProviderOptions
         self.currentSegment = currentSegment
         self.showLocationSettings = filterGroups.contains(.locationService)
         self.showRadius = filterGroups.contains(.radius) && DWLocationManager.shared.isAuthorized
@@ -188,14 +208,14 @@ class MerchantFiltersViewModel: ObservableObject {
             self.initialSortByName = filters.sortBy == .name
             self.initialSortByDiscount = filters.sortBy == .discount
             
-            self.initialPayWithDash = filters.merchantPaymentTypes?.contains(.dash) ?? false
-            self.initialCtxGiftCard = filters.merchantPaymentTypes?.contains(.ctx) ?? false
-            #if PIGGYCARDS_ENABLED
-            self.initialPiggyGiftCard = filters.merchantPaymentTypes?.contains(.piggyCards) ?? false
-            #endif
+            let paymentTypes = filters.merchantPaymentTypes.map(offeredProviders.offeredPaymentTypes)
+            self.initialPayWithDash = paymentTypes?.contains(.dash) ?? false
+            self.initialCheckedProviders = Set(providerOptions).intersection(paymentTypes ?? [])
             
-            self.initialDenominationFixed = filters.denominationType == .fixed || filters.denominationType == .both
-            self.initialDenominationFlexible = filters.denominationType == .flexible || filters.denominationType == .both
+            // With no provider checked the gift card types read as both, the same as unchecking the last provider.
+            let noProvider = initialCheckedProviders.isEmpty
+            self.initialDenominationFixed = noProvider || filters.denominationType == .fixed || filters.denominationType == .both
+            self.initialDenominationFlexible = noProvider || filters.denominationType == .flexible || filters.denominationType == .both
             
             // Convert PointOfUseListFilters.Radius to RadiusOption
             if let filtersRadius = filters.radius {
@@ -216,10 +236,7 @@ class MerchantFiltersViewModel: ObservableObject {
             self.sortByName = initialSortByName
             self.sortByDiscount = initialSortByDiscount
             self.payWithDash = initialPayWithDash
-            self.ctxGiftCards = initialCtxGiftCard
-            #if PIGGYCARDS_ENABLED
-            self.piggyGiftCards = initialPiggyGiftCard
-            #endif
+            self.checkedProviders = initialCheckedProviders
             self.denominationFixed = initialDenominationFixed
             self.denominationFlexible = initialDenominationFlexible
             self.selectedRadius = initialRadius
@@ -229,10 +246,7 @@ class MerchantFiltersViewModel: ObservableObject {
             self.initialSortByName = true
             self.initialSortByDiscount = false
             self.initialPayWithDash = true
-            self.initialCtxGiftCard = true
-            #if PIGGYCARDS_ENABLED
-            self.initialPiggyGiftCard = true
-            #endif
+            self.initialCheckedProviders = Set(providerOptions)
             self.initialDenominationFixed = true
             self.initialDenominationFlexible = true
             self.initialRadius = .twenty
@@ -255,10 +269,7 @@ class MerchantFiltersViewModel: ObservableObject {
         sortByName = !isNearbySegment
         sortByDiscount = false
         payWithDash = true
-        ctxGiftCards = true
-        #if PIGGYCARDS_ENABLED
-        piggyGiftCards = true
-        #endif
+        checkedProviders = Set(providerOptions)
         denominationFixed = true
         denominationFlexible = true
         selectedRadius = .twenty
@@ -283,66 +294,39 @@ class MerchantFiltersViewModel: ObservableObject {
     func togglePaymentMethod(_ method: PointOfUseListFilters.SpendingOptions) {
         switch method {
         case .dash:
-            let isLastOption: Bool
-            #if PIGGYCARDS_ENABLED
-            isLastOption = payWithDash && !ctxGiftCards && !piggyGiftCards
-            #else
-            isLastOption = payWithDash && !ctxGiftCards
-            #endif
-
-            if isLastOption {
-                // If unchecking the last option, check the other ones
+            if payWithDash && checkedProviders.isEmpty {
+                // If unchecking the last option, check every offered provider
                 payWithDash = false
-                ctxGiftCards = true
-                #if PIGGYCARDS_ENABLED
-                piggyGiftCards = true
-                #endif
+                checkedProviders = Set(providerOptions)
             } else {
                 payWithDash.toggle()
             }
-        case .ctx:
-            let isLastOption: Bool
-            #if PIGGYCARDS_ENABLED
-            isLastOption = ctxGiftCards && !payWithDash && !piggyGiftCards
-            #else
-            isLastOption = ctxGiftCards && !payWithDash
-            #endif
-
-            if isLastOption {
-                // If unchecking the last option, check the other one
-                ctxGiftCards = false
-                #if PIGGYCARDS_ENABLED
-                piggyGiftCards = false
-                #endif
-                payWithDash = true
-            } else {
-                ctxGiftCards.toggle()
-            }
-            
+        case .ctx, .cardsRelay:
+            toggleProvider(method)
         #if PIGGYCARDS_ENABLED
         case .piggyCards:
-            if piggyGiftCards && !ctxGiftCards && !payWithDash {
-                // If unchecking the last option, check the other one
-                ctxGiftCards = false
-                piggyGiftCards = false
-                payWithDash = true
-            } else {
-                piggyGiftCards.toggle()
-            }
+            toggleProvider(method)
         #endif
         }
-        
-        // Reset denomination types when gift card is unchecked
-        let noGiftCardsSelected: Bool
-        #if PIGGYCARDS_ENABLED
-        noGiftCardsSelected = !ctxGiftCards && !piggyGiftCards
-        #else
-        noGiftCardsSelected = !ctxGiftCards
-        #endif
 
-        if noGiftCardsSelected {
+        // Reset denomination types when gift card is unchecked
+        if checkedProviders.isEmpty {
             denominationFixed = true
             denominationFlexible = true
+        }
+    }
+
+    private func toggleProvider(_ option: PointOfUseListFilters.SpendingOptions) {
+        guard providerOptions.contains(option) else { return }
+
+        if !checkedProviders.contains(option) {
+            checkedProviders.insert(option)
+        } else if checkedProviders == [option] && !payWithDash {
+            // If unchecking the last option, check Dash instead
+            checkedProviders = []
+            payWithDash = true
+        } else {
+            checkedProviders.remove(option)
         }
     }
     
@@ -391,14 +375,7 @@ class MerchantFiltersViewModel: ObservableObject {
         if payWithDash {
             paymentMethods.append(.dash)
         }
-        if ctxGiftCards {
-            paymentMethods.append(.ctx)
-        }
-        #if PIGGYCARDS_ENABLED
-        if piggyGiftCards {
-            paymentMethods.append(.piggyCards)
-        }
-        #endif
+        paymentMethods += providerOptions.filter { checkedProviders.contains($0) }
         if !paymentMethods.isEmpty {
             filters.merchantPaymentTypes = paymentMethods
             hasAnyFilters = true

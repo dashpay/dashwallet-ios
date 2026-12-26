@@ -26,6 +26,9 @@ enum CardsRelayConstants {
     /// TODO(cardsrelay-provider-id): confirm the text with MO-1193.
     static let exploreProviderId = "cardsrelay"
 
+    /// CardsRelay's terms and conditions: a fixed address in the app, never one taken from the explore data.
+    static let termsUrl = "https://cardsrelay.com/terms"
+
     /// Time limit for every call except a renewal send.
     static let ordinaryTimeout: TimeInterval = 60
 

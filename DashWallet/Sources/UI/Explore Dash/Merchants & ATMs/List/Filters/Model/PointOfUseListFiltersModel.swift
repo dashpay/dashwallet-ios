@@ -34,12 +34,13 @@ extension PointOfUseListFilters.SortBy {
 
 struct PointOfUseListFilters: Equatable {
     
-    enum SpendingOptions {
+    enum SpendingOptions: Hashable {
         case dash
         case ctx
         #if PIGGYCARDS_ENABLED
         case piggyCards
         #endif
+        case cardsRelay
 
         var filterLocalizedString: String {
             switch self {
@@ -51,6 +52,24 @@ struct PointOfUseListFilters: Equatable {
             case .piggyCards:
                 return String(localized: "PiggyCards gift card", comment: "Explore Dash/Filters")
             #endif
+            case .cardsRelay:
+                return String(localized: "CardsRelay gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+            }
+        }
+
+        /// The gift card provider this option stands for; nil for «Pay with Dash».
+        var giftCardProvider: GiftCardProvider? {
+            switch self {
+            case .dash:
+                return nil
+            case .ctx:
+                return .ctx
+            #if PIGGYCARDS_ENABLED
+            case .piggyCards:
+                return .piggyCards
+            #endif
+            case .cardsRelay:
+                return .cardsRelay
             }
         }
     }
@@ -137,7 +156,7 @@ struct PointOfUseListFilters: Equatable {
         }
 
         if let value = merchantPaymentTypes {
-            string += value.map { $0.filterLocalizedString }
+            string += OfferedGiftCardProviders.current().offeredPaymentTypes(value).map { $0.filterLocalizedString }
         }
 
         if let value = territory {
@@ -149,6 +168,36 @@ struct PointOfUseListFilters: Equatable {
         }
 
         return string.isEmpty ? nil : string.joined(separator: ", ")
+    }
+}
+
+// MARK: Provider options
+
+extension OfferedGiftCardProviders {
+    /// The filter's provider options: the providers offered to this wallet user (build, network and region), in
+    /// display order. A provider not offered has no option at all, so the filter holds no state the wallet user
+    /// cannot see (ADR-0109, owner 2026-12-19).
+    var filterProviderOptions: [PointOfUseListFilters.SpendingOptions] {
+        var options: [PointOfUseListFilters.SpendingOptions] = [.ctx]
+        #if PIGGYCARDS_ENABLED
+        if contains(.piggyCards) {
+            options.append(.piggyCards)
+        }
+        #endif
+        if contains(.cardsRelay) {
+            options.append(.cardsRelay)
+        }
+        return options
+    }
+
+    /// An applied filter's spending options as they read now: a provider no longer offered (PiggyCards after a
+    /// region restriction was found) is dropped, and a filter left with no option at all reads as «Pay with Dash»,
+    /// as unchecking the last option does (AC-02). The merchant query, the filter screen and the list's summary all
+    /// read the filter through this.
+    func offeredPaymentTypes(_ types: [PointOfUseListFilters.SpendingOptions]) -> [PointOfUseListFilters.SpendingOptions] {
+        let options = filterProviderOptions
+        let kept = types.filter { $0 == .dash || options.contains($0) }
+        return kept.isEmpty && !types.isEmpty ? [.dash] : kept
     }
 }
 

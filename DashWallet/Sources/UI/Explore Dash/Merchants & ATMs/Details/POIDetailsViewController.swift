@@ -693,7 +693,7 @@ extension ExplorePointOfUse {
     func updatingMerchant(denominationsType: String?, denominations: [Int]) -> ExplorePointOfUse {
         guard case .merchant(let currentMerchant) = category else { return self }
         
-        let updatedMerchant = ExplorePointOfUse.Merchant(
+        var updatedMerchant = ExplorePointOfUse.Merchant(
             merchantId: currentMerchant.merchantId,
             paymentMethod: currentMerchant.paymentMethod,
             type: currentMerchant.type,
@@ -704,6 +704,7 @@ extension ExplorePointOfUse {
             redeemType: currentMerchant.redeemType,
             giftCardProviders: currentMerchant.giftCardProviders
         )
+        updatedMerchant.duplicateNote = currentMerchant.duplicateNote
         
         return ExplorePointOfUse(
             id: id,
