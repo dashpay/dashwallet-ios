@@ -28,6 +28,40 @@ CardsRelay rotates the refresh credential on every renewal and treats a credenti
 
 The coordinators exist once per network for the app run, because AC-06 counts each wallet's renewals across every screen. Per AGENTS.md guardrail 4 they are not a bare `static let shared`: a small registry keyed by network creates them, the API receives it by injection, and tests build their own registry with a fake session store and clock.
 
+## Renewal outcomes
+
+What the coordinator does with each outcome of a renewal (`CardsRelaySessionCoordinator.renew` and
+`settleFailedRenewal`). A *presentation* is a send of the refresh credential whose outcome is unknown.
+The budget is per held refresh credential, so it counts across renewals and screens; a successful renewal
+starts a new one.
+
+| Outcome | Counts as a presentation | Session | The user sees |
+|---|---|---|---|
+| A new pair | no (a new budget starts) | kept; a failed save keeps the pair in memory for this run | nothing |
+| 401, the credential is refused | no | ends at once | **Your session expired** |
+| The request never left the device (no connection, no host) | no | kept; the mark is cleared (see below) | nothing |
+| The renewal-started mark could not be written, so nothing is sent | no | kept | nothing |
+| The session store cannot be read, or the network is not supported: nothing is sent | no | kept | nothing |
+| 429 of any code, or an invalid-input refusal: refused before CardsRelay looked at the credential | no | kept; the mark is cleared (see below) | nothing |
+| An unfinished renewal mark found when the session is loaded | no | ends, nothing is sent | **Your session expired** |
+| Anything else: a 503, a dropped connection after the send, an unreadable answer, any other refusal | yes, one | repeated at once while fewer than two are counted and the first was sent at most 60 seconds ago; otherwise the session ends | nothing while it is repeated; **Your session expired** when it ends |
+
+The last row is what this ADR's Context calls a temporary failure: the coordinator cannot tell whether
+CardsRelay spent the credential, so every answer that is not one of the rows above it is treated as
+possibly spent.
+
+- **The 60 seconds** run from the send of the first presentation. The window is checked when a presentation
+  fails and again before the first send of every renewal, so a later check that finds it expired ends the
+  session without sending.
+- **A mark left in the store** ends the session at the next launch (the coordinator reads it as an unfinished
+  renewal), and the user sees **Your session expired**. The mark stays when the app is killed during a sent
+  renewal, when the store fails to clear it, when an earlier presentation of the credential had an unknown
+  outcome and the renewal that followed was refused or never sent, and when the store's record may hold
+  another pair than the held one (a failed save). "Cleared" in the table means none of these applies.
+- **A renewal that is superseded** (a sign-out, a wallet or network switch, or a replaced session while it
+  runs) ends nothing itself. When a sign-out ran during the check, the merchant details do not show
+  **Your session expired** even for an ended session.
+
 ## Consequences
 
 **Positive**
