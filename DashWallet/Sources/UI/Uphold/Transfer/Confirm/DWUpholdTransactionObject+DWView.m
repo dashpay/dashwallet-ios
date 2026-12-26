@@ -67,7 +67,7 @@
 
     DWTitleDetailCellModel *fee =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Fee", nil)
+                                                title:NSLocalizedString(@"Fee", @"Uphold › Transfer › Confirm: row title, the fee for the transfer. Noun: a charge, not a tip.")
                                      attributedDetail:feeString];
 
     return fee;

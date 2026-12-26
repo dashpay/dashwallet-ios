@@ -21,7 +21,7 @@ import UIKit
 // MARK: - BuyDashViewController
 
 final class BuyDashViewController: CoinbaseAmountViewController {
-    override var actionButtonTitle: String? { String(localized: "Continue", comment: "Buy Dash") }
+    override var actionButtonTitle: String? { String(localized: "Continue", comment: "Button, a verb: go on to the next step.") }
 
     override var amountInputStyle: AmountInputControl.Style { .oppositeAmount }
 
@@ -141,9 +141,10 @@ extension BuyDashViewController {
         
         switch error {
         case .general(.noCashAccount), .general(.noPaymentMethods):
-            title = error.failureReason ?? String(localized: "Error", comment: "")
+            title = error.failureReason ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
             message = error.localizedDescription
-            action = UIAlertAction(title: String(localized: "Add", comment: "Coinbase"), style: .default) { [weak self] _ in
+            action = UIAlertAction(title: String(localized: "Add",
+                comment: "Coinbase › Buy Dash: button in the 'no payment method' alert, a verb: add a payment method in Coinbase."), style: .default) { [weak self] _ in
                 self?.addPaymentMethod()
             }
         case .transactionFailed(.notEnoughFunds):
@@ -154,7 +155,7 @@ extension BuyDashViewController {
                 self?.handleBuy(retryWithDeposit: true)
             }
         default:
-            title = error.failureReason ?? String(localized: "Error", comment: "")
+            title = error.failureReason ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
             message = error.localizedDescription
             action = nil
         }
@@ -164,7 +165,7 @@ extension BuyDashViewController {
             alert.addAction(action)
         }
 
-        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel)
+        let cancelAction = UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel)
         alert.addAction(cancelAction)
         present(alert, animated: true)
     }

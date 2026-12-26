@@ -110,7 +110,7 @@ public struct JoinDashPayScreen: View {
                         text: canProceed
                             ? String(localized: "Create username",
                                 comment: "DashPay › Create username: screen title and button that starts creating a DashPay username. Create is a verb.")
-                            : String(localized: "Continue", comment: ""),
+                            : String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                         isEnabled: canProceed,
                         fillsWidth: true,
                         size: .large,

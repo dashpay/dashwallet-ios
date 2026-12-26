@@ -77,7 +77,7 @@ struct NetworkUnavailableStateView: View {
             Image("network.unavailable")
 
             VStack(spacing: Layout.textSpacing) {
-                Text(String(localized: "Network Unavailable", comment: "Network Unavailable"))
+                Text(String(localized: "Network Unavailable", comment: "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay)."))
                     .font(.system(size: 17, weight: .medium))
                     .foregroundColor(.dash.primaryText)
 

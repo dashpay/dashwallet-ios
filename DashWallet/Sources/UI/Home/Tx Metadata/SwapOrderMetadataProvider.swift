@@ -256,11 +256,13 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
     static func secondaryIconLabel(for status: SwapOrderStatus) -> String? {
         switch status {
         case .refunded:
-            return String(localized: "Refunded", comment: "Dash DEX")
+            return String(localized: "Refunded",
+                comment: "Home › transaction list / details: status of a Dash DEX swap whose coins were returned to the user. Adjective (past participle).")
         case .failed:
             return String(localized: "Failed", comment: "Home › transaction history, a swap row: VoiceOver label of the error badge of a swap that failed. An adjective.")
         case .expired:
-            return String(localized: "Not confirmed", comment: "Dash DEX")
+            return String(localized: "Not confirmed",
+                comment: "Home › transaction list / details: status of a Dash DEX swap that expired because the deposit was not confirmed in time.")
         case .notStarted, .pending, .swapping, .unknown, .completed:
             return nil
         }
@@ -268,7 +270,8 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
 
     /// "Converted · USDT/DASH" — the row title of a swap whose Dash transaction exists.
     static func convertedTitle(for order: SwapOrder) -> String {
-        String(localized: "Converted · \(pairLabel(for: order))", comment: "Dash DEX / tx history row title")
+        String(localized: "Converted · \(pairLabel(for: order))",
+            comment: "Home › transaction list: row title of a finished Dash DEX swap. Converted = exchanged for another coin. %@ = the coin pair (e.g. USDT/DASH).")
     }
 
     /// "USDT/DASH" — the order's pair in short tickers.
@@ -292,11 +295,11 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
     static func statusLabel(for status: SwapOrderStatus) -> String? {
         switch status {
         case .notStarted, .pending:
-            return String(localized: "Pending", comment: "Dash DEX")
+            return String(localized: "Pending", comment: "Home › transaction list / details: status of a transaction or swap that has not finished yet. Adjective.")
         case .swapping:
-            return String(localized: "Swapping", comment: "Dash DEX")
+            return String(localized: "Swapping", comment: "Home › transaction list / details: status of a Dash DEX swap while the coins are being exchanged. Present participle.")
         case .unknown:
-            return String(localized: "In progress", comment: "Dash DEX")
+            return String(localized: "In progress", comment: "Home › transaction list / details: status of a Dash DEX swap that has not finished yet.")
         case .completed, .refunded, .failed, .expired:
             return nil
         }
@@ -327,9 +330,11 @@ struct BuySwapOrderItem: Identifiable {
         case .completed:
             return SwapOrderMetadataProvider.convertedTitle(for: order)
         case .refunded, .failed, .expired:
-            return String(localized: "Not converted · \(pair)", comment: "Dash DEX / tx history row title")
+            return String(localized: "Not converted · \(pair)",
+                comment: "Home › transaction list: row title of a failed, expired or refunded Dash DEX swap. Converted = exchanged. %@ = the coin pair (e.g. USDT/DASH).")
         case .notStarted, .pending, .swapping, .unknown:
-            return String(localized: "Converting · \(pair)", comment: "Dash DEX / tx history row title")
+            return String(localized: "Converting · \(pair)",
+                comment: "Home › transaction list: row title of a Dash DEX swap in progress. Converting = exchanging for another coin. %@ = the coin pair (e.g. USDT/DASH).")
         }
     }
 
@@ -368,17 +373,22 @@ struct BuySwapOrderItem: Identifiable {
     var statusText: String {
         switch order.buyPhase {
         // Never shown: an unpaid order has no row. Present only to keep the switch total.
-        case .awaitingPayment: return String(localized: "Pending", comment: "Dash DEX")
-        case .waitingForProvider: return String(localized: "Waiting for the provider", comment: "Dash DEX")
+        case .awaitingPayment: return String(localized: "Pending",
+            comment: "Home › transaction list / details: status of a transaction or swap that has not finished yet. Adjective.")
+        case .waitingForProvider: return String(localized: "Waiting for the provider",
+            comment: "Home › transaction details: status of a Dash DEX swap waiting for the swap provider to act. Provider = the company that does the swap.")
         // The provider's own in-progress states, worded as on the finished swap's row.
         case .processing:
             return SwapOrderMetadataProvider.statusLabel(for: order.status)
-                ?? String(localized: "In progress", comment: "Dash DEX")
-        case .stuck: return String(localized: "Stuck", comment: "Dash DEX")
-        case .completed: return String(localized: "Completed", comment: "Dash DEX")
-        case .refunded: return String(localized: "Refunded", comment: "Dash DEX")
-        case .failed: return String(localized: "Failed", comment: "Home › transaction history, a swap row: status of a swap that failed. An adjective.")
-        case .expired: return String(localized: "Not confirmed", comment: "Dash DEX")
+                ?? String(localized: "In progress", comment: "Home › transaction list / details: status of a Dash DEX swap that has not finished yet.")
+        case .stuck: return String(localized: "Stuck", comment: "Home › transaction details: status of a Dash DEX swap that is stuck at the swap provider. Adjective.")
+        case .completed: return String(localized: "Completed", comment: "Home › transaction list / details: status of a Dash DEX swap that finished. Adjective (past participle).")
+        case .refunded: return String(localized: "Refunded",
+            comment: "Home › transaction list / details: status of a Dash DEX swap whose coins were returned to the user. Adjective (past participle).")
+        case .failed: return String(localized: "Failed",
+                    comment: "Home › transaction history, a swap row: status of a swap that failed. An adjective.")
+        case .expired: return String(localized: "Not confirmed",
+            comment: "Home › transaction list / details: status of a Dash DEX swap that expired because the deposit was not confirmed in time.")
         }
     }
 }

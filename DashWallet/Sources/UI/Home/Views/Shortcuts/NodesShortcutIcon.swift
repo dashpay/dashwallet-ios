@@ -130,16 +130,20 @@ struct NodesShortcutIcon: View {
 
     static func accessibilityLabel(day: Int?, blocks: UInt64?, health: EvonodeHealth) -> String {
         guard let day, let blocks else {
-            return String(localized: "Nodes", comment: "Shortcut")
+            return String(localized: "Nodes",
+                comment: "Home shortcut bar: label of the shortcut to the user's masternodes (Dash network servers). Noun, plural. Keep it short: 24 characters max.")
         }
-        var label = String(format: String(localized: "Nodes, epoch day %d, %@ blocks proposed this epoch", comment: "Nodes shortcut accessibility"), day, blocksText(blocks))
+        var label = String(format: String(localized: "Nodes, epoch day %d, %@ blocks proposed this epoch",
+            comment: "Home › Nodes shortcut: VoiceOver label. Epoch = a network reward period. %d = the day in the epoch, %@ = a number of blocks."), day, blocksText(blocks))
         switch health {
         case .healthy:
             break
         case .warning:
-            label += ", " + String(localized: "an evonode has not proposed a block in 2 days", comment: "Nodes shortcut accessibility")
+            label += ", " + String(localized: "an evonode has not proposed a block in 2 days",
+                comment: "Home shortcut bar: end of the Nodes shortcut VoiceOver label, after a comma. Evonode = a kind of masternode.")
         case .critical:
-            label += ", " + String(localized: "an evonode has no blocks this epoch", comment: "Nodes shortcut accessibility")
+            label += ", " + String(localized: "an evonode has no blocks this epoch",
+                comment: "Home shortcut bar: end of the Nodes shortcut VoiceOver label, after a comma. Evonode = a kind of masternode; epoch = a reward period of the network.")
         }
         return label
     }

@@ -122,7 +122,7 @@ struct ConnectionsScreen: View {
             return Alert(
                 title: Text(message.title),
                 message: Text(message.text),
-                dismissButton: .default(Text(String(localized: "OK", comment: ""))) {
+                dismissButton: .default(Text(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."))) {
                     viewModel.message = nil
                 }
             )

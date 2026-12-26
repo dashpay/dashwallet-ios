@@ -87,7 +87,7 @@ struct DashSpendConfirmationDialog: View {
                 )
 
                 DashButton(
-                    text: String(localized: "Cancel", comment: "DashSpend"),
+                    text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     isEnabled: !isWaiting,
                     action: onCancel
                 )
@@ -105,7 +105,8 @@ struct DashSpendConfirmationDialog: View {
                         .resizable()
                         .frame(width: 20, height: 20)
                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                    Text(String(localized: "Dash Wallet", comment: "DashSpend"))
+                    Text(String(localized: "Dash Wallet",
+                        comment: "Dash DEX and DashSpend: label of the source of the funds, the user's main Dash balance in this app. Dash Wallet is the app's name."))
                         .font(.subhead)
                         .foregroundColor(.dash.primaryText)
                 }

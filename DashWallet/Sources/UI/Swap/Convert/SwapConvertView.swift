@@ -101,8 +101,9 @@ struct SwapConvertView: View {
         ConverterCard(
             fromItem: ConverterCardItem(
                 icon: .custom("dashCircleFilled", bundle: .main),
-                title: String(localized: "Dash", comment: "Dash DEX"),
-                subtitle: String(localized: "Dash Wallet", comment: "Dash DEX"),
+                title: String(localized: "Dash", comment: "Dash DEX › Convert screen: title of the source coin card, the Dash currency. Name of the currency, keep as is."),
+                subtitle: String(localized: "Dash Wallet",
+                    comment: "Dash DEX and DashSpend: label of the source of the funds, the user's main Dash balance in this app. Dash Wallet is the app's name."),
                 trailingView: AnyView(
                     DashBalanceView(
                         balance: viewModel.enteredDashFormatted,
@@ -160,7 +161,7 @@ struct SwapConvertView: View {
                 set: { viewModel.setInput($0) }
             ),
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Convert", comment: "Dash Dex"),
+            actionButtonText: String(localized: "Convert", comment: "Dash DEX › Convert screen: button under the amount keypad, a verb: start the swap of one coin into another."),
             actionEnabled: viewModel.canOpenOrderPreview,
             inProgress: viewModel.isLoading,
             actionHandler: onContinue

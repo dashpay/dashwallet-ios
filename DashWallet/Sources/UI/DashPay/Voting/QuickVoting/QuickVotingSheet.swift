@@ -49,7 +49,7 @@ struct QuickVotingSheet: View {
                 if votedCount > 0 {
                     HStack(spacing: 10) {
                         DashUIKit.DashButton(
-                            text: String(localized: "Cancel", comment: ""),
+                            text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                             fillsWidth: true,
                             size: .large,
                             style: .tintedGray,

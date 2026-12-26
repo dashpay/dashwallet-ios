@@ -77,7 +77,7 @@ struct GiftCardPurchaseSelectionSheet: View {
 
                     if let onRetryLoading {
                         Button(action: onRetryLoading) {
-                            Text(String(localized: "Retry", comment: "DashSpend"))
+                            Text(String(localized: "Retry", comment: "Button, a verb: try the failed action again."))
                                 .font(.footnote.weight(.medium))
                                 .foregroundColor(.dash.blue)
                         }

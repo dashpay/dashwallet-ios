@@ -263,9 +263,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)showUnlockRequiredAlert {
     UIAlertController *alert =
         [UIAlertController alertControllerWithTitle:nil
-                                            message:NSLocalizedString(@"Unlock with your wallet PIN to continue.", @"Wallet preparation")
+                                            message:NSLocalizedString(@"Unlock with your wallet PIN to continue.",
+                                                                      @"PIN prompt message before a protected wallet action (backup, reset, send).")
                                      preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];

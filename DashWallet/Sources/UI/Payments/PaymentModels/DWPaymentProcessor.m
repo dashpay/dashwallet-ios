@@ -220,7 +220,7 @@ static NSString *DWReversedHexString(NSData *data) {
     else if (!parsed.isValidDashPaymentIntent && (parsed.requiresRequest || parsed.hasUnsupportedRequirement)) {
         // A required merchant request that can't be read (or was given twice), or a required parameter
         // the wallet doesn't understand: nothing to verify, and the address alone may not be paid.
-        NSString *title = NSLocalizedString(@"Invalid Payment Request", nil);
+        NSString *title = NSLocalizedString(@"Invalid Payment Request", @"QR scanner and Send: alert title when a scanned or opened payment request cannot be used.");
         NSError *error = [NSError errorWithDomain:@"DashWallet.PaymentProcessor"
                                              code:-3
                                          userInfo:@{NSLocalizedDescriptionKey : title}];

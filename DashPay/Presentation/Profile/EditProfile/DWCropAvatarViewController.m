@@ -289,7 +289,7 @@ NS_ASSUME_NONNULL_END
     if (_cancelButton == nil) {
         PlainButton *button = [[PlainButton alloc] init];
         button.translatesAutoresizingMaskIntoConstraints = NO;
-        [button setTitle:NSLocalizedString(@"Cancel", nil) forState:UIControlStateNormal];
+        [button setTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.") forState:UIControlStateNormal];
         [button addTarget:self
                       action:@selector(cancelButtonAction:)
             forControlEvents:UIControlEventTouchUpInside];

@@ -41,7 +41,7 @@ private struct NetworkChoiceAlert: ViewModifier {
             if let onDevnet {
                 Button(WalletEnvironment.displayName(of: WalletEnvironment.NetworkKind.devnet), action: onDevnet)
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
         }
     }
 }
@@ -65,7 +65,7 @@ private struct NetworkSwitchErrorAlert: ViewModifier {
             ),
             presenting: message
         ) { _ in
-            Button(String(localized: "OK", comment: "")) { message = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { message = nil }
         } message: { text in
             Text(text)
         }
@@ -100,9 +100,9 @@ private struct CoinJoinSweepAlerts: ViewModifier {
                 if canMove {
                     Button(String(localized: "Move funds",
                         comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance."), action: onConfirm)
-                    Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+                    Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
                 } else {
-                    Button(String(localized: "OK", comment: ""), role: .cancel) { }
+                    Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) { }
                 }
             } message: {
                 Text(String(localized: "Move your \(amount) in mixed coins to your spendable balance? CoinJoin is no longer supported.",
@@ -118,7 +118,7 @@ private struct CoinJoinSweepAlerts: ViewModifier {
                 ),
                 presenting: errorMessage
             ) { _ in
-                Button(String(localized: "OK", comment: "")) { errorMessage = nil }
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { errorMessage = nil }
             } message: { message in
                 Text(message)
             }

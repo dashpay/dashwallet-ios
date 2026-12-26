@@ -975,6 +975,7 @@ private extension SwapConvertViewModel {
         // Short form per the redesign, e.g. "Max $205.32" — mirrors Android's
         // `maya_max_amount_error` (Figma 24034:44864), which replaced the long
         // "The maximum transaction amount is …" sentence on this screen.
-        return String(localized: "Max \(amountText)", comment: "Dash DEX / maya_max_amount_error")
+        return String(localized: "Max \(amountText)",
+            comment: "Dash DEX › Convert: error under an amount above the maximum. Max = maximum. %@ = the maximum in the entered currency (e.g. $205.32, 1.25 DASH, 0.5 BTC).")
     }
 }

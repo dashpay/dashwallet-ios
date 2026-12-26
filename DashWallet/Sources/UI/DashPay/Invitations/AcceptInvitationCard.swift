@@ -113,7 +113,7 @@ struct AcceptInvitationCard: View {
     }
 
     private func hintWithRetry(_ text: String) -> some View {
-        hintWithAction(text, action: String(localized: "Retry", comment: ""), perform: { viewModel.retry() })
+        hintWithAction(text, action: String(localized: "Retry", comment: "Button, a verb: try the failed action again."), perform: { viewModel.retry() })
     }
 
     private func hintWithAction(_ text: String, action: String, perform: @escaping () -> Void) -> some View {

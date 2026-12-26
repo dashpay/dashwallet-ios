@@ -39,7 +39,7 @@ NS_ASSUME_NONNULL_END
 
 - (instancetype)initWithPhrase:(NSString *)phrase incorrectWord:(nullable NSString *)incorrectWord {
     DWPhraseRepairChildViewController *controller = [[DWPhraseRepairChildViewController alloc] init];
-    controller.title = NSLocalizedString(@"Recovering...", nil);
+    controller.title = NSLocalizedString(@"Recovering...", @"Recover Wallet › repair phrase: screen title while the app searches for the missing words.");
 
     self = [super initWithContentController:controller];
     if (self) {
@@ -96,7 +96,7 @@ NS_ASSUME_NONNULL_END
         }
 
         DWAlertAction *action = [DWAlertAction
-            actionWithTitle:NSLocalizedString(@"Cancel", nil)
+            actionWithTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.")
                       style:DWAlertActionStyleCancel
                     handler:^(DWAlertAction *_Nonnull action) {
                         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -115,7 +115,8 @@ NS_ASSUME_NONNULL_END
 - (void)noWordsFound {
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
 
-    NSString *title = NSLocalizedString(@"Could not automatically recover missing or incorrect words", nil);
+    NSString *title = NSLocalizedString(@"Could not automatically recover missing or incorrect words",
+                                        @"Recover Wallet › repair phrase: result title when no correct words could be found for the entered recovery phrase.");
     self.controller.progress = 1.0;
     self.controller.title = title;
 
@@ -123,7 +124,7 @@ NS_ASSUME_NONNULL_END
 
     __weak typeof(self) weakSelf = self;
     DWAlertAction *action = [DWAlertAction
-        actionWithTitle:NSLocalizedString(@"OK", nil)
+        actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                   style:DWAlertActionStyleCancel
                 handler:^(DWAlertAction *_Nonnull action) {
                     __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -139,7 +140,8 @@ NS_ASSUME_NONNULL_END
 - (void)finishWithPotentialWords:(NSArray<NSString *> *)potentialWords {
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
 
-    NSString *title = [NSString stringWithFormat:NSLocalizedString(@"Found potential missing words:\n%@", nil),
+    NSString *title = [NSString stringWithFormat:NSLocalizedString(@"Found potential missing words:\n%@",
+                                                                   @"Recover Wallet › repair phrase: result title when several candidates fit. %@ = the candidate words, one per line."),
                                                  [potentialWords componentsJoinedByString:@"\n"]];
     self.controller.progress = 1.0;
     self.controller.title = title;
@@ -168,7 +170,7 @@ NS_ASSUME_NONNULL_END
         i++;
     }
     DWAlertAction *cancel = [DWAlertAction
-        actionWithTitle:NSLocalizedString(@"Cancel", nil)
+        actionWithTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.")
                   style:DWAlertActionStyleCancel
                 handler:^(DWAlertAction *_Nonnull action) {
                     __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -189,11 +191,12 @@ NS_ASSUME_NONNULL_END
     NSString *title;
 
     if ([words containsString:@" "]) {
-        title = [NSString stringWithFormat:NSLocalizedString(@"Found missing words:\n%@", nil),
+        title = [NSString stringWithFormat:NSLocalizedString(@"Found missing words:\n%@",
+                                                             @"Recover Wallet › repair phrase: result title. %@ = the words that were found, separated by spaces."),
                                            words];
     }
     else {
-        title = [NSString stringWithFormat:NSLocalizedString(@"Found missing word:\n%@", nil), words];
+        title = [NSString stringWithFormat:NSLocalizedString(@"Found missing word:\n%@", @"Recover Wallet › repair phrase: result title. %@ = the word that was found."), words];
     }
     self.controller.progress = 1.0;
     self.controller.title = title;
@@ -202,7 +205,7 @@ NS_ASSUME_NONNULL_END
 
     __weak typeof(self) weakSelf = self;
     DWAlertAction *action = [DWAlertAction
-        actionWithTitle:NSLocalizedString(@"OK", nil)
+        actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                   style:DWAlertActionStyleCancel
                 handler:^(DWAlertAction *_Nonnull action) {
                     __strong typeof(weakSelf) strongSelf = weakSelf;

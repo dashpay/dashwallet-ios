@@ -162,7 +162,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             ) {
                 performRescan(fromHeight: 0)
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "Re-checks the compact block filters from the chosen height for this wallet's transactions, re-downloading and re-matching them. Rescans are floored at the wallet's creation height and at the locally stored chain data — to recover history below that, lower the wallet birth height instead.",
@@ -179,7 +179,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             Button(String(localized: "Rescan", comment: "Sync Info › Core Sync Status › Rescan from height dialog: button that starts the rescan. A verb.")) {
                 startRescanFromEnteredHeight()
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "Enter the core block height to re-check filters from.",
@@ -197,7 +197,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             Button(String(localized: "Save", comment: "Sync Info › Core Sync Status › Edit birth height dialog: button, a verb: save the entered block height.")) {
                 saveEnteredBirthHeight()
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "The wallet's creation height — the floor for filter scans and \"From wallet creation\" rescans. Set it at or below the wallet's first funding; imports default to 200000 on mainnet and 0 on testnet. Saving a height at or below the current one clears this network's chain data at the next launch and rescans from it.",
@@ -216,7 +216,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
             ) {
                 dropUnconfirmedAndRescan()
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "Deletes this wallet's unconfirmed transactions from this device only and frees the coins they tried to spend. The filter rescan restores any of them that is actually on the blockchain. Nothing is sent to the network.",
@@ -239,7 +239,7 @@ struct SwiftDashSDKSPVStatusScreen: View {
                 pendingResyncConfirmHeight = nil
                 armBirthHeightResync(height: height)
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 pendingResyncConfirmHeight = nil
             }
         } message: { height in
@@ -412,7 +412,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
                 .padding(.bottom, 4)
 
             phaseRow(
-                title: String(localized: "Headers", comment: "SPV diagnostics"),
+                title: String(localized: "Headers",
+                    comment: "Sync status (Home sheet and Settings › Sync info): name of the first blockchain sync phase, downloading block headers. Noun, a technical term."),
                 state: coordinator.syncProgress.headers?.state,
                 percentage: coordinator.syncProgress.headers?.percentage,
                 current: coordinator.syncProgress.headers?.currentHeight,
@@ -764,11 +765,11 @@ struct SwiftDashSDKSPVStatusScreen: View {
         case .synced:
             return String(localized: "Synced", comment: "Sync Info › Core Sync Status: sync state when the wallet has caught up with the network. An adjective.")
         case .error:
-            return String(localized: "Error", comment: "SPV diagnostics")
+            return String(localized: "Error", comment: "Settings › Sync info: sync state when an error stopped syncing. Noun.")
         case .idle:
             return String(localized: "Idle", comment: "Menu › Sync Info › Core Sync Status: state label, an adjective: the chain sync is not running and has nothing to do.")
         case .unknown:
-            return String(localized: "Unknown", comment: "SPV diagnostics")
+            return String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective.")
         }
     }
 

@@ -41,8 +41,9 @@ NS_ASSUME_NONNULL_END
     [super viewDidLoad];
 
     self.iconImageView.image = [UIImage imageNamed:@"icon_screenshot_warning"];
-    self.titleLabel.text = NSLocalizedString(@"WARNING", nil);
-    self.descriptionLabel.text = NSLocalizedString(@"Screenshots are visible to other apps and devices. Generate a new recovery phrase and keep it secret.", nil);
+    self.titleLabel.text = NSLocalizedString(@"WARNING", @"Title of a security warning (jailbroken device, screenshot of the recovery phrase). Written in capitals on purpose.");
+    self.descriptionLabel.text = NSLocalizedString(@"Screenshots are visible to other apps and devices. Generate a new recovery phrase and keep it secret.",
+                                                   @"Back up wallet › screenshot warning screen: description under 'WARNING'.");
 
     UIStackView *stackView = [[UIStackView alloc] initWithArrangedSubviews:@[ self.iconImageView, self.titleLabel, self.descriptionLabel ]];
     stackView.translatesAutoresizingMaskIntoConstraints = NO;

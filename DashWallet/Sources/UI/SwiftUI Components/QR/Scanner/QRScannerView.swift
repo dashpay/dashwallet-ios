@@ -41,7 +41,7 @@ struct QRScannerView: View {
             VStack(spacing: 0) {
                 HStack {
                     Button(action: { viewModel.cancel() }) {
-                        Text(String(localized: "Cancel", comment: ""))
+                        Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                             .font(.body)
                             .foregroundColor(.dash.whiteText)
                     }
@@ -55,8 +55,8 @@ struct QRScannerView: View {
                                 .font(.title3)
                         }
                         .accessibilityLabel(Text(viewModel.torchOn
-                            ? String(localized: "Turn off flashlight", comment: "QR scanner")
-                            : String(localized: "Turn on flashlight", comment: "QR scanner")))
+                            ? String(localized: "Turn off flashlight", comment: "QR scanner: VoiceOver label of the flashlight button when the flashlight is on.")
+                            : String(localized: "Turn on flashlight", comment: "QR scanner: VoiceOver label of the flashlight button when the flashlight is off.")))
                     }
                 }
                 .padding(.horizontal, 20)
@@ -88,8 +88,9 @@ struct QRScannerView: View {
         }
         .alert(isPresented: $showCameraAlert) {
             Alert(
-                title: Text(String(localized: "Camera Unavailable", comment: "")),
-                message: Text(String(localized: "Allow camera access in Settings", comment: "")),
+                title: Text(String(localized: "Camera Unavailable", comment: "QR scanner: alert title when the app has no camera permission.")),
+                message: Text(String(localized: "Allow camera access in Settings",
+                    comment: "QR scanner: alert message when the app has no camera permission; Settings = the iOS Settings app.")),
                 primaryButton: .default(Text(String(localized: "Settings",
                     comment: "QR scanner › Camera Unavailable alert: button that opens the iOS Settings app. A noun, the iOS app."))) {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -97,7 +98,7 @@ struct QRScannerView: View {
                     }
                     onCancel()
                 },
-                secondaryButton: .cancel(Text(String(localized: "Cancel", comment: ""))) {
+                secondaryButton: .cancel(Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))) {
                     onCancel()
                 }
             )
@@ -129,7 +130,8 @@ struct QRScannerView: View {
                     comment: "Status title shown with a spinner while an action is in progress (uploading a profile photo, connecting the QR scanner)."))
                     .font(.title3)
                     .foregroundColor(.dash.primaryText)
-                Text(String(localized: "Connecting to payment server", comment: ""))
+                Text(String(localized: "Connecting to payment server",
+                    comment: "QR scanner: progress text under 'Please Wait' while a scanned payment request is fetched from the merchant's server."))
                     .font(.body)
                     .foregroundColor(.dash.secondaryText)
             }
@@ -139,7 +141,7 @@ struct QRScannerView: View {
                 Text(title)
                     .font(.title3)
                     .foregroundColor(.dash.primaryText)
-                Text(message ?? String(localized: "Please try scanning again", comment: ""))
+                Text(message ?? String(localized: "Please try scanning again", comment: "QR scanner: message under the error title when a scanned code could not be used."))
                     .font(.body)
                     .foregroundColor(.dash.secondaryText)
             }
@@ -150,7 +152,8 @@ struct QRScannerView: View {
                     .font(.body)
                     .foregroundColor(.dash.primaryText)
                 HStack(spacing: 12) {
-                    offerButton(String(localized: "Keep Scanning", comment: "QR scanner"),
+                    offerButton(String(localized: "Keep Scanning",
+                        comment: "QR scanner: button shown after a QR code was recognized, a verb phrase: ignore it and scan another code."),
                                 background: .dash.secondaryBackground,
                                 foreground: .dash.primaryText) {
                         viewModel.declineOffer()

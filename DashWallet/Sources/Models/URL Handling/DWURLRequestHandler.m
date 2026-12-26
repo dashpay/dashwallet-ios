@@ -35,7 +35,9 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma mark - Private
 
 + (void)handleAddressRequest:(DWURLRequestAction *)action {
-    NSString *prompt = [NSString stringWithFormat:NSLocalizedString(@"Application %@ is requesting an address so it can pay you.  Would you like to authorize this?", nil), action.sender];
+    NSString *prompt = [NSString stringWithFormat:NSLocalizedString(@"Application %@ is requesting an address so it can pay you.  Would you like to authorize this?",
+                                                                    @"Alert when another app asks this wallet for a receiving address. %@ = the name of the app that asks."),
+                                                  action.sender];
 
     [[DWAuthenticationService shared]
               authenticateWithPrompt:prompt

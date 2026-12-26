@@ -68,7 +68,7 @@ final class CoinbaseEntryPointModel: BaseIntegrationModel {
         if let fiatAmount = try? CurrencyExchanger.shared.convertDash(amount: balance.dashAmount, to: App.fiatCurrency) {
             fiat = NumberFormatter.fiatFormatter.string(from: fiatAmount as NSNumber)!
         } else {
-            fiat = String(localized: "Syncing...", comment: "Balance")
+            fiat = String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         }
 
         return fiat

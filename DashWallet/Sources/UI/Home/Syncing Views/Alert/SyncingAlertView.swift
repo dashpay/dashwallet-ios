@@ -169,7 +169,7 @@ struct SyncingAlertView: View {
             }
 
             DashButton(
-                text: String(localized: "OK", comment: ""),
+                text: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 size: .small,
                 stretch: false
             ) {
@@ -187,12 +187,13 @@ struct SyncingAlertView: View {
     private var title: String {
         switch viewModel.state {
         case .syncFailed:
-            return String(localized: "Sync Failed", comment: "")
+            return String(localized: "Sync Failed", comment: "Home › sync status: title when the wallet could not sync with the network.")
         case .noConnection:
-            return String(localized: "Unable to connect", comment: "")
+            return String(localized: "Unable to connect", comment: "Home › sync status: title when the wallet cannot connect to the network.")
         default:
             return String(format: "%@ %.1f%%",
-                          String(localized: "Syncing", comment: ""),
+                          String(localized: "Syncing",
+                              comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle."),
                           min(max(viewModel.progress, 0), 1) * 100.0)
         }
     }
@@ -204,7 +205,9 @@ struct SyncingAlertView: View {
             if viewModel.snapshot.phases.isEmpty {
                 // No per-phase detail from the SDK yet — single-line
                 // fallback from the snapshot's headline numbers.
-                Text(String(format: String(localized: "block #%d of %d", comment: ""), viewModel.snapshot.lastSyncBlockHeight, viewModel.snapshot.estimatedBlockHeight))
+                Text(String(format: String(localized: "block #%d of %d",
+                    comment: "Home › sync status: sync progress line. First %d = the block number reached, second %d = the latest block number."),
+                    viewModel.snapshot.lastSyncBlockHeight, viewModel.snapshot.estimatedBlockHeight))
                     .font(.footnote)
                     .foregroundColor(.dash.secondaryText)
             } else {
@@ -248,7 +251,7 @@ struct SyncingAlertView: View {
     private var peersSection: some View {
         VStack(spacing: 6) {
             HStack {
-                Text(String(localized: "Connected peers", comment: "SPV sync"))
+                Text(String(localized: "Connected peers", comment: "Home › sync status sheet: section title, the network nodes (peers) the wallet is connected to."))
                     .font(.footnote.weight(.semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
@@ -276,7 +279,7 @@ struct SyncingAlertView: View {
 
     private var stallSection: some View {
         HStack(spacing: 8) {
-            Text(String(localized: "Sync too slow?", comment: "SPV sync"))
+            Text(String(localized: "Sync too slow?", comment: "Home › sync status sheet: question next to the 'Change peers' button when syncing is stalled."))
                 .font(.footnote)
                 .foregroundColor(.dash.secondaryText)
             Button {
@@ -286,7 +289,8 @@ struct SyncingAlertView: View {
                     SwiftUI.ProgressView()
                         .controlSize(.small)
                 } else {
-                    Text(String(localized: "Change peers", comment: "SPV sync"))
+                    Text(String(localized: "Change peers",
+                        comment: "Home › sync status sheet: button, a verb phrase: connect to other network nodes (peers) instead of the current ones."))
                         .font(.footnote.weight(.semibold))
                         .foregroundColor(.dash.blue)
                 }
@@ -319,14 +323,17 @@ struct SyncingAlertView: View {
     private func label(for kind: SyncStateSnapshot.Phase.Kind) -> String {
         switch kind {
         case .headers:
-            return String(localized: "Headers", comment: "SPV sync phase")
+            return String(localized: "Headers",
+                comment: "Sync status (Home sheet and Settings › Sync info): name of the first blockchain sync phase, downloading block headers. Noun, a technical term.")
         case .filterHeaders:
-            return String(localized: "Filter headers", comment: "SPV sync phase")
+            return String(localized: "Filter headers",
+                comment: "Home › sync status sheet: name of a blockchain sync phase. Filter headers = a technical kind of block data; noun phrase, not a verb.")
         case .filters:
             return String(localized: "Filters",
                 comment: "Home sync details and Sync Info › Core Sync Status: name of the sync step that downloads compact block filters. A noun, plural.")
         case .masternodes:
-            return String(localized: "Masternode list", comment: "SPV sync phase")
+            return String(localized: "Masternode list",
+                comment: "Home › sync status sheet: name of a blockchain sync phase, downloading the list of masternodes (Dash network servers).")
         }
     }
 

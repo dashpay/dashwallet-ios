@@ -24,7 +24,8 @@ struct WalletSwitchDialog: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Switch Wallet", comment: "Wallets"),
+            title: String(localized: "Switch Wallet",
+                comment: "Switch wallet alert and sheet title, and a Home shortcut label, a verb phrase: open another wallet on this device. Keep it short: 24 characters max."),
             showBackButton: .constant(false)
         ) {
             VStack(spacing: 4) {

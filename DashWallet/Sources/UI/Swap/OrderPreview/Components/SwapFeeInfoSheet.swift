@@ -49,7 +49,7 @@ struct SwapFeeInfoSheet: View {
                 // sheet has no UIViewController context for modal presentation.
                 if !usesGenericFeeInfo {
                     DashUIKit.DashButton(
-                        text: String(localized: "Learn more", comment: "Dash DEX"),
+                        text: String(localized: "Learn more", comment: "Dash DEX › Order preview › fee info sheet: button, a verb phrase: open a web page about the fees."),
                         fillsWidth: true,
                         size: .large,
                         style: .filledBlue

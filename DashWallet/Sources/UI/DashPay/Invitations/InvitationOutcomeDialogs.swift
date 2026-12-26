@@ -172,7 +172,7 @@ struct InvitationAlreadyClaimedDialog: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 DashUIKit.DashButton(
-                    text: String(localized: "OK", comment: ""),
+                    text: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                     fillsWidth: true,
                     size: .medium,
                     style: .filledBlue,

@@ -84,7 +84,7 @@ final class UpholdPortalModel: BaseIntegrationModel {
             }
         }
         
-        return String(localized: "Syncing...", comment: "Balance")
+        return String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
     }
     
     override var balanceTitle: String {

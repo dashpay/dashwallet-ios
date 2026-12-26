@@ -52,9 +52,9 @@ enum DashSpendUserAuthType {
     var textInputHint: String {
         switch self {
         case .createAccount, .signIn:
-            return String(localized: "Email", comment: "DashSpend")
+            return String(localized: "Email", comment: "DashSpend › sign in to the gift card provider: placeholder of the email address field.")
         case .otp:
-            return String(localized: "Password", comment: "DashSpend")
+            return String(localized: "Password", comment: "DashSpend › sign in to the gift card provider: placeholder of the field for the one-time code sent by email.")
         }
     }
 }
@@ -159,7 +159,7 @@ struct DashSpendUserAuthScreen: View {
                         value: $viewModel.input,
                         showDecimalSeparator: false,
                         locale: .autoupdatingCurrent,
-                        actionButtonText: String(localized: "Continue", comment: ""),
+                        actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                         actionEnabled: viewModel.isKeyboardActionEnabled(at: context.date),
                         inProgress: viewModel.isLoading,
                         actionHandler: {
@@ -171,7 +171,7 @@ struct DashSpendUserAuthScreen: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     ZStack(alignment: .center) {
                         DashButton(
-                            text: viewModel.isLoading ? "" : String(localized: "Continue", comment: "Continue"),
+                            text: viewModel.isLoading ? "" : String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                             isEnabled: viewModel.offersNewCode
                                 ? viewModel.isContinueEnabled(at: context.date)
                                 : viewModel.isInputValid(authType: authType)

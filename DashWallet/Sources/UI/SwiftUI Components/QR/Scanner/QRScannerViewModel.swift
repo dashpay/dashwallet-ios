@@ -289,7 +289,8 @@ final class QRScannerViewModel: ObservableObject {
                         self.finish(.payment(self.inputBuilder.paymentInput(withParsedURI: cleared, source: .scanQR)))
                     } else {
                         self.showInvalid(
-                            title: String(localized: "Invalid Payment Request", comment: ""),
+                            title: String(localized: "Invalid Payment Request",
+                                comment: "QR scanner and Send: alert title when a scanned or opened payment request cannot be used."),
                             message: error?.localizedDescription)
                     }
                 } else if let error, BIP70InteractiveCoordinator.isRefusal(error) {
@@ -341,8 +342,9 @@ final class QRScannerViewModel: ObservableObject {
         var offered = parsed
         if let request = parsed.rURL, !PaymentProtocolTransport.isHTTPS(request) { offered = parsed.byClearingRequestURL() }
         offer(.payment(offered),
-              message: String(localized: "This QR code is a Dash payment request.", comment: "QR scanner"),
-              actionTitle: String(localized: "Open Send", comment: "QR scanner"))
+              message: String(localized: "This QR code is a Dash payment request.",
+                  comment: "QR scanner: message shown after scanning a Dash payment request, above the 'Open Send' button."),
+              actionTitle: String(localized: "Open Send", comment: "QR scanner: button shown after scanning a Dash payment request, a verb phrase: open the Send screen with it."))
     }
 
     #if DASHPAY
@@ -364,15 +366,18 @@ final class QRScannerViewModel: ObservableObject {
             return
         }
         offer(.dashPayUser(link),
-              message: String(localized: "This QR code is a DashPay user.", comment: "QR scanner"),
-              actionTitle: String(localized: "View User", comment: "QR scanner"))
+              message: String(localized: "This QR code is a DashPay user.",
+                  comment: "QR scanner: message shown after scanning a DashPay user's QR code, above the 'View User' button."),
+              actionTitle: String(localized: "View User", comment: "QR scanner: button shown after scanning a DashPay user's QR code, a verb phrase: open that user's profile."))
     }
 
     private func offerInvitationRedirect(_ url: URL) {
         guard !refusesWhileLocked(), !refusesInvitation(url) else { return }
         offer(.invitation(url),
-              message: String(localized: "This QR code is a DashPay invitation.", comment: "QR scanner"),
-              actionTitle: String(localized: "Claim Invitation", comment: "QR scanner"))
+              message: String(localized: "This QR code is a DashPay invitation.",
+                  comment: "QR scanner: message shown after scanning a DashPay invitation, above the 'Claim Invitation' button."),
+              actionTitle: String(localized: "Claim Invitation",
+                  comment: "QR scanner: button shown after scanning a DashPay invitation QR code, a verb phrase: accept the invitation."))
     }
     #endif
 
@@ -429,7 +434,7 @@ final class QRScannerViewModel: ObservableObject {
         onResult?(result)
     }
 
-    private func showInvalid(title: String = String(localized: "Invalid QR Code", comment: ""),
+    private func showInvalid(title: String = String(localized: "Invalid QR Code", comment: "QR scanner: alert title when the scanned QR code is not one the wallet can use."),
                              message: String?) {
         status = .invalid(title: title, message: message)
         UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -458,12 +463,12 @@ final class QRScannerViewModel: ObservableObject {
             return String(localized: "Invalid payment amount", comment: "")
         }
         if parsed.scheme == "dash", parsed.hasUnsupportedRequirement || (parsed.requiresRequest && parsed.rURL == nil) {
-            return String(localized: "Invalid Payment Request", comment: "")
+            return String(localized: "Invalid Payment Request", comment: "QR scanner and Send: alert title when a scanned or opened payment request cannot be used.")
         }
         if parsed.hasExplicitScheme, parsed.scheme == "dash", let address = parsed.address, address.count > 1 {
             return "\(String(localized: "Not a valid Dash address", comment: "")):\n\(address)"
         }
-        return String(localized: "Not a Dash QR code", comment: "")
+        return String(localized: "Not a Dash QR code", comment: "QR scanner: error message when the scanned QR code is not a Dash address or payment request.")
     }
 
     private var notAUserQRMessage: String {
@@ -477,8 +482,10 @@ final class QRScannerViewModel: ObservableObject {
         case .valid:
             return false
         case .malformed:
-            showInvalid(title: String(localized: "Invalid Invitation", comment: "DashPay invitations: alert title when an opened or scanned invitation link is not valid."),
-                        message: String(localized: "This invitation link is not valid.", comment: ""))
+            showInvalid(title: String(localized: "Invalid Invitation",
+                comment: "DashPay invitations: alert title when an opened or scanned invitation link is not valid."),
+                        message: String(localized: "This invitation link is not valid.",
+                            comment: "DashPay invitation: error message when the invitation link is damaged or missing."))
         case .unavailable:
             showInvalid(title: String(localized: "Wallet is not ready", comment: "DashPay"), message: nil)
         }
@@ -490,6 +497,6 @@ final class QRScannerViewModel: ObservableObject {
     }
 
     private var notAnInvitationQRMessage: String {
-        String(localized: "This isn't an invitation QR code.", comment: "DashPay Invitations")
+        String(localized: "This isn't an invitation QR code.", comment: "QR scanner › claim invitation: error message when the scanned code is not a DashPay invitation.")
     }
 }

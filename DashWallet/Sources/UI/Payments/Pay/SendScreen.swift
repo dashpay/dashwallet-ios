@@ -73,7 +73,7 @@ struct SendScreen: View {
             .scrollDismissesKeyboard(.interactively)
 
             DashButton(
-                text: String(localized: "Continue", comment: ""),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 style: .filled,
                 stretch: true,
                 isEnabled: viewModel.canAdvanceToAmount,
@@ -327,7 +327,7 @@ struct SendSourceScreen: View {
             .scrollBounceBehavior(.basedOnSize)
 
             DashButton(
-                text: String(localized: "Continue", comment: ""),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 style: .filled,
                 stretch: true,
                 isEnabled: viewModel.route != nil && !viewModel.isBlockedBySync,
@@ -639,7 +639,7 @@ struct ExternalSendAmountScreen: View {
             // flow of its own (the L1 payment processor or `SendConfirmSheet`).
             actionButtonText: isContactSend
                 ? String(localized: "Send", comment: "")
-                : String(localized: "Continue", comment: ""),
+                : String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
             inProgress: isSendBusy || viewModel.isCoreDrainLoading,
             actionHandler: continueAction
@@ -955,7 +955,8 @@ private struct SendContactIntro: View {
             .convertDash(amount: balanceDuffs.dashAmount, to: App.fiatCurrency)
             .formattedFiatAmount
 
-        Text(text ?? String(localized: "Not available", comment: ""))
+        Text(text ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase."))
             .font(.subheadline)
             .foregroundColor(Color.dash.secondaryText)
     }
@@ -1197,7 +1198,7 @@ private struct ConfirmContactSendSheet: View {
 
                 HStack(spacing: 20) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Cancel", comment: ""),
+                        text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,
@@ -1420,7 +1421,7 @@ struct SendConfirmSheet: View {
                     size: .large,
                     positiveButtonText: String(localized: "Confirm", comment: ""),
                     positiveButtonAction: confirm,
-                    negativeButtonText: String(localized: "Cancel", comment: ""),
+                    negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onCancel)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -1473,7 +1474,7 @@ struct SendConfirmSheet: View {
     private var successBody: some View {
         VStack(spacing: 16) {
             PaymentSuccessHeader(
-                title: String(localized: "Sent", comment: "Send confirm sheet"),
+                title: String(localized: "Sent", comment: "Send › success: title after the payment was sent. Past participle."),
                 amountDuffs: dashDuffs,
                 fiatText: displayedFiatText)
 
@@ -1736,7 +1737,8 @@ struct SendConfirmSheet: View {
 
     private var progressSteps: [ShieldedTransferStepList.Step] {
         var steps: [ShieldedTransferStepList.Step] = [
-            .init(label: String(localized: "Authorizing", comment: ""), phase: .signing)
+            .init(label: String(localized: "Authorizing",
+                comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."), phase: .signing)
         ]
         // The wallet drain is one opaque SDK call that locks, proves and
         // broadcasts; the coordinator reports it as a single stage.
@@ -1746,7 +1748,8 @@ struct SendConfirmSheet: View {
         }
         // Only the asset-lock route has the on-chain locking stage.
         if route == .coreToShielded {
-            steps.append(.init(label: String(localized: "Locking funds", comment: ""), phase: .locking))
+            steps.append(.init(label: String(localized: "Locking funds",
+                comment: "Shielded transfer progress checklist: step label, the coins are locked on the Core blockchain first."), phase: .locking))
         }
         // Only shielded legs build an Orchard proof.
         switch route {

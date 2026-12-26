@@ -69,12 +69,12 @@ struct NotificationsScreen: View {
             ContactProfileSheet(contact: contact)
         }
         .alert(
-            String(localized: "Error", comment: ""),
+            String(localized: "Error", comment: "Title of an error alert. Noun."),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
@@ -298,7 +298,7 @@ struct NotificationsScreen: View {
             ) {
                 HStack(spacing: 4) {
                     Image(systemName: "hourglass").font(.system(size: 12))
-                    Text(String(localized: "Pending", comment: "DashPay Contacts"))
+                    Text(String(localized: "Pending", comment: "DashPay › Notifications: badge on a contact request that is not answered yet. Adjective."))
                         .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundColor(.dashGolden)

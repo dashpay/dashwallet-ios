@@ -44,7 +44,7 @@ enum ChainNetwork: String, CaseIterable, Identifiable {
             return DWGlobalOptions.sharedInstance().advancedModeEnabled
                 ? String(localized: "Core",
                     comment: "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.")
-                : String(localized: "Dash Wallet", comment: "Balance breakdown, simple mode")
+                : String(localized: "Dash Wallet", comment: "Send › balance picker in simple mode: name of the main Dash balance (on the Core blockchain), as opposed to Platform.")
         case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
         case .shielded: return String(localized: "Shielded", comment: "")
         }

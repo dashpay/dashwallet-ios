@@ -33,7 +33,7 @@ extension MainTabbarTabs {
     var accessibilityLabel: String {
         switch self {
         case .home:
-            return String(localized: "Dash Wallet", comment: "Main tab bar: Home")
+            return String(localized: "Dash Wallet", comment: "Main tab bar: VoiceOver label of the Home tab. Dash Wallet is the app's name.")
         case .contacts:
             return String(localized: "Contacts", comment: "Main tab bar label and the Contacts screen title: the user's DashPay contacts, a noun. Keep it short: a tab bar label.")
         case .payment:
@@ -41,7 +41,7 @@ extension MainTabbarTabs {
         case .explore:
             return String(localized: "Explore", comment: "Main tab bar: tab that opens the Explore section (merchants, ATMs, usernames). Keep it short.")
         case .more:
-            return String(localized: "More", comment: "Main tab bar")
+            return String(localized: "More", comment: "Main tab bar: label of the tab that opens the menu with settings and other features. Keep it short: a tab label.")
         }
     }
 
@@ -913,15 +913,17 @@ extension MainTabbarController {
         let text: String
         
         if lastUpdated != 0 && Double(lastUpdated) + kStaleRatesDuration < now {
-            text = String(localized: "Prices are at least 30 minutes old. Fiat values may be incorrect.", comment: "Stale rates")
+            text = String(localized: "Prices are at least 30 minutes old. Fiat values may be incorrect.",
+                comment: "Main screen: warning toast when exchange rates are out of date. Fiat values = amounts in local currency (e.g. USD).")
         } else {
-            text = String(localized: "Prices weren't retrieved. Fiat values may be incorrect.", comment: "Stale rates")
+            text = String(localized: "Prices weren't retrieved. Fiat values may be incorrect.",
+                comment: "Main screen: warning toast when exchange rates could not be loaded. Fiat values = amounts in local currency (e.g. USD).")
         }
         
         self.showToast(
             text: text,
             icon: .system("exclamationmark.triangle.fill"),
-            actionText: String(localized: "OK", comment: "Stale rates"),
+            actionText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
             action: { toastView in
                 self.hideToast(toastView: toastView)
             }
@@ -930,9 +932,10 @@ extension MainTabbarController {
     
     private func showVolatileWarning() {
         self.showToast(
-            text: String(localized: "Prices have fluctuated more than 50% since the last update.", comment: "Stale rates"),
+            text: String(localized: "Prices have fluctuated more than 50% since the last update.",
+                comment: "Main screen: warning toast when exchange rates changed sharply since they were last loaded."),
             icon: .system("exclamationmark.triangle.fill"),
-            actionText: String(localized: "OK", comment: "Stale rates"),
+            actionText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
             action: { toastView in
                 self.hideToast(toastView: toastView)
             }

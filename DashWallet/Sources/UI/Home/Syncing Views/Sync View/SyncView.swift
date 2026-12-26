@@ -94,18 +94,24 @@ final class SyncView: UIView {
                 let snapshot = SyncingActivityMonitor.shared.snapshot
                 switch snapshot.kind {
                 case .headers, .filterHeaders, .filters:
-                    descriptionLabel.text = String(format: String(localized: "header #%d of %d", comment: ""), snapshot.lastTerminalBlockHeight, snapshot.estimatedBlockHeight)
+                    descriptionLabel.text = String(format: String(localized: "header #%d of %d",
+                        comment: "Home › sync status: progress line. Header = a block header. First %d = the header reached, second %d = the latest block number."),
+                        snapshot.lastTerminalBlockHeight, snapshot.estimatedBlockHeight)
                 case .masternodes:
                     descriptionLabel.text = String(
-                        format: String(localized: "masternode list #%d of %d", comment: ""),
+                        format: String(localized: "masternode list #%d of %d",
+                            comment: "Home › sync status: progress line. Masternode list = a list of Dash network servers. First %d = lists received, second %d = the total."),
                         snapshot.masternodeListsReceived,
                         snapshot.masternodeListsTotal)
                 default:
-                    descriptionLabel.text = String(format: String(localized: "block #%d of %d", comment: ""), snapshot.lastSyncBlockHeight, snapshot.estimatedBlockHeight)
+                    descriptionLabel.text = String(format: String(localized: "block #%d of %d",
+                        comment: "Home › sync status: sync progress line. First %d = the block number reached, second %d = the latest block number."),
+                        snapshot.lastSyncBlockHeight, snapshot.estimatedBlockHeight)
                 }
             }
             else {
-                descriptionLabel.text = String(localized: "with Dash blockchain", comment: "")
+                descriptionLabel.text = String(localized: "with Dash blockchain",
+                    comment: "Home › sync status: second line under 'Syncing' (as in 'Syncing with Dash blockchain').")
             }
         }
     }
@@ -139,7 +145,8 @@ extension SyncView {
             percentLabel.isHidden = false
             retryButton.isHidden = true
             progressView.isHidden = false
-            titleLabel.text = String(localized: "Syncing", comment: "")
+            titleLabel.text = String(localized: "Syncing",
+                comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.")
             updateUIForViewStateSeeingBlocks()
 
         case .syncFailed:
@@ -148,8 +155,9 @@ extension SyncView {
             retryButton.tintColor = UIColor.dw_red()
             retryButton.isHidden = false
             progressView.isHidden = false
-            titleLabel.text = String(localized: "Sync Failed", comment: "")
-            descriptionLabel.text = String(localized: "Please try again", comment: "")
+            titleLabel.text = String(localized: "Sync Failed", comment: "Home › sync status: title when the wallet could not sync with the network.")
+            descriptionLabel.text = String(localized: "Please try again",
+                comment: "Error description under a failure title (sync failed, authentication failed), asking the user to try again.")
         default:
             break
         }
@@ -166,8 +174,9 @@ extension SyncView {
             retryButton.tintColor = UIColor.dw_background()
             retryButton.isHidden = false
             progressView.isHidden = true
-            titleLabel.text = String(localized: "Unable to connect", comment: "")
-            descriptionLabel.text = String(localized: "Check your connection", comment: "")
+            titleLabel.text = String(localized: "Unable to connect", comment: "Home › sync status: title when the wallet cannot connect to the network.")
+            descriptionLabel.text = String(localized: "Check your connection",
+                comment: "Home › sync status: description under 'Unable to connect', asking the user to check the internet connection.")
         }
     }
 }

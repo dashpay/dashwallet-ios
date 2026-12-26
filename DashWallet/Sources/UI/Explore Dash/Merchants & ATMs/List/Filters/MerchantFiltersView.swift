@@ -115,7 +115,8 @@ struct MerchantFiltersView: View {
                         // Payment Type Section
                         FilterSection(title: String(localized: "Spending options", comment: "Explore › Where to Spend › Filters: section title, the ways to pay at a merchant.")) {
                             RadioButtonRow(
-                                title: String(localized: "Dash", comment: "Explore Dash: Filters"),
+                                title: String(localized: "Dash",
+                                    comment: "Explore › Merchants › Filters: option of the payment type filter, merchants that accept Dash. Name of the currency, keep as is."),
                                 icon: .custom("dashCurrency"),
                                 isSelected: viewModel.payWithDash,
                                 style: .checkbox

@@ -48,7 +48,8 @@ enum SendAmountError: Error, Equatable, ColorizedText, LocalizedError {
         case .insufficientFunds: return String(localized: "Insufficient funds", comment: "Send screen")
         case .syncingChain: return String(localized: "Wait until wallet is synced to complete the transaction",
                                                      comment: "Send screen")
-        case .networkUnavailable: return String(localized: "Network Unavailable", comment: "Network Unavailable")
+        case .networkUnavailable: return String(localized: "Network Unavailable",
+            comment: "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
         }
     }
 

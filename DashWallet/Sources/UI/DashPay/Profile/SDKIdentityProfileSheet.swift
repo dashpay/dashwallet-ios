@@ -331,7 +331,7 @@ struct SDKIdentityProfileSheet: View {
             String(localized: "Identity Account Balance", comment: "SDK identity profile sheet — the identity's credit balance"),
             isPresented: $showingBalanceInfo
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "This balance pays Dash Platform network fees — usernames, contact requests, profile updates. It belongs to your identity, not your wallet: unlike your Core, Platform, and Shielded balances it can't be spent as regular Dash. Topping up converts Dash from a balance you choose — Shielded by default — into identity credits.",
@@ -1071,7 +1071,7 @@ struct IdentityTopUpSheet: View {
                 Button {
                     dismiss()
                 } label: {
-                    Text(String(localized: "Cancel", comment: ""))
+                    Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.dash.blue)
                         .frame(maxWidth: .infinity)
@@ -1088,12 +1088,12 @@ struct IdentityTopUpSheet: View {
             viewModel.mayHaveSent
                 ? String(localized: "Confirmation pending",
                     comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet.")
-                : String(localized: "Error", comment: ""),
+                : String(localized: "Error", comment: "Title of an error alert. Noun."),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }

@@ -42,7 +42,7 @@ struct ConnectionsScreenMessage: Identifiable, Equatable {
     var title: String {
         switch kind {
         case .error:
-            return String(localized: "Error", comment: "")
+            return String(localized: "Error", comment: "Title of an error alert. Noun.")
         case .success:
             return String(localized: "Success", comment: "DashConnect › Connections screen: title of the message after an action succeeded. A noun.")
         case .notice:
