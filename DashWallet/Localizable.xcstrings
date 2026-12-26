@@ -46410,6 +46410,9 @@
         }
       }
     },
+    "A temporary problem occurred. Please try again." : {
+      "comment" : "Error on the DashSpend sign-in screens when CardsRelay is temporarily unavailable, the user can try again"
+    },
     "A top-up hasn't finished" : {
       "comment" : "DashPay › Create username: title of the alert when an earlier payment of credits to the user's identity has not arrived yet. Top-up = adding credits.",
       "localizations" : {
@@ -68944,7 +68947,7 @@
       }
     },
     "An error occurred" : {
-      "comment" : "DashSpend › Sign-in screen: error message when signing in failed for an unknown reason.",
+      "comment" : "DashSpend › Sign-in screen: error message when signing in failed for an unknown reason.\nGeneric error shown on the DashSpend sign-in screens when nothing more specific is known",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -103453,6 +103456,9 @@
         }
       }
     },
+    "Buying gift cards from CardsRelay is not available yet." : {
+      "comment" : "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet"
+    },
     "by default all transactions to or from your linked accounts (exchanges, staking, etc) will be marked as a transfer." : {
       "comment" : "Reclassify transactions info screen",
       "localizations" : {
@@ -108238,6 +108244,12 @@
           }
         }
       }
+    },
+    "CardsRelay gift card" : {
+      "comment" : "Explore Dash: filter summary chip naming the CardsRelay gift card option"
+    },
+    "CardsRelay gift cards" : {
+      "comment" : "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards"
     },
     "Cashier instructions" : {
       "comment" : "DashSpend › Gift card details: row title, what to tell the cashier.",
@@ -153860,6 +153872,9 @@
           }
         }
       }
+    },
+    "Couldn't log out" : {
+      "comment" : "Heading of the dialog on the merchant details when logging out of CardsRelay failed"
     },
     "Couldn't make payment" : {
       "localizations" : {
@@ -200019,6 +200034,9 @@
           }
         }
       }
+    },
+    "Enter a valid email address." : {
+      "comment" : "Error on the DashSpend sign-in when CardsRelay refused the typed email address"
     },
     "Enter address" : {
       "comment" : "Dash DEX › Enter address: screen title; the user enters the address that receives the swapped coins.",
@@ -297753,6 +297771,9 @@
           }
         }
       }
+    },
+    "Logging out didn't finish" : {
+      "comment" : "Note after the provider name on the merchant details row when a log out failed and is still pending"
     },
     "Login with Face ID" : {
       "localizations" : {
@@ -469390,6 +469411,9 @@
         }
       }
     },
+    "Send a new code" : {
+      "comment" : "Button on the DashSpend sign-in code step that asks CardsRelay to email a new code"
+    },
     "Send Contact Request" : {
       "comment" : "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user.",
       "localizations" : {
@@ -488596,6 +488620,9 @@
           }
         }
       }
+    },
+    "Signing in didn't finish on this device. Send a new code." : {
+      "comment" : "Message on the DashSpend sign-in code step when the code was accepted but the session could not be saved on this device"
     },
     "Signing with the owner key — the withdrawal goes to the registered payout address." : {
       "comment" : "Masternodes › tracked node › Withdraw: note when signing with the owner key. Payout address = where the rewards are paid.",
@@ -573373,6 +573400,9 @@
         }
       }
     },
+    "This code no longer works. Send a new code." : {
+      "comment" : "Message on the DashSpend sign-in code step when the code expired or its attempts are used up"
+    },
     "This connection already exists." : {
       "comment" : "DashConnect re-login",
       "localizations" : {
@@ -577054,6 +577084,9 @@
           }
         }
       }
+    },
+    "This is a temporary problem. Your CardsRelay session won't be used again. Tap Log Out to try again." : {
+      "comment" : "Text of the dialog on the merchant details after a failed CardsRelay log out; Log Out can be tried again"
     },
     "This is not a valid Dash address for this network" : {
       "comment" : "Send screen",
@@ -604696,6 +604729,9 @@
           }
         }
       }
+    },
+    "Too many requests. Try again in %@." : {
+      "comment" : "Message on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
     },
     "Tools" : {
       "comment" : "Menu › Tools: screen title. The screen lists utilities: key export, CSV export, logs and others. Noun, plural.\nMenu: row that opens the Tools screen (key export, CSV export, logs and other utilities). Noun, plural.",
@@ -672939,6 +672975,9 @@
         }
       }
     },
+    "We sent a new code to your email." : {
+      "comment" : "Confirmation on the DashSpend sign-in code step after a new code was emailed"
+    },
     "We Upgraded" : {
       "localizations" : {
         "ar" : {
@@ -683733,6 +683772,32 @@
           }
         }
       }
+    },
+    "Wrong code. %lld attempts left." : {
+      "comment" : "Error on the DashSpend sign-in code step when the code is wrong, %lld is the number of attempts left",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Wrong code. %lld attempt left."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Wrong code. %lld attempts left."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Wrong code. Please try again." : {
+      "comment" : "Error on the DashSpend sign-in code step when the typed code is wrong"
     },
     "Yes" : {
       "comment" : "Coinbase: button of the alert that asks to confirm cancelling, an answer: yes, cancel it.\nDashPay › Edit profile: button of the dialog asking whether to save the changes, an answer: yes, save.\nTools › Evonode status: value of a yes/no row, an answer: the condition is true.",
