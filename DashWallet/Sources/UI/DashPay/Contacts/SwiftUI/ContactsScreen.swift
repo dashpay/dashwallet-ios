@@ -36,20 +36,9 @@ final class ContactsViewModel: ObservableObject {
     @Published var needsDashPayEnable = false
     @Published var isEnablingDashPay = false
 
-    /// True once the network said it no longer takes the contact requests
-    /// this app sends (`ClassicContactRequestGate`). The tab then shows the
-    /// contacts it has with a notice, and never the "Enable DashPay" intro:
-    /// the keys it adds would serve no request the network takes.
-    @Published var requestsUnavailable = false
-
     /// Whether the tab is the "Enable DashPay" intro instead of the contacts.
     var showsDashPayIntro: Bool {
-        needsDashPayEnable && !requestsUnavailable
-    }
-
-    /// The notice for `requestsUnavailable`.
-    var requestsUnavailableNotice: String {
-        ClassicContactRequestGate.closedNotice
+        needsDashPayEnable
     }
 
     /// How many of the pair are missing (1 or 2 while
@@ -117,9 +106,6 @@ final class ContactsViewModel: ObservableObject {
         service.$contacts.assign(to: &$contacts)
         service.$incomingRequests.assign(to: &$incomingRequests)
         service.$outgoingRequests.assign(to: &$outgoingRequests)
-        service.requestGate.$availability
-            .map { $0 == .closed }
-            .assign(to: &$requestsUnavailable)
     }
 
     var isEmpty: Bool {
@@ -131,7 +117,6 @@ final class ContactsViewModel: ObservableObject {
         missingDashPayKeyCount = service.missingDashPayKeyCount()
         needsDashPayEnable = missingDashPayKeyCount > 0
         reconcileDashPayEnableWithPlatform()
-        Task { await service.requestGate.refresh() }
         let info = DWCurrentUserIdentityInfo.shared
         ownDisplayName = info.displayName
         ownUsername = info.username?.withoutDashSuffix
@@ -279,6 +264,9 @@ struct ContactsScreen: View {
     @State private var filterText = ""
     @State private var showingAddContact = false
     @State private var showingEnableDashPay = false
+    /// Set by the confirm sheet's "Enable"; consumed on its dismissal to
+    /// start the action.
+    @State private var pendingEnableDashPay = false
     /// Set by the success sheet's CTA; consumed on its dismissal to open
     /// the add-contact sheet.
     @State private var pendingFirstContactRequest = false
@@ -366,9 +354,24 @@ struct ContactsScreen: View {
                     viewModel: viewModel,
                     showingEnableDashPay: $showingEnableDashPay)
             }
-                .sheet(isPresented: $showingEnableDashPay) {
+                .sheet(
+                    isPresented: $showingEnableDashPay,
+                    onDismiss: {
+                        // The action begins with the PIN prompt, which cannot
+                        // be presented while this sheet is still leaving.
+                        if pendingEnableDashPay {
+                            pendingEnableDashPay = false
+                            viewModel.enableDashPay()
+                        }
+                    }
+                ) {
                     DashUIKit.BottomSheet(showBackButton: .constant(false)) {
-                        EnableDashPayConfirmSheet(viewModel: viewModel)
+                        EnableDashPayConfirmSheet(
+                            viewModel: viewModel,
+                            onEnable: {
+                                pendingEnableDashPay = true
+                                showingEnableDashPay = false
+                            })
                     }
                         // .medium can clip at large Dynamic Type sizes; the
                         // sheet content scrolls and .large stays reachable.
@@ -378,9 +381,6 @@ struct ContactsScreen: View {
         } else {
             VStack(spacing: 0) {
                 dashPayBanner
-                if viewModel.requestsUnavailable {
-                    requestsUnavailableNotice
-                }
                 if viewModel.isEmpty {
                     emptyState
                 } else {
@@ -620,21 +620,6 @@ struct ContactsScreen: View {
             .padding(.horizontal, 15)
             .padding(.vertical, 3)
             .contentShape(Rectangle())
-    }
-
-    /// Shown under the banner while the network takes no contact request
-    /// this app can send; the contacts below it stay usable.
-    private var requestsUnavailableNotice: some View {
-        Text(viewModel.requestsUnavailableNotice)
-            .font(.system(size: 13))
-            .foregroundColor(.dash.secondaryText)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.dash.secondaryBackground))
-            .padding(.horizontal, 15)
-            .padding(.top, 12)
     }
 
     /// Android contacts_empty_state_layout: centered add-contact icon,
@@ -992,10 +977,12 @@ private struct EnableDashPaySuccessSheet: View {
 /// Fee-confirm sheet for the "Enable DashPay" banner: explains that
 /// confirming adds the contact-request key pair to the identity via one
 /// IdentityUpdate, shows the schedule-derived fee estimate in DASH and
-/// local currency, and hands off to the PIN gate on confirm. The
-/// transition is paid from the identity's credit balance.
+/// local currency, and hands off to the PIN gate on confirm: the
+/// presenter starts it once this sheet is gone. The transition is paid
+/// from the identity's credit balance.
 private struct EnableDashPayConfirmSheet: View {
     @ObservedObject var viewModel: ContactsViewModel
+    let onEnable: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1053,10 +1040,7 @@ private struct EnableDashPayConfirmSheet: View {
                 .foregroundColor(.dash.tertiaryText)
                 .padding(.top, 6)
 
-            Button {
-                dismiss()
-                viewModel.enableDashPay()
-            } label: {
+            Button(action: onEnable) {
                 Text(String(localized: "Enable", comment: "DashPay: confirm button of the Enable DashPay sheet"))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(Color.dash.whiteText)
