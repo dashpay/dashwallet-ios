@@ -175,7 +175,7 @@ final class CardsRelayAPI {
     /// One send, never repeated. A 2xx answer is returned; any other becomes a `Refused`.
     func send(_ endpoint: CardsRelayEndpoint) async throws -> (status: Int, body: Data) {
         switch await transport.send(endpoint) {
-        case .connectionFailure:
+        case .connectionFailure, .notSent:
             throw CardsRelayError.connectionFailed
         case let .response(status, body):
             guard (200..<300).contains(status) else { throw Self.refusal(httpStatus: status, body: body) }

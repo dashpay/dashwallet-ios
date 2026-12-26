@@ -23,25 +23,25 @@ enum ChainNetwork: String, CaseIterable, Identifiable {
         }
     }
 
-    /// User-facing name of the BALANCE this chain holds. The home balance rows
-    /// and the transfer screens call the Core balance "Transparent"; `title`
-    /// stays the chain's own name for the Send/Receive segmented toggle. One
-    /// source of truth so a row label and its insufficient-funds message can't
-    /// name the same balance differently.
+    /// User-facing name of the BALANCE this chain holds. In Advanced mode it
+    /// is the chain's own name, the same word as `title` on the Send/Receive
+    /// toggle, so one balance is not called two things. One source of truth so
+    /// a row label and its insufficient-funds message can't name the same
+    /// balance differently.
     var balanceName: String {
         switch self {
         case .core:
-            // "Transparent" only makes sense opposite "Shielded", and only to
-            // someone who has been shown that there are several balances.
-            // Advanced mode is where that happens; without it the wallet
-            // presents one balance and calls it what the app is called.
+            // "Core" only makes sense next to "Platform" and "Shielded", and
+            // only to someone who has been shown that there are several
+            // balances. Advanced mode is where that happens; without it the
+            // wallet presents one balance and calls it what the app is called.
             //
             // Read here rather than passed in, deliberately: every caller wants
             // the same answer, and a parameter is a thing a future call site
             // can forget — which would put the word back on a screen that must
             // not carry it.
             return DWGlobalOptions.sharedInstance().advancedModeEnabled
-                ? String(localized: "Transparent", comment: "Balance breakdown")
+                ? String(localized: "Core", comment: "Balance breakdown")
                 : String(localized: "Dash Wallet", comment: "Balance breakdown, simple mode")
         case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
         case .shielded: return String(localized: "Shielded", comment: "")

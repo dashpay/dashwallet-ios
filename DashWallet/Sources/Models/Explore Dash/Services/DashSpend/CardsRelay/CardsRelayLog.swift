@@ -19,8 +19,8 @@
 import Foundation
 
 /// One log line per CardsRelay call, built from an allow-list of fields (AC-26). Nothing is
-/// read by reflection: tokens, login codes, card fields, addresses, URIs, limits and CardsRelay's
-/// message text (only its length) can never reach the line.
+/// read by reflection: the fields for tokens, login codes, card data, addresses, URIs, limits and CardsRelay's
+/// message text (only its length) are never written. Ids are written as received if `clean` accepts them.
 enum CardsRelayLog {
     enum Call: String {
         case sendLoginCode, verifyLoginCode, refreshToken, merchant, placeOrder, order, orderByTransaction, signOut
@@ -36,11 +36,11 @@ enum CardsRelayLog {
     /// Starts every line that reaches the exported log.
     static let prefix = "CARDSRELAY :: "
 
-    /// Stands for a value that is not 1...128 characters of `[A-Za-z0-9._:-]`.
+    /// Stands for a value the line does not take as it is (see `clean`, `cleanCode`, `cleanInputName`).
     static let unreadable = "<unreadable>"
 
-    /// Every free value of a line (an id, a code, a hash, an unrecognised text) passes this; nothing else can
-    /// break the line or carry text of the server into it.
+    /// Resource ids and payment/refund transaction ids pass this check; error codes and input names have the
+    /// narrower `cleanCode` and `cleanInputName`. Nothing accepted here can break the line.
     static func clean(_ value: String) -> String {
         let allowed = value.unicodeScalars.allSatisfy { scalar in
             switch scalar {
@@ -52,8 +52,32 @@ enum CardsRelayLog {
         return allowed && (1...128).contains(length) ? value : unreadable
     }
 
-    /// `requestedId` names the id a read by id asked for; it is written for a failure only, a success names the
-    /// id the answer carries.
+    /// CardsRelay's error code, written only in its own form (`^[A-Z][A-Z0-9_]{0,47}$`): a value shaped like an
+    /// address, a transaction id or a login code (mixed case, lowercase hex, digits first) never reaches the line.
+    static func cleanCode(_ value: String) -> String {
+        matches(value, first: { ("A"..."Z").contains($0) },
+                rest: { ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }, maxLength: 48)
+    }
+
+    /// The name of an input CardsRelay refused, written only in a field name's form (`^[A-Za-z][A-Za-z0-9_.-]{0,31}$`):
+    /// at most 32 characters, so neither an address (34) nor a transaction id (64) fits, and never digits first.
+    static func cleanInputName(_ value: String) -> String {
+        let isLetter: (Unicode.Scalar) -> Bool = { ("A"..."Z").contains($0) || ("a"..."z").contains($0) }
+        return matches(value, first: isLetter,
+                       rest: { isLetter($0) || ("0"..."9").contains($0) || "_.-".unicodeScalars.contains($0) },
+                       maxLength: 32)
+    }
+
+    private static func matches(_ value: String, first: (Unicode.Scalar) -> Bool, rest: (Unicode.Scalar) -> Bool,
+                                maxLength: Int) -> String {
+        let scalars = value.unicodeScalars
+        guard let head = scalars.first, scalars.count <= maxLength, first(head),
+              scalars.dropFirst().allSatisfy(rest) else { return unreadable }
+        return value
+    }
+
+    /// `requestedId` names the id a read by id asked for; it is written for a failure only. An order success
+    /// names the id the answer carries, a merchant success names none.
     static func line(call: Call, network: WalletEnvironment.NetworkKind, outcome: Outcome,
                      paymentTxId: String? = nil, requestedId: String? = nil) -> String {
         var tokens = ["call=\(call.rawValue)", "network=\(name(of: network))"]
@@ -69,10 +93,10 @@ enum CardsRelayLog {
             tokens.append("outcome=\(caseName(of: failure))")
             tokens.append("kind=\(name(of: failure.kind))")
             if case .orderMayExist = failure { tokens.append("mayExist=true") }
-            if let code = code { tokens.append("code=\(clean(code))") }
+            if let code = code { tokens.append("code=\(cleanCode(code))") }
             if let messageLength = messageLength { tokens.append("messageLength=\(messageLength)") }
             let names = inputNames(of: failure)
-            if !names.isEmpty { tokens.append("inputs=\(names.map(clean).joined(separator: ","))") }
+            if !names.isEmpty { tokens.append("inputs=\(names.map(cleanInputName).joined(separator: ","))") }
             if let requestedId = requestedId, let key = requestedIdKey(of: call) {
                 tokens.append("\(key)=\(clean(requestedId))")
             }
@@ -143,7 +167,7 @@ enum CardsRelayLog {
         case let .invalidInput(inputs), let .denominationNotOffered(inputs),
              let .amountBelowLimit(inputs, _, _), let .amountAboveLimit(inputs, _, _),
              let .outOfStock(inputs, _), let .quantityAboveLimit(inputs, _),
-             let .unrecognised(_, _, inputs):
+             let .unrecognised(_, _, inputs, _):
             return inputs
         case .orderMayExist(let after):
             return inputNames(of: after)

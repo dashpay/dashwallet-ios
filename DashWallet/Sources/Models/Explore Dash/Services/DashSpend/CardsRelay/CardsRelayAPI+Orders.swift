@@ -27,6 +27,8 @@ extension CardsRelayAPI {
         let context = callContext.current()
         return try await perform(.placeOrder, context, outcome: { .order($0) }, work: { baseURL in
             let invalid = (Self.isResourceId(request.merchantId) ? [] : ["merchantId"])
+                + Self.invalidAmountInputs(request.amount)
+                + (Self.isRefundAddress(request.refundAddress, on: context.network) ? [] : ["refundAddress"])
                 + (CardsRelayOrderRequest.isAttemptKey(request.attemptKey) ? [] : ["attemptKey"])
             guard invalid.isEmpty else { throw CardsRelayError.invalidInput(inputs: invalid) }
             var repeats = 0
@@ -49,13 +51,35 @@ extension CardsRelayAPI {
                     // CardsRelay is processing the attempt: a cancelled call leaves an order that may exist.
                     if Task.isCancelled { throw CardsRelayError.orderMayExist(after: .stillProcessing) }
                 } catch let error as CardsRelayError {
-                    throw Self.mayExist(error, after: repeats) ? CardsRelayError.orderMayExist(after: error) : error
+                    // A renewal failure came after a refused send and before the next one: it placed nothing.
+                    let mayExist = renewal.renewing ? repeats > 0 : Self.mayExist(error, after: repeats)
+                    throw mayExist ? CardsRelayError.orderMayExist(after: error) : error
                 }
             }
         })
     }
 
     private static let maxInProgressRepeats = 3
+
+    /// The card's amount must read as a plain positive decimal (`CardsRelayAmount.decimal`); names the body field
+    /// it is sent in when it does not.
+    private static func invalidAmountInputs(_ amount: CardsRelayOrderAmount) -> [String] {
+        switch amount {
+        case .denomination(let value): return (value.decimal ?? 0) > 0 ? [] : ["denomination"]
+        case .range(let value): return (value.decimal ?? 0) > 0 ? [] : ["fiatAmount"]
+        }
+    }
+
+    /// A refund is sent back to this address: it must be a P2PKH or P2SH address of the call's network.
+    static func isRefundAddress(_ address: String, on network: WalletEnvironment.NetworkKind) -> Bool {
+        let paymentNetwork: PaymentNetwork
+        switch network {
+        case .mainnet: paymentNetwork = .mainnet
+        case .testnet: paymentNetwork = .testnet
+        case .devnet: paymentNetwork = .devnet
+        }
+        return ScriptAddressCodec.scriptPubKey(forAddress: address, network: paymentNetwork) != nil
+    }
 
     private static func mayExist(_ error: CardsRelayError, after repeats: Int) -> Bool {
         repeats > 0 || leavesOrderUnknown(error)
@@ -66,9 +90,13 @@ extension CardsRelayAPI {
     /// case, no wildcard: a new error must decide.
     static func leavesOrderUnknown(_ error: CardsRelayError) -> Bool {
         switch error {
-        case .unexpectedResponse(let httpStatus), .unrecognised(_, let httpStatus, _):
-            return httpStatus != 401 // a refused session placed nothing
+        case .unexpectedResponse(let httpStatus), .unrecognised(_, let httpStatus, _, _):
+            // A refused session (401) or a limited request (429) placed nothing.
+            return httpStatus != 401 && httpStatus != 429
         case .connectionFailed, .serviceUnavailable, .stillProcessing, .idempotencyConflict:
+            // `connectionFailed` includes a send the transport counted as never sent: kept as may exist, since the
+            // system can report no connection for a send already in flight (`CardsRelayTransport.neverSent`), and
+            // sending the same request again with the same key is safe.
             return true
         case .orderMayExist:
             return false // already marked
@@ -91,6 +119,8 @@ extension CardsRelayAPI {
     /// session instead of renewing again.
     struct RenewalState {
         var renewed = false
+        /// True while the call's renewal runs: a failure then came before the order was sent again.
+        var renewing = false
         /// The sign-in of the first credential the call sent; every later send carries it.
         var signIn: Int?
     }
@@ -148,7 +178,9 @@ extension CardsRelayAPI {
             if renewal.renewed {
                 try await endSession(coordinator, credential: credential, walletId: walletId, refused: refused)
             }
+            renewal.renewing = true
             let renewed = try await coordinator.sessionRefused(credential, for: walletId)
+            renewal.renewing = false
             guard renewed.signIn == credential.signIn else { throw CardsRelayError.authInvalid }
             renewal.renewed = true
             do {
