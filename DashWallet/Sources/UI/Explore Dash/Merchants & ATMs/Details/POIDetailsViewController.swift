@@ -824,10 +824,10 @@ final class DetailsDialogQueue {
 func cardsRelaySignOutProblemDialog(answer: @escaping (Bool) -> Void) -> ModalDialog {
     ModalDialog(
         icon: .warning,
-        heading: String(localized: "Couldn't log out", comment: "CardsRelay"),
+        heading: String(localized: "Couldn't log out", comment: "Heading of the dialog on the merchant details when logging out of CardsRelay failed"),
         paragraphs: [String(
             localized: "This is a temporary problem. Your CardsRelay session won't be used again. Tap Log Out to try again.",
-            comment: "CardsRelay")],
+            comment: "Text of the dialog on the merchant details after a failed CardsRelay log out; Log Out can be tried again")],
         primaryAction: .init(title: String(localized: "Dismiss", comment: "")) { answer(true) })
 }
 

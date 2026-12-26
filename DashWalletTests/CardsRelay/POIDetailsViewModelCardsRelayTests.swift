@@ -88,7 +88,13 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
             }
         }
 
-        func signOut() async throws {
+        var target = CardsRelayCallContext(walletId: Data("test-wallet-a".utf8), network: .testnet)
+        private(set) var signOutTargets: [CardsRelayCallContext] = []
+
+        func signOutTarget() -> CardsRelayCallContext { target }
+
+        func signOut(from target: CardsRelayCallContext) async throws {
+            signOutTargets.append(target)
             signOutCalls += 1
             if holdSignOut { await withCheckedContinuation { gate = $0 } }
             let result = signOutResults.isEmpty ? .success(()) : signOutResults.removeFirst()
@@ -306,7 +312,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         let check = Task { await viewModel.checkCardsRelaySession() }
         while cardsRelay.checkCalls == 0 { await Task.yield() }
 
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
 
         await mainQueueTurn()
         cardsRelay.releaseCheck()
@@ -342,9 +348,22 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     // MARK: - Sign-out
 
+    /// The Log Out tap signs out of the wallet active at the tap, even when another one is active by the time its task
+    /// runs (PR #1649 review).
+    func testALogOutTapSignsOutTheWalletActiveAtTheTap() async {
+        let viewModel = await makeViewModel()
+        let atTap = cardsRelay.target
+        viewModel.requestLogout(provider: .cardsRelay)
+        cardsRelay.target = CardsRelayCallContext(walletId: Data("test-wallet-b".utf8), network: .testnet)
+        for _ in 0..<200 where cardsRelay.signOutTargets.isEmpty {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(cardsRelay.signOutTargets, [atTap])
+    }
+
     func testLogOutSignsOut() async {
         let viewModel = await makeViewModel()
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
         XCTAssertEqual(cardsRelay.signOutCalls, 1)
         XCTAssertFalse(viewModel.isUserSignedIn)
@@ -357,11 +376,11 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         cardsRelay.holdSignOut = true
         let viewModel = await makeViewModel()
 
-        let first = Task { await viewModel.logout(provider: .cardsRelay) }
+        let first = Task { await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target) }
         while cardsRelay.signOutCalls == 0 { await Task.yield() }
         XCTAssertTrue(viewModel.isSigningOut)
 
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
 
         await mainQueueTurn()
         XCTAssertEqual(cardsRelay.signOutCalls, 1)
@@ -377,7 +396,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     func testSignOutProblemHoldsOnlyWhileCardsRelayIsChosenWithItsRemovalPending() async {
         cardsRelay.signOutResults = [.failure(.sessionStoreFailed)]
         let viewModel = await makeViewModel(providerIds: ["ctx", "cardsrelay"])
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
         XCTAssertTrue(viewModel.dialogStillHolds(.signOutProblem))
 
@@ -433,7 +452,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     func testACardsRelaySignOutInProgressLeavesCTXsLogOutEnabled() async {
         cardsRelay.holdSignOut = true
         let viewModel = await makeViewModel(providerIds: ["ctx", "cardsrelay"])
-        let signingOut = Task { await viewModel.logout(provider: .cardsRelay) }
+        let signingOut = Task { await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target) }
         while !viewModel.isSigningOut { await mainQueueTurn() }
         XCTAssertFalse(viewModel.isLogOutEnabled)
 
@@ -499,7 +518,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     func testSessionStoreFailureShowsProblemThenRemovalPending() async {
         cardsRelay.signOutResults = [.failure(.sessionStoreFailed)]
         let viewModel = await makeViewModel()
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
 
         XCTAssertTrue(viewModel.showSignOutProblem)
@@ -513,11 +532,11 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     func testLogOutInRemovalPendingSucceedsAndSignsOut() async {
         cardsRelay.signOutResults = [.failure(.sessionStoreFailed), .success(())]
         let viewModel = await makeViewModel()
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
         XCTAssertTrue(viewModel.isRemovalPending)
 
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
 
         await mainQueueTurn()
         XCTAssertEqual(cardsRelay.signOutCalls, 2)
@@ -528,7 +547,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     func testCTXLogOutCallsTheCTXRepository() async {
         let viewModel = await makeViewModel()
-        await viewModel.logout(provider: .ctx)
+        await viewModel.logout(provider: .ctx, cardsRelayTarget: nil)
         await mainQueueTurn()
         XCTAssertEqual(ctx.logoutCalls, 1)
         XCTAssertEqual(cardsRelay.signOutCalls, 0)
@@ -572,7 +591,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     func testBuyIsDisabledForCardsRelayRemovalPending() async {
         cardsRelay.signOutResults = [.failure(.sessionStoreFailed)]
         let viewModel = await makeViewModel()
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
         XCTAssertTrue(viewModel.isRemovalPending)
         XCTAssertFalse(viewModel.providerAllowsBuy)
@@ -589,7 +608,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     func testBuyIsEnabledAgainAfterLogOut() async {
         let viewModel = await makeViewModel()
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
         XCTAssertTrue(viewModel.providerAllowsBuy)
     }
@@ -611,7 +630,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         let viewModel = await makeListedViewModel(providerIds: ["ctx", "cardsrelay"])
         viewModel.selectProvider(.cardsRelay)
         await mainQueueTurn()
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
         viewModel.selectProvider(.ctx)
         await mainQueueTurn()
@@ -774,7 +793,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
     func testCardsRelayRemovalPendingRowHasNoEmail() async {
         cardsRelay.signOutResults = [.failure(.sessionStoreFailed)]
         let viewModel = await makeViewModel()
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
         await mainQueueTurn()
         XCTAssertTrue(viewModel.showsLoginRow)
         XCTAssertEqual(viewModel.loginRowText, "CardsRelay: Logging out didn't finish")
@@ -797,7 +816,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         let viewModel = await makeViewModel()
         XCTAssertTrue(viewModel.isRemovalPending)
 
-        await viewModel.logout(provider: .cardsRelay)
+        await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target)
 
         await mainQueueTurn()
         XCTAssertFalse(cardsRelay.isRemovalPending)
@@ -819,7 +838,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         let viewModel = await makeViewModel()
         XCTAssertTrue(viewModel.isLogOutEnabled)
 
-        let pending = Task { await viewModel.logout(provider: .cardsRelay) }
+        let pending = Task { await viewModel.logout(provider: .cardsRelay, cardsRelayTarget: cardsRelay.target) }
         while cardsRelay.signOutCalls == 0 { await Task.yield() }
         XCTAssertFalse(viewModel.isLogOutEnabled)
 

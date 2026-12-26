@@ -1243,6 +1243,14 @@ final class SwiftDashSDKHost {
     /// invariant doesn't hold here.
     @discardableResult
     func stopAsync() async -> PlatformWalletShutdownMetrics? {
+        // A send waiting for the network finishes on the wallet it was signed with first; no
+        // send starts until the stop is done.
+        if SendInFlight.isActive {
+            DWLogger.log("HOST stop: waiting for the payment being sent")
+        }
+        await SendInFlight.closeForRuntimeStop()
+        defer { SendInFlight.reopenAfterRuntimeStop() }
+
         protocolCompatibility.detach()
         let drainWatch = contactCryptoDrainWatch
         contactCryptoDrainWatch = nil
@@ -1981,6 +1989,24 @@ final class SwiftDashSDKHost {
         protocolCompatibility.attach(
             client: SwiftDashSDKProtocolCompatibilityClient(sdk: handles.sdk),
             network: String(describing: handles.network))
+    }
+
+    // MARK: - Signers
+
+    /// A `KeychainSigner` over `modelContainer` for the network this host
+    /// runs. Returns `nil` when `modelContainer` is not the running wallet's
+    /// store, because no wallet runs or the host moved to another network
+    /// after the caller read the container.
+    ///
+    /// The signer's network decides which derivation path SwiftDashSDK
+    /// accepts for an identity key. It derives a key at the key's stored path
+    /// only when that path is the identity key path of the signer's network
+    /// (dashpay/platform#6572). `KeychainSigner`'s own default network is
+    /// testnet, so a signer built without one fails to sign with every
+    /// mainnet identity key that has no private key stored in the Keychain.
+    func keychainSigner(over modelContainer: ModelContainer) -> KeychainSigner? {
+        guard let runningNetwork, self.modelContainer === modelContainer else { return nil }
+        return KeychainSigner(modelContainer: modelContainer, network: runningNetwork)
     }
 
     // MARK: - ModelContainer

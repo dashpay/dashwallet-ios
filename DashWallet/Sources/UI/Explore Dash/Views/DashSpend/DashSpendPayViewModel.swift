@@ -70,6 +70,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #if PIGGYCARDS_ENABLED
         var piggyCards: any PiggyCardsGiftCardOrdering
         #endif
+        var cardsRelay: any GiftCardProviderSession
         var payments: any GiftCardPaying
         var purchases: any GiftCardPurchaseRecording
 
@@ -78,9 +79,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         static func live() -> Dependencies {
             #if PIGGYCARDS_ENABLED
             return Dependencies(ctx: CTXSpendRepository.shared, piggyCards: PiggyCardsRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #else
             return Dependencies(ctx: CTXSpendRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #endif
         }
@@ -96,7 +99,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             return dependencies.piggyCards
         #endif
         case .cardsRelay:
-            return DashSpendRepositoryFactory.shared.cardsRelayRepository
+            return dependencies.cardsRelay
         }
     }
 
@@ -553,6 +556,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
+        // Another payment is waiting for the network: refused before any provider order is
+        // created or any price question asked. The sheet closes first, or it would cover the
+        // refusal.
+        do {
+            try SendInFlight.refuseIfActive()
+        } catch {
+            purchaseSheet = nil
+            throw error
+        }
+
         let approval = snapshot.approval
         let confirmedPrice = snapshot.price
 
@@ -707,8 +720,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return nil
     }
 
-    var contactSupportButtonText: String {
-        String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
+    /// `nil` when the provider has no support channel: the error dialog then offers no support action.
+    var contactSupportButtonText: String? {
+        guard provider.supportEmail != nil else { return nil }
+        return String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
     }
 
     func contactSupport() {
@@ -823,7 +838,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     }
     
     private static var cardsRelayUnsupportedMessage: String {
-        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "DashSpend")
+        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet")
     }
 
     // MARK: - CTX Integration

@@ -53,7 +53,7 @@ extension ExplorePointOfUse {
                 case "piggycards", "piggy cards":
                     self.provider = .piggyCards
                 #endif
-                case CardsRelayConstants.exploreProviderId:
+                case CardsRelayConstants.exploreProviderId.lowercased():
                     // CardsRelay is offered on testnet only; elsewhere its listing maps to no provider.
                     self.provider = WalletEnvironment.networkKind == .testnet ? .cardsRelay : nil
                 default:

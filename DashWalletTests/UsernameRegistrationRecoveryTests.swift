@@ -749,11 +749,9 @@ extension UsernameRegistrationRecoveryTests {
 
     @MainActor
     private func makeCoordinator(_ store: ShieldedChargedFailureStore) -> DWIdentityRegistrationCoordinator {
-        let network = recordNetwork
-        let walletHex = recordWalletHex
-        return DWIdentityRegistrationCoordinator(collaborators: .init(
+        DWIdentityRegistrationCoordinator(collaborators: .init(
             contestedNames: NoOpContestedNames(), draftStore: NoOpDraftStore(), isActiveContext: { _, _ in true },
-            shieldedFailureStore: store, activeFailureRecordScope: { (network, walletHex) }))
+            shieldedFailureStore: store))
     }
 
     /// A registration refused before its PIN was given started nothing: the explanation stays.
@@ -808,7 +806,14 @@ extension UsernameRegistrationRecoveryTests {
             "wallet.registerDpnsName(", "wallet.purchaseDpnsName(",
             "manager.shieldedIdentityCreateFromPool(",
         ]
-        let clearCalls = ["self.clearShieldedChargedFailureRecord()", "ShieldedChargedFailureStore.clearActive()"]
+        // Each clear names the wallet and network the attempt captured, never the selected one,
+        // which can change while the attempt waits for its PIN or a sync.
+        let clearCalls = [
+            "self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: network)",
+            "self.clearShieldedChargedFailureRecord(walletId: walletId, network: network)",
+            "self.clearShieldedChargedFailureRecord(walletId: wallet.walletId, network: context.network)",
+            "ShieldedChargedFailureStore().clear(walletId: wallet.walletId, network: network)",
+        ]
         for path in [
             "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift",
             "DashWallet/Sources/Infrastructure/SwiftDashSDK/UsernameMarketplaceService.swift",
@@ -836,6 +841,18 @@ extension UsernameRegistrationRecoveryTests {
             XCTAssertGreaterThan(paid, 0, path)
             XCTAssertEqual(clears, paid, path)
         }
+
+        // The coordinator's helper forwards the attempt's scope and reads no selection itself.
+        let coordinator = try String(contentsOf: root.appendingPathComponent(
+            "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/DWIdentityRegistrationCoordinator.swift"),
+            encoding: .utf8)
+        let signature = "private func clearShieldedChargedFailureRecord(walletId: Data, network: Network) {"
+        let helper = try XCTUnwrap(coordinator.range(of: signature).map { start in
+            coordinator[start.upperBound...].prefix { $0 != "}" }
+        }, "The helper's signature changed")
+        XCTAssertEqual(
+            helper.trimmingCharacters(in: .whitespacesAndNewlines),
+            "collaborators.shieldedFailureStore.clear(walletId: walletId, network: network)")
     }
 
     @MainActor

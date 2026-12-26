@@ -19,9 +19,9 @@ wallet user must then see the sign-out problem dialog with Log Out still offered
 
 ## Considered options
 
-1. **A CardsRelay-only `signOut() async throws` on its repository** — `DashSpendRepository` is unchanged;
+1. **A CardsRelay-only throwing sign-out on its repository** — `DashSpendRepository` is unchanged;
    the merchant details view model's `logout(provider:)` names each provider: CTX and PiggyCards call their
-   `logout()`, CardsRelay awaits `signOut()` and shows the sign-out problem dialog when it throws.
+   `logout()`, CardsRelay awaits it and shows the sign-out problem dialog when it throws.
 2. **`logout() async throws` on the protocol for all providers** — CTX and PiggyCards wrap their body and
    never throw; every call site changes.
 3. **A failure publisher** — `logout()` stays synchronous; the CardsRelay repository signs out in the
@@ -33,6 +33,11 @@ wallet user must then see the sign-out problem dialog with Log Out still offered
 directly to the one place that shows the dialog. Option 2 changes two live providers for a need only
 CardsRelay has. Option 3 delivers the error on a separate channel after the call returned, which is harder
 to follow and to test.
+
+Shape (PR review 2026-12-18): `signOutTarget()` reads the active wallet and network when the user taps Log Out, and
+`signOut(from:)` signs out of that target, whatever is active by the time it runs. The merchant details call it
+through `requestLogout(provider:)`; the repository's own `logout()` reads its target the same way, before its
+task. No sign-out reads its target later.
 
 The CardsRelay repository's protocol `logout()` runs the same sign-out and logs its outcome, so it is not a
 no-op (AGENTS.md guardrail 3); the screens never call it for CardsRelay.

@@ -107,6 +107,14 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         XCTAssertEqual(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "cardsrelay").provider, .cardsRelay)
     }
 
+    /// The id is compared without case on both sides: the explore data may spell it as Android writes it.
+    func testCardsRelayProviderIdInAnyCaseMapsToCardsRelayOnTestnet() {
+        use(.testnet)
+        for id in ["CardsRelay", "CARDSRELAY", CardsRelayConstants.exploreProviderId.uppercased()] {
+            XCTAssertEqual(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: id).provider, .cardsRelay, id)
+        }
+    }
+
     func testCardsRelayProviderIdMapsToNoProviderOnMainnet() {
         use(.mainnet)
         XCTAssertNil(ExplorePointOfUse.Merchant.GiftCardProviderInfo(providerId: "cardsrelay").provider)
@@ -181,7 +189,8 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let purchases = RecordingPurchases()
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
-            ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), payments: payments, purchases: purchases)
+            ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: UnusedCTXRepository(),
+            payments: payments, purchases: purchases)
         let viewModel = DashSpendPayViewModel(
             merchant: testnetCardsRelayMerchant, provider: .cardsRelay, exchangeRate: { rate }, dependencies: dependencies)
         viewModel.sheetDismissalWait = 0.01
@@ -199,5 +208,21 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         }
         XCTAssertEqual(payments.paymentCount, 0)
         XCTAssertTrue(purchases.records.isEmpty)
+    }
+
+    private func payViewModel(provider: GiftCardProvider, cardsRelay: any GiftCardProviderSession) -> DashSpendPayViewModel {
+        let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
+        let dependencies = DashSpendPayViewModel.Dependencies(
+            ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: cardsRelay,
+            payments: RecordingPayments(), purchases: RecordingPurchases())
+        return DashSpendPayViewModel(merchant: testnetCardsRelayMerchant, provider: provider, exchangeRate: { rate },
+                                     dependencies: dependencies)
+    }
+
+    /// A provider with no support channel offers no support action on an error (PR #1650 review).
+    func testOnlyAProviderWithASupportEmailOffersTheSupportAction() {
+        use(.testnet)
+        XCTAssertNil(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
+        XCTAssertNotNil(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
     }
 }

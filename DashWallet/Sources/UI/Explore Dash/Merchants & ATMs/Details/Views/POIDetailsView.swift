@@ -422,7 +422,7 @@ struct POIDetailsView: View {
                 
                 Button(action: {
                     if let selectedProvider = viewModel.selectedProvider {
-                        Task { await viewModel.logout(provider: selectedProvider) }
+                        viewModel.requestLogout(provider: selectedProvider)
                     }
                 }) {
                     Text(String(localized: "Log Out", comment: "Log out button"))

@@ -178,7 +178,10 @@ final class CardsRelaySignInLogTests: XCTestCase {
         try await body()
         try? await Task.sleep(nanoseconds: 400_000_000)
         DDLog.flushLog()
-        return capture.texts.map { $0.replacingOccurrences(of: Self.prefix, with: "") }
+        // A line written through AppLogger carries its thread, category and level tag before the prefix.
+        return capture.texts.map { text in
+            text.range(of: Self.prefix).map { String(text[$0.upperBound...]) } ?? text
+        }
     }
 
     private func assertNoSecrets(_ lines: [String], file: StaticString = #filePath, line: UInt = #line) {
@@ -331,8 +334,9 @@ final class CardsRelaySignInLogTests: XCTestCase {
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
     }
 
-    /// A delete that fails: the coordinator's line, the client's failure line and the logout line; the next
-    /// launch's sweep then removes the retired item and writes its own line.
+    /// A delete that fails: the coordinator's two lines (the end failed, then the record is marked for a relaunch),
+    /// the client's failure line and the logout line; the next launch's sweep then removes the retired item and
+    /// writes its own line.
     func testFailedSignOutIsRetiredAndTheNextLaunchSweepRemovesIt() async throws {
         try await seedSignedIn()
         let repository = makeRepository()
@@ -349,6 +353,7 @@ final class CardsRelaySignInLogTests: XCTestCase {
 
         assertLines(lines, [
             "ending the session on sign-out failed",
+            "ending the session's record failed, it is marked so a relaunch ends it",
             "call=signOut network=testnet outcome=sessionStoreFailed",
             "call=logout outcome=sessionStoreFailed",
             "sweep item removed",
