@@ -153844,7 +153844,7 @@
       }
     },
     "Couldn't log out" : {
-      "comment" : "CardsRelay"
+      "comment" : "Heading of the dialog on the merchant details when logging out of CardsRelay failed"
     },
     "Couldn't make payment" : {
       "localizations" : {
@@ -297703,7 +297703,7 @@
       }
     },
     "Logging out didn't finish" : {
-      "comment" : "DashSpend"
+      "comment" : "Note after the provider name on the merchant details row when a log out failed and is still pending"
     },
     "Login with Face ID" : {
       "localizations" : {
@@ -576966,7 +576966,7 @@
       }
     },
     "This is a temporary problem. Your CardsRelay session won't be used again. Tap Log Out to try again." : {
-      "comment" : "CardsRelay"
+      "comment" : "Text of the dialog on the merchant details after a failed CardsRelay log out; Log Out can be tried again"
     },
     "This is not a valid Dash address for this network" : {
       "comment" : "Send screen",

@@ -193,7 +193,7 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
     var loginRowText: String? {
         guard showsLoginRow, let provider = selectedProvider else { return nil }
         if isRemovalPending {
-            return "\(provider.displayName): " + String(localized: "Logging out didn't finish", comment: "DashSpend")
+            return "\(provider.displayName): " + String(localized: "Logging out didn't finish", comment: "Note after the provider name on the merchant details row when a log out failed and is still pending")
         }
         if let email = userEmail, !email.isEmpty {
             let maskedEmail = maskEmail(email)
