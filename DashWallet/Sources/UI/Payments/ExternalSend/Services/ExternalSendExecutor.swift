@@ -1079,20 +1079,39 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// Continue's pricing of a routed send (`routedQuote`) made again: the funds or a fee may have moved while
     /// Confirm was open. A Max now short is a Max not confirmed (`.balanceChanged`, planned again behind Send failed);
     /// a typed amount now short, or a quote that cannot be read, fail with nothing sent. A fee or lock miner fee above
-    /// the confirmed one refuses too: the prompt would not count it. A lower one passes.
+    /// the confirmed one refuses too: the prompt would not count it. A lower one passes. A Core to Identity send is
+    /// held to its Platform fee only: its miner fee is the wallet-wide estimate, which any new coin raises and the SDK
+    /// is not held to (dashwallet-ios#1856).
     private func fundingRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
         guard isQuotedAgain(prepared) else { return nil }
         do {
             let fresh = try await routedQuote(route: prepared.route, amount: prepared.amount, isMax: prepared.isMax)
-            guard fresh.fee <= prepared.fee, fresh.assetLockMinerFee <= prepared.assetLockMinerFee else {
+            guard heldFeesAreWithin(fresh, of: prepared) else {
                 return SendDecision(.notSent(.failed), cause: "feeRose")
             }
             return nil
         } catch ExternalSendError.balanceNotEnough {
             // The `.balanceChanged` words and re-plan are a Max's.
             return SendDecision(.notSent(prepared.isMax ? .balanceChanged : .failed), cause: "fundsNotEnough")
+        } catch ExternalSendError.feeUnavailable {
+            return SendDecision(.notSent(.failed), cause: "feeUnread")
         } catch {
             return SendDecision(.notSent(.failed), cause: "fundsUnread")
+        }
+    }
+
+    /// Whether the fees of `fresh` that Confirm's Send holds the send to are within the confirmed ones.
+    private func heldFeesAreWithin(
+        _ fresh: (fee: UInt64, assetLockMinerFee: UInt64), of prepared: PreparedExternalSend
+    ) -> Bool {
+        switch prepared.route {
+        case .coreToIdentity:
+            return fresh.fee - min(fresh.fee, fresh.assetLockMinerFee)
+                <= prepared.fee - min(prepared.fee, prepared.assetLockMinerFee)
+        case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return fresh.fee <= prepared.fee && fresh.assetLockMinerFee <= prepared.assetLockMinerFee
         }
     }
 
@@ -1668,7 +1687,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     /// A Max send on these routes spends the SDK's sweep plan, which Continue plans again for exactly its credits, so
     /// Send's funding step does not re-derive it: in duffs the balance rounds down and the fee rounds up.
-    /// The Core wallet drain is handled in `prepareRouted`, which also sets the fee it takes.
+    /// The Core wallet drain is handled in `routedQuote`, which also sets the fee it takes.
     nonisolated static func seamSpendsWholeBalance(_ route: SendRoute) -> Bool {
         switch route {
         case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:

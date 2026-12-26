@@ -4564,6 +4564,17 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
     }
 
+    /// The wallet-wide miner estimate of a Core to Identity send rises with any new coin, so it refuses nothing.
+    func testARisenMinerEstimateDoesNotRefuseACoreToIdentitySend() async throws {
+        let executor = makeExecutor()
+        balances.spendable = Self.amount * 10
+        fees.estimate = .fee(Self.twoStepFee, assetLockMinerFee: 500)
+        let prepared = try await prepare(executor, .coreToIdentity)
+        fees.estimate = .fee(Self.twoStepFee + 100, assetLockMinerFee: 600)
+        await assertAuthorized(executor, prepared)
+        XCTAssertEqual(prompt.spendAmounts, [Self.amount + Self.twoStepFee])
+    }
+
     func testAPlatformMaxWhoseFeeRoseRefusesBeforeThePrompt() async throws {
         let executor = makeExecutor()
         platformFunding.withdrawableMax = Self.amount
