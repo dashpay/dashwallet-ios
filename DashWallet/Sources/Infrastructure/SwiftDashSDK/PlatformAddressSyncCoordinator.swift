@@ -1046,6 +1046,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         ]
 
         DWLogger.log("PLATFORM-FUND: core to another Platform address, lock=\(lockValueDuffs)")
+        // The remainder the lock returns is expected before it is broadcast, so History never reads it as received.
+        let expectRemainder = remainderExpectation(
+            hash: remainder.hash, boundDuffs: Int64(clamping: lockValueDuffs - min(lockValueDuffs, recipientAmountDuffs)))
 
         let updated = try await env.addressWallet.fundFromAssetLockExternal(
             amountDuffs: lockValueDuffs,
@@ -1053,7 +1056,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformAccountIndex: env.accountIndex,
             destinations: destinations,
             signer: signer,
-            onAssetLockBuilt: onAssetLockBuilt,
+            onAssetLockBuilt: { built in
+                expectRemainder?(built.txid, built.vout)
+                onAssetLockBuilt?(built)
+            },
             maxFeeDuffs: maxFeeDuffs)
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
@@ -1089,14 +1095,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
         // The read waits for the wallet's state, so it runs off the main actor.
         // A nil answer is a lock that records none; a throw is a read that could not be made.
-        let recorded = await Task.detached { () -> Bool? in
-            do {
-                return try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
-                    .map { !$0.isEmpty } ?? false
-            } catch {
-                return nil
-            }
+        let recipients = await Task.detached { () -> [PlatformAddressDestinationFunding]?? in
+            try? wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
         }.value
+        let recorded = recipients.map { !($0 ?? []).isEmpty }
         let row = try? AssetLockRecoveryService.persistedLock(
             txidWire: outPointTxid, vout: outPointVout, in: container.mainContext)
         let knownExternal = ExternalAssetLockRecords.shared.contains(
@@ -1107,6 +1109,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         switch try Self.fundResumeTarget(recorded: recorded, knownExternal: knownExternal) {
         case .recordedRecipients:
             DWLogger.log("PLATFORM-FUND: resume to the recorded recipients of another Platform address")
+            let recipientList = (recipients ?? nil) ?? []
+            if let lockDuffs = row?.amountDuffs,
+               let remainder = recipientList.first(where: { $0.credits == nil })?.destination.storageBytes,
+               remainder.count == 21 {
+                let explicitDuffs = recipientList.compactMap(\.credits).reduce(Int64(0)) { $0 + Int64($1 / 1000) }
+                remainderExpectation(hash: remainder.dropFirst(), boundDuffs: lockDuffs - explicitDuffs)?(
+                    outPointTxid, outPointVout)
+            }
             updated = try await addressWallet.resumeFundFromAssetLockToRecordedRecipients(
                 outPointTxid: outPointTxid, outPointVout: outPointVout, signer: signer)
         case .ownAddresses:
@@ -1123,6 +1133,22 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         applyUpdatedBalances(updated, context: container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-completed")
         Task { await self.syncNow() }
+    }
+
+    /// Writes the remainder expectation of a lock that pays someone else (`ExternalAssetLockRecords`): the wallet's
+    /// own address with `hash`, as the address list names it, and the most it can receive. Nil when no wallet runs or
+    /// the address is not one of the wallet's.
+    private func remainderExpectation(hash: Data, boundDuffs: Int64) -> ((Data, UInt32) -> Void)? {
+        guard let walletId = wallet?.walletId, let network = runningNetwork,
+              let address = derivedAddresses.first(where: {
+                  Self.parsePlatformRecipient(bech32m: $0.address)?.hash == Data(hash)
+              })?.address else { return nil }
+        let networkRaw = Int64(network.rawValue)
+        return { txidWire, vout in
+            ExternalAssetLockRecords.shared.expectRemainder(
+                walletId: walletId, networkRaw: networkRaw, txidWire: txidWire, vout: vout, address: address,
+                boundDuffs: boundDuffs)
+        }
     }
 
     /// Whom a resumed Core → Platform lock pays.
@@ -1867,7 +1893,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // A wallet start or switch (a network switch and a wipe start the wallet again): no answer of another wallet
         // or store carries over.
         ShieldedTxLookup.shared.resetCachedAnswers()
-        PlatformAddressActivityRecorder.resetClaimedRemainders()
         await ShieldedTxLookup.shared.refresh(reason: "manager-subscribe")
 
         // Keep a low-overhead guard around the SDK's regular polling. Healthy
@@ -2390,9 +2415,6 @@ final class ShieldedTxLookup {
         /// A Platform-address funding (type 4) that recorded its recipients, which the SDK does only for
         /// `fundFromAssetLockExternal`.
         var hasPlatformAddressRecipients: Bool = false
-        /// The recipients such a funding recorded, as the lookup read them off the main actor (the remainder has no
-        /// credits); nil until read, and for every other lock.
-        var recordedPlatformRecipients: [RecordedPlatformRecipient]?
         /// Whose the recorded recipient is (`resolvingRecipients`). Nil for a
         /// lock without a recorded recipient (tracked before the SDK recorded
         /// it) and for other types, which keep the Internal Transfer reading.
@@ -2753,7 +2775,7 @@ final class ShieldedTxLookup {
             return
         }
         let recorded = recordedPlatformRecipientsByOutPoint
-        var map = Self.resolvingIdentityAndPlatformRecipients(
+        let map = Self.resolvingIdentityAndPlatformRecipients(
             of: shieldedResolved,
             mainnet: mainnet,
             isOwnIdentity: { cachedOwnership($0, $1, source.isOwnIdentity) },
@@ -2765,9 +2787,6 @@ final class ShieldedTxLookup {
                 guard let display = Data(hex: txidHex), display.count == 32 else { return false }
                 return source.builtToPaySomeoneElse(info.walletId, Data(display.reversed()), info.vout)
             })
-        for (txidHex, info) in map where info.hasPlatformAddressRecipients {
-            map[txidHex]?.recordedPlatformRecipients = recorded["\(txidHex):\(info.vout)"]
-        }
         store(map)
         let external = map.values.filter {
             if case .external? = $0.recipient { return true }
