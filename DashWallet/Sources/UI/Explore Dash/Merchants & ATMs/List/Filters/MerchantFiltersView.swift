@@ -31,6 +31,7 @@ struct MerchantFiltersView: View {
         territoriesDataSource: TerritoryDataSource? = nil,
         sortOptions: [PointOfUseListFilters.SortBy] = [.name, .distance],
         currentSegment: PointOfUseListSegment? = nil,
+        offeredProviders: OfferedGiftCardProviders = .current(),
         onApplyFilters: @escaping (PointOfUseListFilters?) -> Void
     ) {
         self._viewModel = StateObject(wrappedValue: MerchantFiltersViewModel(
@@ -38,7 +39,8 @@ struct MerchantFiltersView: View {
             filterGroups: filterGroups,
             territoriesDataSource: territoriesDataSource,
             sortOptions: sortOptions,
-            currentSegment: currentSegment
+            currentSegment: currentSegment,
+            offeredProviders: offeredProviders
         ))
         self.onApplyFilters = onApplyFilters
     }
@@ -47,17 +49,6 @@ struct MerchantFiltersView: View {
     private var shouldShowSortOptions: Bool {
         // Show sort options if there are multiple options available
         return viewModel.sortOptions.count > 1
-    }
-
-    private var shouldShowGiftCardTypes: Bool {
-        if viewModel.showGiftCardTypes && viewModel.ctxGiftCards {
-            return true
-        }
-        #if PIGGYCARDS_ENABLED
-        return viewModel.showGiftCardTypes && viewModel.piggyGiftCards
-        #else
-        return false
-        #endif
     }
 
     var body: some View {
@@ -133,36 +124,21 @@ struct MerchantFiltersView: View {
                                 viewModel.togglePaymentMethod(.dash)
                             }
                             
-                            RadioButtonRow(
-                                title: String(localized: "CTX gift cards",
-                                    comment: "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from CTX, a provider name."),
-                                icon: .custom("ctx.logo"),
-                                isSelected: viewModel.ctxGiftCards,
-                                style: .checkbox
-                            ) {
-                                viewModel.togglePaymentMethod(.ctx)
-                            }
-                            
-
-                            #if PIGGYCARDS_ENABLED
-                            // Only show PiggyCards option if not in a geo-restricted region (Russia or Cuba)
-                            if viewModel.isPiggyCardsAvailable {
+                            ForEach(viewModel.providerRows, id: \.option) { row in
                                 RadioButtonRow(
-                                    title: String(localized: "Piggy Cards gift cards",
-                                        comment: "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from PiggyCards, a provider name."),
-                                    icon: .custom("piggycards.logo.small"),
-                                    isSelected: viewModel.piggyGiftCards,
+                                    title: row.title,
+                                    icon: .custom(row.iconName),
+                                    isSelected: row.isChecked,
                                     style: .checkbox
                                 ) {
-                                    viewModel.togglePaymentMethod(.piggyCards)
+                                    viewModel.togglePaymentMethod(row.option)
                                 }
                             }
-                            #endif
                         }
                     }
                         
                     // Gift Card Types Section - Only show if Gift Card is selected
-                    if shouldShowGiftCardTypes {
+                    if viewModel.showsGiftCardTypes {
                         FilterSection(title: String(localized: "Gift card types", comment: "Explore › Where to Spend › Filters: section title, the kinds of gift card amounts.")) {
                             RadioButtonRow(
                                 title: String(localized: "Flexible amounts", comment: "Explore › Where to Spend › Filters › Gift card types: option, gift cards of any amount."),
@@ -242,7 +218,7 @@ struct MerchantFiltersView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .animation(.easeInOut(duration: 0.3), value: viewModel.ctxGiftCards)
+                .animation(.easeInOut(duration: 0.3), value: viewModel.showsGiftCardTypes)
                 .animation(.easeInOut(duration: 0.3), value: viewModel.sortOptions)
             }
             
@@ -319,3 +295,46 @@ private struct FilterDisclosureItem: View {
         }
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+private func previewFilters(_ types: [PointOfUseListFilters.SpendingOptions]) -> PointOfUseListFilters {
+    PointOfUseListFilters(sortBy: .name, merchantPaymentTypes: types, radius: .twenty, territory: nil,
+                          denominationType: .both)
+}
+
+private let previewGroups: [PointOfUseListFiltersGroup] = [.paymentType, .denominationType]
+
+#Preview("Default (testnet, all checked)") {
+    MerchantFiltersView(
+        currentFilters: nil,
+        filterGroups: previewGroups,
+        offeredProviders: OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: false)
+    ) { _ in }
+}
+
+#Preview("CardsRelay only") {
+    MerchantFiltersView(
+        currentFilters: previewFilters([.cardsRelay]),
+        filterGroups: previewGroups,
+        offeredProviders: OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: false)
+    ) { _ in }
+}
+
+#Preview("PiggyCards restricted") {
+    MerchantFiltersView(
+        currentFilters: nil,
+        filterGroups: previewGroups,
+        offeredProviders: OfferedGiftCardProviders(network: .testnet, piggyCardsRestricted: true)
+    ) { _ in }
+}
+
+#Preview("Mainnet (no CardsRelay row)") {
+    MerchantFiltersView(
+        currentFilters: nil,
+        filterGroups: previewGroups,
+        offeredProviders: OfferedGiftCardProviders(network: .mainnet, piggyCardsRestricted: false)
+    ) { _ in }
+}
+#endif

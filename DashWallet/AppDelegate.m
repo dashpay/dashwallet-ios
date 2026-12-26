@@ -190,6 +190,7 @@ NS_ASSUME_NONNULL_BEGIN
     [DWSwiftDashSDKKeyMigrator migrateIfNeeded];
     [DWSwiftDashSDKWalletRuntime startObservingNetworkChanges];
     [DWSwiftDashSDKWalletRuntime startIfReady];
+    [DWCardsRelayLaunch sweepAtLaunch];
 
     // The window is created later, when the scene connects (`installWindowInScene:`).
     [self setupDashWalletComponentsWithOptions:launchOptions];
