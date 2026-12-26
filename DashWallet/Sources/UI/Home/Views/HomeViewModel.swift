@@ -1693,7 +1693,10 @@ extension HomeViewModel {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 let canSwitchWallet = MainActor.assumeIsolated { WalletsViewModel.switchableWalletCount > 1 }
-                let hasEvonodes = MainActor.assumeIsolated { !EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes().isEmpty }
+                // A failed read is not "no evonodes": the saved Nodes slot stays.
+                let hasEvonodes = MainActor.assumeIsolated {
+                    (try? EvonodeEpochBlocksMonitor.activeEvonodeProTxHashes())?.isEmpty != true
+                }
                 let isDashDEXAvailable = WalletEnvironment.isMainnet && SwapKitConstants.isConfigured
                 let items = ShortcutActionType.restoredBar(
                     saved: customShortcuts.map(\.intValue),
@@ -2746,10 +2749,9 @@ class SwiftDashSDKWalletSource: TransactionSource {
         in context: ModelContext
     ) -> Bool {
         var descriptor = FetchDescriptor<PersistentCoreAddress>(
-            predicate: #Predicate { $0.address == address })
+            predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1
-        guard let row = (try? context.fetch(descriptor))?.first else { return false }
-        return row.account?.wallet.walletId == walletId
+        return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
     }
 
     /// Whether an active wallet is configured — the same truth

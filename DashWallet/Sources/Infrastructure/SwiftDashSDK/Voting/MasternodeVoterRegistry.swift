@@ -90,9 +90,10 @@ final class MasternodeVoterRegistry {
     /// Outcome of a votable-node resolution.
     struct Resolution {
         let nodes: [VoterNode]
-        /// The answer cannot be trusted as exhaustive: the keychain could not
-        /// say whether a tracked node's voting key is stored, so a node this
-        /// wallet can vote with may be missing from `nodes`.
+        /// The answer cannot be trusted as exhaustive: the tracked nodes could
+        /// not be read, or the keychain could not say whether a tracked node's
+        /// voting key is stored, so a node this wallet can vote with may be
+        /// missing from `nodes`.
         let mayBeIncomplete: Bool
         /// The wallet has active masternodes but no provider voting-key
         /// account, so none of its own nodes can vote from it. A lasting
@@ -142,10 +143,10 @@ final class MasternodeVoterRegistry {
         // Tracked (wallet-independent) nodes vote too — resolve them
         // BEFORE any early return, or a wallet with no masternodes of its
         // own (the common case for tracking) could never vote.
-        let (trackedNodes, trackedKeyUnreadable) = trackedVotableNodes(
+        let (trackedNodes, trackedUnreadable) = trackedVotableNodes(
             excluding: Set(eligible.map(\.proTxHash)))
         guard !eligible.isEmpty else {
-            return Resolution(nodes: trackedNodes, mayBeIncomplete: trackedKeyUnreadable)
+            return Resolution(nodes: trackedNodes, mayBeIncomplete: trackedUnreadable)
         }
 
         let resolution = MasternodeKeyUsage.resolveAddressIndexes(
@@ -189,24 +190,43 @@ final class MasternodeVoterRegistry {
         // subset): a wallet-registered node stays out of the tracked list
         // even when its derived key didn't resolve.
         return Resolution(
-            nodes: nodes + trackedNodes, mayBeIncomplete: trackedKeyUnreadable, ownNodesCannotVote: ownNodesCannotVote)
+            nodes: nodes + trackedNodes, mayBeIncomplete: trackedUnreadable, ownNodesCannotVote: ownNodesCannotVote)
     }
 
     /// Tracked (wallet-independent) masternodes whose voting key the user
     /// attached on this device — votable with that key. A node already
     /// votable through the wallet is skipped (the derived key wins).
-    /// `keyUnreadable` when the keychain could not say whether some node's
-    /// voting key is there: that node is left out, and the resolution must
-    /// not read as complete.
-    private func trackedVotableNodes(excluding walletHashes: Set<Data>) -> (nodes: [VoterNode], keyUnreadable: Bool) {
+    /// See the static form for `unreadable`.
+    private func trackedVotableNodes(excluding walletHashes: Set<Data>) -> (nodes: [VoterNode], unreadable: Bool) {
         guard let manager = SwiftDashSDKHost.shared.manager else { return ([], false) }
         let vault = TrackedMasternodeKeyVault()
-        let candidates = manager.trackedMasternodes().filter { node in
+        return Self.trackedVotableNodes(
+            excluding: walletHashes,
+            tracked: manager.trackedMasternodes,
+            presence: { vault.keyPresence(for: $0, role: .voting) })
+    }
+
+    /// `unreadable` when the tracked nodes could not be read, or the keychain
+    /// could not say whether some node's voting key is there: those nodes are
+    /// left out, and the resolution must not read as complete.
+    static func trackedVotableNodes(
+        excluding walletHashes: Set<Data>,
+        tracked: () throws -> [PlatformMasternode],
+        presence: (Data) -> TrackedMasternodeKeyPresence
+    ) -> (nodes: [VoterNode], unreadable: Bool) {
+        let all: [PlatformMasternode]
+        do {
+            all = try tracked()
+        } catch {
+            logger.error("🗳️ VOTING :: could not read the tracked masternodes: \(error)")
+            return ([], true)
+        }
+        let candidates = all.filter { node in
             !walletHashes.contains(node.proTxHash)
                 && !node.revoked
                 && MasternodeStatus(rawValue: node.status) == .active
         }
-        let keys = Self.votingKeys(of: candidates.map(\.proTxHash)) { vault.keyPresence(for: $0, role: .voting) }
+        let keys = votingKeys(of: candidates.map(\.proTxHash), presence: presence)
         let nodes = candidates
             .filter { keys.present.contains($0.proTxHash) }
             .map { node in
