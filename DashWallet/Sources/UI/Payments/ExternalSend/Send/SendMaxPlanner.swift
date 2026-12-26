@@ -189,9 +189,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         switch AssetLockFeeQuote.maxLock(coins: await MainActor.run(body: { pooledCoins() }), platformFeeDuffs: platformFee) {
         case .max(let amount, _):
             return Self.plan(amount, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
-        case .coversOnceFinal(let confirming):
-            return .unavailable(reason: SendAmountError.fundsStillConfirming(confirming, nothingUsableYet: true)
-                .errorDescription)
+        case let .coversOnceFinal(confirming, nothingUsableYet):
+            return .unavailable(reason: SendAmountError.fundsStillConfirming(
+                confirming, nothingUsableYet: nothingUsableYet).errorDescription)
         case .cannotCover:
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
         case .unreadable:

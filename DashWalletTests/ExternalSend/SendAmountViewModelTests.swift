@@ -724,6 +724,23 @@ final class SendAmountViewModelTests: XCTestCase {
             50_000 + ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs, topUpMinimum, "the lock meets the SDK minimum")
     }
 
+    /// A Core to Identity Max can never build a lock below the SDK's top-up minimum: the lock carries the top-up's
+    /// Platform fee, which is that minimum, so any Max of at least one duff meets it; a Max of nothing is not offered,
+    /// to the holder's own identity or someone else's.
+    func testACoreToIdentityMaxNeverBuildsALockBelowTheTopUpMinimum() async {
+        XCTAssertEqual(ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs, topUpMinimum)
+        XCTAssertEqual(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs(), 1)
+        XCTAssertEqual(LiveCoreTwoStepSend.identityTopUpLockDuffs(
+            amountDuffs: 1, platformFeeDuffs: ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs), topUpMinimum + 1)
+        planner.table[.coreToIdentity] = 0
+        for (text, own) in [(ownID, true), (otherID, false)] {
+            let vm = await makeVM(destination(.identityID, text: text), recipient: recipient(text, own: own))
+            await vm.tapMax()
+            XCTAssertNotEqual(vm.state, .ready, "own: \(own)")
+            XCTAssertFalse(vm.isContinueEnabled)
+        }
+    }
+
     func testACoreToIdentityMaxBelowTheOldAmountFloorContinues() async {
         planner.table[.coreToIdentity] = topUpMinimum - 100
         let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(own: true))

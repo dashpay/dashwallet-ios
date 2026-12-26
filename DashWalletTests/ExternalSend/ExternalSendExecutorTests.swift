@@ -1061,7 +1061,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(twoStep.runs.last?.lockMinerFee, maxLockFee, "\(route)")
 
             // Coins that turned non-final, or a pool that cannot be read, since Send planned the Max.
-            for answer in [AssetLockFeeQuote.MaxAnswer.coversOnceFinal(confirmingDuffs: 1), .unreadable] {
+            for answer in [AssetLockFeeQuote.MaxAnswer.coversOnceFinal(confirmingDuffs: 1, nothingUsableYet: false), .unreadable] {
                 maxLockAnswer = answer
                 do {
                     _ = try await prepare(makeExecutor(), route, isMax: true)

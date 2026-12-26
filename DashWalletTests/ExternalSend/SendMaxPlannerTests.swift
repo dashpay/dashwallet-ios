@@ -214,6 +214,25 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertNotNil(fundedPlan.plan)
     }
 
+    /// Owner decision (pass 5): 1.0 DASH, of which 0.7 DASH is still confirming, offers no Max from the 0.3 DASH that
+    /// is final; it says 0.7 DASH is still confirming, as the old Send did. Prepare reads the same answer.
+    func testACoreLockMaxWithCoinsStillConfirmingIsNotOffered() async {
+        let coins = AssetLockFeeQuote.PooledCoins(finalValues: [30_000_000], allValues: [30_000_000, 70_000_000])
+        XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: coins, platformFeeDuffs: 50_000),
+                       .coversOnceFinal(confirmingDuffs: 70_000_000, nothingUsableYet: false))
+        balances.table = [.core: 100_000_000]
+        estimator.results = [.coreToIdentity: .fee(52_250, assetLockMinerFee: 2_250),
+                             .coreToPlatform: .fee(52_250, assetLockMinerFee: 2_250)]
+        let live = LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
+                                      platformFunding: platformFunding, pooledCoins: { coins })
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            let plan = await live.maxPlan(route: route)
+            XCTAssertNil(plan.plan, "\(route)")
+            XCTAssertEqual(plan, .unavailable(
+                reason: SendAmountError.fundsStillConfirming(70_000_000, nothingUsableYet: false).errorDescription))
+        }
+    }
+
     /// The real estimate: a Core → Identity Max pays the top-up's Platform fee and the lock's miner fee out of the
     /// balance, so the lock (Max plus the Platform fee) and the miner fee spend the balance.
     func testACoreToIdentityMaxLeavesTheTopUpPlatformFeeAndTheMinerFeeOutOfTheBalance() async throws {

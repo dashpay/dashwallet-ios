@@ -432,8 +432,8 @@ enum AssetLockFeeQuote {
     /// less the Platform fee and `AssetLockInputPolicy.maxLockFeeDuffs` for that many inputs.
     enum MaxAnswer: Equatable {
         case max(amountDuffs: UInt64, feeDuffs: UInt64)
-        /// The final coins fund no Max; with the coins still confirming they would.
-        case coversOnceFinal(confirmingDuffs: UInt64)
+        /// Coins still confirming would fund a larger Max (or the only one): no Max until they are final.
+        case coversOnceFinal(confirmingDuffs: UInt64, nothingUsableYet: Bool)
         case cannotCover
         case unreadable
     }
@@ -447,9 +447,16 @@ enum AssetLockFeeQuote {
             guard !values.isEmpty, !overflow, total > cost else { return nil }
             return (total - cost, fee)
         }
-        if let max = amount(coins.finalValues) { return .max(amountDuffs: max.amount, feeDuffs: max.fee) }
-        guard amount(coins.allValues) != nil else { return .cannotCover }
-        return .coversOnceFinal(confirmingDuffs: coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +))
+        let final = amount(coins.finalValues)
+        // While coins still confirming would make the Max larger, no Max is offered: waiting is why, as on the old
+        // Send. A Max counts final coins only when every coin that adds to it is final.
+        if let all = amount(coins.allValues), all.amount > final?.amount ?? 0 {
+            return .coversOnceFinal(
+                confirmingDuffs: coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +),
+                nothingUsableYet: final == nil)
+        }
+        guard let final else { return .cannotCover }
+        return .max(amountDuffs: final.amount, feeDuffs: final.fee)
     }
 
     /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.
