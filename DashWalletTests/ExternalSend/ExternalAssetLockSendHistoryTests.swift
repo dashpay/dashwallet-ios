@@ -490,10 +490,12 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
     // MARK: - Pass 7
 
     /// A successful identity top-up resume reads the lock consumed before its claim goes, as every other resume and
-    /// send does; one that did not finish leaves it pending.
+    /// send does. An "already spent" report is unverified: nothing marks it consumed, and the row reads what the SDK
+    /// stores for it (RecoveredFromChain), the same in session as after a relaunch (a snapshot rebuilt from the row).
     @MainActor
-    func testASuccessfulIdentityTopUpResumeReadsTheLockConsumed() async throws {
-        for (outcome, consumed) in [(AssetLockRecoveryService.Outcome.completed, true), (.completionUnconfirmed, true),
+    func testOnlyAVerifiedIdentityTopUpResumeReadsTheLockConsumed() async throws {
+        let recovered = AssetLockRecoveryService.recoveredFromChainStatus
+        for (outcome, consumed) in [(AssetLockRecoveryService.Outcome.completed, true), (.completionUnconfirmed, false),
                                     (.submittedAwaitingSync, false)] {
             let lookup = ShieldedTxLookup()
             lookup.store([txidHex: identityLock(identityId, status: 2)])
@@ -503,6 +505,20 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                 consumed: AssetLockRecoveryService.consumesLock) { outcome }
             XCTAssertEqual(lookup.identityFundingInfo(forTxidHex: txidHex)?.statusRaw, consumed ? 4 : 2, "\(outcome)")
             XCTAssertFalse(registry.contains(.init(txidWire: txidWire, vout: 0), drainOperation: nil))
+        }
+        // "Already spent": the SDK's row reads RecoveredFromChain; the session's lookup and a relaunched one agree.
+        for (info, row) in [(identityLock(identityId, status: 2), identityLock(identityId, status: recovered)),
+                            (platformLock(recorded: true, status: 2), platformLock(recorded: true, status: recovered))] {
+            let session = ShieldedTxLookup()
+            session.store([txidHex: info])
+            _ = try await AssetLockRecoveryService.claimingLock(
+                txidWire: txidWire, vout: 0, registry: ShieldedAssetLocksInFlight(), lookup: session,
+                consumed: AssetLockRecoveryService.consumesLock) { AssetLockRecoveryService.Outcome.completionUnconfirmed }
+            session.store([txidHex: row])
+            let relaunched = ShieldedTxLookup()
+            relaunched.store([txidHex: row])
+            XCTAssertEqual(session.allEntries().first?.info.statusRaw, recovered, "\(info.fundingTypeRaw)")
+            XCTAssertEqual(session.allEntries().first?.info, relaunched.allEntries().first?.info, "\(info.fundingTypeRaw)")
         }
     }
 

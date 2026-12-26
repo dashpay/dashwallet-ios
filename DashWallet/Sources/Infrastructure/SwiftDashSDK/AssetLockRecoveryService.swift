@@ -810,9 +810,14 @@ struct AssetLockRecoveryService {
         return result
     }
 
-    /// Whether a resume's outcome leaves the lock consumed on Platform: finished now, or reported already spent.
+    /// Whether a resume's outcome proves the lock consumed: only a transfer this call finished. An "already spent"
+    /// report (`completionUnconfirmed`) is unverified, and the SDK stores it as RecoveredFromChain (status 5), which
+    /// the refresh at the end of `retry` reads, so the row reads the same now and after a relaunch.
     nonisolated static func consumesLock(_ outcome: Outcome) -> Bool {
-        outcome == .completed || outcome == .completionUnconfirmed
+        switch outcome {
+        case .completed, .addedToOwnShielded: return true
+        case .completionUnconfirmed, .submittedAwaitingSync: return false
+        }
     }
 
     /// Unbound identity top-up resume (type 2, a top-up of someone else's identity from Core): the lock pays the

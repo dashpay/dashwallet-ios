@@ -1296,8 +1296,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
            AssetLockProbeStore.shared.contains(outPointTxidWire, vout: outPointVout, walletIdHex: probeWalletIdHex) {
             logResumeOutcome("outcome=skippedConsumedReport")
             lastResumeReport = .alreadyConsumed
-            // Already spent reads consumed, as every resume reads it (a Max lock excepted, see below).
-            if lockInfo?.drainOperation == nil { markInFlightLockConsumed() }
             phase = .submittedUnconfirmed
             return
         }
@@ -1408,7 +1406,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
         phase = .proving
 
         let terminalPhase: Phase
-        var reportedAlreadySpent = false
         do {
             let recipient = ShieldedFundFromAssetLockRecipient(
                 recipientRaw43: recipientRaw43,
@@ -1441,7 +1438,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
             // state, so suppress bulk retries without claiming verified success.
             // A later explicit action can authorize another probe of this outpoint.
             terminalPhase = mappedPhase
-            reportedAlreadySpent = true
             lastResumeReport = .alreadyConsumed
             AssetLockProbeStore.shared.record(txid: outPointTxidWire, vout: outPointVout, walletIdHex: probeWalletIdHex)
             Self.logger.info("🛡️ SHIELD-TX :: resume found asset lock reported consumed — completion remains unconfirmed")
@@ -1450,7 +1446,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         Self.logger.info("🛡️ SHIELD-TX :: resume completed")
         // Hands the Max operation's claim over, so the deferred release
         // above no longer applies.
-        finishResumedAssetLock(terminalPhase, drainOperation: drainClaim, reportedAlreadySpent: reportedAlreadySpent)
+        finishResumedAssetLock(terminalPhase, drainOperation: drainClaim)
         drainClaim = nil
         await ShieldedTxLookup.shared.refresh(reason: "shield-transfer-resume-completed")
         NotificationCenter.default.post(
@@ -1463,21 +1459,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// The single call covered proof + submit, so it advances through
     /// `.broadcasting` and the step checklist completes (as in
     /// `performShield`). A lock without a Max operation is marked consumed
-    /// on a verified success, and on a report that it is already spent
-    /// (`reportedAlreadySpent`), as every other resume reads that outcome
-    /// (`AssetLockRecoveryService.consumesLock`, `resumeFundPlatform`). A Max lock
+    /// on a verified success only (as in `performAssetLock`). A Max lock
     /// (`drainOperation`, whose claim the resume holds) is never marked: its
     /// success may rest on an unauthenticated "already consumed" report, and
     /// its row ends at DrainCompleted, which never retires the mark. Its
     /// claim is released as a new Max's is (`releaseDrainClaim`).
-    func finishResumedAssetLock(
-        _ terminalPhase: Phase, drainOperation: UUID?, reportedAlreadySpent: Bool = false,
-        lookup: ShieldedTxLookup = .shared
-    ) {
+    func finishResumedAssetLock(_ terminalPhase: Phase, drainOperation: UUID?, lookup: ShieldedTxLookup = .shared) {
         phase = .broadcasting
         if let drainOperation {
             Self.releaseDrainClaim(drainOperation, completed: terminalPhase == .success, lookup: lookup)
-        } else if terminalPhase == .success || reportedAlreadySpent {
+        } else if terminalPhase == .success {
             markInFlightLockConsumed(in: lookup)
         }
         phase = terminalPhase
@@ -2219,7 +2210,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         if !retryUnverifiedConsumption,
            AssetLockProbeStore.shared.contains(outPointTxidWire, vout: outPointVout, walletIdHex: probeWalletIdHex) {
             lastResumeReport = .alreadyConsumed
-            settleAlreadySpentFundResume(.submittedUnconfirmed)
+            phase = .submittedUnconfirmed
             return
         }
 
@@ -2250,7 +2241,10 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 lastResumeReport = .alreadyConsumed
                 AssetLockProbeStore.shared.record(
                     txid: outPointTxidWire, vout: outPointVout, walletIdHex: probeWalletIdHex)
-                settleAlreadySpentFundResume(consumedPhase)
+                // Unverified: the SDK stores the lock as RecoveredFromChain, never consumed. Read it now, so the row
+                // reads what it will read after a relaunch.
+                await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-already-spent")
+                phase = consumedPhase
                 schedulePlatformResync()
                 return
             }
@@ -2705,13 +2699,6 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 refusal, prefix: AssetLockRetryLog.shieldPrefix, event: event,
                 txidWire: txidWire, vout: vout, fundingTypeRaw: fundingTypeRaw, statusBeforeRaw: statusBeforeRaw)
         }
-    }
-
-    /// A Core → Platform resume that found its lock already spent: the lock reads consumed, as every resume reads that
-    /// outcome (`AssetLockRecoveryService.consumesLock`, `finishResumedAssetLock`), and the resume ends in `phase`.
-    func settleAlreadySpentFundResume(_ phase: Phase, lookup: ShieldedTxLookup = .shared) {
-        markInFlightLockConsumed(in: lookup)
-        self.phase = phase
     }
 
     private func releaseInFlightOutPoint() {

@@ -573,31 +573,21 @@ final class ShieldedAssetLocksInFlightTests: XCTestCase {
         XCTAssertFalse(ShieldedAssetLocksInFlight.shared.contains(resumedLock, drainOperation: nil))
     }
 
-    /// "Already spent" is handled the same on every route: a Shielded (type 5) and a Core → Platform (type 4) resume
-    /// that end with it read the lock consumed, as an identity top-up resume (type 2) does (`claimingLock`).
+    /// An "already spent" report is unverified on the Shielded route too: a resume ending with it marks nothing
+    /// consumed, Max drain or not (a drain the lagging snapshot does not show included), and the row reads what the SDK
+    /// stores (RecoveredFromChain), the same in session as after a relaunch.
     @MainActor
-    func testAnAlreadySpentResumeReadsTheLockConsumedOnEveryRoute() async throws {
-        let (shielded, shieldedLookup) = resumeHoldingTheLock(drain: nil)
-        shielded.finishResumedAssetLock(.submittedUnconfirmed, drainOperation: nil, reportedAlreadySpent: true,
-                                        lookup: shieldedLookup)
-        XCTAssertEqual(shieldedLookup.info(forTxidHex: drainTxidHex)?.statusRaw, AssetLockRecoveryService.consumedStatus,
-                       "type 5")
-
-        let (platform, platformLookup) = resumeHoldingTheLock(drain: nil)
-        platform.settleAlreadySpentFundResume(.submittedUnconfirmed, lookup: platformLookup)
-        XCTAssertEqual(platform.phase, .submittedUnconfirmed)
-        XCTAssertEqual(platformLookup.allEntries().first?.info.statusRaw, AssetLockRecoveryService.consumedStatus,
-                       "type 4")
-
-        let identityLookup = ShieldedTxLookup()
-        identityLookup.store([drainTxidHex: lockInfo(status: AssetLockStatus.instantSendLocked.rawValue, drain: nil)])
-        _ = try await AssetLockRecoveryService.claimingLock(
-            txidWire: resumedLock.txidWire, vout: resumedLock.vout, registry: ShieldedAssetLocksInFlight(),
-            lookup: identityLookup, consumed: AssetLockRecoveryService.consumesLock) {
-            AssetLockRecoveryService.Outcome.completionUnconfirmed
-        }
-        XCTAssertEqual(identityLookup.allEntries().first?.info.statusRaw, AssetLockRecoveryService.consumedStatus,
-                       "type 2")
+    func testAnAlreadySpentShieldedResumeMarksNothingAndReadsAsAfterARelaunch() {
+        let recovered = AssetLockStatus.recoveredFromChain.rawValue
+        let (coordinator, lookup) = resumeHoldingTheLock(drain: nil)
+        coordinator.finishResumedAssetLock(.submittedUnconfirmed, drainOperation: nil, lookup: lookup)
+        XCTAssertEqual(lookup.info(forTxidHex: drainTxidHex)?.statusRaw, AssetLockStatus.instantSendLocked.rawValue,
+                       "not marked consumed, though the snapshot shows no drain")
+        lookup.store([drainTxidHex: lockInfo(status: recovered, drain: nil)])
+        let relaunched = ShieldedTxLookup()
+        relaunched.store([drainTxidHex: lockInfo(status: recovered, drain: nil)])
+        XCTAssertEqual(lookup.info(forTxidHex: drainTxidHex), relaunched.info(forTxidHex: drainTxidHex))
+        XCTAssertEqual(lookup.info(forTxidHex: drainTxidHex)?.statusRaw, recovered)
         while ShieldedAssetLocksInFlight.shared.contains(resumedLock, drainOperation: nil) {
             ShieldedAssetLocksInFlight.shared.release(resumedLock)
         }
