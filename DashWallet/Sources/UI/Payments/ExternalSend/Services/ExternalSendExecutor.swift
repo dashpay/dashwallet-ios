@@ -741,7 +741,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// The miner fee to confirm for a Core asset lock of the given duffs, the ceiling the SDK holds the build to:
     /// `AssetLockFeeQuote`, as the old screens confirm it (it carries a fee the SDK refused). nil when the coins cannot
     /// be read or cannot cover the lock.
-    private let lockMinerFee: @MainActor (UInt64) -> UInt64?
+    private let lockQuote: @MainActor (UInt64) -> AssetLockFeeQuote.Answer
 
     init(
         standardSend: CoreStandardSending = LiveCoreStandardSend(),
@@ -771,9 +771,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         logOutcome: @escaping (SendOutcome, String) -> Void = { DWLogger.log($1) },
         slowNetworkDelay: Duration = .seconds(20),
         paymentNetwork: @escaping @MainActor () -> PaymentNetwork? = { try? PaymentNetworkResolver.current() },
-        lockMinerFee: @escaping @MainActor (UInt64) -> UInt64? = { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) }
+        lockQuote: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.Answer = { AssetLockFeeQuote.quote(lockDuffs: $0) }
     ) {
-        self.lockMinerFee = lockMinerFee
+        self.lockQuote = lockQuote
         self.standardSend = standardSend
         self.paymentRequestSend = paymentRequestSend
         self.twoStep = twoStep
@@ -818,7 +818,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// `requireFits`, the same funding step in `requireFundable`), so Send's own re-check decides it. Core to Core
     /// builds and signs the transaction, whose binding fee Send never sees, and a Shielded source is refused by the
     /// SDK's plan of its notes, which Send never asks for a typed amount, and a typed Core asset lock (to Shielded,
-    /// Identity or Platform) is priced by its own miner fee quote (`lockMinerFee`), which Send's estimate does not use:
+    /// Identity or Platform) is priced by its own miner fee quote (`lockQuote`), which Send's estimate does not use:
     /// Send marks such an amount. Read by
     /// `SendAmountViewModel.confirmReportedNotEnough`, which carries only refusals before anything is sent:
     /// preparation's `balanceNotEnough`, Confirm's Identity reserve check, and a Max not confirmed at send
@@ -1053,11 +1053,19 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             if Self.quotesItsLockMinerFee(route, isMax: isMax) {
                 // The lock's miner fee is the one the SDK holds the build to (`maxFeeDuffs`): priced for this lock and
                 // these coins, not the send pool's, which a lock with a burn output and change outgrows.
+                // Only coins that cannot fund it are "not enough"; an unread quote or coins still confirming are not.
                 let platformFee = fee - min(fee, minerFee)
                 let (lockDuffs, overflow) = amount.addingReportingOverflow(platformFee)
-                guard !overflow, let quote = lockMinerFee(lockDuffs) else { throw ExternalSendError.balanceNotEnough }
-                fee = platformFee + quote
-                minerFee = quote
+                guard !overflow else { throw ExternalSendError.balanceNotEnough }
+                switch lockQuote(lockDuffs) {
+                case .priced(let quote):
+                    fee = platformFee + quote
+                    minerFee = quote
+                case .cannotCover:
+                    throw ExternalSendError.balanceNotEnough
+                case .coversOnceFinal, .unreadable:
+                    throw ExternalSendError.feeUnavailable
+                }
             }
             // Platform to Core, typed or Max, is decided by the SDK's preflight of that amount, exact in credits: in
             // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits. Its
@@ -1305,13 +1313,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// Whether Confirm prices `route`'s lock with its own miner fee quote (`AssetLockFeeQuote`), the ceiling the SDK
-    /// holds the build to: a typed Core to Shielded, Identity or Platform lock. A Core to Shielded Max is the drain's
-    /// own preview; a Core to Identity or Platform Max spends the whole pool, whose pool-sized estimate (the Max
-    /// planner's, `balanceLessFee`) is the fee Confirm shows and the ceiling the lock is held to.
+    /// holds the build to: every Core lock, typed or Max, but a Core to Shielded Max, whose drain has its own preview.
     nonisolated static func quotesItsLockMinerFee(_ route: SendRoute, isMax: Bool) -> Bool {
         switch route {
-        case .coreToShielded: return true
-        case .coreToIdentity, .coreToPlatform: return !isMax
+        case .coreToShielded: return !isMax
+        case .coreToIdentity, .coreToPlatform: return true
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
              .identityToPlatform, .identityToIdentity:
@@ -1351,6 +1357,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case let .lockHeld(lock, error):
             return .decided(by: error, after: .lockHeld(lock))
         case let .failed(error, recorded):
+            // A Max whose lock now costs more than Confirm showed was refused before anything was built: a Max not
+            // confirmed, so Send plans it again at the reported fee.
+            if prepared.isMax, case .assetLockFeeRose? = error as? ShieldedTransferCoordinator.CoordinatorError {
+                return .decided(by: MaxNotConfirmedAtSend(underlying: error), after: nil)
+            }
             return .decided(by: error, after: recorded ? .assetLockRecorded : nil)
         }
     }

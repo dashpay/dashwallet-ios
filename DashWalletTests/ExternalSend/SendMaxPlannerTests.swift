@@ -137,7 +137,13 @@ final class SendMaxPlannerTests: XCTestCase {
     private func livePlanner() -> LiveSendMaxPlanner {
         LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
                            platformFunding: platformFunding, shieldedPlans: shieldedPlans,
-                           shieldedSpendWaiting: { [unowned self] in shieldedWaiting })
+                           shieldedSpendWaiting: { [unowned self] in shieldedWaiting },
+                           largestLock: { [balances] in Self.largestLock(core: balances.table[.core]) })
+    }
+
+    /// The largest lock the Core coins fund at a 2_250-duff miner fee, as `AssetLockFeeQuote.largestLock` answers.
+    private static func largestLock(core: UInt64?) -> (lockDuffs: UInt64, feeDuffs: UInt64)? {
+        core.map { $0 > 2_250 ? ($0 - 2_250, 2_250) : (0, 0) }
     }
 
     private static func planned(_ credits: UInt64, fee: UInt64 = 1) -> PlannedShieldedSpend {
@@ -166,6 +172,24 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertEqual(coreToIdentity, 5_000_000 - 2_250)
     }
 
+    /// A Core lock's Max is the largest lock the coins fund at the fee Confirm will show for it; after the SDK refused
+    /// it for a higher fee, the Max planned again is what the coins leave after the reported fee, and Confirm prices
+    /// that lock at it.
+    @MainActor
+    func testACoreLockMaxIsPlannedAgainAtTheFeeTheSDKReported() throws {
+        let coins: [UInt64] = [3_000_000, 2_000_000]
+        let first = try XCTUnwrap(AssetLockFeeQuote.largestLock(finalCoinValues: coins))
+        XCTAssertEqual(first.lockDuffs + first.feeDuffs, 5_000_000)
+        XCTAssertEqual(AssetLockFeeQuote.feeDuffs(lockDuffs: first.lockDuffs, finalCoinValues: coins), first.feeDuffs)
+        AssetLockFeeQuote.recordRefusal(lockDuffs: first.lockDuffs, feeDuffs: first.feeDuffs + 100, finalCoinValues: coins)
+        defer { AssetLockFeeQuote.recordRefusal(lockDuffs: 0, feeDuffs: 0, finalCoinValues: []) }
+        let again = try XCTUnwrap(AssetLockFeeQuote.largestLock(finalCoinValues: coins))
+        XCTAssertEqual(again.lockDuffs, first.lockDuffs - 100)
+        XCTAssertEqual(again.feeDuffs, first.feeDuffs + 100)
+        XCTAssertEqual(AssetLockFeeQuote.feeDuffs(lockDuffs: again.lockDuffs, finalCoinValues: coins), again.feeDuffs)
+        XCTAssertEqual(AssetLockFeeQuote.largestLock(finalCoinValues: [100])?.lockDuffs, 0, "coins that fund nothing")
+    }
+
     /// The real estimate: a Core → Identity Max pays the top-up's Platform fee and the lock's miner fee out of the
     /// balance, so the lock (Max plus the Platform fee) and the miner fee spend the balance.
     func testACoreToIdentityMaxLeavesTheTopUpPlatformFeeAndTheMinerFeeOutOfTheBalance() async throws {
@@ -180,7 +204,8 @@ final class SendMaxPlannerTests: XCTestCase {
         }
         balances.table = [.core: 5_000_000]
         let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), coreRead: coreRead,
-                                      fundingCandidates: fundingCandidates, platformFunding: platformFunding)
+                                      fundingCandidates: fundingCandidates, platformFunding: platformFunding,
+                                      largestLock: { Self.largestLock(core: 5_000_000) })
         let plan = await live.maxPlan(route: .coreToIdentity)
         let max = try XCTUnwrap(plan.plan?.duffs)
         let platformFee = ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs

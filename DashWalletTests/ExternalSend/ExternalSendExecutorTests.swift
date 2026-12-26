@@ -437,8 +437,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var restoreSyncBlocks = false
     /// The lock miner fee `AssetLockFeeQuote` gives; nil uses the fee estimate's miner fee.
     private var lockFeeQuote: UInt64?
-    /// `AssetLockFeeQuote` has no fee: the coins cannot cover the lock.
-    private var lockFeeQuoteUnavailable = false
+    /// `AssetLockFeeQuote`'s answer when it is not a price.
+    private var lockQuoteAnswer: AssetLockFeeQuote.Answer?
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
     private let shieldedPlans = FakeShieldedPlans()
     /// The published Shielded balance while an earlier spend confirms; nil when none waits.
@@ -474,11 +474,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             logOutcome: { [unowned self] in logged.append($0); loggedLines.append($1) },
             slowNetworkDelay: slowNetworkDelay,
             paymentNetwork: { paymentNetwork },
-            lockMinerFee: { [unowned self] _ in
-                if lockFeeQuoteUnavailable { return nil }
-                if let lockFeeQuote { return lockFeeQuote }
-                if case .fee(_, let minerFee) = fees.estimate { return minerFee }
-                return nil
+            lockQuote: { [unowned self] _ in
+                if let lockQuoteAnswer { return lockQuoteAnswer }
+                if let lockFeeQuote { return .priced(feeDuffs: lockFeeQuote) }
+                if case .fee(_, let minerFee) = fees.estimate { return .priced(feeDuffs: minerFee) }
+                return .unreadable
             })
     }
 
@@ -999,7 +999,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(typed.fee, Self.twoStepFee + 2_300, "\(route)")
             _ = await executor.send(typed)
             XCTAssertEqual(twoStep.runs.last?.lockMinerFee, 2_300, "\(route): the ceiling is the fee Confirm showed")
-            XCTAssertFalse(ExternalSendExecutor.quotesItsLockMinerFee(route, isMax: true), "\(route)")
+            XCTAssertTrue(ExternalSendExecutor.quotesItsLockMinerFee(route, isMax: true), "\(route)")
             XCTAssertTrue(ExternalSendExecutor.quotesItsLockMinerFee(route, isMax: false), "\(route)")
         }
     }
@@ -1033,12 +1033,36 @@ final class ExternalSendExecutorTests: XCTestCase {
         _ = await executor.send(prepared)
         XCTAssertEqual(twoStep.runs.last?.lockMinerFee, 2_300, "the ceiling the SDK holds the lock to")
 
-        lockFeeQuoteUnavailable = true
-        do {
-            _ = try await prepare(makeExecutor(), .coreToShielded)
-            XCTFail("a lock the coins cannot cover was prepared")
-        } catch {
-            XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough)
+        // Only coins that cannot fund the lock are "not enough"; an unread quote or coins still confirming are a fee
+        // that cannot be read now.
+        for (answer, expected) in [(AssetLockFeeQuote.Answer.cannotCover, ExternalSendError.balanceNotEnough),
+                                   (.coversOnceFinal, .feeUnavailable), (.unreadable, .feeUnavailable)] {
+            lockQuoteAnswer = answer
+            for route in [SendRoute.coreToShielded, .coreToIdentity, .coreToPlatform] {
+                do {
+                    _ = try await prepare(makeExecutor(), route)
+                    XCTFail("\(route) \(answer) was prepared")
+                } catch {
+                    XCTAssertEqual(error as? ExternalSendError, expected, "\(route) \(answer)")
+                }
+            }
+        }
+    }
+
+    /// A Max to someone else's identity or Platform address whose lock now costs more than Confirm showed sent nothing
+    /// and is a Max not confirmed, so Send plans it again at the reported fee; a typed amount keeps its own outcome.
+    func testAMaxWhoseLockFeeRoseIsAMaxNotConfirmed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            twoStep.result = .failed(
+                ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 3_100), assetLockRecorded: false)
+            let executor = makeExecutor()
+            let max = try await prepare(executor, route, isMax: true)
+            let maxOutcome = await executor.send(max)
+            XCTAssertTrue(isNotSent(maxOutcome, "balanceChanged"), "\(route): \(maxOutcome)")
+            let typedExecutor = makeExecutor()
+            let typed = try await prepare(typedExecutor, route)
+            let typedOutcome = await typedExecutor.send(typed)
+            XCTAssertTrue(isNotSent(typedOutcome, "failed"), "\(route): \(typedOutcome)")
         }
     }
 
@@ -4135,7 +4159,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             fees: fees, balances: balances, drainPreview: drainPreview, platformFunding: platformFunding,
             shieldedPlans: shieldedPlans, isNewDrainOffered: { true }, prompt: prompt,
             logOutcome: { [unowned self] in logged.append($0); loggedLines.append($1) },
-            lockMinerFee: { _ in 500 })
+            lockQuote: { _ in .priced(feeDuffs: 500) })
         let notShielded = Destination(type: .shieldedAddress, text: Self.coreAddress)
         let cases: [(SendRoute, Bool)] = [
             (.coreToShielded, false), (.coreToShielded, true), (.platformToShielded, false),

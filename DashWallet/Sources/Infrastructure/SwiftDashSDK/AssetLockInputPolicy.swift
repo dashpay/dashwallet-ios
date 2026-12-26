@@ -404,6 +404,41 @@ enum AssetLockFeeQuote {
         reported = Reported(lockDuffs: lockDuffs, finalCoinValues: finalCoinValues.sorted(by: >), feeDuffs: feeDuffs)
     }
 
+    /// What a lock costs on the pooled coins now: the one answer Confirm and Send's Max read for a Core lock.
+    enum Answer: Equatable {
+        case priced(feeDuffs: UInt64)
+        /// No coins, final or not, fund the lock.
+        case cannotCover
+        /// Only coins still waiting for their confirmations would fund it.
+        case coversOnceFinal
+        /// The coins could not be read.
+        case unreadable
+    }
+
+    static func quote(lockDuffs: UInt64) -> Answer {
+        guard let coins = pooledCoins() else { return .unreadable }
+        if let fee = feeDuffs(lockDuffs: lockDuffs, finalCoinValues: coins.finalValues) { return .priced(feeDuffs: fee) }
+        return coins.fundsOnceFinal(lockDuffs: lockDuffs) ? .coversOnceFinal : .cannotCover
+    }
+
+    /// The largest lock the final coins fund now, and its fee. After the SDK refused that lock for a higher fee, it
+    /// is what the same coins leave after the reported fee. A zero lock when they fund nothing; nil when the coins
+    /// cannot be read.
+    static func largestLock() -> (lockDuffs: UInt64, feeDuffs: UInt64)? {
+        finalPooledCoinValues().flatMap { largestLock(finalCoinValues: $0) }
+    }
+
+    static func largestLock(finalCoinValues values: [UInt64]) -> (lockDuffs: UInt64, feeDuffs: UInt64)? {
+        let lock = AssetLockInputPolicy.maxLockDuffs(utxoValues: values)
+        guard lock > 0, let fee = AssetLockInputPolicy.lockFeeDuffs(utxoValues: values, amountDuffs: lock) else {
+            return (0, 0)
+        }
+        guard let reported, reported.lockDuffs == lock, reported.finalCoinValues == values.sorted(by: >),
+              reported.feeDuffs > fee else { return (lock, fee) }
+        let rose = reported.feeDuffs - fee
+        return lock > rose ? (lock - rose, reported.feeDuffs) : (0, reported.feeDuffs)
+    }
+
     /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.
     nonisolated static func refusedFeeDuffs(_ error: Error) -> UInt64? {
         guard case PlatformWalletError.assetLockFeeAboveCeiling(let feeDuffs, _, _) = error else { return nil }
