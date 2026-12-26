@@ -123,7 +123,24 @@ public class ExploreDatabaseSyncManager {
         }
     }
 
+    /// One sync runs at a time: two overlapping syncs of one archive would both unzip and swap explore.db.
+    /// Read and written on the main thread only.
+    private var syncGate = SyncGate()
+
+    /// Every exit of a sync ends it here.
+    private func syncDidEnd() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.syncGate.end() { self.syncIfNeeded() }
+        }
+    }
+
     private func syncIfNeeded() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.syncIfNeeded() }
+            return
+        }
+        guard syncGate.request() else { return }
         syncState = .fetchingInfo
 
         // Snapshot the network and its storage reference for the whole operation. `storageRef`
@@ -131,23 +148,28 @@ public class ExploreDatabaseSyncManager {
         // metadata fetch, the data fetch and the marker save would otherwise mix one archive's
         // timestamp/checksum with another's bytes, or record the marker for a network whose
         // archive was never extracted. Everything below uses this snapshot, and each async hop
-        // bails if the chain has moved on — the switch already scheduled its own syncIfNeeded.
+        // bails if the chain has moved on — the switch's request runs once this sync ends.
         let syncNetwork = currentNetworkName
         let syncArchive = Self.archiveName(network: syncNetwork)
         let syncStorageRef = storageRef(archive: syncArchive)
 
         syncStorageRef.getMetadata { [weak self] metadata, _ in
             guard let wSelf = self else { return }
-            guard syncNetwork == wSelf.currentNetworkName else { return }
+            guard syncNetwork == wSelf.currentNetworkName else {
+                wSelf.syncDidEnd()
+                return
+            }
 
             guard let metadata else {
                 wSelf.syncState = .error(Date(), nil)
+                wSelf.syncDidEnd()
                 return
             }
 
             guard let timestamp = metadata.customMetadata?[timestampKey],
                   let timeIntervalMillesecond = TimeInterval(timestamp) else {
                 wSelf.syncState = .error(Date(), nil)
+                wSelf.syncDidEnd()
                 return
             }
 
@@ -160,6 +182,7 @@ public class ExploreDatabaseSyncManager {
             switch decision {
             case .upToDate:
                 wSelf.syncState = .synced(Date())
+                wSelf.syncDidEnd()
                 return
             case .downloadMissingFile:
                 DWLogger.log("ExploreDash: local explore.db missing, forcing cloud database download")
@@ -172,6 +195,30 @@ public class ExploreDatabaseSyncManager {
             }
             wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, archive: syncArchive,
                                    storageRef: syncStorageRef)
+        }
+    }
+
+    /// Lets one sync run at a time. A request that arrives while one runs (a chain switch, the timer) is
+    /// remembered, and run once when the running one ends.
+    struct SyncGate {
+        private var isRunning = false
+        private var isRequestedAgain = false
+
+        /// True when the caller may start a sync now.
+        mutating func request() -> Bool {
+            if isRunning {
+                isRequestedAgain = true
+                return false
+            }
+            isRunning = true
+            return true
+        }
+
+        /// Ends the running sync; true when another was requested meanwhile.
+        mutating func end() -> Bool {
+            isRunning = false
+            defer { isRequestedAgain = false }
+            return isRequestedAgain
         }
     }
 
@@ -226,14 +273,6 @@ public class ExploreDatabaseSyncManager {
         return serverVersion > installedVersion ? .downloadNewerVersion : .upToDate
     }
 
-    /// Whether an install that finished is older than what is on disk: a readable file of the same archive
-    /// is installed, at this version or a newer one.
-    /// A missing or unreadable file is never kept: whatever finished must replace it.
-    static func isStaleCompletion(localDatabaseIsReadable: Bool, installedArchive: String?, archive: String,
-                                  version: TimeInterval, installedVersion: TimeInterval) -> Bool {
-        localDatabaseIsReadable && installedArchive == archive && version <= installedVersion
-    }
-
     deinit {
         timer.invalidate()
         timer = nil
@@ -251,6 +290,7 @@ extension ExploreDatabaseSyncManager {
               let checksum = metadata.customMetadata?[checksumKey],
               let timeIntervalMillesecond = TimeInterval(timestamp) else {
             syncState = .error(Date(), nil)
+            syncDidEnd()
             return
         }
 
@@ -266,6 +306,7 @@ extension ExploreDatabaseSyncManager {
 
             if let e = error {
                 self?.syncState = .error(date, e)
+                self?.syncDidEnd()
             } else {
                 try? data?.write(to: urlToSave)
                 
@@ -275,6 +316,7 @@ extension ExploreDatabaseSyncManager {
                     defer {
                         try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
                         if let staging { try? FileManager.default.removeItem(at: staging) }
+                        self?.syncDidEnd()
                     }
 
                     do {
@@ -304,10 +346,7 @@ extension ExploreDatabaseSyncManager {
                             wSelf.commitInstall(staged: stagedURL, network: network, archive: archive,
                                                 version: timeIntervalMillesecond / 1000, syncTimestamp: now)
                         }
-                        switch committed {
-                        case .installed, .stale: wSelf.syncState = .synced(date)
-                        case .chainSwitched, .failed: break
-                        }
+                        if committed { wSelf.syncState = .synced(date) }
                     } catch {
                         logger.warning("ExploreDash: failed to open DB archive: \(error)")
                         self?.syncState = .error(Date(), error)
@@ -317,35 +356,15 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
-    enum InstallOutcome {
-        case installed
-        /// A readable file of this archive at this version or a newer one is installed; nothing touched.
-        case stale
-        /// The chain switched meanwhile; nothing touched.
-        case chainSwitched
-        /// The swap failed; the connection was reopened on what is on disk.
-        case failed
-    }
-
-    /// Puts the staged file in place of `explore.db` and records it, in one step on the main thread, so
-    /// that two installs never interleave. Order: the marker is dropped first (a kill from here on leaves
-    /// "unknown archive", which downloads again), the connection lets go, the file is swapped atomically,
-    /// then the version keys and the marker are written for the snapshotted network and the connection
-    /// opens again.
+    /// Puts the staged file in place of `explore.db` and records it, in one step on the main thread. Order:
+    /// the marker is dropped first (a kill from here on leaves "unknown archive", which downloads again),
+    /// the connection lets go, the file is swapped atomically, then the version keys and the marker are
+    /// written for the snapshotted network and the connection opens again. Returns false, with nothing
+    /// touched, when the chain switched meanwhile, and false after a failed swap.
     @MainActor
     private func commitInstall(staged: URL, network: String, archive: String, version: TimeInterval,
-                               syncTimestamp: TimeInterval) -> InstallOutcome {
-        guard network == currentNetworkName else { return .chainSwitched }
-
-        // Overlapping syncs of one archive can finish out of order. The one that finishes after a newer
-        // archive was installed must not put its older file over it, nor lower the recorded version.
-        let liveURL = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
-        let liveIsReadable = FileManager.default.fileExists(atPath: liveURL.path)
-            && !ExploreDatabaseConnection.hasOutdatedSchema(at: liveURL)
-        if Self.isStaleCompletion(localDatabaseIsReadable: liveIsReadable, installedArchive: installedDatabaseArchive,
-                                  archive: archive, version: version, installedVersion: exploreDatabaseLastVersion) {
-            return .stale
-        }
+                               syncTimestamp: TimeInterval) -> Bool {
+        guard network == currentNetworkName else { return false }
 
         let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
         installedDatabaseArchive = nil
@@ -365,14 +384,14 @@ extension ExploreDatabaseSyncManager {
             syncState = .error(Date(), error)
             // Opens the connection on whatever is on disk again.
             NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
-            return .failed
+            return false
         }
 
         exploreDatabaseLastSyncTimestamp = syncTimestamp
         exploreDatabaseLastVersion = version
         installedDatabaseArchive = archive
         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
-        return .installed
+        return true
     }
 
     enum ExploreDatabaseSyncError: Error {
