@@ -958,15 +958,40 @@ final class ExternalSendExecutorTests: XCTestCase {
         let claim = LiveCoreTwoStepSend.BuiltLockClaim(walletId: walletId, registry: registry, records: records)
         let built = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0x41, count: 32) + Data([0, 0, 0, 0])))
         let key = ShieldedAssetLocksInFlight.OutPoint(txidWire: built.txid, vout: built.vout)
-        claim.release() // nothing built yet: nothing to release
+        claim.finish(consumed: false) // nothing built yet: nothing to end
         claim.handler(built)
         XCTAssertTrue(registry.contains(key, drainOperation: nil))
         XCTAssertEqual(registry.admitResume(key, drainOperation: nil), .claimedElsewhere)
         XCTAssertTrue(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout))
-        claim.release()
+        claim.finish(consumed: false)
         XCTAssertFalse(registry.contains(key, drainOperation: nil))
         XCTAssertTrue(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout))
         XCTAssertFalse(records.contains(walletId: Data(repeating: 6, count: 32), txidWire: built.txid, vout: built.vout))
+    }
+
+    /// The claim ends once: a lock its call consumed reads consumed before the claim goes, as the coordinator ends a
+    /// successful build, so no surface offers to finish it in between; a failed one only drops the claim.
+    @MainActor
+    func testALockToSomeoneElseReadsConsumedBeforeItsClaimGoesOnSuccessOnly() throws {
+        let txidWire = Data(repeating: 0x42, count: 32)
+        let txidHex = Transaction.displayHex(txidWire).lowercased()
+        let built = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: txidWire + Data([0, 0, 0, 0])))
+        let pending = ShieldedTxLookup.ShieldedLockInfo(
+            amountDuffs: 1_000, statusRaw: 2, vout: 0, fundingTypeRaw: 4, walletId: Data(repeating: 5, count: 32),
+            drainOperation: nil)
+        for consumed in [true, false] {
+            let registry = ShieldedAssetLocksInFlight()
+            let lookup = ShieldedTxLookup()
+            lookup.store([txidHex: pending])
+            let records = ExternalAssetLockRecords(
+                defaults: try XCTUnwrap(UserDefaults(suiteName: "external-locks-\(UUID().uuidString)")))
+            let claim = LiveCoreTwoStepSend.BuiltLockClaim(
+                walletId: Data(repeating: 5, count: 32), registry: registry, records: records, lookup: lookup)
+            claim.handler(built)
+            claim.finish(consumed: consumed)
+            XCTAssertFalse(registry.contains(.init(txidWire: txidWire, vout: 0), drainOperation: nil))
+            XCTAssertEqual(lookup.platformFundingInfo(forTxidHex: txidHex)?.statusRaw, consumed ? 4 : 2)
+        }
     }
 
     /// A Core → Platform resume never pays a recipient the lock was not built for: recorded recipients are paid; a read

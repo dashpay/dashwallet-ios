@@ -2036,7 +2036,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         check: AssetLockInputLimit.Check
     ) async -> CoreTwoStepResult {
         let claim = BuiltLockClaim(walletId: wallet.walletId, registry: inFlight, records: externalLocks)
-        defer { claim.release() }
+        var consumed = false
+        defer { claim.finish(consumed: consumed) }
         do {
             try AssetLockInputLimit.requireFits(check)
             _ = try await AssetLockInputLimit.mappingRefusal(check) {
@@ -2044,6 +2045,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                     identityId: identityId, amountDuffs: lockDuffs, accountIndex: 0, maxFeeDuffs: lockMinerFeeDuffs,
                     onAssetLockBuilt: claim.handler)
             }
+            consumed = true
             return .completed
         } catch {
             if let refused = Self.feeAboveCeiling(after: error, lockDuffs: lockDuffs) { return refused }
@@ -2083,7 +2085,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         let check = AssetLockInputLimit.Check(
             amountDuffs: lockDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
         let claim = BuiltLockClaim(walletId: walletId, registry: inFlight, records: externalLocks)
-        defer { claim.release() }
+        var consumed = false
+        defer { claim.finish(consumed: consumed) }
         do {
             try AssetLockInputLimit.requireFits(check)
             _ = try await AssetLockInputLimit.mappingRefusal(check) {
@@ -2091,6 +2094,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                     recipientHash: hash, recipientAmountDuffs: amount, lockValueDuffs: lockDuffs,
                     maxFeeDuffs: lockMinerFeeDuffs, onAssetLockBuilt: claim.handler)
             }
+            consumed = true
             return .completed
         } catch {
             if let refused = Self.feeAboveCeiling(after: error, lockDuffs: lockDuffs) { return refused }
@@ -2119,18 +2123,23 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// The lock a Core payment to someone else builds: the SDK's built-lock callback claims it in
     /// `ShieldedAssetLocksInFlight` before its row is persisted, as the coordinator's fresh builds do
     /// (`beginNewAssetLock`), so no surface offers to finish it and no resume claims it while the send runs; and
-    /// records it as a payment to someone else (`ExternalAssetLockRecords`), which every resume reads. `release`
-    /// drops the claim when the route returns.
+    /// records it as a payment to someone else (`ExternalAssetLockRecords`), which every resume reads. The route
+    /// ends it once (`finish`): a lock its call consumed is marked consumed in `ShieldedTxLookup` before the claim
+    /// goes, as the coordinator ends a successful build (`markInFlightLockConsumed`), so no surface offers to finish
+    /// it before the next snapshot; a failed one only drops the claim.
     final class BuiltLockClaim: @unchecked Sendable {
         private let walletId: Data
         private let registry: ShieldedAssetLocksInFlight
         private let records: ExternalAssetLockRecords
+        private let lookup: ShieldedTxLookup
         private let built = OSAllocatedUnfairLock<AssetLockBuiltOutPoint?>(initialState: nil)
 
-        init(walletId: Data, registry: ShieldedAssetLocksInFlight, records: ExternalAssetLockRecords) {
+        init(walletId: Data, registry: ShieldedAssetLocksInFlight, records: ExternalAssetLockRecords,
+             lookup: ShieldedTxLookup = .shared) {
             self.walletId = walletId
             self.registry = registry
             self.records = records
+            self.lookup = lookup
         }
 
         /// For the SDK's built-lock callback, on its worker thread.
@@ -2146,8 +2155,9 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         var outPoint: AssetLockBuiltOutPoint? { built.withLock { $0 } }
 
         @MainActor
-        func release() {
+        func finish(consumed: Bool) {
             guard let outPoint else { return }
+            if consumed { lookup.markConsumed(txidWire: outPoint.txid) }
             registry.release(.init(txidWire: outPoint.txid, vout: outPoint.vout))
         }
     }
