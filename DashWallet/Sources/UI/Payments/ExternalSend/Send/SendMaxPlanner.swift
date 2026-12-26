@@ -112,15 +112,12 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     /// A planned Max is never an amount the route refuses: one below the route's minimum (`SendAmountViewModel
     /// .minimumDuffs`) is unavailable with Send's minimum reason, and a Core payment to a Platform address whose
-    /// minimum cannot be read has no Max (the fee failure, Try again), as Send reads a typed amount.
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
-        let planned = await routeMaxPlan(route: route, limit: limit)
-        return await MainActor.run { Self.checkingMinimum(planned, route: route) }
-    }
-
+    /// minimum cannot be read has no Max (the fee failure, Try again), as Send reads a typed amount. Applied once, to
+    /// every source's Max, in `SendAmountViewModel.planMax`.
     @MainActor
     static func checkingMinimum(_ result: SendMaxPlanResult, route: SendRoute) -> SendMaxPlanResult {
-        guard case .planned(let plan) = result else { return result }
+        // A Max of nothing keeps its own reason (`planMax`): there is no amount to check.
+        guard case .planned(let plan) = result, plan.duffs > 0 else { return result }
         if route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil {
             return .unavailable(reason: nil)
         }
@@ -128,7 +125,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         return .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum))
     }
 
-    private func routeMaxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }

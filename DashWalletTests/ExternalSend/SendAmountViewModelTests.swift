@@ -796,11 +796,27 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.setAmountText(typed(minimum))
         XCTAssertEqual(vm.state, .ready, "the minimum itself")
 
+        // A Max below the minimum is no Max: unavailable, with the same minimum reason.
         planner.table[.coreToCore] = minimum - 1
         let max = await makeVM()
         await max.tapMax()
-        XCTAssertEqual(max.state, .belowMinimum, "Max")
+        XCTAssertEqual(max.state, .maxUnavailable, "Max")
+        XCTAssertEqual(max.amountErrorMessage, "The minimum amount you can send is \(minimum.formattedDashAmount)")
         XCTAssertFalse(max.isContinueEnabled)
+    }
+
+    /// The Identity Max goes through the same minimum check as every other source's: an Identity to Core Max below
+    /// Platform's minimum withdrawal is unavailable with Send's minimum reason, never filled in.
+    func testAnIdentityToCoreMaxBelowTheMinimumWithdrawalIsUnavailable() async {
+        let minimumDuffs: UInt64 = 1_000 + 190
+        balances.table[.identity] = identityFeeCredits + reserveCredits + (minimumDuffs - 1) * 1_000
+        let vm = await makeVM(pinned: .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 0, "not filled in")
+        XCTAssertEqual(vm.state, .maxUnavailable)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(minimumDuffs.formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
     }
 
     func testTheTopUpMinimumAppliesOnlyToCoreToIdentity() async {
@@ -829,10 +845,20 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isContinueEnabled)
         await vm.setAmountText(typed(500))
         XCTAssertEqual(vm.state, .ready, "the minimum itself")
+        // A Max below the minimum is no Max: unavailable, with the same minimum reason.
         planner.table[.coreToPlatform] = 499
         let max = await makeVM(key)
         await max.tapMax()
-        XCTAssertEqual(max.state, .belowMinimum, "Max")
+        XCTAssertEqual(max.state, .maxUnavailable, "Max")
+        XCTAssertEqual(max.amountErrorMessage, "The minimum amount you can send is \(UInt64(500).formattedDashAmount)")
+        // A Max whose minimum cannot be read is no Max either: the fee failure, with Try again.
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        planner.table[.coreToPlatform] = 600
+        let unread = await makeVM(key)
+        await unread.tapMax()
+        XCTAssertEqual(unread.state, .feeFailed, "Max, minimum unreadable")
+        XCTAssertFalse(unread.isContinueEnabled)
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
 
         // A minimum that cannot be read lets nothing through: the fee failure, with Try again.
         ExternalSendFeeEstimator.minOutputCredits = { nil }

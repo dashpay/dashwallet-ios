@@ -1153,19 +1153,21 @@ final class SendAmountViewModel: ObservableObject {
                 DWLogger.log("External send: no Identity Max, the DashPay reserve is spent")
                 return
             }
-            let result: SendMaxPlanResult
+            let planned: SendMaxPlanResult
             if self.source == .identity {
-                result = self.identityMax()
+                planned = self.identityMax()
             } else if route.isDecidedBySDKPreflight {
                 // The SDK's Max lookup, one SDK call at a time.
                 let planner = self.maxPlanner
                 guard let answer = await self.serializedSDKCall({ await planner.maxPlan(route: route, limit: .none) })
                 else { return }
-                result = answer
+                planned = answer
             } else {
-                result = await self.maxPlanner.maxPlan(route: route, limit: await self.fundingLimit())
+                planned = await self.maxPlanner.maxPlan(route: route, limit: await self.fundingLimit())
             }
             guard !Task.isCancelled else { return }
+            // The one check of every source's Max against the route's minimum (Identity to Core's included).
+            let result = LiveSendMaxPlanner.checkingMinimum(planned, route: route)
             let reason: String?
             switch result {
             case .planned(let plan) where plan.duffs > 0:
