@@ -157,7 +157,7 @@ final class SendAmountViewModel: ObservableObject {
     /// again even when the SDK accepts the amount on its own re-ask, so the holder is not sent back to a ready screen
     /// with no word. Ends with Try again, an edit, a source pick, or a Max tap (offered while the SDK refuses).
     private var preparationFailed = false
-    /// Continue's handler is still running (it authenticates and prepares the send).
+    /// Continue's handler is still running (it prepares the send).
     @Published private var isContinuing = false
     /// A restored wallet's first sync is still running (`WalletSendService.isBlockedByInitialRestoreSync`).
     /// The source balance is read again when it ends: funds the sync restored count without a new pick.

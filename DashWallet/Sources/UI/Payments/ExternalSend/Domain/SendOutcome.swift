@@ -426,7 +426,9 @@ enum NotSentReason {
     case shieldedNeedsUpdate
     case expired
     /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it (for a Shielded Max,
-    /// the notes its SDK plan selected), or could not be read again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
+    /// the notes its SDK plan selected) or could not be read again, its fee rose or could not be read, or the checks
+    /// did not answer in time. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max
+    /// again behind it.
     case balanceChanged
     case failed
 
