@@ -2218,7 +2218,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
         walletId: Data,
         coreTransactions: [Transaction] = [],
         ownShieldedRaw43: Data? = nil,
-        withdrawalStore: ShieldedWithdrawalStore = .shared
+        withdrawalStore: ShieldedWithdrawalStore = .shared,
+        identityPayments: ExternalAssetLockRecords = .shared
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
         let descriptor = FetchDescriptor<PersistentShieldedActivity>(
@@ -2398,11 +2399,15 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination))
             case ShieldedActivityItem.Kind.identityTopUp.rawValue:
-                // Shielded → an identity: the row names the credited identity. Someone else's, proven (a row of
-                // another wallet), is money leaving; one of the wallet's own, or one the store cannot tell now (no
-                // row, or no wallet link: undecided), is an Internal Transfer.
+                // Shielded → an identity: the row names the credited identity. Someone else's is money leaving: by the
+                // app's record of the send (`ExternalAssetLockRecords.recordIdentityPayment`), else by a row of
+                // another wallet. One of the wallet's own, or one neither can tell (no record, and no row or no wallet
+                // link), is an Internal Transfer.
                 let identity = row.identityId.count == 32 ? ScriptAddressCodec.base58Encode(row.identityId) : nil
-                let isExternal = identity.flatMap { isIdentity($0, ofWallet: walletId, in: context) } == false
+                let isExternal = identity.map {
+                    identityPayments.paidIdentityAsSomeoneElse(walletId: walletId, identityId: row.identityId)
+                        || isIdentity($0, ofWallet: walletId, in: context) == false
+                } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,
                     amountCreditsOverride: reconstructedAmountCredits,

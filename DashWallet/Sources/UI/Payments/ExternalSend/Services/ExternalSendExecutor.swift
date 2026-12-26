@@ -18,6 +18,7 @@
 import Foundation
 import os
 import SwiftDashSDK
+import SwiftData
 
 /// Why `prepare` produced nothing. Each case sends the user back to Send (or blocks Confirm) with nothing broadcast.
 enum ExternalSendError: Error, Equatable {
@@ -1362,6 +1363,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             }
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform:
+            if prepared.route == .shieldedToIdentity, let walletId = prepared.context?.walletId {
+                Self.recordShieldedIdentityPayment(
+                    destination: destination, walletId: walletId, destinationOwner: prepared.destinationOwner,
+                    modelContainer: SwiftDashSDKHost.shared.modelContainer)
+            }
             return await runCredits {
                 await creditsSend.run(
                     route: prepared.route, destination: destination, amount: prepared.amount,
@@ -1414,6 +1420,24 @@ final class ExternalSendExecutor: ExternalSendExecuting {
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return .none
         }
+    }
+
+    /// The app's record of a Shielded → identity send, written before it runs: whose the identity is, by the credit-send
+    /// ledger's one reading (`CreditSendLedger.isOwnDestination`), and recorded when it is someone else's
+    /// (`ExternalAssetLockRecords.recordIdentityPayment`). History reads it for the SDK's Shielded top-up row, which
+    /// names only the identity.
+    @MainActor
+    static func recordShieldedIdentityPayment(
+        destination: Destination, walletId: Data, destinationOwner: CreditSendDestinationOwner,
+        modelContainer: ModelContainer?, records: ExternalAssetLockRecords = .shared
+    ) {
+        guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else { return }
+        let send = CreditSend(source: .identity, destinationKind: .identity, destination: destination.text, amountCredits: 0)
+        guard !CreditSendLedger.isOwnDestination(
+            send, spendingWalletId: walletId, destinationOwner: destinationOwner, modelContainer: modelContainer)
+        else { return }
+        records.recordIdentityPayment(walletId: walletId, identityId: identityId)
+        DWLogger.log("External send: Shielded payment to someone else's identity recorded for History")
     }
 
     private func runTwoStep(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {

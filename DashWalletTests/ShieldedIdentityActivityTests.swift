@@ -73,6 +73,29 @@ final class ShieldedIdentityActivityTests: XCTestCase {
         XCTAssertTrue(item.isInternalMove)
     }
 
+    /// History reads a Shielded top-up's identity from the app's record of the send first: a payment to a stranger,
+    /// whose identity this wallet has no row for, reads as Sent; an own top-up with no identity row and no record
+    /// reads as an Internal Transfer.
+    @MainActor
+    func testAShieldedTopUpReadsTheAppsRecordBeforeAMissingIdentityRow() throws {
+        let suite = "ShieldedIdentityActivity-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let records = ExternalAssetLockRecords(defaults: defaults)
+        let walletId = Data(repeating: 1, count: 32)
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        container.mainContext.insert(row(kind: .identityTopUp, direction: .outgoing))
+        try container.mainContext.save()
+
+        func item() -> ShieldedActivityItem? {
+            SwiftDashSDKWalletSource.fetchShieldedActivity(container: container, walletId: walletId, identityPayments: records)
+                .first { $0.kind == .identityTopUp }
+        }
+        XCTAssertEqual(item()?.title, String(localized: "Internal Transfer", comment: ""), "no record, no row")
+        records.recordIdentityPayment(walletId: walletId, identityId: identityId)
+        XCTAssertEqual(item()?.title, String(localized: "Sent", comment: ""), "the app paid it as someone else's")
+    }
+
     func testOnlyAnUnknownKindIsAShieldedSpend() {
         let unknown = PersistentShieldedActivity(
             walletId: Data(), accountIndex: 0, entryId: Data(repeating: 3, count: 32), kindTag: 42, direction: 1,

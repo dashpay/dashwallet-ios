@@ -28,12 +28,17 @@ import Foundation
 /// The record outlives the wallet's removal, so a re-imported wallet does not read such a lock as its own; a full
 /// wipe clears it.
 ///
+/// It also records the identities a wallet paid from its Shielded balance as someone else's
+/// (`recordIdentityPayment`): the SDK's Shielded activity row of such a top-up names only the identity, and History
+/// reads this record before the wallet's store, which has no row for someone else's identity.
+///
 /// `shared` holds the one record the send routes write and the resume paths read, across every send and recovery
 /// screen; tests build their own over a separate `UserDefaults`.
 final class ExternalAssetLockRecords: @unchecked Sendable {
     static let shared = ExternalAssetLockRecords()
 
     private static let key = "externalAssetLockOutPoints"
+    private static let identityPaymentsKey = "externalShieldedIdentityPayments"
     private let defaults: UserDefaults
     private let lock = NSLock()
 
@@ -58,10 +63,32 @@ final class ExternalAssetLockRecords: @unchecked Sendable {
         return lock.withLock { (defaults.stringArray(forKey: Self.key) ?? []).contains(entry) }
     }
 
+    /// Records that `walletId` paid `identityId` from its Shielded balance as someone else's identity, before the
+    /// send runs. An identity's owner never changes, so one record answers every such send to it.
+    func recordIdentityPayment(walletId: Data, identityId: Data) {
+        let entry = Self.hex(walletId) + ":" + Self.hex(identityId)
+        lock.withLock {
+            var entries = Set(defaults.stringArray(forKey: Self.identityPaymentsKey) ?? [])
+            guard entries.insert(entry).inserted else { return }
+            defaults.set(Array(entries), forKey: Self.identityPaymentsKey)
+        }
+    }
+
+    /// Whether `walletId` paid `identityId` from its Shielded balance as someone else's identity.
+    func paidIdentityAsSomeoneElse(walletId: Data, identityId: Data) -> Bool {
+        let entry = Self.hex(walletId) + ":" + Self.hex(identityId)
+        return lock.withLock { (defaults.stringArray(forKey: Self.identityPaymentsKey) ?? []).contains(entry) }
+    }
+
     /// The full wipe's reset.
     func resetForWipe() {
-        lock.withLock { defaults.removeObject(forKey: Self.key) }
+        lock.withLock {
+            defaults.removeObject(forKey: Self.key)
+            defaults.removeObject(forKey: Self.identityPaymentsKey)
+        }
     }
+
+    private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 
     private static func entry(walletId: Data, txidWire: Data, vout: UInt32) -> String {
         "\(walletId.map { String(format: "%02x", $0) }.joined()):"

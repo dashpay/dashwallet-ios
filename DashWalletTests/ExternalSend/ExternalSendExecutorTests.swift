@@ -1099,6 +1099,31 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(twoStep.runs.isEmpty)
     }
 
+    /// The app's record of a Shielded → identity send: written only when the identity is someone else's, by the
+    /// ledger's one reading of the destination's owner.
+    @MainActor
+    func testAShieldedPaymentToSomeoneElsesIdentityIsRecorded() throws {
+        let suite = "ShieldedIdentityPayments-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let records = ExternalAssetLockRecords(defaults: defaults)
+        let walletId = Data(repeating: 1, count: 32)
+        let stranger = Data(repeating: 7, count: 32)
+        let own = Data(repeating: 8, count: 32)
+        let destination = { (id: Data) in Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(id)) }
+        ExternalSendExecutor.recordShieldedIdentityPayment(
+            destination: destination(stranger), walletId: walletId, destinationOwner: .someoneElse,
+            modelContainer: nil, records: records)
+        ExternalSendExecutor.recordShieldedIdentityPayment(
+            destination: destination(own), walletId: walletId, destinationOwner: .spendingWallet(walletId),
+            modelContainer: nil, records: records)
+        XCTAssertTrue(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: stranger))
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: own))
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: Data(repeating: 2, count: 32), identityId: stranger))
+        records.resetForWipe()
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: stranger), "the full wipe")
+    }
+
     /// The app's own refusal raised before its SDK call proves nothing was sent, wherever it is read: a Core lock
     /// route reads it as Send failed, never as a lock that may exist. One raised by a signer inside the call does not.
     func testAnAppRefusalBeforeTheSDKCallIsNeverInFlight() {
