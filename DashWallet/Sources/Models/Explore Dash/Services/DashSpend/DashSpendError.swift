@@ -53,7 +53,8 @@ enum DashSpendError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .networkError:
-            return String(localized: "Network error. Please check your connection and try again.", comment: "DashSpend")
+            return String(localized: "Network error. Please check your connection and try again.",
+                comment: "DashSpend (gift cards): error when the gift card service could not be reached because of a network problem.")
         case .parsingError:
             return String(localized: "Error processing server response. Please try again later.",
                 comment: "DashSpend: error message when the gift card provider's server answer could not be read.")
@@ -113,7 +114,7 @@ enum DashSpendError: Error, LocalizedError {
                 comment: "Dash DEX swap: error message when the previous swap's Dash payment is not yet locked by the network (InstantSend). Locking in = getting final."
             )
         case .authenticationCancelled:
-            return String(localized: "Authentication cancelled", comment: "DashSpend/Maya")
+            return String(localized: "Authentication cancelled", comment: "DashSpend and Dash DEX: error when the user cancelled the PIN or biometric check before paying.")
         case .purchaseCancelled:
             // Never shown: the buyer declined, left the screen, or tapped Confirm twice.
             return nil

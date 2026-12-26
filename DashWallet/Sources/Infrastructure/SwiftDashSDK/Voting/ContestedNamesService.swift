@@ -54,9 +54,10 @@ final class ContestedNamesService {
             case .sdkUnavailable:
                 return String(
                     localized: "Dash Platform is not connected yet. Wait for syncing to finish and try again.",
-                    comment: "Voting")
+                    comment: "DashPay › Voting: error when the app is not yet connected to Dash Platform. Syncing = catching up with the network.")
             case .labelNotNormalizable(let label):
-                return String(localized: "“\(label)” could not be read as a Dash username.", comment: "Voting")
+                return String(localized: "“\(label)” could not be read as a Dash username.",
+                    comment: "DashPay › Voting: error when a name could not be read as a Dash username. %@ = the name as it was given.")
             }
         }
     }
@@ -179,7 +180,8 @@ extension DPNSContest {
     var displayTitle: String {
         let labels = requestedLabels
         guard !labels.isEmpty else { return normalizedLabel }
-        return labels.joined(separator: String(localized: " or ", comment: "Voting"))
+        return labels.joined(separator: String(localized: " or ",
+            comment: "DashPay › Voting: separator between spellings of one contested username (e.g. alice or a1ice). Keep the spaces."))
     }
 
     /// `true` when ``displayTitle`` differs from ``normalizedLabel``, so the

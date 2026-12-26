@@ -267,7 +267,8 @@ final class BIP70InteractiveCoordinator: NSObject {
             return NSError(domain: errorDomain,
                            code: bip == .insecureTransport ? refusalErrorCode : 1,
                            userInfo: [NSLocalizedDescriptionKey: bip.errorDescription
-                               ?? String(localized: "Payment failed", comment: "BIP70 payment error")])
+                               ?? String(localized: "Payment failed",
+                                   comment: "Pay a payment request (BIP70 merchant invoice): error when the payment failed for an unknown reason.")])
         }
         return error as NSError
     }

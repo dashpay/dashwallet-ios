@@ -25,13 +25,14 @@ extension TxMetadataTaxCategory {
         case .unknown:
             return String(localized: "Transfer", comment: "Transaction details: type of a transaction whose kind is not known, a noun: a transfer of funds.")
         case .transferOut:
-            return String(localized: "Transfer Out", comment: "")
+            return String(localized: "Transfer Out",
+                comment: "Transaction details › Tax category: value for a transfer of money out of the wallet (not a purchase). Keep it short.")
         case .transferIn:
-            return String(localized: "Transfer In", comment: "")
+            return String(localized: "Transfer In", comment: "Transaction details › Tax category: value for a transfer of money into the wallet (not income). Keep it short.")
         case .expense:
             return String(localized: "Expense", comment: "")
         case .income:
-            return String(localized: "Income", comment: "")
+            return String(localized: "Income", comment: "Transaction details › Tax category: value for money earned. Noun.")
         case .internalTransfer:
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }

@@ -26,9 +26,9 @@ final class DWIdentityAuthorizer {
         var errorDescription: String? {
             switch self {
             case .cancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay identity registration")
+                return String(localized: "Authentication cancelled", comment: "DashPay: error when the user cancelled the PIN or biometric check that a DashPay action needs.")
             case .failed:
-                return String(localized: "Authentication failed", comment: "DashPay identity registration")
+                return String(localized: "Authentication failed", comment: "DashPay: error when the PIN or biometric check that a DashPay action needs failed.")
             }
         }
     }

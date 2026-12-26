@@ -24,21 +24,26 @@ struct TransferTimingSheet: View {
             VStack(alignment: .leading, spacing: 0) {
 
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(String(localized: "Transfers take different times", comment: "Payments"))
+                    Text(String(localized: "Transfers take different times",
+                        comment: "Payments › Internal transfer › Transfer times sheet: title. Explains how long moves between balances take."))
                         .dashFont(.title1)
                         .foregroundStyle(Color.dash.primaryText)
 
                     VStack(alignment: .leading, spacing: 16) {
                         SheetFeature(
-                            title: String(localized: "From Dash Wallet to Shielded balance", comment: "Payments"),
-                            description: String(localized: "The transfer is instant", comment: "Payments"),
+                            title: String(localized: "From Dash Wallet to Shielded balance",
+                                comment: "Internal transfer › Transfer times sheet: first item title. Dash Wallet = the main balance; Shielded balance = the private one."),
+                            description: String(localized: "The transfer is instant",
+                                comment: "Payments › Internal transfer › Transfer times sheet: description under 'From Dash Wallet to Shielded balance'."),
                             icon: DashIcon.Features.instant.source,
                             iconColor: .dash.yellow
                         )
 
                         SheetFeature(
-                            title: String(localized: "From Shielded balance to Dash Wallet", comment: "Payments"),
-                            description: String(localized: "The transfer could take up to 10 minutes", comment: "Payments"),
+                            title: String(localized: "From Shielded balance to Dash Wallet",
+                                comment: "Internal transfer › Transfer times sheet: second item title. Shielded balance = the private one; Dash Wallet = the main balance."),
+                            description: String(localized: "The transfer could take up to 10 minutes",
+                                comment: "Payments › Internal transfer › Transfer times sheet: description under 'From Shielded balance to Dash Wallet'."),
                             icon: DashIcon.Features.timerPurple.source
                         )
                     }
@@ -48,7 +53,7 @@ struct TransferTimingSheet: View {
                 .padding(.bottom, 32)
 
                 DashButton(
-                    text: String(localized: "I got it", comment: "Payments"),
+                    text: String(localized: "I got it", comment: "Payments › Internal transfer › Transfer times sheet: button that closes the sheet, meaning I understand."),
                     style: .filledBlue,
                     size: .large,
                     action: onConfirm

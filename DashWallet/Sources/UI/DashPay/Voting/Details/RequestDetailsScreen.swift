@@ -129,7 +129,8 @@ struct RequestDetailsContent: View {
                             comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."), text: username)
                         RequestDetailField(label: String(localized: "Link",
                             comment: "Request details: row title, a noun: the web link the requester published to prove the username is theirs.")) { linkValue }
-                        RequestDetailField(label: String(localized: "Identity", comment: "Voting"), text: identityId)
+                        RequestDetailField(label: String(localized: "Identity",
+                            comment: "DashPay › Voting › Request details: row title above the requester's identity ID. Identity = an account on Dash Platform."), text: identityId)
                         RequestDetailField(
                             label: String(localized: "Voting period",
                                 comment: "Username voting › Request details: row title, a noun: the dates when voting on this username runs (start – end)."),

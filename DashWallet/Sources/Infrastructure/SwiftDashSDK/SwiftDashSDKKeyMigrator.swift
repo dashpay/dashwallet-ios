@@ -404,7 +404,7 @@ final class SwiftDashSDKKeyMigrator: NSObject {
         var errorDescription: String? {
             String(
                 localized: "The old wallet data could not be removed. Please try again.",
-                comment: "Wallets")
+                comment: "Wallet upgrade: error when the wallet data from the old app version could not be deleted after it was moved.")
         }
     }
 

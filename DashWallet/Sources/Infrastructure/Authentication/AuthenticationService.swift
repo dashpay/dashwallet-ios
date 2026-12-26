@@ -268,12 +268,14 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         }
         let remaining = LockoutPolicy.maxFailCount - count
         if count > 0, remaining <= LockoutPolicy.permanentLockWarningThreshold {
-            let message = String(localized: "\(Int(remaining)) attempt(s) left before your wallet is disabled", comment: "")
+            let message = String(localized: "\(Int(remaining)) attempt(s) left before your wallet is disabled",
+                comment: "PIN screen: warning after wrong PIN entries. %lld = how many attempts are left before the wallet is disabled.")
             return Precheck(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: message)
         }
         if count > 0, count < LockoutPolicy.allowedFailCount {
             let untilCooldown = LockoutPolicy.allowedFailCount - count
-            let message = String(localized: "\(Int(untilCooldown)) attempt(s) remaining", comment: "PIN attempts before temporary lockout")
+            let message = String(localized: "\(Int(untilCooldown)) attempt(s) remaining",
+                comment: "PIN screen: warning after a wrong PIN entry. %lld = how many attempts are left before a temporary lockout.")
             return Precheck(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: message)
         }
         return Precheck(shouldContinueAuthentication: true, shouldLockout: false, attemptsMessage: nil)
@@ -524,7 +526,8 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
 
     @MainActor
     private func evaluateBiometrics(
-        reason: String = String(localized: "Authenticate to access your wallet", comment: "Biometric prompt")
+        reason: String = String(localized: "Authenticate to access your wallet",
+            comment: "Face ID or Touch ID system prompt: reason shown under the prompt when unlocking the wallet.")
     ) async -> BiometricResult {
         let context = LAContext()
         return await withTaskCancellationHandler {

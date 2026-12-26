@@ -54,7 +54,8 @@ private struct InternalTransferToastModifier: ViewModifier {
                         // other notices cannot be closed, so they offer no action.
                         .accessibilityActions {
                             if notice.isFailure {
-                                Button(String(localized: "Close", comment: "")) { dismiss(notice) }
+                                Button(String(localized: "Close",
+                                    comment: "Payments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.")) { dismiss(notice) }
                             }
                         }
                         .padding(.horizontal, 20)
@@ -116,7 +117,7 @@ private struct InternalTransferToastModifier: ViewModifier {
         case .succeeded:
             return String(
                 localized: "Transfer complete",
-                comment: "")
+                comment: "Payments › Internal transfer: notice at the bottom of the screen when a transfer between the user's own balances finished.")
         case .submitted:
             return String(
                 localized: "Transfer result unconfirmed. Don't resend it; wait for the wallet to sync and check its status.",

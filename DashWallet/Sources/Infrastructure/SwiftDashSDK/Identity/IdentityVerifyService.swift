@@ -52,20 +52,24 @@ final class IdentityVerifyService {
             case .contextChanged:
                 return String(
                     localized: "The active wallet or identity changed. Please try again.",
-                    comment: "DashPay registration recovery")
+                    comment: "DashPay › Verify identity: error when the user switched wallet or identity during the check. Identity = the user's DashPay account.")
             case .noIdentity:
-                return String(localized: "This wallet has no Platform identity yet.", comment: "Usernames")
+                return String(localized: "This wallet has no Platform identity yet.",
+                    comment: "DashPay › Verify identity: error when this wallet has no Platform identity yet. Identity = the user's account on Dash Platform.")
             case .unsupportedNetwork:
-                return String(localized: "Identity verification is not available on this network.", comment: "Usernames")
+                return String(localized: "Identity verification is not available on this network.",
+                    comment: "DashPay › Verify identity: error when identity verification by link is not offered on the current network (e.g. Testnet).")
             case .invalidURL:
                 return String(localized: "Enter a link starting with http:// or https://",
                     comment: "Verify your identity: error under the link field when the link does not start with http:// or https://. Keep those two as is.")
             case .lookupFailed:
-                return String(localized: "Could not check whether a link was already published. Try again.", comment: "Usernames")
+                return String(localized: "Could not check whether a link was already published. Try again.",
+                    comment: "DashPay › Verify identity: error when the app could not check whether the link was already used by someone.")
             case .authCancelled:
                 return nil
             case .authFailed:
-                return String(localized: "Authentication failed.", comment: "Usernames")
+                return String(localized: "Authentication failed.",
+                    comment: "DashPay › Verify identity: error when the PIN or Face ID check failed, so the verification did not run.")
             }
         }
     }

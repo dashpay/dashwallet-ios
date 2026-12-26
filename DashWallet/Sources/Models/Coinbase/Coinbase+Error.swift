@@ -47,7 +47,7 @@ extension Coinbase {
                 case .rateNotFound:
                     return String(localized: "Could not find exchange rate.", comment: "Coinbase: error message when the exchange rate needed for the order is not available.")
                 case .depositFailed:
-                    return String(localized: "Couldn't complete the transfer", comment: "Coinbase")
+                    return String(localized: "Couldn't complete the transfer", comment: "Coinbase › Transfer Dash: error when moving Dash from Coinbase to the wallet failed.")
                 }
             }
             
@@ -126,7 +126,8 @@ extension Coinbase {
                 switch self {
                 case .invalidAmount:
                     let amountString = CoreTxConstants.minOutputAmount.formattedDashAmount
-                    return String(localized: "Dash payments can't be less than \(amountString)", comment: "Coinbase")
+                    return String(localized: "Dash payments can't be less than \(amountString)",
+                        comment: "Coinbase › Transfer Dash: error, the amount is below the smallest amount the network accepts. %@ = that minimum with the Dash sign.")
                 case .failedToObtainNewAddress:
                     return String(localized: "There was an error while obtaining new address",
                         comment: "Coinbase: error message when the wallet address to receive the Dash could not be obtained.")
@@ -136,7 +137,7 @@ extension Coinbase {
                     return String(localized: "The code is incorrect. Please check and try again!",
                         comment: "Coinbase › Two-factor code screen: error shown when the entered code is wrong.")
                 case .notEnoughFunds:
-                    return String(localized: "Insufficient funds", comment: "Coinbase")
+                    return String(localized: "Insufficient funds", comment: "Coinbase › Transfer Dash: error when the Coinbase account has too little money for the amount.")
                 case .enteredAmountTooLow(let minAmount):
                     return String(localized: "The minimum amount you can send is \(minAmount)",
                         comment: "Coinbase › Transfer Dash: error message when the amount is too small. %@ = a Dash amount with its currency code (e.g. DASH 0.1).")
@@ -144,7 +145,8 @@ extension Coinbase {
                     return String(localized: "You exceeded the authorization limit on Coinbase.",
                         comment: "Coinbase: error message when the amount is over the limit allowed for this wallet's access to Coinbase. Limit = the largest amount allowed.")
                 case .unknown:
-                    return String(localized: "There was an error, please try again later", comment: "Coinbase")
+                    return String(localized: "There was an error, please try again later",
+                        comment: "Coinbase: general error message when a Coinbase request failed for an unknown reason.")
                 case .message(let msg):
                     return msg
                 }

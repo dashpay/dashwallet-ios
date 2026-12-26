@@ -265,7 +265,7 @@
       }
     },
     " or " : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: separator between spellings of one contested username (e.g. alice or a1ice). Keep the spaces.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528,7 +528,7 @@
       }
     },
     "“%@” already has the most requests a vote accepts. Please choose a different username." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Request a username: error, the name already has the most competing requests a vote takes. %@ = the username requested.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -581,7 +581,7 @@
       }
     },
     "“%@” could not be read as a Dash username." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: error when a name could not be read as a Dash username. %@ = the name as it was given.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -2685,7 +2685,7 @@
       }
     },
     "“%@” was just taken. Please choose a different username." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Request a username: error when someone else registered the name a moment earlier. %@ = the username the user asked for.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -2738,7 +2738,7 @@
       }
     },
     "“%@” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Request a username: error; masternodes voted to lock the name, so nobody can register it. %@ = the username requested.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -3001,7 +3001,7 @@
       }
     },
     "“%@” was purchased successfully. Switch back to the original wallet and network to see it. Do not purchase it again." : {
-      "comment" : "DashPay purchase context changed",
+      "comment" : "DashPay › Username purchase: message after a username was bought while the user switched to another wallet or network. %@ = the purchased username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -9092,7 +9092,7 @@
       }
     },
     "%@ couldn't be found on the Dash network to send them a contact request." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitations: error when the person who sent the invitation could not be found. %@ = that person's username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10144,7 +10144,7 @@
       }
     },
     "%@ Dash came back to your Platform balance, which now holds %@ Dash — enough to register this username from it now." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Username registration failed: second paragraph. First %@ = Dash returned to Platform balance, second %@ = that balance now.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -10203,7 +10203,7 @@
       }
     },
     "%@ Dash came back to your Platform balance, which now holds %@ Dash. Add %@ Dash there to try again." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Username failed: second paragraph. First %@ = Dash returned to Platform balance, second %@ = balance now, third %@ = still missing.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -10262,7 +10262,7 @@
       }
     },
     "%@ Dash came back to your Platform balance." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Username registration failed (paid from Shielded): second paragraph. %@ = Dash returned to the Platform balance (a number).",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -10315,7 +10315,7 @@
       }
     },
     "%@ DASH is still confirming." : {
-      "comment" : "Send amount fits the balance once incoming funds confirm",
+      "comment" : "Send › Amount step: error when the amount fits only once incoming funds confirm. %@ = a Dash amount without its sign (e.g. 0.25).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10578,7 +10578,7 @@
       }
     },
     "%@ DASH is still confirming. Try again once it settles." : {
-      "comment" : "Shielded sweep pending change",
+      "comment" : "Internal transfer: error when some private (Shielded) funds are not confirmed yet. %@ = their amount, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10841,7 +10841,7 @@
       }
     },
     "%@ DASH is still confirming. Use Max again once it settles." : {
-      "comment" : "Shielded Max pending change",
+      "comment" : "Send or Internal transfer › Amount: notice after Max while Shielded funds still confirm. %@ = Dash amount, no sign. Max = whole balance.\nSend or Internal transfer › Max: message when some private (Shielded) funds are not confirmed yet. %@ = their amount, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -25773,7 +25773,7 @@
       }
     },
     "%d still in progress" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: part of a comma-separated summary; transfers still being finished. %d = count.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -27383,7 +27383,7 @@
       }
     },
     "%lld already spent" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: part of a comma-separated result summary; transfers whose funds were already used. %lld = how many transfers.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -27658,6 +27658,7 @@
       }
     },
     "%lld attempt(s) left before your wallet is disabled" : {
+      "comment" : "PIN screen: warning after wrong PIN entries. %lld = how many attempts are left before the wallet is disabled.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -27932,7 +27933,7 @@
       }
     },
     "%lld attempt(s) remaining" : {
-      "comment" : "PIN attempts before temporary lockout",
+      "comment" : "PIN screen: warning after a wrong PIN entry. %lld = how many attempts are left before a temporary lockout.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -28757,7 +28758,7 @@
       }
     },
     "%lld could not be reached" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: part of a comma-separated summary; transfers whose status could not be checked. %lld = count.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -29307,7 +29308,7 @@
       }
     },
     "%lld finished" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: part of a comma-separated summary after finishing stuck transfers. %lld = transfers finished.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -33535,7 +33536,7 @@
       }
     },
     "%lld transfers added to your Shielded balance" : {
-      "comment" : "SPV diagnostics: transfers finished to the wallet's own Shielded balance because their recipient was not on record",
+      "comment" : "Sync status › Unfinished Transfers: part of a summary; transfers sent to the own Shielded balance (recipient unknown). %lld = count.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -36193,7 +36194,7 @@
       }
     },
     "%lld waiting for the network" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: part of a comma-separated summary; transfers waiting for network confirmation. %lld = count.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -45634,7 +45635,7 @@
       }
     },
     "A previous Max transfer is still pending. Check its status or resume it before starting another. Resume pays the address it was started with." : {
-      "comment" : "Core drain recovery",
+      "comment" : "Payments › Internal transfer › Max from Core to Shielded: notice when an earlier Max transfer is still pending. Max = move the whole balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -60745,6 +60746,7 @@
       }
     },
     "After this transfer, it can take up to 10 minutes before you can use your Dash. This delay is part of how your privacy is protected." : {
+      "comment" : "Internal transfer › Shielded to Core: text of the info card about the delay before the Dash can be spent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -62597,7 +62599,7 @@
       }
     },
     "All eligible Core funds available when you confirm will be moved to Shielded. The amount, total and fees shown are estimates. CoinJoin funds are excluded." : {
-      "comment" : "Core drain confirmation",
+      "comment" : "Internal transfer › Confirm sheet: note when the whole Core balance moves to Shielded (private balance). Core = main balance; CoinJoin = mixed coins.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -67385,6 +67387,7 @@
       }
     },
     "Amount received" : {
+      "comment" : "Transaction details: title above the amount of a received payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -67647,6 +67650,7 @@
       }
     },
     "Amount Sent" : {
+      "comment" : "Transaction details: title above the amount of a sent payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -78172,7 +78176,7 @@
       }
     },
     "As text" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of an output's data shown as readable text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -80013,7 +80017,7 @@
       }
     },
     "Authenticate to access your wallet" : {
-      "comment" : "Biometric prompt",
+      "comment" : "Face ID or Touch ID system prompt: reason shown under the prompt when unlocking the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -80276,7 +80280,7 @@
       }
     },
     "Authentication cancelled" : {
-      "comment" : "DashConnect\nDashPay\nDashPay identity registration\nDashSpend/Maya\nInternalTransfer\nSend error",
+      "comment" : "DashConnect: error when the user cancelled the PIN or biometric check needed to approve a connection or request.\nDashPay error message: the user cancelled the PIN or Face ID / Touch ID prompt, so nothing was done.\nDashPay › Contacts: error when the user cancelled the PIN or Face ID check, so the contact action did not run.\nDashPay › Edit profile: error when the user cancelled the PIN or Face ID check, so the profile was not saved.\nDashPay: error when the user cancelled the PIN or biometric check that a DashPay action needs.\nDashSpend and Dash DEX: error when the user cancelled the PIN or biometric check before paying.\nError message when the user cancelled the PIN or Face ID / Touch ID prompt, so the action did not run.\nSend: error when the user cancelled the PIN or Face ID check, so the payment was not sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -80539,7 +80543,7 @@
       }
     },
     "Authentication cancelled. Your vote was not cast." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: error when the user cancelled the PIN or Face ID / Touch ID prompt, so the vote was not sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -80802,7 +80806,7 @@
       }
     },
     "Authentication failed" : {
-      "comment" : "BIP70 payment error\nDashConnect\nDashPay\nDashPay identity registration\nInternalTransfer",
+      "comment" : "DashConnect: error when the PIN or biometric check needed to approve a connection or request failed.\nDashPay error message: the PIN or Face ID / Touch ID check failed, so nothing was done.\nDashPay › Contacts: error when the PIN or Face ID check failed, so the contact action did not run.\nDashPay › Edit profile: error when the PIN or Face ID check failed, so the profile was not saved.\nDashPay: error when the PIN or biometric check that a DashPay action needs failed.\nError message when the PIN or Face ID / Touch ID check failed, so the action did not run.\nPay a payment request (BIP70 merchant invoice): error when the PIN or biometric check failed.\nSend: error when the PIN or Face ID check failed or timed out, so the payment was not sent.\nSettings › Security › View recovery phrase: alert title when the PIN or biometric check failed.\nTools › Masternode withdrawal: error when the PIN or biometric check before the withdrawal failed.\nWallet preparation screen › Export Logs: error when the PIN or biometric check before the export failed.\nWallet preparation screen › Reset wallet data and rescan: error when the PIN check before the reset failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -81065,7 +81069,7 @@
       }
     },
     "Authentication failed." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Verify identity: error when the PIN or Face ID check failed, so the verification did not run.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -81328,7 +81332,7 @@
       }
     },
     "Authentication failed. Your vote was not cast." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: error when the PIN or Face ID / Touch ID check failed, so the user's vote was not sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -81854,7 +81858,7 @@
       }
     },
     "Authentication was cancelled." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the user cancelled the PIN or Face ID / Touch ID prompt.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -84221,7 +84225,7 @@
       }
     },
     "Available funds do not cover the transfer fees." : {
-      "comment" : "Core drain insufficient funds",
+      "comment" : "Internal transfer › Max: error when the funds that can be spent are not enough to pay the transfer's fees.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -88432,7 +88436,7 @@
       }
     },
     "Balance unavailable" : {
-      "comment" : "Balance not restored\nDash DEX\nMax requires a known source balance\nSelected source balance not restored",
+      "comment" : "Dash DEX › Sell Dash › Enter amount: shown when Max cannot fill in an amount because the wallet balance is not known yet.\nHome › Shielded balance: shown in place of the local-currency amount when the balance is not known.\nHome › balance: text under a dash when the wallet balance cannot be shown (it was not loaded yet).\nInternal transfer › Enter amount: error when the balance of the chosen source could not be loaded.\nInternal transfer › Max: error when Max is tapped but the source balance could not be loaded.\nSend › Amount step: error under the amount when the balance of the selected source is not known yet.\nSend › Amount step: notice after tapping Max while the balance of the selected source is not known yet. Max = send the whole balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -92377,7 +92381,7 @@
       }
     },
     "BLAST start failed: %@" : {
-      "comment" : "Platform Sync Status error",
+      "comment" : "Sync Info › Platform Sync Status: error, the Platform address sync could not start. BLAST = technical name, keep it. %@ = error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -94014,7 +94018,7 @@
       }
     },
     "Block height" : {
-      "comment" : "Raw transaction\nRaw transaction inspector\nSPV diagnostics",
+      "comment" : "Row label of a block height, the number of the block in the blockchain.\nSync status › Edit birth height alert: placeholder of the field for a block number (the height the wallet was created at).\nSync status › Rescan from height alert: placeholder of the field for a block number (the blockchain height to rescan from).\nTransaction details › Raw transaction: label of the field with the block number (block height) in the blockchain.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -96644,6 +96648,7 @@
       }
     },
     "Broadcasting" : {
+      "comment" : "Finish shielded transfer sheet, progress step list: the transaction is being sent to the network. Keep it short.\nProgress step of a private (Shielded) transfer: the transaction is being sent to the network. Keep it short.\nSend › Confirm sheet: progress step while the transaction is being sent to the Dash network, a status.\nTransaction details: status of an internal transfer while its transaction is being sent to the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -103484,7 +103489,7 @@
       "comment" : "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet"
     },
     "by default all transactions to or from your linked accounts (exchanges, staking, etc) will be marked as a transfer." : {
-      "comment" : "Reclassify transactions info screen",
+      "comment" : "Reclassify info: Linked accounts text, lowercase start. Transfer = tax category for own-account moves.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -107219,7 +107224,7 @@
       }
     },
     "Cannot switch wallet: no wallet with that id is stored on this network." : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Settings › Wallets: error when switching to another wallet that is not stored on the current network. ID = the wallet's identifier.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -107482,7 +107487,7 @@
       }
     },
     "Cannot switch wallet: the current network is not supported." : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Settings › Wallets: error when switching to another wallet; the network currently selected is not supported.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -109592,7 +109597,7 @@
       }
     },
     "ChainLocked" : {
-      "comment" : "Receive payment status",
+      "comment" : "Payments › Receive: status of a payment just received, final and cannot be reversed. ChainLocked is a Dash feature name (ChainLock).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -112544,7 +112549,7 @@
       }
     },
     "Check status" : {
-      "comment" : "Read-only drain lookup",
+      "comment" : "Payments › Internal transfer › Max from Core to Shielded: button that checks the status of a pending transfer. Status = whether it went through.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -112807,7 +112812,7 @@
       }
     },
     "Check the date and time on your device, then try again." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Request a username: error when the network rejected the registration because the device's clock is wrong.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -113123,7 +113128,7 @@
       }
     },
     "Check the pending Max transfer before starting another." : {
-      "comment" : "Core drain persistence guard",
+      "comment" : "Payments › Internal transfer: error when a previous transfer of the whole Core balance (Max) is still pending and must be checked first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -114438,7 +114443,7 @@
       }
     },
     "Checking available funds and fees…" : {
-      "comment" : "Core drain preview",
+      "comment" : "Payments › Internal transfer › Max from Core to Shielded: status text while the available funds and fees are being checked.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -115280,7 +115285,7 @@
       }
     },
     "Checking where the money went…" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Username registration failed (paid from the Shielded balance): second paragraph while the app checks whether the paid Dash came back.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -118229,7 +118234,7 @@
       }
     },
     "Close" : {
-      "comment" : "Accessibility\nAction Button\nDash DEX\nZenLedger",
+      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -119810,7 +119815,7 @@
       }
     },
     "Coinbase (new coins)" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: value for an input that spends no earlier coin and creates new coins (the miner's reward).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -122966,7 +122971,7 @@
       }
     },
     "Combine coins" : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Combine coins sheet (the transfer uses too many small coins): button, a verb: merges the wallet's small coins into one so the transfer fits.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -123229,7 +123234,7 @@
       }
     },
     "Combining coins…" : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Combine coins sheet: progress label while the wallet's small coins are being merged into one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -123492,7 +123497,7 @@
       }
     },
     "Combining the coins in this wallet won't make this transfer fit. Try a smaller amount." : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Combine coins sheet: message when merging the wallet's coins still would not let this transfer go through.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -125859,7 +125864,7 @@
       }
     },
     "Confirm" : {
-      "comment" : "Coinbase\nCoinbase/Buy Dash/Confirm Order\nDash DEX\nDashSpend\nPayment confirmation\nPayments",
+      "comment" : "Coinbase › Buy Dash › Order preview: button, a verb: confirm and place the order.\nCoinbase › Buy Dash: alert button, a verb: pay for the purchase with a deposit from the linked bank account.\nConfirm spend dialog: button, a verb: confirm the payment after accepting the terms.\nConfirm spend dialog: title of the dialog where the user accepts the terms before paying. Confirm is a verb.\nDash DEX › Order preview: button, a verb: confirm and start the swap while the price offer is still valid.\nDashPay › Create username › confirm request sheet: button, a verb: confirm and submit the username request.\nDashPay › Create username: button in the alert that agrees to move Dash to the identity before registering. Verb.\nDashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb.\nDashSpend › buy a gift card: title of the sheet where the user confirms the gift card purchase.\nDashSpend: title of the sheet where the user confirms a gift card purchase. Verb.\nPayments › Internal transfer › Confirm sheet: button, a verb: confirm and start the transfer.\nPayments › Internal transfer › Confirm sheet: sheet title, a verb: check and confirm the transfer.\nSend to a DashPay contact › Confirm sheet: sheet title, a verb: confirm the payment before it is sent.\nSend › Confirm payment sheet: button, a verb: confirm and send the payment.\nSend › Confirm payment sheet: sheet title, a verb: check and confirm the payment.\nSend › Confirm sheet: button that confirms and starts the payment, a verb.\nSend › Confirm sheet: sheet title, a verb: confirm the payment before it is sent.\nTools › Evonode withdrawal › Confirm withdrawal: button, a verb: confirms and sends the withdrawal.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -127963,7 +127968,7 @@
       }
     },
     "Confirmed in block" : {
-      "comment" : "Receive payment status",
+      "comment" : "Payments › Receive: status of a payment just received, included in a block of the blockchain.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -133802,7 +133807,7 @@
       }
     },
     "Contact is no longer available" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "Transaction details: message when the DashPay contact of a payment is gone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -134591,7 +134596,7 @@
       }
     },
     "Contact request not found" : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Contacts: error when the contact request the user acted on no longer exists.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -140689,7 +140694,7 @@
       "comment" : "DashSpend › Gift card details: button that copies the challenge code and opens the gift card web page."
     },
     "Copy Identity ID" : {
-      "comment" : "Receive, Identity option",
+      "comment" : "Payments › Receive › Identity: VoiceOver label of the button that copies the identity's ID.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -141268,7 +141273,7 @@
       }
     },
     "Copy Raw Transaction" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details: button, a verb: copies the transaction's raw data (as hexadecimal text) to the clipboard.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -141794,7 +141799,7 @@
       }
     },
     "Copy username" : {
-      "comment" : "Receive, Identity option",
+      "comment" : "Payments › Receive: VoiceOver label of the button that copies the user's DashPay username.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -142479,7 +142484,7 @@
       }
     },
     "Core address" : {
-      "comment" : "Send screen destination type",
+      "comment" : "Send screen: label under the typed address naming its kind, an address of the Core chain (the main Dash blockchain).\nSend: label naming the kind of the recipient's address, an address of the Core chain (the main Dash blockchain).",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -142848,7 +142853,7 @@
       }
     },
     "Core SPV cannot restart because the wallet runtime is not running" : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error: blockchain sync cannot be restarted because the wallet itself is not running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -143111,7 +143116,7 @@
       }
     },
     "Core SPV was not restarted because a network switch is in progress." : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error: blockchain sync (SPV) was not restarted because the app is switching to another network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -144426,7 +144431,7 @@
       }
     },
     "Could not check how many votes this node has left." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: reason a vote was not sent; the app could not read how many votes this masternode may still cast.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -145215,7 +145220,7 @@
       }
     },
     "Could not check username availability. Please try again." : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Username registration: error when the check whether the username is still free did not work.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -145478,7 +145483,7 @@
       }
     },
     "Could not check whether a link was already published. Try again." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Verify identity: error when the app could not check whether the link was already used by someone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -146004,7 +146009,7 @@
       }
     },
     "Could not create the log archive: %@" : {
-      "comment" : "Log export",
+      "comment" : "Wallet preparation screen › Export Logs: error when the log files could not be packed into a zip file. %@ = the technical reason, in English.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -148108,7 +148113,7 @@
       }
     },
     "Could not persist new key to the iOS Keychain — aborted before broadcast." : {
-      "comment" : "DashPay identity key error",
+      "comment" : "DashPay: technical error when a new key could not be saved to the iOS Keychain, so nothing was sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -149961,7 +149966,7 @@
       }
     },
     "Could not resolve a destination Platform Payment address" : {
-      "comment" : "InternalTransfer",
+      "comment" : "Internal transfer: error when the wallet could not find its own Dash Platform address to send the funds to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -150224,7 +150229,7 @@
       }
     },
     "Could not resolve a destination wallet address" : {
-      "comment" : "InternalTransfer",
+      "comment" : "Internal transfer: error when the wallet could not find its own address to send the funds to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -151539,7 +151544,7 @@
       }
     },
     "Couldn’t check your identity balance. Check your connection and try again." : {
-      "comment" : "DashPay: existing identity top-up before a username",
+      "comment" : "DashPay › Username registration: error when the balance of the user's identity could not be read before topping it up for the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -151802,7 +151807,7 @@
       }
     },
     "Couldn't combine your coins. Please try again." : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Combine coins sheet: error when merging the wallet's small coins failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -152065,7 +152070,7 @@
       }
     },
     "Couldn't complete the transfer" : {
-      "comment" : "Asset-lock retry failed\nCoinbase",
+      "comment" : "Coinbase › Transfer Dash: error when moving Dash from Coinbase to the wallet failed.\nTransaction details: alert title when retrying a stuck balance transfer failed; the reason follows as the message.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -153909,6 +153914,7 @@
       "comment" : "Heading of the dialog on the merchant details when logging out of CardsRelay failed"
     },
     "Couldn't make payment" : {
+      "comment" : "Send: alert title when a payment could not be made; the reason follows as the alert's message.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -154434,7 +154440,7 @@
       }
     },
     "Couldn't move your wallet" : {
-      "comment" : "Wallet preparation failure",
+      "comment" : "Wallet start screen, when the wallet could not be prepared: title; the old version's wallet could not be moved to new storage.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -154697,7 +154703,7 @@
       }
     },
     "Couldn't open your wallet data" : {
-      "comment" : "Wallet preparation failure",
+      "comment" : "Wallet start screen, shown when the wallet could not be prepared at launch: title when the wallet's data could not be opened.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -156591,7 +156597,7 @@
       }
     },
     "Couldn't read your wallet keys" : {
-      "comment" : "Wallet preparation failure",
+      "comment" : "Wallet start screen, when the wallet could not be prepared: title; the wallet keys could not be read from secure storage.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -162115,7 +162121,7 @@
       }
     },
     "Credit output %d" : {
-      "comment" : "Raw transaction",
+      "comment" : "Raw transaction: label of one credit output (Dash moved to Dash Platform). %d = its number in the list, from 0.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -162378,7 +162384,7 @@
       }
     },
     "Credit outputs" : {
-      "comment" : "Raw transaction",
+      "comment" : "Raw transaction: label of how many credit outputs (Dash moved to Dash Platform) the transaction has.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -163430,7 +163436,7 @@
       }
     },
     "Current epoch unavailable: %@" : {
-      "comment" : "Evonode status: epoch blocks error",
+      "comment" : "Tools › Evonode status: error when the current epoch (a fixed period of Platform blocks) could not be read. %@ = the technical reason, in English.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -165797,7 +165803,7 @@
       }
     },
     "Dash address" : {
-      "comment" : "Evonode withdrawal\nSend screen address placeholder",
+      "comment" : "Send screen: placeholder of the text field where the user types or pastes the recipient's Dash address.\nTools › Evonode withdrawal: label of the field for the Dash address the withdrawn funds go to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -167375,7 +167381,7 @@
       }
     },
     "Dash payments can't be less than %@" : {
-      "comment" : "Coinbase\nSend Dash",
+      "comment" : "Coinbase › Transfer Dash: error, the amount is below the smallest amount the network accepts. %@ = that minimum with the Dash sign.\nSend › Enter amount: error, the amount is below the network's minimum. %@ = the minimum amount with its currency (e.g. 0.00001 DASH).\nSend: error when the payment amount is below the smallest amount the Dash network accepts. %@ = that minimum amount with the Dash sign.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -167638,7 +167644,7 @@
       }
     },
     "Dash Platform is not connected yet. Wait for syncing to finish and try again." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: error when the app is not yet connected to Dash Platform because it is still syncing.\nDashPay › Voting: error when the app is not yet connected to Dash Platform. Syncing = catching up with the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -168427,7 +168433,7 @@
       }
     },
     "Dash sent to a wrong address can't be recovered. Make sure the address is exactly the one you intend to pay." : {
-      "comment" : "Send confirm sheet",
+      "comment" : "Send › Confirm sheet: text of the 'Double-check the address' info box.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -173955,7 +173961,7 @@
       }
     },
     "DashPay" : {
-      "comment" : "DashPay",
+      "comment" : "DashPay tab: title in the navigation bar before DashPay is set up. Product name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -175796,6 +175802,7 @@
       }
     },
     "DashPay Upgrade Fee" : {
+      "comment" : "Home › transaction list and details: title of the transaction that paid for upgrading the wallet to DashPay (creating its DashPay identity).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -180529,7 +180536,7 @@
       }
     },
     "Derived key didn't match its public key — refusing to broadcast." : {
-      "comment" : "DashPay identity key error",
+      "comment" : "DashPay: technical error when a new key did not match its public key, so nothing was sent. Broadcast = send to the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -181055,6 +181062,7 @@
       }
     },
     "Destination address is not a valid Platform bech32m address." : {
+      "comment" : "Send from Platform: error when the recipient is not a valid Dash Platform address; bech32m is the address format's name, keep it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -181317,7 +181325,7 @@
       }
     },
     "Detected in mempool" : {
-      "comment" : "Receive payment status",
+      "comment" : "Payments › Receive: status of a payment seen by the network but not confirmed. Mempool = the list of unconfirmed transactions.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -182632,7 +182640,7 @@
       }
     },
     "Devnet configuration changed while the runtime was starting" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error, shown when the wallet cannot start: the developer network (devnet) settings were changed while the wallet was starting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -182895,7 +182903,7 @@
       }
     },
     "Devnet is not configured. Enter a Quorum URL and Devnet Name in Settings → Devnet Settings first." : {
-      "comment" : "Devnet",
+      "comment" : "Settings › Wallets: error, devnet (developer network) not set up. Quorum URL, Devnet Name = field names; Settings → Devnet Settings = menu.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -183158,7 +183166,7 @@
       }
     },
     "Devnet is not configured. Set the Quorum URL and Devnet Name in Settings → Devnet Settings." : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync error: the developer network (devnet) is not set up. Quorum URL, Devnet Name = field names; Settings → Devnet Settings = menu.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -188471,7 +188479,7 @@
       }
     },
     "Don't remind me again" : {
-      "comment" : "Inactivity reminder",
+      "comment" : "Inactivity reminder notification: action button, it turns this reminder off for good.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -188734,7 +188742,7 @@
       }
     },
     "Done" : {
-      "comment" : "Receive receipt action",
+      "comment" : "Combine coins sheet: button after the coins were combined; closes the sheet. Finished.\nDash DEX › swap success screen: button that closes the screen.\nFinish shielded transfer sheet › success: button, a noun/adjective: closes the sheet.\nHome › Move your mixed coins (CoinJoin) › success: button, a noun/adjective: closes the sheet after the coins were moved.\nPayments › Receive › Payment received: button that closes the screen, a verb.\nSend › Confirm sheet: button on the success screen that closes the sheet after the payment was sent.\nSettings › Security › View recovery phrase: button that closes the recovery phrase screen.\nShielded transfer result screen: button next to Resume that closes the screen. Finished.\nShielded transfer result screen: button that closes the screen. Finished.\nTools › Evonode withdrawal › success: button, a noun/adjective: closes the sheet after the withdrawal.\nTools › Masternodes › Add masternode: button that saves the entered keys and closes the screen.\nTools › Unban masternode sheet: button after the transaction was submitted; closes the sheet. Adjective/interjection, finished.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -189523,7 +189531,7 @@
       }
     },
     "Double-check the address" : {
-      "comment" : "Send confirm sheet",
+      "comment" : "Send › Confirm sheet: title of the info box asking the user to check the recipient's address once more.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -200871,7 +200879,7 @@
       }
     },
     "Enter at least %@ DASH" : {
-      "comment" : "Identity top-up sheet — custom amount below the floor",
+      "comment" : "DashPay › Identity profile › Top up: error, custom amount below the minimum. %@ = the minimum Dash amount, no sign (e.g. 0.001).\nInternal transfer › Identity top-up: error under the amount when it is below the smallest top-up. %@ = the minimum, a number of Dash.\nWithdraw to Core: error under the amount when it is below the smallest withdrawal the network allows. %@ = the minimum, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -205608,7 +205616,7 @@
       }
     },
     "Estimated Core fee: %@\nShielded pool fee: %@" : {
-      "comment" : "Drain fee breakdown",
+      "comment" : "Send, Internal transfer › Confirm: two fee lines for a Max move to Shielded. First %@ = Core fee in Dash, second %@ = pool fee in local currency.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -210608,7 +210616,7 @@
       }
     },
     "Failed to clear persisted platform-address state: %@" : {
-      "comment" : "Sync diagnostics",
+      "comment" : "Sync Info › Platform Sync Status: error when the saved Platform address sync data could not be deleted. %@ = the underlying error's text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -210871,7 +210879,7 @@
       }
     },
     "Failed to create SPV data directory: %@" : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error, shown when blockchain sync cannot start: the folder for the sync data could not be created. %@ = the system's error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -211660,7 +211668,7 @@
       }
     },
     "Failed to import wallet: %@" : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error, shown when blockchain sync cannot start: the wallet could not be loaded into the sync client. %@ = the system's error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -212186,7 +212194,7 @@
       }
     },
     "Failed to reset platform-address sync state: %@" : {
-      "comment" : "Sync diagnostics",
+      "comment" : "Sync Info › Platform Sync Status: error when resetting the Platform address sync failed. %@ = the underlying error's text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -212712,7 +212720,7 @@
       }
     },
     "Failed to start SPV client: %@" : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error: the light blockchain sync client (SPV) failed to start. %@ = the system's error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -212975,7 +212983,7 @@
       }
     },
     "Failed to stop SPV client: %@" : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error: the sync client (SPV, the light blockchain sync) failed to stop. %@ = the system's error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -217446,6 +217454,7 @@
       }
     },
     "Filter transactions" : {
+      "comment" : "Home: title of the sheet where the user picks which kinds of transactions the list shows.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -221443,7 +221452,7 @@
       }
     },
     "Finish now" : {
-      "comment" : "InternalTransfer recovery",
+      "comment" : "Finish shielded transfer sheet: button, a verb: completes the unfinished transfer now.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -221969,7 +221978,7 @@
       }
     },
     "Finish shielded transfer" : {
-      "comment" : "InternalTransfer recovery",
+      "comment" : "Finish shielded transfer sheet: title of the sheet that completes a private (Shielded) transfer that stopped halfway.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -224863,6 +224872,7 @@
       }
     },
     "For best privacy, wait at least 2 hours before using these funds." : {
+      "comment" : "Internal transfer › to the Shielded balance: text of the privacy tip card; advice to wait before spending the moved funds.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -227767,7 +227777,7 @@
       }
     },
     "From" : {
-      "comment" : "Dash DEX\nDashSpend",
+      "comment" : "Dash DEX › Order preview: label of the row with the coin the user gives. Preposition.\nDashSpend › Confirm gift card purchase sheet: label of the row with the paying wallet. Preposition, from where the money comes.\nHome › Shielded activity › details: row label, a preposition: the balance the funds moved from.\nPayments › Internal transfer › Confirm sheet: label of the row with the source balance. Preposition, where the money comes from.\nSend › Choose balance: caption above each balance card the user can send from, a preposition: from this balance.\nSend › Confirm sheet: row label before the balance the payment is paid from, a preposition.\nSend › Enter amount: caption above the name of the balance the payment is paid from, a preposition.\nTools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: where the funds come from.\nTransaction details: row title before the balance the transfer came from, a preposition.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -228556,7 +228566,7 @@
       }
     },
     "From Dash Wallet to Shielded balance" : {
-      "comment" : "Payments",
+      "comment" : "Internal transfer › Transfer times sheet: first item title. Dash Wallet = the main balance; Shielded balance = the private one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -229082,7 +229092,7 @@
       }
     },
     "From Shielded balance to Dash Wallet" : {
-      "comment" : "Payments",
+      "comment" : "Internal transfer › Transfer times sheet: second item title. Shielded balance = the private one; Dash Wallet = the main balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -232764,7 +232774,7 @@
       }
     },
     "Funds locked — finishing transfer" : {
-      "comment" : "Shielded transfer status",
+      "comment" : "Transaction details: status of an internal transfer whose funds are locked on the Core chain while the transfer finishes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -233290,7 +233300,7 @@
       }
     },
     "Funds sent to your identity pay for Dash apps and usernames." : {
-      "comment" : "Receive, Identity option warning",
+      "comment" : "Payments › Receive › Identity: text of the warning box under 'Most exchanges and many wallets can send only to Core addresses'.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -233869,6 +233879,7 @@
       }
     },
     "Generating proof" : {
+      "comment" : "Finish shielded transfer sheet, progress step list: the privacy proof is being created. Keep it short.\nProgress step list, a step of a private (Shielded) transfer: the privacy proof is being created. Keep it short.\nSend › Confirm sheet: progress step while the wallet builds the cryptographic proof a private (shielded) transfer needs.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -236235,7 +236246,7 @@
       }
     },
     "Gift card" : {
-      "comment" : "DashSpend",
+      "comment" : "Explore › Merchants list: VoiceOver label of the icon showing that the merchant is paid with a gift card.\nHome › Filter transactions sheet: option that shows gift card purchases made with DashSpend. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -247494,7 +247505,7 @@
       }
     },
     "I got it" : {
-      "comment" : "Coinbase authorization limit info screen\nPayments",
+      "comment" : "Coinbase › authorization limit info screen: button that closes the screen, meaning I understand.\nPayments › Internal transfer › Transfer times sheet: button that closes the sheet, meaning I understand.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -248546,7 +248557,7 @@
       }
     },
     "I Understand" : {
-      "comment" : "Reclassify transactions info screen",
+      "comment" : "Reclassify transactions info screen: button that closes the screen; the user confirms having read it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -249335,7 +249346,7 @@
       }
     },
     "Identity" : {
-      "comment" : "DashConnect\nDashConnect connection sheet\nPayments\nSettings: advanced mode\nUsernames\nVoting",
+      "comment" : "DashConnect › approve app connection sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform.\nDashConnect › approve connection: row title above the user's identity ID. Identity = an account on Dash Platform.\nDashConnect › connection details sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform.\nDashPay › Username request status: row title above the identity ID that requested the username. Identity = an account on Dash Platform.\nDashPay › Voting › Request details: row title above the requester's identity ID. Identity = an account on Dash Platform.\nInternal transfer: name of the balance held by the user's Dash identity, on a balance card. Keep it short.\nPayments › Receive › receipt: name of the balance that received the money, the user's Identity (Dash Platform account). Keep it short.\nPayments › Receive: name of the Identity option, receive to the user's Dash Platform account. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the Dash Platform identity. Identity = the user's account on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -251176,7 +251187,7 @@
       }
     },
     "Identity ID" : {
-      "comment" : "DashPay Contacts\nIdentities\nSDK identity profile sheet",
+      "comment" : "DashPay › Contact profile: label above the contact's identity ID, a long code. Identity = an account on Dash Platform.\nDashPay › Identity profile sheet: label of the row with the identity's ID, a long code. Identity = the user's account on Dash Platform.\nHome › Shielded activity › details: row label: the ID of the DashPay identity (account on Dash Platform) this operation created.\nPayments › Receive › Identity: row label of the identity's ID, the long code that identifies the user's Dash identity.\nPayments › Receive › Request amount sheet: caption above the identity ID, a long code. Identity = the user's account on Dash Platform.\nPayments › Receive › Request amount: label above the QR code's identity ID when receiving to an Identity (Dash Platform account).\nSettings › Security › Wallets › Identities: label above the identity ID, a long code. Identity = the user's account on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -252228,7 +252239,7 @@
       }
     },
     "Identity registration already in progress" : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Username registration: error when the user starts a registration while another one is still running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -252754,7 +252765,7 @@
       }
     },
     "Identity verification is not available on this network." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Verify identity: error when identity verification by link is not offered on the current network (e.g. Testnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -257281,7 +257292,7 @@
       }
     },
     "Import private key" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Receive: menu row that opens the screen to import (sweep) the funds of a private key, for example from a paper wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -258070,7 +258081,7 @@
       }
     },
     "Imported wallet ID mismatch" : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error: the wallet loaded into the sync client has a different ID than expected.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -261226,6 +261237,7 @@
       }
     },
     "Income" : {
+      "comment" : "Transaction details › Tax category: value for money earned. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -261488,7 +261500,7 @@
       }
     },
     "Incoming transactions" : {
-      "comment" : "Reclassify transactions info screen",
+      "comment" : "Reclassify transactions info screen: title of the section about transactions the user received.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -262540,7 +262552,7 @@
       }
     },
     "Input %d" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: title of an input's card. %d = the input's number (from 0).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -262803,7 +262815,7 @@
       }
     },
     "Input %d — outpoint" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Raw transaction: title of an input's card; outpoint = the earlier output it spends. %d = input number (from 0).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -263329,7 +263341,7 @@
       }
     },
     "Inputs (%d)" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: section header of the inputs (the coins spent). %d = the number of inputs.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -263592,7 +263604,7 @@
       }
     },
     "Inputs hash" : {
-      "comment" : "Raw transaction",
+      "comment" : "Transaction details › View Transaction (raw transaction): label of the field with the hash (a technical fingerprint) of the transaction's inputs.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -263855,7 +263867,7 @@
       }
     },
     "InstantSend confirmed" : {
-      "comment" : "Receive payment status",
+      "comment" : "Payments › Receive: status of a payment just received, confirmed instantly by the network. InstantSend is a Dash feature name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -264381,7 +264393,7 @@
       }
     },
     "Insufficient funds" : {
-      "comment" : "Coinbase\nSend screen",
+      "comment" : "Coinbase › Transfer Dash: error when the Coinbase account has too little money for the amount.\nSend › Amount step: error when the balance is too small for the entered amount.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -264644,7 +264656,7 @@
       }
     },
     "Interac" : {
-      "comment" : "Coinbase/Payment Methods",
+      "comment" : "Coinbase › Buy Dash › payment methods: name of a payment type, Interac, a Canadian bank transfer brand.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -265170,6 +265182,7 @@
       }
     },
     "Internal transfer" : {
+      "comment" : "Payments › Internal transfer: screen title, a transfer between the user's own balances.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -265695,6 +265708,7 @@
       }
     },
     "Internally moved to" : {
+      "comment" : "Transaction details: row title before the wallet's own address the funds were moved to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -267535,7 +267549,7 @@
       }
     },
     "Invalid Input" : {
-      "comment" : "Invalid Amount Input",
+      "comment" : "Send › Amount step: shown in place of the amount when the typed value is not a valid number.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -268061,7 +268075,7 @@
       }
     },
     "Invalid payment amount" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › buy a gift card: error when the payment request from the gift card provider has no valid amount.\nQR scanner: error when the scanned Dash payment QR code has an invalid amount.\nSend: alert title when the payment link asks for an amount the wallet cannot pay.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -268324,7 +268338,7 @@
       }
     },
     "Invalid payment request" : {
-      "comment" : "DashSpend",
+      "comment" : "DashSpend › buy a gift card: error when the payment link from the gift card provider is not a valid payment request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -268850,7 +268864,7 @@
       }
     },
     "Invalid payment request URL." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the link of a merchant's payment request (BIP70) is not valid.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -270428,7 +270442,7 @@
       }
     },
     "Invalid transaction input: %@" : {
-      "comment" : "Send failed on malformed input; the argument is the reason",
+      "comment" : "Send: error when the payment could not be built from the entered data. %@ = a technical reason from the wallet engine, in English.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -274689,7 +274703,7 @@
       }
     },
     "It's been a while since you opened Dash Wallet." : {
-      "comment" : "Inactivity reminder",
+      "comment" : "Inactivity reminder: text of the notification sent when the app has not been opened for a long time. Dash Wallet = the app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -278111,7 +278125,7 @@
       }
     },
     "Key migration has not completed." : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Wallet runtime error: the wallet cannot start because moving the keys from the previous app version has not finished.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -288634,7 +288648,7 @@
       }
     },
     "Linked accounts" : {
-      "comment" : "Reclassify transactions info screen",
+      "comment" : "Reclassify transactions info screen: title of the section about accounts on exchanges and other services linked to the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -293368,6 +293382,7 @@
       }
     },
     "Local requested amount: %@" : {
+      "comment" : "Send › Confirm payment: the requested amount in the currency the payment request used. %@ = a money amount with its currency sign (e.g. €10.00).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -293893,7 +293908,7 @@
       }
     },
     "Lock" : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: name of a vote option, a verb: vote to lock the username so that nobody can register it. Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -295471,7 +295486,7 @@
       }
     },
     "Locktime" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Raw transaction: row label of the lock time, a technical field (earliest block or time to mine it).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -300208,7 +300223,7 @@
       }
     },
     "Mainnet" : {
-      "comment" : "Wallet network",
+      "comment" : "Name of the main Dash network, shown wherever the app names the current network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -303101,7 +303116,7 @@
       }
     },
     "Masternode list merkle root" : {
-      "comment" : "Raw transaction",
+      "comment" : "Raw transaction: merkle root (a technical hash) of the masternode list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -304416,6 +304431,7 @@
       }
     },
     "Masternode Registration" : {
+      "comment" : "Home › transaction list and details: title of a special transaction that registers a masternode on the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -304678,6 +304694,7 @@
       }
     },
     "Masternode Revocation" : {
+      "comment" : "Home › transaction list and details: title of a special transaction that revokes (ends) a masternode's registration.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -304940,7 +304957,7 @@
       }
     },
     "Masternode type" : {
-      "comment" : "Raw transaction",
+      "comment" : "Transaction details › Raw transaction: label of the field saying whether the node is a regular masternode or an evonode.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -305203,6 +305220,7 @@
       }
     },
     "Masternode Update" : {
+      "comment" : "Home › transaction list and details: title of a special transaction that updates a masternode's registration.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -307569,7 +307587,7 @@
       }
     },
     "Max" : {
-      "comment" : "Contracted variant of 'Maximum' word\nWhole wallet intent",
+      "comment" : "Enter amount: button that fills in the whole available balance. Max = maximum, short form. Keep it short: a small button.\nInternal transfer › Confirm sheet: shown instead of the amount when the whole Core balance moves, amount not known yet. Max = maximum.\nSend and Internal transfer › Amount: shown instead of the amount when Max is selected, no estimate yet. Max = the whole balance. Short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -308358,7 +308376,7 @@
       }
     },
     "Max moves all eligible funds available at confirmation. The displayed amount and fees are estimates." : {
-      "comment" : "Core drain estimate",
+      "comment" : "Payments › Internal transfer › Max from Core to Shielded: notice under the amount. Max = move the whole balance; fees = network charges.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -311264,7 +311282,7 @@
       }
     },
     "Memo" : {
-      "comment" : "Receive receipt memo",
+      "comment" : "Payments › Receive › Payment received: row label of the note the sender attached to the payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -313380,6 +313398,7 @@
       }
     },
     "Missing prepared transaction" : {
+      "comment" : "Send: error message when the payment's transaction was not built before sending; an internal error.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -314168,7 +314187,7 @@
       }
     },
     "Mnemonic persistence failed: %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error when creating or restoring a wallet: the recovery phrase (mnemonic) could not be saved. %@ = system error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -314431,7 +314450,7 @@
       }
     },
     "Mnemonic round-trip mismatch" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error, shown when creating or restoring a wallet: the recovery phrase (mnemonic) read back after saving does not match the one saved.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -314694,7 +314713,7 @@
       }
     },
     "ModelContainer setup failed: %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error: the local wallet database could not be opened. ModelContainer is a technical name, keep it. %@ = system error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -315483,7 +315502,7 @@
       }
     },
     "Most exchanges and many wallets can send only to Core addresses" : {
-      "comment" : "Receive, Identity option warning",
+      "comment" : "Payments › Receive › Identity: title of the warning box; Core addresses are the wallet's regular Dash addresses.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -317640,6 +317659,7 @@
       }
     },
     "Moved from" : {
+      "comment" : "Transaction details: row title before the addresses a transfer between the wallet's own addresses came from.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -317902,6 +317922,7 @@
       }
     },
     "Moved to Address" : {
+      "comment" : "Transaction details: title above the amount of a transfer between the wallet's own addresses.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -323161,7 +323182,7 @@
       }
     },
     "Network error. Please check your connection and try again." : {
-      "comment" : "DashPay\nDashSpend",
+      "comment" : "DashPay › Create username: error when the Platform protocol version is unknown, so the contested fund cannot be stated; nothing was sent.\nDashSpend (gift cards): error when the gift card service could not be reached because of a network problem.\nError message when a request to the network failed; the user should check the internet connection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -323424,7 +323445,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Evonode withdrawal\nMasternode unban\nPayment confirmation",
+      "comment" : "Home › Shielded activity › details: row label: the fee paid to the network for this operation.\nPayments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.\nRaw transaction: row label of the fee paid to the Dash network for this transaction.\nSend › Confirm payment: row title: the fee paid to the network for this payment.\nSend › Confirm sheet: row label of the fee paid to the Dash network for this transaction.\nTools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network.\nTools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.\nTools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.\nTransaction details: row title of the fee paid to the Dash network for this transaction.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -323746,6 +323767,7 @@
       }
     },
     "Network fee: %@ DASH" : {
+      "comment" : "Combine coins sheet: line with the estimated fee of merging the coins, before the PIN prompt. %@ = the fee, a number without sign.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -324008,7 +324030,7 @@
       }
     },
     "Network is not configured" : {
-      "comment" : "DashPay\nInternalTransfer",
+      "comment" : "DashPay error message: no network is selected or set up for Dash Platform, so the action cannot run.\nDashPay › Username registration: error when the app has no Dash network (mainnet or testnet) set up.\nInternal transfer: error when the app has no Dash network (mainnet or testnet) set up.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -325849,7 +325871,7 @@
       }
     },
     "New transfer" : {
-      "comment" : "Start a separate transfer",
+      "comment" : "Payments › Internal transfer › Max from Core to Shielded: button that starts a new, separate transfer after the previous one finished.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -326375,6 +326397,7 @@
       }
     },
     "NFC device" : {
+      "comment" : "Pay screen: option to pay to a nearby NFC device. Noun, a device that supports NFC.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -326637,6 +326660,7 @@
       }
     },
     "NFC device didn't transmit a valid Dash address" : {
+      "comment" : "Send › Pay with NFC: error when the NFC device did not send a valid Dash address.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -327952,7 +327976,7 @@
       }
     },
     "No address available" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Receive: text shown in place of the QR code when the wallet has no address to show yet.\nPayments › Receive: text shown in place of the address when the wallet has no address to show yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -329793,7 +329817,7 @@
       }
     },
     "No contacts match “%@”" : {
-      "comment" : "DashPay: contact picker search found nothing",
+      "comment" : "Payments › Send to username: note when the search finds no contact. %@ = the text the user typed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -330319,7 +330343,7 @@
       }
     },
     "No DashPay identity is registered" : {
-      "comment" : "DashPay",
+      "comment" : "DashPay error message: the wallet has no DashPay identity (the user's account on Dash Platform) yet.\nDashPay › Contacts: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nDashPay › Edit profile: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nDashPay: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nQR scanner: error when an invitation is scanned but this wallet has no DashPay identity (username account).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -330845,7 +330869,7 @@
       }
     },
     "No devnet peers could be discovered from %@/masternodes. Check the Quorum URL and that the devnet is reachable." : {
-      "comment" : "Core sync (SPV) error: the devnet Quorum URL",
+      "comment" : "Core sync error: no devnet peers were found. %@ = the devnet Quorum URL the user entered (a web address). Quorum URL is a field name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -331108,7 +331132,7 @@
       }
     },
     "No diagnostic logs were found on this device. Logs are written from the next launch onward." : {
-      "comment" : "Log export",
+      "comment" : "Wallet preparation screen › Export Logs: error when the device has no diagnostic log files to export yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -332424,6 +332448,7 @@
       }
     },
     "No funded Platform address has enough balance to cover this amount plus fees." : {
+      "comment" : "Send from Platform: error when none of the wallet's Platform addresses holds enough Dash for the amount and the fees.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -338735,7 +338760,7 @@
       }
     },
     "No persisted SwiftDashSDK wallet found for %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error: no saved wallet was found on this network. SwiftDashSDK is a technical name. %@ = network name (e.g. Mainnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -339261,7 +339286,7 @@
       }
     },
     "No Platform address is available yet for the shielded registration fallback. Try again after the wallet finishes syncing." : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Username registration: error when no Dash Platform address can be used for the fallback way of paying from the private (shielded) balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -346362,7 +346387,7 @@
       }
     },
     "Non-standard" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: value of 'Script type' for an output whose script is not of a standard kind, an adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -347677,7 +347702,7 @@
       }
     },
     "None of your %@ DASH is spendable yet — it is still confirming." : {
-      "comment" : "Core Max has nothing confirmed to spend",
+      "comment" : "Send or Internal transfer › Max: error when none of the Core balance is confirmed yet. %@ = the balance, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -348729,6 +348754,7 @@
       }
     },
     "Not a valid Dash address" : {
+      "comment" : "Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -353199,7 +353225,7 @@
       }
     },
     "Not enough identity credits to register this name. Use Top Up in My Profile, then try again. Your existing identity will be reused." : {
-      "comment" : "Identity recovery insufficient credits",
+      "comment" : "DashPay › Request a username: error, identity balance (credits) too small for the name. Top Up and My Profile = a button and a screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -353462,7 +353488,7 @@
       }
     },
     "Not enough shielded balance to register an identity" : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Username registration: error when the private (shielded) balance is too small to pay for the identity.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -358196,7 +358222,7 @@
       }
     },
     "Nothing can be sent yet — %@ DASH is still confirming. Wait a few minutes." : {
-      "comment" : "Send amount fits the balance once incoming funds confirm; nothing can be sent before then",
+      "comment" : "Send › Amount step: error when the whole balance is still confirming. %@ = a Dash amount without its sign (e.g. 0.25).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -358459,7 +358485,7 @@
       }
     },
     "Nothing to finish." : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: result message when there was no stuck transfer to finish.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -362670,7 +362696,7 @@
       }
     },
     "Only" : {
-      "comment" : "Transaction filter",
+      "comment" : "Home › Filter transactions sheet: small button next to an option that selects only that option. Adverb, keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -366888,7 +366914,7 @@
       }
     },
     "Operator signature (BLS)" : {
-      "comment" : "Masternode unban",
+      "comment" : "Transaction details › Raw transaction: label of the masternode operator's BLS signature. BLS is a signature scheme, keep it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -368203,7 +368229,7 @@
       }
     },
     "Outgoing transactions" : {
-      "comment" : "Reclassify transactions info screen",
+      "comment" : "Reclassify transactions info screen: title of the section about transactions the user sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -368729,7 +368755,7 @@
       }
     },
     "Output %d" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: title of an output's card. %d = the output's number (from 0).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -368992,7 +369018,7 @@
       }
     },
     "Outputs (%d)" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: section header of the outputs (where coins go). %d = the number of outputs.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -370044,6 +370070,7 @@
       }
     },
     "Owner Address" : {
+      "comment" : "Transaction details › Masternode registration: row title of the masternode's owner address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -371358,6 +371385,7 @@
       }
     },
     "P2SH platform addresses aren't supported yet. Use a P2PKH recipient." : {
+      "comment" : "Send from Platform: error for a recipient of a kind not supported yet; P2SH and P2PKH are address type names, keep them.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -377985,7 +378013,7 @@
       }
     },
     "Payload hex" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of the special data in hexadecimal.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -378248,7 +378276,7 @@
       }
     },
     "Payload version" : {
-      "comment" : "Raw transaction",
+      "comment" : "Raw transaction: label of the version number of the special transaction's data (payload).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -378511,7 +378539,7 @@
       }
     },
     "Payment failed" : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Pay a payment request (BIP70 merchant invoice): error when the payment failed for an unknown reason.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -379563,7 +379591,7 @@
       }
     },
     "Payments" : {
-      "comment" : "Main tab bar",
+      "comment" : "Main tab bar: title of the Payments tab, where the user sends and receives Dash. Keep it short: a tab bar label.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -386664,7 +386692,7 @@
       }
     },
     "Platform" : {
-      "comment" : "Dash Platform chain\nIdentity top-up sheet — the DIP-17 Platform address balance\nSettings: advanced mode",
+      "comment" : "DashPay › Identity profile › Top up: name of the Platform address balance the top-up can be paid from. Platform = Dash Platform, a proper name.\nHome › Platform payment details: value of the Type row. Platform = Dash Platform, a proper name.\nHome › balance info sheet: title, the name of the Platform balance (Dash Platform, a network layer for usernames and fast payments). Keep it short.\nName of the Platform balance in balance lists and messages (e.g. Home balance breakdown). Platform = Dash Platform.\nSend and Receive: option of the network switch for Dash Platform. Proper name. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the Platform balance. Platform = Dash Platform, a proper name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -387190,7 +387218,7 @@
       }
     },
     "Platform address" : {
-      "comment" : "Send screen destination type",
+      "comment" : "Send screen: label under the typed address naming its kind, an address on Dash Platform.\nSend: label naming the kind of the recipient's address, an address on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -387453,7 +387481,7 @@
       }
     },
     "Platform address sync failed" : {
-      "comment" : "Sync diagnostics",
+      "comment" : "Sync Info › Platform Sync Status: error when a sync of the wallet's Dash Platform addresses failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -388242,7 +388270,7 @@
       }
     },
     "Platform balance" : {
-      "comment" : "The Dash Platform credits balance\nUsernames",
+      "comment" : "DashPay › Create username › Pay for username screen: option to pay from the Platform balance. Platform = Dash Platform.\nDashPay › Create username: name of the Platform balance, inserted into a sentence ('moves 0.1 DASH from your Platform balance').\nPayments › Internal transfer › Confirm sheet: name of the Platform balance as the From or To value. Platform = Dash Platform.\nSend › Confirm sheet: name of the balance the payment is paid from, the Dash Platform balance (Platform credits).\nTransaction details: name of the Dash Platform balance (Platform credits), shown as the destination of a transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -389557,7 +389585,7 @@
       }
     },
     "Platform fee" : {
-      "comment" : "Evonode withdrawal",
+      "comment" : "Payments › Internal transfer › Confirm sheet: label of the fee row for a move to Platform. Fee = the charge Dash Platform takes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -389820,7 +389848,7 @@
       }
     },
     "Platform HTTP port" : {
-      "comment" : "Raw transaction",
+      "comment" : "Transaction details › Raw transaction: label of the field with the evonode's Platform HTTP port number.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -390872,7 +390900,7 @@
       }
     },
     "Platform Payment needs at least %@ DASH available; you have %@ DASH. Add funds to Platform and try again." : {
-      "comment" : "DashPay Platform Payment funding shortfall",
+      "comment" : "DashPay › Username registration: error, Platform balance too small. First %@ = the amount needed, second %@ = amount available (numbers).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -391398,7 +391426,7 @@
       }
     },
     "Platform SDK does not support %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error when the wallet cannot start: the Platform SDK cannot work on this network. %@ = network name (e.g. Mainnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -391924,7 +391952,7 @@
       }
     },
     "Platform sync could not be started" : {
-      "comment" : "Sync diagnostics",
+      "comment" : "Sync Info › Platform Sync Status: error when the sync of the wallet's Dash Platform addresses could not be started.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -392450,6 +392478,7 @@
       }
     },
     "Platform sync is not running. Open Sync Info → Platform Sync Status to start it." : {
+      "comment" : "Send from Platform: error when the Platform sync is not running. Sync Info and Platform Sync Status name a menu screen and its section.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -392712,6 +392741,7 @@
       }
     },
     "Platform sync starting…" : {
+      "comment" : "Payments › Receive: text shown in place of the QR code while the Dash Platform part of the wallet is still starting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -393237,7 +393267,7 @@
       }
     },
     "Platform wallet manager unavailable" : {
-      "comment" : "InternalTransfer",
+      "comment" : "Internal transfer: error when the part of the app that manages Dash Platform wallets is not available.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -393500,7 +393530,7 @@
       }
     },
     "platformAddressWallet failed: %@" : {
-      "comment" : "Platform Sync Status error: the SDK call that failed, then its error",
+      "comment" : "Sync Info › Platform Sync Status: technical error; platformAddressWallet is a function name, keep it. %@ = the underlying error's text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -393763,7 +393793,7 @@
       }
     },
     "PlatformWalletManager configure failed: %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error: the wallet manager could not be set up. PlatformWalletManager is a technical name, keep it. %@ = system error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -396656,6 +396686,7 @@
       }
     },
     "Please place your phone near NFC device." : {
+      "comment" : "Send › Pay with NFC: message in the system NFC scan sheet, telling the user to hold the phone near the NFC device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -404335,7 +404366,7 @@
       }
     },
     "Privacy tip" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Pay for username screen: title of the tip box about keeping the username private.\nInternal transfer: title of the info card with advice on keeping the transfer private.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -405913,6 +405944,7 @@
       }
     },
     "Private key could not be decoded: %@" : {
+      "comment" : "Send from Platform: error when a private key could not be read. %@ = the reason, a technical text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -406701,7 +406733,7 @@
       }
     },
     "Processing time" : {
-      "comment" : "Platform → Core withdrawal",
+      "comment" : "Internal transfer › Platform to Core: title of the info card about how long the withdrawal takes.\nInternal transfer › identity to Core withdrawal: title of the info card about how long the withdrawal takes.\nSend › Confirm sheet: title of the info box saying how long the withdrawal takes to arrive.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -408542,6 +408574,7 @@
       }
     },
     "Provider Address" : {
+      "comment" : "Transaction details › Masternode registration: row title of the masternode's provider (payout) address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -413854,7 +413887,7 @@
       }
     },
     "Quick voting stopped before this vote was sent." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting › Quick voting: reason shown for a vote not sent because the user stopped Quick voting (voting on many names).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -414906,7 +414939,7 @@
       }
     },
     "Quorums merkle root" : {
-      "comment" : "Raw transaction",
+      "comment" : "Raw transaction: merkle root (a technical hash) of the quorums.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -416221,7 +416254,7 @@
       }
     },
     "Raw transaction" : {
-      "comment" : "Masternode unban\nRaw transaction inspector",
+      "comment" : "Tools › Unban masternode sheet: title of a section that expands to show the transaction as hexadecimal code.\nTransaction details › Raw transaction: screen title and section header of the transaction's raw data in hexadecimal.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -416484,7 +416517,7 @@
       }
     },
     "Raw transaction unavailable" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: title shown when the transaction's raw data is not available.\nTransaction details: message when the raw data of the transaction is not stored on this device, so nothing was copied.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -418851,7 +418884,7 @@
       }
     },
     "Receive another" : {
-      "comment" : "Receive receipt action",
+      "comment" : "Payments › Receive › Payment received: button that shows the receive screen again to receive one more payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -420166,7 +420199,7 @@
       }
     },
     "Received" : {
-      "comment" : "Evonode status\nReceive payment status\nReceive success title\nReceived transaction",
+      "comment" : "Apple Watch › transaction list: type of a transaction, an adjective: money that came into the wallet.\nHome › Filter transactions sheet: option that shows received payments. Adjective, a payment that was received.\nHome › Shielded activity: title of a row for funds that came into the private Shielded balance. Adjective, past tense: money that was received.\nHome › transaction list and details: title of an incoming transaction. Adjective, past tense: money that was received.\nHome › transaction list: title of a payment received to a Platform address. Adjective, the payment was received.\nPayments › Receive › Payment received: title of the success screen, an adjective: the payment was received.\nPayments › Receive: status of a payment just received when no closer status is known. Adjective, the payment was received.\nTools › Evonode status: row title, when the node's answer was received. Received: an adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -420429,6 +420462,7 @@
       }
     },
     "Received %@ (%@)" : {
+      "comment" : "Notification of incoming money: text. First %@ = the Dash amount received, second %@ = the same amount in local currency.\nReceive › Request amount: message when the requested amount arrived. First %@ = the amount in Dash, second %@ = it in local currency.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -420691,6 +420725,7 @@
       }
     },
     "Received at" : {
+      "comment" : "Transaction details: row title before the wallet's address where the Dash arrived or will arrive.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -420953,6 +420988,7 @@
       }
     },
     "Received from" : {
+      "comment" : "Transaction details: row title before the DashPay contact or addresses the received payment came from.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -421215,7 +421251,7 @@
       }
     },
     "Received from %@" : {
-      "comment" : "DashPay payment row — sender's display name",
+      "comment" : "Home › transaction list and details: title of a DashPay payment the user received from a contact. %@ = the contact's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -422004,7 +422040,7 @@
       }
     },
     "Reclassify Your Transactions" : {
-      "comment" : "Reclassify transactions info screen",
+      "comment" : "Reclassify transactions info screen: screen title; explains how transactions are sorted into tax categories.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -428845,6 +428881,7 @@
       }
     },
     "Registered from" : {
+      "comment" : "Transaction details: row title before the addresses that paid for a masternode registration, a verb in the past: registered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -429107,6 +429144,7 @@
       }
     },
     "Registered Masternode" : {
+      "comment" : "Transaction details: title of a transaction that registered a masternode. Adjective + noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -430421,7 +430459,7 @@
       }
     },
     "Registering this name needs %@ DASH from your wallet to top up your identity, and that amount was not confirmed. Nothing was sent. Try again to confirm it." : {
-      "comment" : "DashPay: existing identity top-up before a username",
+      "comment" : "DashPay › Username registration: error, the identity top-up was not confirmed, so nothing was sent. %@ = the amount needed (Dash).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -430684,7 +430722,7 @@
       }
     },
     "Registering this name now needs %@ DASH from your wallet, more than the %@ DASH you confirmed. Nothing was sent. Try again to confirm the new amount." : {
-      "comment" : "DashPay: existing identity top-up before a username",
+      "comment" : "DashPay › Username registration: error, the top-up costs more than confirmed. First %@ = the new amount, second %@ = amount confirmed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -431736,7 +431774,7 @@
       }
     },
     "Regtest" : {
-      "comment" : "Wallet network",
+      "comment" : "Name of the local regression test network for developers, shown wherever the app names the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -432788,7 +432826,7 @@
       }
     },
     "Remind me later" : {
-      "comment" : "Inactivity reminder",
+      "comment" : "Inactivity reminder notification: action button, it postpones the reminder to a later date.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -436207,7 +436245,7 @@
       }
     },
     "Removing transaction…" : {
-      "comment" : "Remove never-accepted transaction: progress",
+      "comment" : "Transaction details: progress message while a transaction the network never accepted is removed from the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -440941,7 +440979,7 @@
       }
     },
     "Requested network \"%@\" is not currently in use." : {
-      "comment" : "BIP70 payment error: the network name the request asks for",
+      "comment" : "Send › Payment request: error, the request is for another Dash network than the wallet's. %@ = the network name in the request (e.g. test).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -441730,7 +441768,7 @@
       }
     },
     "Requests for “%@” are closed — its vote has started. Please choose a different username." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Request a username: error, the vote on the name has already started, so no new requests are taken. %@ = the username.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -448201,7 +448239,7 @@
       }
     },
     "Resume" : {
-      "comment" : "InternalTransfer",
+      "comment" : "Shielded transfer result screen: button that continues the unfinished transfer. Verb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -449779,7 +449817,7 @@
       }
     },
     "Retrying transfer…" : {
-      "comment" : "Asset-lock retry in progress",
+      "comment" : "Transaction details: progress message while a stuck balance transfer is retried.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -451620,7 +451658,7 @@
       }
     },
     "Rewards" : {
-      "comment" : "Transaction filter",
+      "comment" : "Home › Filter transactions sheet: option that shows masternode reward payments. Noun, plural.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -454250,7 +454288,7 @@
       }
     },
     "Scan Dash QR" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Send: menu row that opens the camera to scan a Dash payment QR code.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -454776,7 +454814,7 @@
       }
     },
     "Scan QR" : {
-      "comment" : "DashConnect\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "DashConnect: button, a verb: open the camera to scan a QR code from a website or app.\nDashPay › Add contact: button, a verb: open the camera to scan another user's contact QR code.\nHome › shortcut bar: button, a verb phrase: open the camera to scan a QR code. Very short, 24 characters max.\nSend screen: button that opens the camera to scan a QR code with a Dash address. Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -456617,7 +456655,7 @@
       }
     },
     "Script" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of an output's script (scriptPubKey), a technical field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -456880,7 +456918,7 @@
       }
     },
     "Script signature" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of an input's script signature (scriptSig), a technical field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -457143,7 +457181,7 @@
       }
     },
     "Script type" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of the kind of an output's script, a technical field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -457406,7 +457444,7 @@
       }
     },
     "SDK init failed: %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error, shown when the wallet cannot start: the SDK (the app's Dash Platform library) failed to start. %@ = the system's error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -457669,7 +457707,7 @@
       }
     },
     "SDK is not initialized" : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Username registration: error when the Dash Platform SDK (the app's connection library) has not started yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -458195,7 +458233,7 @@
       }
     },
     "Search Contacts" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: placeholder of the search field above the contact list.\nPayments › Send to username: placeholder of the search field above the contact list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -458458,7 +458496,7 @@
       }
     },
     "Search for a User" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: button that opens the search for a DashPay user to add as a contact.\nPayments › Send to username: button that opens the search for a DashPay user to add as a contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -464771,7 +464809,7 @@
       }
     },
     "Select at least one masternode to vote with." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: error when the user tries to vote without choosing any of their masternodes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -465034,7 +465072,7 @@
       }
     },
     "Select block explorer" : {
-      "comment" : "Block explorer picker",
+      "comment" : "Transaction details › View in Block Explorer: title of the sheet where the user picks which block explorer website to open.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -468716,7 +468754,7 @@
       }
     },
     "Send" : {
-      "comment" : "Send Dash\nSend Screen\nTranslate it as short as possible! (24 symbols max)",
+      "comment" : "Home › shortcut bar: button, a verb: send Dash. Translate it as short as possible (24 characters max).\nPayments › Send to username: screen title in the navigation bar. Verb.\nPayments: tab of the segmented control at the top that opens the send options. Verb. Keep it short.\nSend screen: title in the navigation bar, a verb: send Dash to someone.\nSend to a DashPay contact › Confirm sheet: button that sends the payment, a verb.\nSend to a DashPay contact: large title of the screen, a verb, followed by 'to' and the contact's name.\nSend › Enter amount: button on the keypad, a verb: send the entered amount. Keep it short.\nSend › Enter amount: button under the keypad that sends the payment to a DashPay contact, a verb.\nSend › Enter amount: button, a verb: send the entered amount. Keep it short.\nSend › Enter amount: screen title, a verb: send Dash to the destination shown below it.\nSend: title in the navigation bar of the send steps, a verb: send Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -470034,6 +470072,7 @@
       }
     },
     "Send to" : {
+      "comment" : "Send › Confirm payment: row title above the recipient's Dash address. Send to = the address the payment goes to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -470296,7 +470335,7 @@
       }
     },
     "Send to (1 of %ld)" : {
-      "comment" : "Payment confirmation: title of the address row when a payment request pays several addresses; the row shows the first one",
+      "comment" : "Send › Confirm payment: address row title when a request pays several addresses. %ld = how many addresses the request pays.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -470875,6 +470914,7 @@
       }
     },
     "Send to contact" : {
+      "comment" : "Pay screen: option to pay to a DashPay contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -471400,6 +471440,7 @@
       }
     },
     "Send to copied address" : {
+      "comment" : "Send screen: caption of the chip that offers the address copied to the clipboard as the recipient.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -471662,6 +471703,7 @@
       }
     },
     "Send to copied address or QR code" : {
+      "comment" : "Pay screen: option to pay to the address or QR code copied to the clipboard.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -471924,7 +471966,7 @@
       }
     },
     "Send to Dash address" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Send: menu row that opens sending to a Dash address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -472187,7 +472229,7 @@
       }
     },
     "Send to username" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Send: menu row that opens sending to a DashPay username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -473239,7 +473281,7 @@
       }
     },
     "Sending" : {
-      "comment" : "1 out of 4 in the Sending Animation\nSend confirm sheet: drain in progress\nVoiceOver: a confirmed payment is waiting for the network\nVoting",
+      "comment" : "DashPay › Voting › username request card: VoiceOver value added to a vote button while the vote is being sent. Sending is a status.\nHome › transaction list and details: title of an outgoing transaction that is still being sent. Adjective: in progress, not yet sent.\nSend › Confirm payment sheet: button text while the payment is being sent; frame 1 of 4 of an animation that adds dots. Sending is a status.\nSend › Confirm sheet: progress step while all Core funds are being sent, a status: sending in progress.\nSend: VoiceOver announcement when a confirmed payment is being sent and waits for the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -475397,6 +475439,7 @@
       }
     },
     "Sent from" : {
+      "comment" : "Transaction details: row title before the wallet's addresses this payment was sent from.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -475659,6 +475702,7 @@
       }
     },
     "Sent to" : {
+      "comment" : "Transaction details: row title before the DashPay contact who got this payment.\nTransaction details: row title before the addresses this payment was sent to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -475921,7 +475965,7 @@
       }
     },
     "Sent to %@" : {
-      "comment" : "DashPay payment row — recipient's display name",
+      "comment" : "Home › transaction list and details: title of a DashPay payment the user sent to a contact. %@ = the contact's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -476447,7 +476491,7 @@
       }
     },
     "Sequence" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of an input's sequence number, a technical field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -480130,7 +480174,7 @@
       }
     },
     "Share" : {
-      "comment" : "Receive screen",
+      "comment" : "Payments › Receive › Request amount sheet: button that shares the payment request. Verb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -480393,7 +480437,7 @@
       }
     },
     "Share address" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Receive: button that opens the share sheet to send the wallet's address to someone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -480656,7 +480700,7 @@
       }
     },
     "Share ID" : {
-      "comment" : "Receive, Identity option",
+      "comment" : "Payments › Receive › Identity: button that opens the share sheet to send the identity's ID to someone. Keep it short.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -481235,7 +481279,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "Settings: advanced mode\nThe private shielded balance",
+      "comment" : "DashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.\nHome › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.\nHome › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short.\nName of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).\nReceive: option of the network switch for the private Shielded balance. Adjective. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -482137,7 +482181,7 @@
       }
     },
     "Shielded address" : {
-      "comment" : "Send screen destination type",
+      "comment" : "Send screen: label under the typed address naming its kind, a private (shielded) address.\nSend: label naming the kind of the recipient's address, a private (shielded) address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -482400,7 +482444,7 @@
       }
     },
     "Shielded address is not bound for this wallet" : {
-      "comment" : "InternalTransfer",
+      "comment" : "Internal transfer: error when this wallet has no private (shielded) address set up yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -482663,7 +482707,7 @@
       }
     },
     "Shielded balance" : {
-      "comment" : "CoinJoin\nUsernames",
+      "comment" : "DashPay › Create username › Pay for username screen: option to pay from the private Shielded balance.\nDashPay › Create username: name of the private Shielded balance, inserted into a sentence ('moves 0.1 DASH from your Shielded balance to your identity').\nHome › Move your mixed coins (CoinJoin): title of the option that moves the coins to the private Shielded balance.\nPayments › Internal transfer › Confirm sheet: name of the private Shielded balance as the From or To value.\nSend › Confirm sheet: name of the balance the payment is paid from, the private (shielded) balance.\nTransaction details: name of the private (shielded) balance, shown as the source or destination of a transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -483189,7 +483233,7 @@
       }
     },
     "Shielded received" : {
-      "comment" : "Transaction filter",
+      "comment" : "Home › Filter transactions sheet: option that shows payments received into the private Shielded balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -483452,7 +483496,7 @@
       }
     },
     "Shielded sent" : {
-      "comment" : "Transaction filter",
+      "comment" : "Home › Filter transactions sheet: option that shows payments sent from the private Shielded balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -483978,7 +484022,7 @@
       }
     },
     "Shielded sync failed" : {
-      "comment" : "Sync diagnostics",
+      "comment" : "Sync status details: error shown when syncing the Shielded (private) balance failed for an unknown reason.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -484767,6 +484811,7 @@
       }
     },
     "Shielded wallet starting…" : {
+      "comment" : "Payments › Receive: text shown in place of the QR code while the private (shielded) part of the wallet is still starting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -485292,7 +485337,7 @@
       }
     },
     "Short names are decided by a network vote — use Request Username instead." : {
-      "comment" : "Username marketplace",
+      "comment" : "Explore › Username marketplace: error when buying a short name; masternodes vote on short names. Request Username is a button name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -489772,7 +489817,7 @@
       }
     },
     "Size" : {
-      "comment" : "Masternode unban\nRaw transaction inspector",
+      "comment" : "Tools › Unban masternode sheet: label of the row with the transaction's size in bytes. Noun.\nTransaction details › Raw transaction: row label of the special data's size in bytes, a noun.\nTransaction details › Raw transaction: row label of the transaction's size in bytes, a noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -492928,7 +492973,7 @@
       }
     },
     "Some of your CoinJoin funds were moved. Please try again to move the rest." : {
-      "comment" : "CoinJoin",
+      "comment" : "Home › Move CoinJoin funds: error when only part of the mixed funds were moved. CoinJoin = the coin mixing feature.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -496401,7 +496446,7 @@
       }
     },
     "Special payload" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: section header of the extra data that special Dash transactions carry (e.g. a masternode registration).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -496927,7 +496972,7 @@
       }
     },
     "Specify amount" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Receive: button that opens the screen to request a specific amount, a verb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -497190,7 +497235,7 @@
       }
     },
     "Specify Amount" : {
-      "comment" : "Specify Amount",
+      "comment" : "Receive › Specify amount: screen title, the user types the amount to request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -499031,7 +499076,7 @@
       }
     },
     "startPlatformAddressSync failed after clear: %@" : {
-      "comment" : "Platform Sync Status error: the SDK call that failed, then its error",
+      "comment" : "Sync Info › Platform Sync Status: technical error after a reset; startPlatformAddressSync is a function name, keep it. %@ = error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -499294,7 +499339,7 @@
       }
     },
     "startPlatformAddressSync failed: %@" : {
-      "comment" : "Platform Sync Status error: the SDK call that failed, then its error",
+      "comment" : "Sync Info › Platform Sync Status: technical error; startPlatformAddressSync is a function name, keep it. %@ = the underlying error's text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -500084,7 +500129,7 @@
       }
     },
     "Status" : {
-      "comment" : "DashConnect connection sheet\nReceive receipt status\nTransaction details",
+      "comment" : "DashConnect › connection details sheet: label above the connection's status (e.g. active). Status is a noun.\nHome › Shielded activity › details: row label, a noun: the state of the operation (e.g. Confirmed).\nPayments › Receive › Payment received: row label of the received payment's status (e.g. confirmed), a noun.\nSettings › Security › Wallets › Identities: row title, a noun: the identity's state (e.g. Observed).\nTransaction details: row title of the transaction's or swap order's current status, a noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -501662,7 +501707,7 @@
       }
     },
     "Still waiting for the network to confirm the transfer. This can take several minutes. Keep the app open." : {
-      "comment" : "InternalTransfer recovery",
+      "comment" : "Finish shielded transfer sheet: progress note when the network takes a long time to confirm the transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -502977,7 +503022,7 @@
       }
     },
     "stopped after repeated failures" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: part of a comma-separated summary, lowercase; the run stopped because many transfers failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -503240,7 +503285,7 @@
       }
     },
     "stopped early" : {
-      "comment" : "SPV diagnostics",
+      "comment" : "Sync status › Unfinished Transfers: part of a comma-separated summary, lowercase; the run of finishing transfers was stopped early.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -503503,7 +503548,7 @@
       }
     },
     "Storage is not configured" : {
-      "comment" : "DashPay\nInternalTransfer",
+      "comment" : "DashPay › Contacts: error when the wallet's local storage is not set up and the contact action cannot run.\nDashPay › Edit profile: error when the wallet's local storage is not set up and the profile cannot be saved.\nDashPay › Username registration: error when the app's local data storage is not set up.\nInternal transfer: error when the app's local data storage is not set up.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -504292,7 +504337,7 @@
       }
     },
     "Submitted — confirming" : {
-      "comment" : "InternalTransfer",
+      "comment" : "Shielded transfer result screen: title when the transfer was submitted but is not confirmed yet. Submitted = sent to the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -507448,7 +507493,7 @@
       }
     },
     "Swap to other crypto" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Send: menu row that opens swapping Dash into another cryptocurrency.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -508237,7 +508282,7 @@
       }
     },
     "SwiftDashSDK runtime does not support %@" : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Wallet runtime error: the wallet engine (SwiftDashSDK, technical name) cannot work on this network. %@ = network name (e.g. Mainnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -508500,7 +508545,7 @@
       }
     },
     "SwiftDashSDKHost received an invalid mnemonic" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error when creating or restoring a wallet: the recovery phrase (mnemonic) is invalid. SwiftDashSDKHost: keep as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -510867,7 +510912,7 @@
       }
     },
     "Switching networks failed: the runtime did not start." : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Settings › Network: error when switching networks and the wallet did not start on the new network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -511919,7 +511964,7 @@
       }
     },
     "Switching wallet failed: the new wallet could not be loaded." : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Settings › Wallets: error when switching to another wallet and the chosen wallet could not be loaded.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -517182,6 +517227,7 @@
       }
     },
     "Tap to copy" : {
+      "comment" : "Transaction details › Raw transaction: hint above the raw hexadecimal data, a tap copies it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -517707,6 +517753,7 @@
       }
     },
     "Tax Category" : {
+      "comment" : "Transaction details: row title of the category this transaction is counted as for taxes (e.g. income, expense).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -520599,7 +520646,7 @@
       }
     },
     "Testnet" : {
-      "comment" : "Wallet network",
+      "comment" : "Name of the Dash test network, shown wherever the app names the current network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -522230,7 +522277,7 @@
       }
     },
     "The active wallet or identity changed. Please try again." : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Username registration: error when the user switched the wallet or identity while the registration was running.\nDashPay › Verify identity: error when the user switched wallet or identity during the check. Identity = the user's DashPay account.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -523072,7 +523119,7 @@
       }
     },
     "The amount is too large to transfer." : {
-      "comment" : "InternalTransfer",
+      "comment" : "Send from Platform: error when the entered amount is larger than a transfer can carry.\nSend › Amount step: error under the amount when it is larger than any amount the wallet can transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528332,7 +528379,7 @@
       }
     },
     "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes." : {
-      "comment" : "Send confirm sheet",
+      "comment" : "Send › Confirm sheet: text of the 'Processing time' info box when sending from the Shielded balance to a Core address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528595,7 +528642,7 @@
       }
     },
     "The Dash arrives at the recipient's address once the network processes the withdrawal." : {
-      "comment" : "Send confirm sheet",
+      "comment" : "Send › Confirm sheet: text of the 'Processing time' info box when sending from the Platform balance to a Core address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528858,6 +528905,7 @@
       }
     },
     "The Dash arrives in your Core balance once the network processes the withdrawal." : {
+      "comment" : "Internal transfer › Platform to Core: text of the info card. Core balance = the wallet's regular Dash balance.\nInternal transfer › identity to Core withdrawal: text of the info card. Core balance = the wallet's regular Dash balance.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -533914,7 +533962,7 @@
       }
     },
     "The devnet name cannot contain a slash." : {
-      "comment" : "Devnet",
+      "comment" : "Settings › Network › Devnet: error under the devnet name field when the typed name contains a slash character.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -534177,7 +534225,7 @@
       }
     },
     "The devnet name cannot contain spaces." : {
-      "comment" : "Devnet",
+      "comment" : "Settings › Network › Devnet: error under the devnet name field when the typed name contains a space.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -539806,7 +539854,7 @@
       }
     },
     "The merchant did not acknowledge the payment." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the merchant's server refused or did not acknowledge the payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -540069,7 +540117,7 @@
       }
     },
     "The merchant did not confirm receiving the payment." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the merchant did not confirm that it received the payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -541384,7 +541432,7 @@
       }
     },
     "The most you can withdraw is %@." : {
-      "comment" : "Platform to Core withdrawal: amount above the maximum the wallet reported",
+      "comment" : "Internal transfer, Platform to Core: error, amount above the largest allowed withdrawal. %@ = an amount with DASH (e.g. 12.5 DASH).",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -541700,7 +541748,7 @@
       }
     },
     "The name request succeeded for the original identity. Switch back to the original wallet and network to see its status." : {
-      "comment" : "DashPay registration context changed",
+      "comment" : "DashPay › Username registration: message after a username request succeeded while the user switched to another wallet or network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -542226,7 +542274,7 @@
       }
     },
     "The network changed while Core SPV was starting." : {
-      "comment" : "Core sync (SPV) error",
+      "comment" : "Core sync (SPV) error: the selected network was changed while blockchain sync (SPV) was starting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -542489,7 +542537,7 @@
       }
     },
     "The network fee for this payment is higher than shown. Nothing was sent." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the network fee turned out higher than the one shown, so the payment was stopped.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -542542,7 +542590,7 @@
       }
     },
     "The network fee for this transfer is now %@ DASH. Nothing was sent. Review the transfer and confirm it again." : {
-      "comment" : "Core-funded transfer: the asset lock's miner fee rose above the confirmed one",
+      "comment" : "Internal transfer › Confirm: error when the network fee rose after the user confirmed, so nothing was sent. %@ = the new fee, a number of Dash.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -543910,7 +543958,7 @@
       }
     },
     "The old wallet data could not be removed. Please try again." : {
-      "comment" : "Wallets",
+      "comment" : "Wallet upgrade: error when the wallet data from the old app version could not be deleted after it was moved.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -546036,7 +546084,7 @@
       }
     },
     "The payment acknowledgement could not be read." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the merchant's confirmation that it got the payment could not be read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -546615,7 +546663,7 @@
       }
     },
     "The payment request could not be read." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when a merchant's payment request (BIP70) could not be read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -546878,7 +546926,7 @@
       }
     },
     "The payment request is missing a payment URL." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the merchant's payment request has no address to send the payment to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -547141,7 +547189,7 @@
       }
     },
     "The payment request is too large." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when a merchant's payment request (BIP70) is larger than the wallet accepts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -547667,7 +547715,7 @@
       }
     },
     "The pending registration payment could not be restored." : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Username registration: error when an interrupted registration's payment cannot be resumed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -549089,7 +549137,7 @@
       }
     },
     "The recipient identity couldn't be resolved." : {
-      "comment" : "Username marketplace",
+      "comment" : "Explore › Username marketplace: error when the identity (the account on Dash Platform) the name should go to could not be found.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -550986,7 +551034,7 @@
       }
     },
     "The seller changed the price before your purchase was accepted. Review the new price and try again." : {
-      "comment" : "Username marketplace",
+      "comment" : "Explore › Username marketplace: error when buying a name whose seller changed the price in the meantime.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -551512,7 +551560,7 @@
       }
     },
     "The shared privacy pool is still growing (%lld of %lld deposits). Try again once it reaches the minimum." : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Username registration: error, the shared private pool has too few deposits. First %lld = deposits so far, second %lld = needed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552586,7 +552634,7 @@
       }
     },
     "The smallest amount you can withdraw is %@." : {
-      "comment" : "Platform to Core withdrawal: amount below the minimum the wallet reported",
+      "comment" : "Internal transfer, Platform to Core: error, amount below the smallest allowed withdrawal. %@ = an amount with DASH (e.g. 0.01 DASH).",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -552639,7 +552687,7 @@
       }
     },
     "The status of your %@ swap could not be confirmed" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX: text of the notification when the app stopped tracking a swap. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552902,7 +552950,7 @@
       }
     },
     "The stored wallet could not be read." : {
-      "comment" : "Wallet runtime error",
+      "comment" : "Wallet runtime error: the wallet saved on this device could not be read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -553428,7 +553476,7 @@
       }
     },
     "The temporary username must not itself require voting." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Username registration: error when the temporary username chosen while a contested name is voted on would itself need a vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -554217,7 +554265,7 @@
       }
     },
     "The transaction wasn't sent. You can try again. %@" : {
-      "comment" : "Send: broadcast rejected; the argument is the SDK's reason",
+      "comment" : "Send: error when the network refused the payment and nothing was sent. %@ = a technical reason from the wallet engine, in English.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -554480,7 +554528,7 @@
       }
     },
     "The transfer could take up to 10 minutes" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Internal transfer › Transfer times sheet: description under 'From Shielded balance to Dash Wallet'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -554743,7 +554791,7 @@
       }
     },
     "The transfer is instant" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Internal transfer › Transfer times sheet: description under 'From Dash Wallet to Shielded balance'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -558957,7 +559005,7 @@
       }
     },
     "The wallet could not be fully removed. Please try again." : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Security › Wallets: error when a wallet could not be fully deleted from the device.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -560272,7 +560320,7 @@
       }
     },
     "The wallet couldn't confirm whether the registration was sent. Wait a minute for the wallet to sync, then try again — don't resubmit immediately." : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Username registration: error when it is unknown whether the registration was sent; the user must wait, not send it again.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -560588,7 +560636,7 @@
       }
     },
     "The wallet database could not be opened." : {
-      "comment" : "Database error",
+      "comment" : "Error shown when the app starts and the wallet's local database could not be opened.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -561114,7 +561162,7 @@
       }
     },
     "The wallet from the previous version of this app is still on this device but could not be prepared. Do not delete this app. Try again or contact support for help." : {
-      "comment" : "Wallet preparation failure",
+      "comment" : "Wallet start screen: message under 'Couldn't move your wallet'. The previous version means an older release of this same app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -562429,7 +562477,7 @@
       }
     },
     "The wallet is still syncing with the network. Try again in a few minutes." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation: error when an invitation is opened while the wallet is still syncing with the network.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -562482,7 +562530,7 @@
       }
     },
     "The wallet isn't ready yet. Please try again in a moment." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the wallet is still loading and cannot pay yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -562745,7 +562793,7 @@
       }
     },
     "The wallet manager is not available. Please try again." : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Security › Wallets: error when the part of the app that manages wallets is not available.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -563008,7 +563056,7 @@
       }
     },
     "The wallet network could not be determined. Please try again." : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Security › Wallets: error when the app could not tell which network (Mainnet or Testnet) the wallet belongs to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -563271,7 +563319,7 @@
       }
     },
     "The wallet or network changed. Select Max again." : {
-      "comment" : "Core drain",
+      "comment" : "Internal transfer › Max from Core to Shielded: error when the user switched wallet or network meanwhile. Max = the whole balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -563534,7 +563582,7 @@
       }
     },
     "The wallet recovery phrase is invalid. Please try again." : {
-      "comment" : "Wallets",
+      "comment" : "Settings › Security › Wallets: error when the wallet's recovery phrase (the secret list of words) is not valid.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -565901,7 +565949,7 @@
       }
     },
     "There isn't enough free space to prepare your wallet. Free up storage in iPhone Settings, then try again. Your wallet keys are still stored safely on this device." : {
-      "comment" : "Wallet preparation failure",
+      "comment" : "Wallet start screen, shown when the wallet could not be prepared at launch: message when the device has too little free storage to prepare the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -566690,7 +566738,7 @@
       }
     },
     "There was an error, please try again later" : {
-      "comment" : "Coinbase\nCore to Platform funding fee estimate unavailable\nCore to Shielded pool fee estimate unavailable\nExternal send fee estimate unavailable\nInternal transfer fee estimate unavailable",
+      "comment" : "Coinbase: general error message when a Coinbase request failed for an unknown reason.\nInternal transfer: error when the network fee for moving Core funds to the Platform balance could not be calculated.\nInternal transfer: error when the network fee for moving Core funds to the Shielded balance could not be calculated.\nInternal transfer: error when the network fee for the transfer could not be calculated.\nSend › Amount step: error when the network fee for the payment could not be estimated.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -566953,7 +567001,7 @@
       }
     },
     "These classifications will be reflected on the CSV export that can be used for import into tax reporting services." : {
-      "comment" : "Reclassify transactions info screen\nReclassify transactions: where to change the tax category screen",
+      "comment" : "Reclassify transactions info screen: text under the title. CSV export = a spreadsheet file of the transactions.\nTax category help: explanation text. CSV export = the transaction history file the app exports.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -567479,6 +567527,7 @@
       }
     },
     "These funds move to your Platform balance and are ready to spend as soon as the transfer completes." : {
+      "comment" : "Internal transfer › Core to Platform: text of the info card. Platform balance = the wallet's balance on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -567741,6 +567790,7 @@
       }
     },
     "These funds move to your Platform Payment balance and are ready to spend right away." : {
+      "comment" : "Internal transfer › Shielded to Platform: text of the info card. Platform Payment balance = the wallet's balance on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -568804,7 +568854,7 @@
       }
     },
     "This address can't be paid from your %@ balance" : {
-      "comment" : "Send sheet source/destination mismatch",
+      "comment" : "Send screen: error under the address when it cannot be paid from this send's balance. %@ = balance name (Core, Platform or Shielded).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -574293,7 +574343,7 @@
       }
     },
     "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "Send to a DashPay contact: error when the payment link with this contact is still being set up in the background.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -576660,7 +576710,7 @@
       }
     },
     "This invitation couldn't be used. Check it on the Home screen." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitations: error when an invitation could not be used; the Home screen shows a card with its status.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -577189,7 +577239,7 @@
       "comment" : "Text of the dialog on the merchant details after a failed CardsRelay log out; Log Out can be tried again"
     },
     "This is not a valid Dash address for this network" : {
-      "comment" : "Send screen",
+      "comment" : "Send screen: error under the address field when the typed text is not a Dash address of the network the wallet is on (mainnet or testnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -582982,7 +583032,7 @@
       }
     },
     "This name is in an active network vote and can't be traded until the contest ends." : {
-      "comment" : "Username marketplace",
+      "comment" : "Explore › Username marketplace: error when the name is in a running masternode vote (a contest) and cannot be bought or sold yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -584566,7 +584616,7 @@
       "comment" : "DashSpend › Redeem gift card web page: title of a message box opened by the web page, when the page has no address to show."
     },
     "This payment goes to %ld addresses." : {
-      "comment" : "Payment confirmation: a payment request with several outputs",
+      "comment" : "Send › Confirm payment: line saying a payment request pays several addresses. %ld = how many addresses.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -584619,7 +584669,7 @@
       }
     },
     "This payment is already being processed." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the user tries to pay a request that is already being paid.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -584882,7 +584932,7 @@
       }
     },
     "This payment request does not use a secure connection." : {
-      "comment" : "Payment request refused",
+      "comment" : "Send › Payment request: error when a merchant's payment request (BIP70) is not loaded over a secure (HTTPS) connection.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -584935,7 +584985,7 @@
       }
     },
     "This payment request has expired." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when a merchant's payment request (BIP70) is past its expiry time.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -585198,7 +585248,7 @@
       }
     },
     "This payment request uses an unsupported output type." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the merchant's payment request asks to pay to a kind of output the wallet does not support.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -586522,7 +586572,7 @@
       }
     },
     "This QR contains the specified amount" : {
-      "comment" : "Receive screen",
+      "comment" : "Payments › Receive › Request amount sheet: text above the QR code, which includes the requested amount.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -589415,7 +589465,7 @@
       }
     },
     "This transaction's raw bytes are not stored on this device." : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: text under 'Raw transaction unavailable'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -590467,7 +590517,7 @@
       }
     },
     "This transfer needs more separate coins than the network accepts in one transfer. Combine your coins first (a small network fee applies), then try again." : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Internal transfer and Send: alert when a transfer to Platform needs too many coins (wallet inputs). Combine = merge small coins into one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -590993,7 +591043,7 @@
       }
     },
     "This transfer's funds were locked on-chain but the private transfer didn't finish. Tap Finish now to complete it." : {
-      "comment" : "InternalTransfer recovery",
+      "comment" : "Finish shielded transfer sheet: note; funds are locked on the blockchain but the private transfer did not finish. Finish now = button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -591519,7 +591569,7 @@
       }
     },
     "This username is no longer available. Please choose another one." : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Username registration: error when someone else took the chosen username in the meantime.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -593413,7 +593463,7 @@
       }
     },
     "This wallet already claimed this invitation. Check it on the Home screen to finish your username." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation: error when this wallet already claimed the invitation; the user finishes the username from the Home screen.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -594520,7 +594570,7 @@
       }
     },
     "This wallet could not derive the voting key for this node." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: reason a vote was not sent; the wallet could not create the voting key of this masternode.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -596940,7 +596990,7 @@
       }
     },
     "This wallet has no Platform identity yet." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Verify identity: error when this wallet has no Platform identity yet. Identity = the user's account on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -597203,7 +597253,7 @@
       }
     },
     "This wallet has no record of the address this transfer was going to, so it was finished to your own Shielded balance." : {
-      "comment" : "InternalTransfer recovery",
+      "comment" : "Finish shielded transfer sheet: success text; funds went to the user's own Shielded balance as the recipient was not on record.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -600886,7 +600936,7 @@
       }
     },
     "Time" : {
-      "comment" : "Evonode status\nReceive receipt time",
+      "comment" : "Payments › Receive › Payment received: row label of the time the payment arrived, a noun.\nTools › Evonode status: section title, a noun: the node's clock and latest block times.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -601412,7 +601462,7 @@
       }
     },
     "to" : {
-      "comment" : "Send Screen\nSend screen: precedes the recipient",
+      "comment" : "Send to a DashPay contact: word between the title 'Send' and the contact's avatar and name, a preposition: send to this person.\nSend › Enter amount: preposition between the title Send and the recipient (Send to address). Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -601675,7 +601725,7 @@
       }
     },
     "To" : {
-      "comment" : "Dash DEX\nDashSpend\nPayment confirmation",
+      "comment" : "Dash DEX › Order preview: label of the row with the coin the user gets. Preposition.\nDashSpend › Confirm gift card purchase sheet: label of the row with the merchant. Preposition, where the money goes.\nHome › Platform payment details: label of the row with the receiving address. Preposition, where the money went.\nHome › Shielded activity › details: row label, a preposition: the address the funds were sent to.\nHome › Shielded activity › details: row label, a preposition: the balance the funds moved to.\nPayments › Internal transfer › Confirm sheet: label of the row with the target balance. Preposition, where the money goes.\nSend to a DashPay contact › Confirm sheet: row label before the contact who gets the payment, a preposition.\nSend › Confirm sheet: row label before the recipient's address, a preposition.\nSend: caption above the recipient, a DashPay contact, a preposition: the payment goes to this person.\nTools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: the address the funds go to.\nTransaction details: row title before the balance the transfer went to, a preposition.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -604572,7 +604622,7 @@
       }
     },
     "Too many coins for one transfer" : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Internal transfer and Send: alert title when a transfer to Platform would use more coins (separate wallet inputs) than the network allows.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -606679,7 +606729,7 @@
       }
     },
     "Total" : {
-      "comment" : "Coinbase/Buy Dash\nDash DEX\nWallet accounts",
+      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nCoinbase › Convert crypto › Order preview: row title, the total amount, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -610624,7 +610674,7 @@
       }
     },
     "Transaction ID" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of the transaction's ID (its hash).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -611150,6 +611200,7 @@
       }
     },
     "Transaction not sent" : {
+      "comment" : "Send: alert title when the network refused the payment, so nothing was sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -611412,7 +611463,7 @@
       }
     },
     "Transaction removed" : {
-      "comment" : "Remove never-accepted transaction: success",
+      "comment" : "Transaction details: message after a transaction the network never accepted was removed from the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -612201,6 +612252,7 @@
       }
     },
     "Transaction status unknown" : {
+      "comment" : "Send: alert title when the app cannot tell whether the network accepted the payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -613515,6 +613567,7 @@
       }
     },
     "Transfer complete" : {
+      "comment" : "Finish shielded transfer sheet: success title after an unfinished private transfer was completed.\nPayments › Internal transfer: notice at the bottom of the screen when a transfer between the user's own balances finished.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -613777,7 +613830,7 @@
       }
     },
     "Transfer completed" : {
-      "comment" : "Asset-lock retry finished",
+      "comment" : "Transaction details: message after a stuck balance transfer was retried and completed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -614040,7 +614093,7 @@
       }
     },
     "Transfer completed. Your funds are now in Shielded." : {
-      "comment" : "Core drain recovery success",
+      "comment" : "Internal transfer: message after an interrupted transfer of all Core funds finished; Shielded is the name of the private balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -615618,6 +615671,7 @@
       }
     },
     "Transfer In" : {
+      "comment" : "Transaction details › Tax category: value for a transfer of money into the wallet (not income). Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -615880,6 +615934,7 @@
       }
     },
     "Transfer Out" : {
+      "comment" : "Transaction details › Tax category: value for a transfer of money out of the wallet (not a purchase). Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -618246,7 +618301,7 @@
       }
     },
     "Transfers take different times" : {
-      "comment" : "Payments",
+      "comment" : "Payments › Internal transfer › Transfer times sheet: title. Explains how long moves between balances take.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -629829,7 +629884,7 @@
       }
     },
     "Unexpected response from %@." : {
-      "comment" : "BIP70 payment error: the payment server's host name",
+      "comment" : "Send › Payment request: error, the merchant's payment server answered with something unusable. %@ = server host (e.g. pay.example.com).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -630092,7 +630147,7 @@
       }
     },
     "Unexpected response from the payment server." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the merchant's payment server answered with something the wallet cannot use.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -631933,7 +631988,7 @@
       }
     },
     "Unknown special type %d" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › View Transaction (raw transaction): name of a special transaction type the app does not know. %d = the type's number.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -633774,7 +633829,7 @@
       }
     },
     "Untrusted certificate - %@." : {
-      "comment" : "BIP70 payment error: why the certificate is not trusted",
+      "comment" : "Send › Payment request: error when the merchant's security certificate is not trusted. %@ = the reason (e.g. Missing certificate).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -634037,7 +634092,7 @@
       }
     },
     "Untrusted certificate." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: error when the merchant's security certificate is not trusted.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -634300,7 +634355,7 @@
       }
     },
     "Unverified note: %@" : {
-      "comment" : "Payment confirmation: note supplied by an unsigned payment request",
+      "comment" : "Send › Confirm payment: note given by an unsigned (unverified) payment request. %@ = the note text, as the request states it.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -634406,7 +634461,7 @@
       }
     },
     "Unverified recipient: %@" : {
-      "comment" : "Payment confirmation: name supplied by an unsigned payment request",
+      "comment" : "Send › Confirm payment: name given by an unsigned (unverified) payment request. %@ = the name, as the request states it.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -634459,6 +634514,7 @@
       }
     },
     "Up to 10 minutes to spend" : {
+      "comment" : "Internal transfer › Shielded to Core: title of the info card; the received Dash can be spent only after up to 10 minutes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -634984,7 +635040,7 @@
       }
     },
     "Updating Price" : {
-      "comment" : "Exchange\nUpdating Price",
+      "comment" : "Coinbase › account balance: shown in place of the local-currency amount while exchange rates are still loading.\nHome › CoinJoin group: shown in place of the local-currency amount while exchange rates are still loading.\nHome › CoinJoin mixing group: shown in place of the local-currency amount while exchange rates are still loading.\nSend › Amount step: shown in place of the Dash amount while the exchange rate is not available yet.\nSend › Amount step: shown in place of the local currency amount while the exchange rate is not available yet.\nUphold › Transfer › Enter amount: shown in place of the local-currency balance while exchange rates are still loading.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -646293,7 +646349,7 @@
       }
     },
     "Version" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details › Raw transaction: row label of the transaction format's version number, a noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -647082,6 +647138,7 @@
       }
     },
     "View in Block Explorer" : {
+      "comment" : "Transaction details: button, a verb: opens the transaction on a block explorer website.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -648922,7 +648979,7 @@
       }
     },
     "View transaction" : {
-      "comment" : "Receive receipt action",
+      "comment" : "Payments › Receive › Payment received: button that opens the details of the received transaction.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -649185,7 +649242,7 @@
       }
     },
     "View Transaction" : {
-      "comment" : "Raw transaction inspector",
+      "comment" : "Transaction details: button, a verb: opens the screen with the transaction's raw data and fields.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -655217,6 +655274,7 @@
       }
     },
     "Voting Address" : {
+      "comment" : "Transaction details › Masternode registration: row title of the address that casts the masternode's votes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -659414,7 +659472,7 @@
       }
     },
     "Voting on “%@” has already closed. Refresh to see the result." : {
-      "comment" : "Voting",
+      "comment" : "DashPay › Voting: error when voting on a username whose vote has already ended. %@ = the username being voted on.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -661518,7 +661576,7 @@
       }
     },
     "Wait until the chain is fully synced to make transfers" : {
-      "comment" : "Core drain\nTransfer blocked during a restored wallet's initial sync",
+      "comment" : "Payments › Internal transfer › Max from Core to Shielded: error when the wallet is still syncing with the blockchain.\nPayments › Internal transfer: notice over the keypad while a restored wallet is still syncing; transfers are blocked until it finishes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -662044,7 +662102,7 @@
       }
     },
     "Wait until wallet is synced to complete the transaction" : {
-      "comment" : "Send screen",
+      "comment" : "Send › Amount step: error when the wallet is still syncing with the blockchain.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -664674,7 +664732,7 @@
       }
     },
     "Wallet bootstrap failed: %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error, shown when the wallet cannot start: the stored wallet could not be loaded at startup. %@ = the system's error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -664937,7 +664995,7 @@
       }
     },
     "Wallet creation failed: %@" : {
-      "comment" : "Wallet setup error",
+      "comment" : "Wallet setup error, shown when creating or restoring a wallet: the new wallet could not be created. %@ = the system's error text.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -665989,7 +666047,7 @@
       }
     },
     "Wallet is not ready" : {
-      "comment" : "DashPay\nIdentities",
+      "comment" : "DashPay › Contacts: error when the wallet is not loaded yet and the contact action cannot run.\nDashPay › Edit profile: error when the wallet is not loaded yet and the profile cannot be saved.\nDashPay › Identity profile › Top up: error when the wallet is not loaded yet and the top-up cannot start.\nExplore › Username marketplace: error when the wallet is not loaded yet, so the recipient cannot be looked up.\nPayments › Internal transfer from Identity: error when the wallet is not loaded yet, so the withdrawal cannot start.\nPayments › Internal transfer from Identity: error when the wallet's signing keys are not available yet, so the withdrawal cannot start.\nQR scanner: alert title when an invitation QR code is scanned but the wallet is not loaded yet.\nSettings › Security › Wallets › Identities: error when the wallet is not loaded yet and the main identity cannot be changed.\nSettings › Security › Wallets › Identities: error when the wallet is not loaded yet and the main username cannot be changed.\nSettings › Security › Wallets › Identities: error when the wallet is not loaded yet and the search for identities cannot start.\nTransaction details › Remove transaction: error when the wallet is not loaded yet, so the action cannot run.\nTransaction details › Retry transfer: error message when a stuck balance transfer cannot be retried because the wallet has not finished loading.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -666252,7 +666310,7 @@
       }
     },
     "Wallet is not ready for identity registration" : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Invitations: error when no wallet is loaded yet to register an identity. Identity = the user's account on Dash Platform.\nDashPay › Username registration: error when the wallet is not loaded yet, so the identity cannot be registered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -666515,7 +666573,7 @@
       }
     },
     "Wallet is not ready for transfer" : {
-      "comment" : "InternalTransfer",
+      "comment" : "Internal transfer: error when the wallet is not loaded yet, so the transfer cannot start.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -667041,6 +667099,7 @@
       }
     },
     "Wallet mnemonic is unavailable. Unlock the wallet and try again." : {
+      "comment" : "Send from Platform: error when the wallet's recovery phrase cannot be read; the user should unlock the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -667566,7 +667625,7 @@
       }
     },
     "Wallet not ready: %@" : {
-      "comment" : "Send failed because the wallet is not ready; the argument is the reason",
+      "comment" : "Send: error when the wallet is not ready to make the payment. %@ = a technical reason from the wallet engine, in English.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -668355,7 +668414,7 @@
       }
     },
     "Wallet unavailable. Try again." : {
-      "comment" : "Core drain",
+      "comment" : "Internal transfer: error when the wallet that should receive the funds is not available.\nPayments › Internal transfer › Max from Core to Shielded: error when the wallet could not be used for the transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -670196,7 +670255,7 @@
       }
     },
     "Watching for a payment…" : {
-      "comment" : "Receive screen activity",
+      "comment" : "Payments › Receive: status text next to a spinner while the screen waits for an incoming payment.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -671248,7 +671307,7 @@
       }
     },
     "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. %@" : {
-      "comment" : "Send: broadcast outcome unknown; the argument is the SDK's reason",
+      "comment" : "Send: error after sending, when the network did not confirm it accepted the payment. %@ = a technical reason from the wallet, in English.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -677563,7 +677622,7 @@
       }
     },
     "Where can I change the transaction type?" : {
-      "comment" : "Reclassify transactions info screen",
+      "comment" : "Reclassify transactions info screen: button that explains where the transaction type (tax category) can be changed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -678878,7 +678937,7 @@
       }
     },
     "Why do I see all these transactions?" : {
-      "comment" : "Grouped Transactions",
+      "comment" : "Transaction details › grouped transactions: heading of the explanation why one entry holds many transactions.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -693441,7 +693500,7 @@
       }
     },
     "You have already requested “%@”." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Request a username: error when this identity has already sent a request for the same name. %@ = the username the user asked for.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -700333,6 +700392,7 @@
       }
     },
     "You will transfer" : {
+      "comment" : "Payments › Internal transfer: label above the approximate amount that will be moved between the user's own balances.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -701384,7 +701444,7 @@
       }
     },
     "Your %@ balance is empty." : {
-      "comment" : "Max pressed with no funds",
+      "comment" : "Send or Internal transfer › Max: error when Max is tapped on an empty balance. %@ = the balance's name (e.g. Core, Platform or Shielded).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -701647,7 +701707,7 @@
       }
     },
     "Your %@ balance is too low to cover the transfer fee." : {
-      "comment" : "Max cannot fund the fee",
+      "comment" : "Send or Internal transfer › Max: error when the balance cannot pay the transfer fee. %@ = the balance's name (e.g. Core, Platform or Shielded).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -702174,7 +702234,7 @@
       }
     },
     "Your %@ DASH is in mixed coins, which a send cannot use — move them to your spendable balance first." : {
-      "comment" : "Core Max has only CoinJoin funds, which the send pool excludes",
+      "comment" : "Send or Internal transfer › Max: error, all confirmed funds are mixed (CoinJoin) coins a send cannot use. %@ = their amount (Dash).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -702700,7 +702760,7 @@
       }
     },
     "Your %@ swap is complete" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX: text of the notification when a swap finished. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -702963,7 +703023,7 @@
       }
     },
     "Your %@ swap was refunded" : {
-      "comment" : "Dash DEX",
+      "comment" : "Dash DEX: text of the notification when a swap was refunded. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -704015,7 +704075,7 @@
       }
     },
     "Your available Platform balance changed. The new maximum is %@ DASH. Review and confirm the transfer again." : {
-      "comment" : "Platform Shield capacity changed before authorization",
+      "comment" : "Internal transfer › Confirm: error when the available Platform balance changed before authorization. %@ = the new maximum, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -704278,7 +704338,7 @@
       }
     },
     "Your available Platform balance changed. The new maximum is %@ DASH. Review it and confirm again." : {
-      "comment" : "Platform Shield capacity changed before confirmation",
+      "comment" : "Internal transfer: error when the available Platform balance changed before the user confirmed. %@ = the new maximum, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -704541,7 +704601,7 @@
       }
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Combine coins sheet: message after merging; the fee of merging left too little for the amount the user entered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -704804,7 +704864,7 @@
       }
     },
     "Your coins are combined. You can try again now." : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Combine coins sheet: message after the small coins were merged; the user can now retry the transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -705067,7 +705127,7 @@
       }
     },
     "Your coins are still being combined. Please try again in a few minutes." : {
-      "comment" : "Asset-lock input limit",
+      "comment" : "Combine coins sheet: error when an earlier merge of the coins is still waiting for the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -706225,7 +706285,7 @@
       }
     },
     "Your DASH address" : {
-      "comment" : "Payments\nReceive screen",
+      "comment" : "Payments › Receive › Request amount sheet: caption above the user's Dash address.\nPayments › Receive › Request amount: label above the user's Dash address shown under the QR code.\nPayments › Receive: label above the wallet's Dash address that others can pay to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -706751,7 +706811,7 @@
       }
     },
     "Your Dash is safe" : {
-      "comment" : "InternalTransfer recovery",
+      "comment" : "Finish shielded transfer sheet: title of the note that reassures the user that the funds are not lost.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -710204,7 +710264,7 @@
       }
     },
     "Your identity balance can't cover this purchase: %@ DASH needed (including a fee reserve), %@ DASH available. Top up your identity balance and try again." : {
-      "comment" : "Username marketplace",
+      "comment" : "Explore › Username marketplace: error, identity balance too small to buy. First %@ = Dash needed, second %@ = Dash available (numbers).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -711519,7 +711579,7 @@
       }
     },
     "Your identity needs %@ DASH more to register this name, and it can’t be added from your Shielded balance here. Use Top Up in My Profile, then try again." : {
-      "comment" : "DashPay: existing identity top-up before a username",
+      "comment" : "DashPay › Username registration: error, top-up cannot be paid from Shielded here. %@ = amount needed. Top Up, My Profile = button, screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -711782,7 +711842,7 @@
       }
     },
     "Your identity needs %@ DASH more to register this name, but only %@ DASH can be sent from your wallet. Add funds and try again." : {
-      "comment" : "DashPay: existing identity top-up before a username",
+      "comment" : "DashPay › Username registration: error, the top-up cannot be paid. First %@ = amount needed, second %@ = amount the wallet can send.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -715623,7 +715683,7 @@
       }
     },
     "Your payment was sent, but the network has not confirmed it yet." : {
-      "comment" : "BIP70 payment error",
+      "comment" : "Send › Payment request: message when the payment was sent but the Dash network has not confirmed it yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -720414,7 +720474,7 @@
       }
     },
     "Your Shielded balance is not ready to spend. Sync and try Max again." : {
-      "comment" : "Shielded Max unavailable",
+      "comment" : "Internal transfer › Max: error when the private (Shielded) balance is not ready to spend yet; Max = the button that fills in the largest amount.\nSend › Amount step: notice after tapping Max when the private Shielded balance is not ready to spend. Max = send the whole balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -721203,7 +721263,7 @@
       }
     },
     "Your Shielded balance is split across notes, and at most %@ DASH of it can be sent in one transaction." : {
-      "comment" : "Shielded amount above the single-transaction ceiling",
+      "comment" : "Internal transfer › Confirm: error, amount above one Shielded transaction's limit; notes = pieces of the balance. %@ = maximum (Dash).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -721466,7 +721526,7 @@
       }
     },
     "Your Shielded balance is split across notes, and at most %@ DASH of it can be sent in one transaction. Send the rest afterwards." : {
-      "comment" : "Shielded amount above the single-transaction ceiling",
+      "comment" : "Internal transfer: error, amount above one private (Shielded) transaction's limit; notes = pieces of the balance. %@ = maximum (Dash).\nSend › Amount: notice after Max when Shielded funds cannot all go in one transaction. %@ = Dash amount, no sign. Notes = balance pieces.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -721729,7 +721789,7 @@
       }
     },
     "Your shielded balance is still maturing. It will be ready around %@." : {
-      "comment" : "DashPay",
+      "comment" : "DashPay › Username registration: error when the private (shielded) funds are too new to spend yet. %@ = a time of day (e.g. 14:30).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -723570,7 +723630,7 @@
       }
     },
     "Your transfer may have reached the network, but its result is not confirmed yet. Don't resend it. Wait for the wallet to sync and check its status." : {
-      "comment" : "InternalTransfer",
+      "comment" : "Shielded transfer result screen: message under 'Submitted — confirming'. Resend = send the same transfer again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -726202,7 +726262,7 @@
       }
     },
     "Your wallet could not be opened. Your wallet keys are still stored safely on this device. Try again or contact support for help." : {
-      "comment" : "Wallet preparation failure",
+      "comment" : "Wallet start screen, shown when the wallet could not be prepared at launch: message under 'Couldn't open your wallet data'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -727780,7 +727840,7 @@
       }
     },
     "Your wallet keys could not be read from this device's secure storage. Do not delete this app. Try again or contact support for help." : {
-      "comment" : "Wallet preparation failure",
+      "comment" : "Wallet start screen: message under 'Couldn't read your wallet keys', shown at launch. Secure storage = the iPhone keychain.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

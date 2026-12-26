@@ -231,13 +231,14 @@ enum AssetLockInputLimit {
     }
 
     static var title: String {
-        String(localized: "Too many coins for one transfer", comment: "Asset-lock input limit")
+        String(localized: "Too many coins for one transfer",
+            comment: "Internal transfer and Send: alert title when a transfer to Platform would use more coins (separate wallet inputs) than the network allows.")
     }
 
     static var message: String {
         String(
             localized: "This transfer needs more separate coins than the network accepts in one transfer. Combine your coins first (a small network fee applies), then try again.",
-            comment: "Asset-lock input limit")
+            comment: "Internal transfer and Send: alert when a transfer to Platform needs too many coins (wallet inputs). Combine = merge small coins into one.")
     }
 
     /// Whether `error` is the asset-lock input limit — the SDK's typed refusal

@@ -24,7 +24,8 @@ protocol SendAmountFlowSupporting: ErrorPresentable where Self: UIViewController
 extension SendAmountFlowSupporting {
     func validateInputAmount() -> Bool {
         if sendAmountSupportModel.isEnteredAmountLessThenMinimumOutputAmount {
-            let message = String(localized: "Dash payments can't be less than \(sendAmountSupportModel.minimumOutputAmountFormattedString)", comment: "Send Dash")
+            let message = String(localized: "Dash payments can't be less than \(sendAmountSupportModel.minimumOutputAmountFormattedString)",
+                comment: "Send › Enter amount: error, the amount is below the network's minimum. %@ = the minimum amount with its currency (e.g. 0.00001 DASH).")
             present(message: message, level: .error)
             return false
         }
@@ -38,7 +39,7 @@ extension SendAmountFlowSupporting {
 class SendAmountViewController: BaseAmountViewController, SendAmountFlowSupporting {
     override var isMaxButtonHidden: Bool { false }
 
-    override var actionButtonTitle: String? { String(localized: "Send", comment: "Send Dash") }
+    override var actionButtonTitle: String? { String(localized: "Send", comment: "Send › Enter amount: button, a verb: send the entered amount. Keep it short.") }
 
     internal var sendAmountModel: SendAmountModel {
         model as! SendAmountModel

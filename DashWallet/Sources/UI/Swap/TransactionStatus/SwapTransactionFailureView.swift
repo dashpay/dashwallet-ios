@@ -74,7 +74,7 @@ struct SwapTransactionFailureView: View {
                 }
 
                 DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: "Dash DEX"),
+                    text: String(localized: "Close", comment: "Dash DEX › swap failed screen: button that closes the screen."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray

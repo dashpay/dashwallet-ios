@@ -499,7 +499,8 @@ struct IdentityDetailScreen: View {
 
     private var idCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Identity ID", comment: "Identities"))
+            Text(String(localized: "Identity ID",
+                comment: "Settings › Security › Wallets › Identities: label above the identity ID, a long code. Identity = the user's account on Dash Platform."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
             Text(row.idBase58)
@@ -541,7 +542,7 @@ struct IdentityDetailScreen: View {
             if !row.isLocal {
                 divider
                 detailRow(
-                    label: String(localized: "Status", comment: ""),
+                    label: String(localized: "Status", comment: "Settings › Security › Wallets › Identities: row title, a noun: the identity's state (e.g. Observed)."),
                     value: String(localized: "Observed",
                         comment: "Identities › identity details: value of the Status row for an identity that is only watched, not owned by this device. An adjective."))
             }

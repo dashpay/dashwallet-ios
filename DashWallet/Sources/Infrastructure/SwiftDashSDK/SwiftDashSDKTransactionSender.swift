@@ -1310,15 +1310,19 @@ final class SwiftDashSDKTransactionSender: NSObject {
         var errorDescription: String? {
             switch self {
             case .invalidInput(let reason):
-                return String(localized: "Invalid transaction input: \(reason)", comment: "Send failed on malformed input; the argument is the reason")
+                return String(localized: "Invalid transaction input: \(reason)",
+                    comment: "Send: error when the payment could not be built from the entered data. %@ = a technical reason from the wallet engine, in English.")
             case .invalidSwapMemo(let reason):
                 return reason
             case .walletNotReady(let reason):
-                return String(localized: "Wallet not ready: \(reason)", comment: "Send failed because the wallet is not ready; the argument is the reason")
+                return String(localized: "Wallet not ready: \(reason)",
+                    comment: "Send: error when the wallet is not ready to make the payment. %@ = a technical reason from the wallet engine, in English.")
             case .transactionRejected(_, let reason):
-                return String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
+                return String(localized: "The transaction wasn't sent. You can try again. \(reason)",
+                    comment: "Send: error when the network refused the payment and nothing was sent. %@ = a technical reason from the wallet engine, in English.")
             case .transactionStatusUnknown(_, let reason):
-                return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+                return String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)",
+                    comment: "Send: error after sending, when the network did not confirm it accepted the payment. %@ = a technical reason from the wallet, in English.")
             case .coinJoinMoveQuoteStale:
                 return String(localized: "Your mixed coins changed. Review the move again.", comment: "CoinJoin move: the coins changed after the fee was shown")
             case .signerChanged:

@@ -49,8 +49,9 @@ final class OptionAmountRequestModel: NSObject, DWReceiveModelProtocol {
         request = PaymentURIBuilder(address: address, amount: amount).string
         qrCodeImage = QRCodeGenerator.image(for: request)
         addressCaption = option == .identity
-            ? String(localized: "Identity ID", comment: "")
-            : String(localized: "Your DASH address", comment: "Payments")
+            ? String(localized: "Identity ID",
+                comment: "Payments › Receive › Request amount: label above the QR code's identity ID when receiving to an Identity (Dash Platform account).")
+            : String(localized: "Your DASH address", comment: "Payments › Receive › Request amount: label above the user's Dash address shown under the QR code.")
         super.init()
     }
 

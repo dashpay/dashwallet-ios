@@ -222,7 +222,7 @@ final class OrderPreviewViewModel: ObservableObject {
         // The countdown is shown separately as `timerText`, so the button is just "Confirm"
         // while the quote is live, and switches to "Refresh quote" once it expires.
         remainingSubmitSeconds > 0
-            ? String(localized: "Confirm", comment: "Dash DEX")
+            ? String(localized: "Confirm", comment: "Dash DEX › Order preview: button, a verb: confirm and start the swap while the price offer is still valid.")
             : String(localized: "Refresh quote",
                 comment: "Dash DEX › Order preview: button, a verb phrase: get a new price offer after the old one expired. Quote = the price offer.")
     }

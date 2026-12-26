@@ -300,7 +300,8 @@ enum RawTransactionInspector {
         case 7: return "Masternode Hard Fork Signal (MnHfTx)"
         case 8: return "Asset Lock"
         case 9: return "Asset Unlock"
-        default: return String(format: String(localized: "Unknown special type %d", comment: "Raw transaction inspector"), type)
+        default: return String(format: String(localized: "Unknown special type %d",
+            comment: "Transaction details › View Transaction (raw transaction): name of a special transaction type the app does not know. %d = the type's number."), type)
         }
     }
 
@@ -320,14 +321,16 @@ enum RawTransactionInspector {
                 // byte-swapped on the wire, the platform ports are not.
             var reader = ByteReader(payload)
             guard let version = try? reader.readUInt16() else { break }
-            fields.append(.init(label: String(localized: "Payload version", comment: "Raw transaction"), value: "\(version)"))
+            fields.append(.init(label: String(localized: "Payload version",
+                comment: "Raw transaction: label of the version number of the special transaction's data (payload)."), value: "\(version)"))
 
             var masternodeType: UInt16?
             if version >= 2 {
                 masternodeType = try? reader.readUInt16()
                 if let masternodeType {
                     fields.append(.init(
-                        label: String(localized: "Masternode type", comment: "Raw transaction"),
+                        label: String(localized: "Masternode type",
+                            comment: "Transaction details › Raw transaction: label of the field saying whether the node is a regular masternode or an evonode."),
                         value: masternodeType == 1
                             ? String(localized: "Evonode",
                                 comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
@@ -361,7 +364,8 @@ enum RawTransactionInspector {
                     : (ScriptAddressCodec.address(forScript: script, network: network)
                         ?? script.map { String(format: "%02x", $0) }.joined())))
             fields.append(.init(
-                label: String(localized: "Inputs hash", comment: "Raw transaction"),
+                label: String(localized: "Inputs hash",
+                    comment: "Transaction details › View Transaction (raw transaction): label of the field with the hash (a technical fingerprint) of the transaction's inputs."),
                 value: inputsHash.reversed().map { String(format: "%02x", $0) }.joined()))
 
             if version >= 2, masternodeType == 1 {
@@ -374,13 +378,15 @@ enum RawTransactionInspector {
                         value: nodeId.map { String(format: "%02x", $0) }.joined()))
                     fields.append(.init(label: String(localized: "Platform P2P port",
                         comment: "Raw transaction, Unban sheet: provider transaction field; the evonode's Platform P2P port. Keep P2P."), value: "\(p2pPort)"))
-                    fields.append(.init(label: String(localized: "Platform HTTP port", comment: "Raw transaction"), value: "\(httpPort)"))
+                    fields.append(.init(label: String(localized: "Platform HTTP port",
+                        comment: "Transaction details › Raw transaction: label of the field with the evonode's Platform HTTP port number."), value: "\(httpPort)"))
                 }
             }
 
             if let signature = try? reader.readBytes(96) {
                 fields.append(.init(
-                    label: String(localized: "Operator signature (BLS)", comment: "Masternode unban"),
+                    label: String(localized: "Operator signature (BLS)",
+                        comment: "Transaction details › Raw transaction: label of the masternode operator's BLS signature. BLS is a signature scheme, keep it."),
                     value: signature.map { String(format: "%02x", $0) }.joined()))
             }
         case 5: // CbTx: u16 version, u32 height, 32B merkle root MN list, …
@@ -388,22 +394,29 @@ enum RawTransactionInspector {
             if let version = try? reader.readUInt16(),
                let height = try? reader.readUInt32(),
                let mnRoot = try? reader.readBytes(32) {
-                fields.append(.init(label: String(localized: "Payload version", comment: "Raw transaction"), value: "\(version)"))
-                fields.append(.init(label: String(localized: "Block height", comment: "Raw transaction"), value: "\(height)"))
-                fields.append(.init(label: String(localized: "Masternode list merkle root", comment: "Raw transaction"), value: mnRoot.reversed().map { String(format: "%02x", $0) }.joined()))
+                fields.append(.init(label: String(localized: "Payload version",
+                    comment: "Raw transaction: label of the version number of the special transaction's data (payload)."), value: "\(version)"))
+                fields.append(.init(label: String(localized: "Block height",
+                    comment: "Transaction details › Raw transaction: label of the field with the block number (block height) in the blockchain."), value: "\(height)"))
+                fields.append(.init(label: String(localized: "Masternode list merkle root",
+                    comment: "Raw transaction: merkle root (a technical hash) of the masternode list."), value: mnRoot.reversed().map { String(format: "%02x", $0) }.joined()))
                 if version >= 2, let quorumRoot = try? reader.readBytes(32) {
-                    fields.append(.init(label: String(localized: "Quorums merkle root", comment: "Raw transaction"), value: quorumRoot.reversed().map { String(format: "%02x", $0) }.joined()))
+                    fields.append(.init(label: String(localized: "Quorums merkle root",
+                        comment: "Raw transaction: merkle root (a technical hash) of the quorums."), value: quorumRoot.reversed().map { String(format: "%02x", $0) }.joined()))
                 }
             }
         case 8: // Asset lock: u8 version, varint count, credit outputs (TxOuts).
             if let creditOutputs = assetLockCreditOutputs(payload: payload) {
-                fields.append(.init(label: String(localized: "Payload version", comment: "Raw transaction"), value: "\(payload[payload.startIndex])"))
-                fields.append(.init(label: String(localized: "Credit outputs", comment: "Raw transaction"), value: "\(creditOutputs.count)"))
+                fields.append(.init(label: String(localized: "Payload version",
+                    comment: "Raw transaction: label of the version number of the special transaction's data (payload)."), value: "\(payload[payload.startIndex])"))
+                fields.append(.init(label: String(localized: "Credit outputs",
+                    comment: "Raw transaction: label of how many credit outputs (Dash moved to Dash Platform) the transaction has."), value: "\(creditOutputs.count)"))
                 for (i, output) in creditOutputs.enumerated() {
                     let destination = ScriptAddressCodec.address(forScript: output.script, network: network)
                         ?? output.script.map { String(format: "%02x", $0) }.joined()
                     fields.append(.init(
-                        label: String(format: String(localized: "Credit output %d", comment: "Raw transaction"), i),
+                        label: String(format: String(localized: "Credit output %d",
+                            comment: "Raw transaction: label of one credit output (Dash moved to Dash Platform). %d = its number in the list, from 0."), i),
                         value: "\(output.valueDuffs.formattedDashAmountWithoutCurrencySymbol) → \(destination)"))
                 }
             }

@@ -135,7 +135,8 @@ NS_ASSUME_NONNULL_BEGIN
         // TODO: Fix me. Using `self.amount` here is a workaround and we should use `total` instead.
         // (`total` is not calculated properly for very small amounts like 0.000257)
 
-        NSString *info = [NSString stringWithFormat:NSLocalizedString(@"Received %@ (%@)", nil),
+        NSString *info = [NSString stringWithFormat:NSLocalizedString(@"Received %@ (%@)",
+                                                                      @"Receive › Request amount: message when the requested amount arrived. First %@ = the amount in Dash, second %@ = it in local currency."),
                                                     [CurrencyExchangerObjcWrapper stringForDashAmount:self.amount],
                                                     [CurrencyExchangerObjcWrapper localCurrencyStringForDashAmount:self.amount]];
 

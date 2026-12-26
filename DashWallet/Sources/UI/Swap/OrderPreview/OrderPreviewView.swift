@@ -138,7 +138,7 @@ struct OrderPreviewView: View {
 
     private var fromRow: some View {
         HStack(spacing: Layout.labelSpacing) {
-            Text(String(localized: "From", comment: "Dash DEX"))
+            Text(String(localized: "From", comment: "Dash DEX › Order preview: label of the row with the coin the user gives. Preposition."))
                 .dashFont(.subheadMedium)
                 .foregroundColor(Color.dash.tertiaryText)
                 .fixedSize()
@@ -162,7 +162,7 @@ struct OrderPreviewView: View {
 
     private var toRow: some View {
         HStack(spacing: Layout.labelSpacing) {
-            Text(String(localized: "To", comment: "Dash DEX"))
+            Text(String(localized: "To", comment: "Dash DEX › Order preview: label of the row with the coin the user gets. Preposition."))
                 .dashFont(.subheadMedium)
                 .foregroundColor(Color.dash.tertiaryText)
                 .fixedSize()
@@ -225,7 +225,7 @@ struct OrderPreviewView: View {
 
     private var totalRow: some View {
         HStack(alignment: .lastTextBaseline, spacing: Layout.labelSpacing) {
-            Text(String(localized: "Total", comment: "Dash DEX"))
+            Text(String(localized: "Total", comment: "Dash DEX › Order preview: label of the row with the total amount. Noun."))
                 .dashFont(.subheadMedium)
                 .foregroundColor(Color.dash.tertiaryText)
 

@@ -59,7 +59,7 @@ struct SwapFeeInfoSheet: View {
                 }
 
                 DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: "Dash DEX"),
+                    text: String(localized: "Close", comment: "Dash DEX › Order preview › fee info sheet: button that closes the sheet."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray

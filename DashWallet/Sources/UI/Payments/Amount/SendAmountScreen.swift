@@ -117,7 +117,7 @@ private struct SendAmountHeader<AvatarView: View>: View {
 
     var body: some View {
         SendIntro(
-            title: String(localized: "Send", comment: "Send Screen"),
+            title: String(localized: "Send", comment: "Send › Enter amount: screen title, a verb: send Dash to the destination shown below it."),
             destination: destination,
             dashBalance: dashBalance,
             balanceLabel: balanceLabel + ":",
@@ -239,7 +239,7 @@ private struct SendAmountKeyboardSection: View {
                 value: $value,
                 showDecimalSeparator: true,
                 locale: locale,
-                actionButtonText: String(localized: "Send", comment: "Send Dash"),
+                actionButtonText: String(localized: "Send", comment: "Send › Enter amount: button on the keypad, a verb: send the entered amount. Keep it short."),
                 actionEnabled: isEnabled,
                 inProgress: isLoading,
                 actionHandler: onSend

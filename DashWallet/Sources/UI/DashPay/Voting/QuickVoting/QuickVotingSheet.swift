@@ -64,7 +64,7 @@ struct QuickVotingSheet: View {
                     }
                 } else {
                     DashUIKit.DashButton(
-                        text: String(localized: "Close", comment: ""),
+                        text: String(localized: "Close", comment: "DashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,

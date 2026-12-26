@@ -150,7 +150,8 @@ final class IdentitiesViewModel: ObservableObject {
     /// contacts snapshots.
     func setMainIdentity(_ row: IdentityRowModel) {
         guard let activeWalletId = SwiftDashSDKHost.shared.wallet?.walletId else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "Identities")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Settings › Security › Wallets › Identities: error when the wallet is not loaded yet and the main identity cannot be changed.")
             return
         }
         guard row.walletId == activeWalletId else {
@@ -173,7 +174,8 @@ final class IdentitiesViewModel: ObservableObject {
     /// the new pick immediately.
     func setMainName(_ name: String, for row: IdentityRowModel) {
         guard let container = SwiftDashSDKHost.shared.modelContainer else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "Identities")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Settings › Security › Wallets › Identities: error when the wallet is not loaded yet and the main username cannot be changed.")
             return
         }
         // Only an owned (non-pending) label can be displayed.
@@ -314,7 +316,8 @@ final class IdentitiesViewModel: ObservableObject {
     func discoverIdentities() async {
         guard !isDiscovering else { return }
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "Identities")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Settings › Security › Wallets › Identities: error when the wallet is not loaded yet and the search for identities cannot start.")
             return
         }
         isDiscovering = true

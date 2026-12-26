@@ -197,7 +197,7 @@ struct DashSpendPayScreen: View {
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: errorTitle,
                 textBlock1: errorMessage,
-                positiveButtonText: String(localized: "Close", comment: ""),
+                positiveButtonText: String(localized: "Close", comment: "DashSpend › buy a gift card: button that closes the error dialog."),
                 positiveButtonAction: { showCustomErrorDialog = false },
                 negativeButtonText: viewModel.contactSupportButtonText,
                 negativeButtonAction: {
@@ -315,7 +315,7 @@ private struct DashSpendPurchaseSheet: View {
     private var title: String {
         switch sheet {
         case .confirm, .waitingForProvider:
-            return String(localized: "Confirm", comment: "DashSpend")
+            return String(localized: "Confirm", comment: "DashSpend › buy a gift card: title of the sheet where the user confirms the gift card purchase.")
         case .priceUpdated:
             return String(localized: "Price updated",
                 comment: "DashSpend › Price updated dialog: sheet title, the gift card provider now asks a higher price than the user confirmed.")

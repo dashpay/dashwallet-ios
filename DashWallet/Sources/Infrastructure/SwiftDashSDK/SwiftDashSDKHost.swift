@@ -627,27 +627,38 @@ final class SwiftDashSDKHost {
         var errorDescription: String? {
             switch self {
             case .unsupportedNetwork(let network):
-                return String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
+                return String(localized: "Platform SDK does not support \(WalletEnvironment.displayName(of: network))",
+                    comment: "Wallet setup error when the wallet cannot start: the Platform SDK cannot work on this network. %@ = network name (e.g. Mainnet).")
             case .sdkInitFailed(let error):
-                return String(localized: "SDK init failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "SDK init failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error, shown when the wallet cannot start: the SDK (the app's Dash Platform library) failed to start. %@ = the system's error text.")
             case .modelContainerFailed(let error):
-                return String(localized: "ModelContainer setup failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "ModelContainer setup failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error: the local wallet database could not be opened. ModelContainer is a technical name, keep it. %@ = system error text.")
             case .configureFailed(let error):
-                return String(localized: "PlatformWalletManager configure failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "PlatformWalletManager configure failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error: the wallet manager could not be set up. PlatformWalletManager is a technical name, keep it. %@ = system error text.")
             case .walletBootstrapFailed(let error):
-                return String(localized: "Wallet bootstrap failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "Wallet bootstrap failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error, shown when the wallet cannot start: the stored wallet could not be loaded at startup. %@ = the system's error text.")
             case .walletCreationFailed(let error):
-                return String(localized: "Wallet creation failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "Wallet creation failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error, shown when creating or restoring a wallet: the new wallet could not be created. %@ = the system's error text.")
             case .walletNotFound(let network):
-                return String(localized: "No persisted SwiftDashSDK wallet found for \(WalletEnvironment.displayName(of: network))", comment: "Wallet setup error")
+                return String(localized: "No persisted SwiftDashSDK wallet found for \(WalletEnvironment.displayName(of: network))",
+                    comment: "Wallet setup error: no saved wallet was found on this network. SwiftDashSDK is a technical name. %@ = network name (e.g. Mainnet).")
             case .invalidMnemonic:
-                return String(localized: "SwiftDashSDKHost received an invalid mnemonic", comment: "Wallet setup error")
+                return String(localized: "SwiftDashSDKHost received an invalid mnemonic",
+                    comment: "Wallet setup error when creating or restoring a wallet: the recovery phrase (mnemonic) is invalid. SwiftDashSDKHost: keep as is.")
             case .mnemonicPersistenceFailed(let error):
-                return String(localized: "Mnemonic persistence failed: \(error.localizedDescription)", comment: "Wallet setup error")
+                return String(localized: "Mnemonic persistence failed: \(error.localizedDescription)",
+                    comment: "Wallet setup error when creating or restoring a wallet: the recovery phrase (mnemonic) could not be saved. %@ = system error text.")
             case .mnemonicRoundTripMismatch:
-                return String(localized: "Mnemonic round-trip mismatch", comment: "Wallet setup error")
+                return String(localized: "Mnemonic round-trip mismatch",
+                    comment: "Wallet setup error, shown when creating or restoring a wallet: the recovery phrase (mnemonic) read back after saving does not match the one saved.")
             case .devnetConfigurationChanged:
-                return String(localized: "Devnet configuration changed while the runtime was starting", comment: "Wallet setup error")
+                return String(localized: "Devnet configuration changed while the runtime was starting",
+                    comment: "Wallet setup error, shown when the wallet cannot start: the developer network (devnet) settings were changed while the wallet was starting.")
             }
         }
     }
