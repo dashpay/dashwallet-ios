@@ -42,8 +42,9 @@ struct DashSpendTermsScreen: View {
                     inProgress: Binding.constant(false)
                 ) {
                     FeatureTopText(
-                        title: String(localized: "Accept terms and\nconditions", comment: "DashSpend"),
-                        label: String(localized: "Terms & conditions", comment: "Terms & conditions"),
+                        title: String(localized: "Accept terms and\nconditions",
+                            comment: "DashSpend › Terms screen: title. The line break is kept on purpose; place it where it suits your language."),
+                        label: String(localized: "Terms & conditions", comment: "DashSpend › Terms screen: link that opens the gift card provider's terms and conditions."),
                         labelIcon: .custom("external.link"),
                         linkAction: {
                             guard let url = URL(string: provider.termsUrl),
@@ -83,7 +84,8 @@ struct DashSpendTermsScreen: View {
                             }
                         }
                         
-                        Text(String(localized: "I accept \(provider.displayName) terms and conditions", comment: "Accept terms checkbox"))
+                        Text(String(localized: "I accept \(provider.displayName) terms and conditions",
+                            comment: "DashSpend › Terms screen: checkbox text. %@ = the gift card provider's name (e.g. CTX, PiggyCards)."))
                             .font(.system(size: 14))
                             .foregroundColor(.dash.primaryText)
                             
@@ -102,7 +104,7 @@ struct DashSpendTermsScreen: View {
                     }
                     
                     DashButton(
-                        text: String(localized: "Create account", comment: "Create account"),
+                        text: String(localized: "Create account", comment: "DashSpend › Terms screen: button, a verb phrase: create an account with the gift card provider."),
                         isEnabled: isTermsAccepted,
                         action: {
                             navigateToCreateAccount = true

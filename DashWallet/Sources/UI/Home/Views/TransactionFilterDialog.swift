@@ -29,7 +29,8 @@ struct TransactionFilterDialog: View {
             options.append(FilterOption(category: .rewards, title: String(localized: "Rewards", comment: "Transaction filter"), icon: .system("trophy")))
         }
         if showMasternode {
-            options.append(FilterOption(category: .masternode, title: String(localized: "Masternode", comment: "Transaction filter"), icon: .system("server.rack")))
+            options.append(FilterOption(category: .masternode, title: String(localized: "Masternode",
+                comment: "Home › transaction filter: option that shows only masternode transactions. A noun used as a category."), icon: .system("server.rack")))
         }
         options.append(contentsOf: [
             FilterOption(category: .giftCard, title: String(localized: "Gift card", comment: ""), icon: .custom("image.dashspend.giftcard")),
@@ -54,7 +55,7 @@ struct TransactionFilterDialog: View {
         ) {
             VStack(spacing: 4) {
                 FilterCheckboxRow(
-                    title: String(localized: "All", comment: ""),
+                    title: String(localized: "All", comment: "Home › Filter transactions sheet: option, show every transaction. Keep it short."),
                     icon: .custom("image.filter.options"),
                     isChecked: allChecked,
                     onToggle: {

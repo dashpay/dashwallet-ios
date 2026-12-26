@@ -53,7 +53,7 @@ class AllMerchantLocationsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        title = String(localized: "Where to Spend", comment: "")
+        title = String(localized: "Where to Spend", comment: "Explore › Where to Spend: screen title, the list of merchants that accept Dash.")
         navigationBarHost = installExploreNavigationBar(
             title: title ?? "",
             leading: .back,

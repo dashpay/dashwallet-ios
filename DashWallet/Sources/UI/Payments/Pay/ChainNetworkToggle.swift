@@ -17,7 +17,8 @@ enum ChainNetwork: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .core: return String(localized: "Core", comment: "Dash Core chain")
+        case .core: return String(localized: "Core",
+            comment: "Send and balance screens: option of the switch between the two Dash chains: Core = the main Dash payment chain (as opposed to Platform). Keep it short.")
         case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
         case .shielded: return String(localized: "Shielded", comment: "")
         }
@@ -41,7 +42,8 @@ enum ChainNetwork: String, CaseIterable, Identifiable {
             // can forget — which would put the word back on a screen that must
             // not carry it.
             return DWGlobalOptions.sharedInstance().advancedModeEnabled
-                ? String(localized: "Core", comment: "Balance breakdown")
+                ? String(localized: "Core",
+                    comment: "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.")
                 : String(localized: "Dash Wallet", comment: "Balance breakdown, simple mode")
         case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
         case .shielded: return String(localized: "Shielded", comment: "")

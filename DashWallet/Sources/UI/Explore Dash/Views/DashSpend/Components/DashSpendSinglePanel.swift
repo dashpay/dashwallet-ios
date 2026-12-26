@@ -113,7 +113,7 @@ struct DashSpendSinglePanel: View {
 
     private var loadingView: some View {
         VStack(spacing: 20) {
-            Text(String(localized: "Loading gift card options...", comment: "DashSpend"))
+            Text(String(localized: "Loading gift card options...", comment: "DashSpend › Buy gift card screen: text shown while the store's gift card amounts load."))
                 .font(.subhead)
                 .foregroundColor(.dash.secondaryText)
         }

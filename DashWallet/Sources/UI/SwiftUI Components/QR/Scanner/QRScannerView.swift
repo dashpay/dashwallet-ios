@@ -90,7 +90,8 @@ struct QRScannerView: View {
             Alert(
                 title: Text(String(localized: "Camera Unavailable", comment: "")),
                 message: Text(String(localized: "Allow camera access in Settings", comment: "")),
-                primaryButton: .default(Text(String(localized: "Settings", comment: ""))) {
+                primaryButton: .default(Text(String(localized: "Settings",
+                    comment: "QR scanner › Camera Unavailable alert: button that opens the iOS Settings app. A noun, the iOS app."))) {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         UIApplication.shared.open(url)
                     }

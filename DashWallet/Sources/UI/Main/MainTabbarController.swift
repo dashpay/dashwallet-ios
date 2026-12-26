@@ -39,7 +39,7 @@ extension MainTabbarTabs {
         case .payment:
             return String(localized: "Payments", comment: "Main tab bar")
         case .explore:
-            return String(localized: "Explore", comment: "Main tab bar")
+            return String(localized: "Explore", comment: "Main tab bar: tab that opens the Explore section (merchants, ATMs, usernames). Keep it short.")
         case .more:
             return String(localized: "More", comment: "Main tab bar")
         }

@@ -78,17 +78,17 @@ final class DevnetSettingsViewModel: ObservableObject {
         if !WalletEnvironment.isDevnet {
             statusMessage = String(
                 localized: "Saved. The values apply when you switch to Devnet.",
-                comment: "Devnet")
+                comment: "Settings › Devnet Settings: status after saving, when the app is not on the devnet now. Devnet = the name of the developer test network.")
         } else if !willBeConfigured {
             statusMessage = String(
                 localized: "Saved, but Devnet needs both a Quorum URL and a Devnet Name — syncing will fail until both are set.",
-                comment: "Devnet")
+                comment: "Settings › Devnet Settings: status after saving when one of the two required fields is empty. Quorum URL and Devnet Name are the field names.")
         } else if !networkValuesChanged {
-            statusMessage = String(localized: "Saved.", comment: "Devnet")
+            statusMessage = String(localized: "Saved.", comment: "Settings › Devnet Settings: status after saving when nothing that affects the connection changed.")
         } else {
             statusMessage = String(
                 localized: "Saved. Devnet is reconnecting with the new settings.",
-                comment: "Devnet")
+                comment: "Settings › Devnet Settings: status after saving while the app is on the devnet and reconnects with the new values.")
         }
 
         // The writes go through the runtime's lifecycle queue rather than
@@ -132,7 +132,8 @@ struct DevnetSettingsScreen: View {
                 }
             })
 
-            TopIntro(title: String(localized: "Devnet Settings", comment: "Devnet"))
+            TopIntro(title: String(localized: "Devnet Settings",
+                comment: "Settings › Devnet Settings: screen title; the screen sets up the connection to a devnet, a developer test network."))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
@@ -141,26 +142,29 @@ struct DevnetSettingsScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     field(
-                        title: String(localized: "Quorum URL", comment: "Devnet"),
+                        title: String(localized: "Quorum URL",
+                            comment: "Settings › Devnet Settings: title of the field for the URL of the devnet's node-list server. Devnet = a developer test network."),
                         placeholder: "https://quorums.<devnet>.networks.dash.org",
                         text: $viewModel.quorumURL,
                         keyboard: .URL,
                         helper: String(
                             localized: "Base URL of the devnet's quorum-list server. SPV peers and Platform (DAPI) nodes are both auto-discovered from {Quorum URL}/masternodes — no manual peer entry.",
-                            comment: "Devnet"))
+                            comment: "Settings › Devnet Settings: help under the Quorum URL field. Keep {Quorum URL} and /masternodes unchanged. SPV, DAPI = technical terms."))
 
                     field(
-                        title: String(localized: "Devnet Name", comment: "Devnet"),
-                        placeholder: String(localized: "e.g. moutai (matches dashd -devnet=<name>)", comment: "Devnet"),
+                        title: String(localized: "Devnet Name",
+                            comment: "Settings › Devnet Settings: title of the field for the devnet's name. Devnet = a developer test network."),
+                        placeholder: String(localized: "e.g. moutai (matches dashd -devnet=<name>)",
+                            comment: "Settings › Devnet Settings: example placeholder in the Devnet Name field. Keep moutai and dashd -devnet=<name> unchanged."),
                         text: $viewModel.devnetName,
                         keyboard: .default,
                         helper: String(
                             localized: "The devnet chain name. It is embedded in the sync user agent (devnet.devnet-<name>) — devnet nodes reject connections without it. Each devnet keeps its own chain state, so naming a different one does not reinterpret this one's history.",
-                            comment: "Devnet"),
+                            comment: "Settings › Devnet Settings: help text under the Devnet Name field. Keep devnet.devnet-<name> unchanged."),
                         error: viewModel.devnetNameError)
 
                     DashButton(
-                        text: String(localized: "Save", comment: ""),
+                        text: String(localized: "Save", comment: "Settings › Devnet Settings: button, a verb: save the entered devnet values."),
                         style: .filled,
                         size: .large
                     ) {

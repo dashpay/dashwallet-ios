@@ -485,7 +485,7 @@ private struct UIKitNavigationBar: View {
     private static func accessibilityLabel(for element: DashUIKit.NavigationBarElement) -> String? {
         switch element {
         case .back:
-            return String(localized: "Back", comment: "Accessibility")
+            return String(localized: "Back", comment: "Navigation bar: VoiceOver label of the back arrow, a verb: go to the previous screen.")
         case .close:
             return String(localized: "Close", comment: "Accessibility")
         case .plus, .info:

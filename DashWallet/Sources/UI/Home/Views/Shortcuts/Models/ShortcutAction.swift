@@ -229,7 +229,7 @@ extension ShortcutActionType {
                                      comment: "Translate it as short as possible! (24 symbols max)")
         case .localCurrency:
             return String(localized: "Local Currency",
-                                     comment: "Translate it as short as possible! (24 symbols max)")
+                                     comment: "Home › shortcut bar: button that opens the local currency choice. Keep it as short as possible, 24 characters at most.")
         case .importPrivateKey:
             return String(localized: "Import Private Key",
                                      comment: "Translate it as short as possible! (24 symbols max)")
@@ -247,7 +247,8 @@ extension ShortcutActionType {
         case .receive:
             return String(localized: "Receive", comment: "Translate it as short as possible! (24 symbols max)")
         case .explore:
-            return String(localized: "Explore", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Explore",
+                comment: "Home › shortcut bar: button that opens the Explore section (merchants, ATMs, usernames). Translate it as short as possible! (24 symbols max)")
         case .spend:
             return String(localized: "Spend", comment: "Translate it as short as possible! (24 symbols max)")
         case .send:
@@ -279,7 +280,8 @@ extension ShortcutActionType {
     var shortTitle: String {
         switch self {
         case .payToAddress:
-            return String(localized: "Address", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Address",
+                comment: "Home › shortcut bar: short label of the button that sends Dash to an address. A noun. Keep it as short as possible, 24 characters at most.")
         default:
             return title
         }

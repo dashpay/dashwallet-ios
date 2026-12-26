@@ -625,7 +625,8 @@ class Transaction: TransactionDataItem, Identifiable {
             case 0:
                 return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
             case 3:
-                return String(localized: "Invitation", comment: "")
+                return String(localized: "Invitation",
+                    comment: "Transaction list and details: name of a transaction that funds a DashPay invitation (an invite for a new user). A noun.")
             default:
                 return String(localized: "Identity top-up", comment: "Asset lock topping up a DashPay identity's credits")
             }

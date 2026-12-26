@@ -207,13 +207,14 @@ enum GiftCardPaymentGuard {
 
     /// A provider amount that is zero or cannot be read as a duff count.
     static var invalidAmountError: DashSpendError {
-        .paymentProcessingError(String(localized: "Invalid gift card amount", comment: "DashSpend"))
+        .paymentProcessingError(String(localized: "Invalid gift card amount",
+            comment: "DashSpend: error reason when the gift card provider asked for a zero or unreadable amount of Dash."))
     }
 
     static var invalidPaymentAddressError: DashSpendError {
         .customError(String(
             localized: "The gift card provider returned an invalid payment address. Nothing was sent. Please try again or contact support.",
-            comment: "DashSpend"))
+            comment: "DashSpend: error message when the provider's Dash address is not valid; the payment was stopped."))
     }
 
     /// A higher price that was accepted after `priceAnswerLimit`.
@@ -225,6 +226,6 @@ enum GiftCardPaymentGuard {
     static var rateUnavailableError: DashSpendError {
         .customError(String(
             localized: "The exchange rate is unavailable, so this payment could not be checked. Nothing was sent. Please try again in a moment.",
-            comment: "DashSpend"))
+            comment: "DashSpend: error message when the Dash price could not be loaded to check the provider's amount; the payment was stopped."))
     }
 }

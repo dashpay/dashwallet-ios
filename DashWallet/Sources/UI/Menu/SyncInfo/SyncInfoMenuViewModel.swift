@@ -40,14 +40,15 @@ class SyncInfoMenuViewModel: ObservableObject {
     private func setupMenuItems() {
         items = [
             MenuItemModel(
-                title: String(localized: "Core Sync Status", comment: "Sync Info"),
+                title: String(localized: "Core Sync Status",
+                    comment: "Sync Info: row that opens the sync details of the Dash blockchain (Core). Core is the name of the main Dash chain."),
                 icon: .system("arrow.triangle.2.circlepath"),
                 action: { [weak self] in
                     self?.navigationDestination = .swiftDashSDKSPVStatus
                 }
             ),
             MenuItemModel(
-                title: String(localized: "Platform Sync Status", comment: "Sync Info"),
+                title: String(localized: "Platform Sync Status", comment: "Sync Info: row that opens the sync details of Dash Platform addresses."),
                 icon: .system("globe"),
                 action: { [weak self] in
                     self?.navigationDestination = .platformSyncStatus
@@ -57,7 +58,8 @@ class SyncInfoMenuViewModel: ObservableObject {
 
         #if DASHPAY
         items.append(MenuItemModel(
-            title: String(localized: "DashPay Sync Info", comment: "Sync Info"),
+            title: String(localized: "DashPay Sync Info",
+                comment: "Menu › Sync Info: row that opens the diagnostics page about syncing DashPay data (usernames, contacts). DashPay is a product name."),
             icon: .system("person.2"),
             action: { [weak self] in
                 self?.navigationDestination = .dashPaySyncInfo
@@ -66,7 +68,7 @@ class SyncInfoMenuViewModel: ObservableObject {
         #endif
 
         items.append(MenuItemModel(
-            title: String(localized: "Shielded Sync Info", comment: "Sync Info"),
+            title: String(localized: "Shielded Sync Info", comment: "Sync Info: row that opens the sync details of the private shielded balance."),
             icon: .system("shield"),
             action: { [weak self] in
                 self?.navigationDestination = .shieldedSyncInfo

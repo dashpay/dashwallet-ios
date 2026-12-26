@@ -245,14 +245,16 @@ NS_ASSUME_NONNULL_END
 - (void)dpnsNameLabelTapped:(UITapGestureRecognizer *)gesture {
     UILabel *label = (UILabel *)gesture.view;
     UIPasteboard.generalPasteboard.string = label.text;
-    [self.view dw_showInfoHUDWithText:NSLocalizedString(@"Copied", @"") offsetForNavBar:YES];
+    [self.view dw_showInfoHUDWithText:NSLocalizedString(@"Copied",
+        @"Shown after something is copied to the clipboard. A past participle: it has been copied.") offsetForNavBar:YES];
 }
 
 - (void)setupItems {
     NSMutableArray<DWBaseFormCellModel *> *items = [NSMutableArray array];
 
     {
-        DWProfileDisplayNameCellModel *cellModel = [[DWProfileDisplayNameCellModel alloc] initWithTitle:NSLocalizedString(@"Display Name", nil)];
+        DWProfileDisplayNameCellModel *cellModel = [[DWProfileDisplayNameCellModel alloc] initWithTitle:NSLocalizedString(@"Display Name",
+            @"DashPay › Edit profile: title of the field for the display name, the name shown to contacts instead of the username.")];
         self.displayNameModel = cellModel;
         cellModel.autocorrectionType = UITextAutocorrectionTypeNo;
         cellModel.returnKeyType = UIReturnKeyNext;

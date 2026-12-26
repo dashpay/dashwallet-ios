@@ -163,7 +163,8 @@ struct POIDetailsView: View {
     private var locationCardView: some View {
         HStack(spacing: 20) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Address", comment: "Explore Dash"))
+                Text(String(localized: "Address",
+                    comment: "Explore › Merchants and ATMs › place details: caption above the street address of the place. A noun, a postal address."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
 
@@ -222,7 +223,7 @@ struct POIDetailsView: View {
         Button(action: callAction) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Phone", comment: ""))
+                    Text(String(localized: "Phone", comment: "Explore › Where to Spend › Merchant details: label above the merchant's phone number, a noun."))
                         .font(.caption)
                         .foregroundColor(.dash.secondaryText)
                     
@@ -267,7 +268,9 @@ struct POIDetailsView: View {
             showAllLocationsActionBlock?()
         }) {
             HStack {
-                Text(viewModel.locationCount > 0 ? "\(String(localized: "Show all locations", comment: "Explore Dash")) (\(viewModel.locationCount))" : String(localized: "Show all locations", comment: "Explore Dash"))
+                Text(viewModel.locationCount > 0
+                    ? "\(String(localized: "Show all locations", comment: "Merchant details: button that lists all of the merchant's locations.")) (\(viewModel.locationCount))"
+                    : String(localized: "Show all locations", comment: "Merchant details: button that lists all of the merchant's locations."))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(.dash.primaryText)
 
@@ -292,7 +295,8 @@ struct POIDetailsView: View {
     
     private var providerSectionView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Select gift card provider", comment: "DashSpend"))
+            Text(String(localized: "Select gift card provider",
+                comment: "Explore › Where to Spend › Merchant details: label above the list of gift card sellers for this merchant."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
                 .padding(.horizontal, 16)
@@ -368,11 +372,16 @@ struct POIDetailsView: View {
         // Check provider-specific availability
         // For CTX provider, check if merchant is enabled
         if provider == .ctx && !viewModel.merchantEnabled {
-            return String(localized: "Temporarily unavailable", comment: "DashSpend")
+            return String(localized: "Temporarily unavailable",
+                comment: "Explore › Where to Spend › Merchant details: status of a gift card provider that cannot sell cards right now.")
         }
 
         // For other providers or when merchant is enabled, show denomination type
-        return isFixed ? String(localized: "Fixed amounts", comment: "DashSpend") : String(localized: "Flexible amounts", comment: "DashSpend")
+        return isFixed
+            ? String(localized: "Fixed amounts",
+                comment: "Explore › Where to Spend › Merchant details: status of a gift card provider, it sells cards of set values only (e.g. $25, $50).")
+            : String(localized: "Flexible amounts",
+                comment: "Explore › Where to Spend › Merchant details: status of a gift card provider, it sells cards of any amount.")
     }
 
     // MARK: - Country Restriction View
@@ -380,7 +389,8 @@ struct POIDetailsView: View {
     @ViewBuilder
     private var countryRestrictionView: some View {
         if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard {
-            Text(String(localized: "This card works only in the United States.", comment: "DashSpend"))
+            Text(String(localized: "This card works only in the United States.",
+                comment: "Explore › Where to Spend › Merchant details: note under a merchant paid with gift cards."))
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -421,7 +431,7 @@ struct POIDetailsView: View {
                         viewModel.logout(provider: selectedProvider)
                     }
                 }) {
-                    Text(String(localized: "Log Out", comment: "Log out button"))
+                    Text(String(localized: "Log Out", comment: "Explore › Where to Spend › Merchant details: button, a verb: sign out of the gift card provider's account."))
                         .font(.system(size: 13))
                         .foregroundColor(.dash.secondaryText)
                         .underline()
@@ -449,9 +459,9 @@ struct POIDetailsView: View {
     
     private var buttonTitle: String {
         if case .merchant(let m) = merchant.category, m.paymentMethod == .giftCard {
-            return String(localized: "Buy a Gift Card", comment: "")
+            return String(localized: "Buy a Gift Card", comment: "Explore › Where to Spend › Merchant details: main button for a merchant paid with gift cards.")
         } else {
-            return String(localized: "Pay with Dash", comment: "")
+            return String(localized: "Pay with Dash", comment: "Explore › Where to Spend › Merchant details: main button for a merchant that accepts Dash directly.")
         }
     }
     
@@ -485,9 +495,11 @@ struct POIDetailsView: View {
         let providerName = viewModel.selectedProvider?.displayName ?? ""
         if let email = viewModel.userEmail, !email.isEmpty {
             let maskedEmail = maskEmail(email)
-            return "\(providerName): " + String(localized: "Logged in as \(maskedEmail)", comment: "")
+            return "\(providerName): " + String(localized: "Logged in as \(maskedEmail)",
+                comment: "Explore › Where to Spend › Merchant details: status after the gift card provider's name and a colon. %@ = the user's email, partly hidden.")
         } else {
-            return "\(providerName): " + String(localized: "Logged in", comment: "")
+            return "\(providerName): " + String(localized: "Logged in",
+                comment: "Explore › Where to Spend › Merchant details: status after the gift card provider's name and a colon, the user is signed in.")
         }
     }
     

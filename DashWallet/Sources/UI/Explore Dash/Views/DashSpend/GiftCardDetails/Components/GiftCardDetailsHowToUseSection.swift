@@ -26,7 +26,7 @@ struct GiftCardDetailsHowToUseSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
-            Text(String(localized: "How to use your gift card", comment: "DashSpend"))
+            Text(String(localized: "How to use your gift card", comment: "DashSpend › Gift card details › How to use: section title."))
                 .font(.subhead)
                 .fontWeight(.medium)
                 .foregroundColor(.dash.tertiaryText)
@@ -47,20 +47,21 @@ struct GiftCardDetailsHowToUseSection: View {
     private var linkSteps: some View {
         FeatureSingleItem(
             iconName: .custom("image.dashspend.online"),
-            title: String(localized: "Open the link", comment: "DashSpend"),
+            title: String(localized: "Open the link", comment: "DashSpend › Gift card details › How to use: step title for a gift card redeemed through a web link."),
             description: String(
                 localized: "Tap Redeem gift card to open the page where the card is claimed.",
-                comment: "DashSpend"
+                comment: "DashSpend › Gift card details › How to use: step text. Redeem gift card is a button name; use its translation."
             )
         )
 
         if hasChallenge {
             FeatureSingleItem(
                 iconName: .custom("image.dashspend.online"),
-                title: String(localized: "Enter the challenge code", comment: "DashSpend"),
+                title: String(localized: "Enter the challenge code",
+                    comment: "DashSpend › Gift card details › How to use: step title. Challenge code = a code the gift card page asks for."),
                 description: String(
                     localized: "If the page asks for a challenge code, enter the one shown for this card.",
-                    comment: "DashSpend"
+                    comment: "DashSpend › Gift card details › How to use: step text. Challenge code = a code the gift card page asks for."
                 )
             )
         }
@@ -71,21 +72,24 @@ struct GiftCardDetailsHowToUseSection: View {
         if showsSelfCheckout {
             FeatureSingleItem(
                 iconName: .custom("dp_user_generic"),
-                title: String(localized: "Self-checkout", comment: "DashSpend"),
-                description: String(localized: "Request assistance and show the barcode on your screen for scanning.", comment: "DashSpend")
+                title: String(localized: "Self-checkout", comment: "DashSpend › Gift card details › How to use: step title, a noun: paying at a self-service checkout in a shop."),
+                description: String(localized: "Request assistance and show the barcode on your screen for scanning.",
+                    comment: "DashSpend › Gift card details › How to use: step text for paying at a self-service checkout.")
             )
         }
 
         FeatureSingleItem(
             iconName: .custom("image.dashspend.shop"),
-            title: String(localized: "In store", comment: "DashSpend"),
-            description: String(localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.", comment: "DashSpend")
+            title: String(localized: "In store", comment: "DashSpend › Gift card details › How to use: step title, paying at a shop's cashier."),
+            description: String(localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
+                comment: "DashSpend › Gift card details: in-store instruction for paying with the gift card. Pin = the card's PIN code.")
         )
 
         FeatureSingleItem(
             iconName: .custom("image.dashspend.online"),
-            title: String(localized: "Online", comment: "DashSpend"),
-            description: String(localized: "In the payment section of your checkout, select \"gift card\" and enter your card number and pin.", comment: "DashSpend")
+            title: String(localized: "Online", comment: "DashSpend › Gift card details › How to use: step title, an adverb: paying on the shop's website."),
+            description: String(localized: "In the payment section of your checkout, select \"gift card\" and enter your card number and pin.",
+                comment: "DashSpend › Gift card details › How to use: step text for paying online. Pin = the card's PIN code.")
         )
     }
 }

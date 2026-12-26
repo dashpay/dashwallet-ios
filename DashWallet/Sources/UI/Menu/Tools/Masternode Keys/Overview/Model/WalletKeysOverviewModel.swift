@@ -34,13 +34,15 @@ extension MNKey {
     var title: String {
         switch self {
         case .owner:
-            return String(localized: "Owner keys", comment: "")
+            return String(localized: "Owner keys", comment: "Menu › Tools › Masternode Keychain: row title, the keys that prove who owns a masternode.")
         case .voting:
             return String(localized: "Voting keys", comment: "")
         case .operator:
-            return String(localized: "Operator keys", comment: "")
+            return String(localized: "Operator keys",
+                comment: "Menu › Tools › Masternode Keychain: row title, the keys the operator (the person who runs the server) uses for a masternode.")
         case .evonodeOperator:
-            return String(localized: "Evonode Operator keys", comment: "")
+            return String(localized: "Evonode Operator keys",
+                comment: "Menu › Tools › Masternode Keychain: row title, the operator keys of evonodes, masternodes that also serve Dash Platform.")
         }
     }
 }

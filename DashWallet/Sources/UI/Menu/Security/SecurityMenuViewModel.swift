@@ -62,7 +62,7 @@ class SecurityMenuViewModel: ObservableObject {
         var menuItems: [MenuItemModel] = []
         
         menuItems.append(MenuItemModel(
-            title: String(localized: "View Recovery Phrase", comment: ""),
+            title: String(localized: "View Recovery Phrase", comment: "Security: row that shows the wallet's recovery phrase after the PIN. A verb phrase."),
             icon: .custom("image-menu-recovery_phrase", maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .viewRecoveryPhrase
@@ -106,7 +106,7 @@ class SecurityMenuViewModel: ObservableObject {
         }
         
         menuItems.append(MenuItemModel(
-            title: String(localized: "Autohide Balance", comment: ""),
+            title: String(localized: "Autohide Balance", comment: "Security: title of the switch that hides the balance on the Home screen until the user taps it."),
             icon: .custom("image-menu-autohide_balance", maxHeight: 30),
             showToggle: true,
             isToggled: self.balanceHidden,
@@ -119,7 +119,7 @@ class SecurityMenuViewModel: ObservableObject {
         ))
         
         menuItems.append(MenuItemModel(
-            title: String(localized: "Advanced Security", comment: ""),
+            title: String(localized: "Advanced Security", comment: "Security: row that opens the Advanced Security screen (auto logout and spending confirmation)."),
             icon: .custom("image-menu-advanced_security", maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .advancedSecurity
@@ -127,7 +127,7 @@ class SecurityMenuViewModel: ObservableObject {
         ))
 
         menuItems.append(MenuItemModel(
-            title: String(localized: "Reset Wallet", comment: ""),
+            title: String(localized: "Reset Wallet", comment: "Security: row that removes the wallet from this device, after a warning. A verb phrase: reset the wallet."),
             icon: .custom("image-menu-reset_wallet", maxHeight: 22),
             action: { [weak self] in
                 self?.beginResetWallet()

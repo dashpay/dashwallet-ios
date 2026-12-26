@@ -69,7 +69,7 @@ struct MerchantFiltersView: View {
                     }
                 },
                 central: {
-                    Text(String(localized: "Filters", comment: "Explore Dash"))
+                    Text(String(localized: "Filters", comment: "Explore › Merchants and ATMs › Filters: screen title; the screen filters the list of places. A noun, plural."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 },
@@ -92,7 +92,7 @@ struct MerchantFiltersView: View {
                     if shouldShowSortOptions {
                         FilterSection(title: String(localized: "Sort by", comment: "Explore Dash/Merchants/Filters")) {
                             RadioButtonRow(
-                                title: String(localized: "Name", comment: "Explore Dash: Filters"),
+                                title: String(localized: "Name", comment: "Explore Dash › Merchants › Filters › Sort by: option, a noun: sort the merchants by their name."),
                                 isSelected: viewModel.sortByName
                             ) {
                                 viewModel.toggleSortBy(.name)
@@ -100,7 +100,7 @@ struct MerchantFiltersView: View {
                             
                             if viewModel.sortOptions.contains(.distance) {
                                 RadioButtonRow(
-                                    title: String(localized: "Distance", comment: "Explore Dash: Filters"),
+                                    title: String(localized: "Distance", comment: "Explore › Where to Spend › Filters › Sort by: option, a noun: sort by distance from the user."),
                                     isSelected: viewModel.sortByDistance
                                 ) {
                                     viewModel.toggleSortBy(.distance)
@@ -109,7 +109,7 @@ struct MerchantFiltersView: View {
                                 
                             if viewModel.sortOptions.contains(.discount) {
                                 RadioButtonRow(
-                                    title: String(localized: "Discount", comment: "Explore Dash: Filters"),
+                                    title: String(localized: "Discount", comment: "Explore › Where to Spend › Filters › Sort by: option, a noun: sort by the gift card discount."),
                                     isSelected: viewModel.sortByDiscount
                                 ) {
                                     viewModel.toggleSortBy(.discount)
@@ -120,7 +120,7 @@ struct MerchantFiltersView: View {
                     
                     if viewModel.showPaymentTypes {
                         // Payment Type Section
-                        FilterSection(title: String(localized: "Spending options", comment: "Explore Dash/Merchants/Filters")) {
+                        FilterSection(title: String(localized: "Spending options", comment: "Explore › Where to Spend › Filters: section title, the ways to pay at a merchant.")) {
                             RadioButtonRow(
                                 title: String(localized: "Dash", comment: "Explore Dash: Filters"),
                                 icon: .custom("dashCurrency"),
@@ -131,7 +131,8 @@ struct MerchantFiltersView: View {
                             }
                             
                             RadioButtonRow(
-                                title: String(localized: "CTX gift cards", comment: "Explore Dash: Filters"),
+                                title: String(localized: "CTX gift cards",
+                                    comment: "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from CTX, a provider name."),
                                 icon: .custom("ctx.logo"),
                                 isSelected: viewModel.ctxGiftCards,
                                 style: .checkbox
@@ -144,7 +145,8 @@ struct MerchantFiltersView: View {
                             // Only show PiggyCards option if not in a geo-restricted region (Russia or Cuba)
                             if viewModel.isPiggyCardsAvailable {
                                 RadioButtonRow(
-                                    title: String(localized: "Piggy Cards gift cards", comment: "Explore Dash: Filters"),
+                                    title: String(localized: "Piggy Cards gift cards",
+                                        comment: "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from PiggyCards, a provider name."),
                                     icon: .custom("piggycards.logo.small"),
                                     isSelected: viewModel.piggyGiftCards,
                                     style: .checkbox
@@ -158,9 +160,9 @@ struct MerchantFiltersView: View {
                         
                     // Gift Card Types Section - Only show if Gift Card is selected
                     if shouldShowGiftCardTypes {
-                        FilterSection(title: String(localized: "Gift card types", comment: "Explore Dash/Merchants/Filters")) {
+                        FilterSection(title: String(localized: "Gift card types", comment: "Explore › Where to Spend › Filters: section title, the kinds of gift card amounts.")) {
                             RadioButtonRow(
-                                title: String(localized: "Flexible amounts", comment: "Explore Dash: Filters"),
+                                title: String(localized: "Flexible amounts", comment: "Explore › Where to Spend › Filters › Gift card types: option, gift cards of any amount."),
                                 isSelected: viewModel.denominationFlexible,
                                 style: .checkbox
                             ) {
@@ -168,7 +170,8 @@ struct MerchantFiltersView: View {
                             }
                                 
                             RadioButtonRow(
-                                title: String(localized: "Fixed denominated amounts", comment: "Explore Dash: Filters"),
+                                title: String(localized: "Fixed denominated amounts",
+                                    comment: "Explore › Where to Spend › Filters › Gift card types: option, gift cards of set values only (e.g. $25, $50)."),
                                 isSelected: viewModel.denominationFixed,
                                 style: .checkbox
                             ) {
@@ -182,7 +185,8 @@ struct MerchantFiltersView: View {
                         FilterSection(title: String(localized: "Location",
                             comment: "Explore › Merchants filters: section title for choosing the region or state to search in. A noun.")) {
                             FilterDisclosureItem(
-                                title: viewModel.selectedTerritory ?? String(localized: "Current location", comment: "Explore Dash: Filters"),
+                                title: viewModel.selectedTerritory ?? String(localized: "Current location",
+                                    comment: "Explore › Where to Spend › Filters: option to search around the user's current location instead of a chosen region."),
                                 action: {
                                     showTerritories = true
                                 }
@@ -192,7 +196,8 @@ struct MerchantFiltersView: View {
                     
                     // Radius Section
                     if viewModel.showRadius {
-                        FilterSection(title: String(localized: "Radius", comment: "Explore Dash/Merchants/Filters")) {
+                        FilterSection(title: String(localized: "Radius",
+                            comment: "Explore › Where to Spend › Filters: section title, a noun: how far from the location to search.")) {
                             ForEach(viewModel.availableRadiusOptions) { option in
                                 RadioButtonRow(
                                     title: option.displayText,
@@ -206,7 +211,8 @@ struct MerchantFiltersView: View {
                     
                     // Location Service Settings
                     if viewModel.showLocationSettings && !DWLocationManager.shared.isAuthorized {
-                        FilterSection(title: String(localized: "Current Location Settings", comment: "Explore Dash/Merchants/Filters")) {
+                        FilterSection(title: String(localized: "Current Location Settings",
+                            comment: "Explore › Where to Spend › Filters: section title above the status of the app's location permission.")) {
                             FilterDisclosureItem(
                                 title: DWLocationManager.shared.localizedStatus
                             ) {
@@ -222,7 +228,7 @@ struct MerchantFiltersView: View {
                         Button(action: {
                             viewModel.resetFilters()
                         }) {
-                            Text(String(localized: "Reset Filters", comment: "Explore Dash"))
+                            Text(String(localized: "Reset Filters", comment: "Explore › Where to Spend and ATMs: button, a verb phrase: clear all chosen filters."))
                                 .font(.subheadline)
                                 .fontWeight(.medium)
                                 .foregroundColor(viewModel.canReset ? .red : Color.dash.tertiaryText)

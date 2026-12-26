@@ -563,7 +563,7 @@ struct CreateUsernameView: View {
             String(localized: "Buy username", comment: "Usernames"),
             isPresented: $showPurchaseConfirmation
         ) {
-            Button(String(localized: "Buy", comment: "")) {
+            Button(String(localized: "Buy", comment: "Create username › Buy username alert: confirm button, a verb: buy this username from its owner.")) {
                 // The purchase asks for the PIN; see `afterAlertDismissal`.
                 afterAlertDismissal { performPurchase() }
             }
@@ -1101,7 +1101,7 @@ struct CreateUsernameView: View {
                 .foregroundColor(.dash.blue)
                 .font(.system(size: 20))
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "For sale", comment: "Usernames"))
+                Text(String(localized: "For sale", comment: "Create username: title of the note shown when the typed username is offered for sale by its owner, an adjective."))
                     .font(.subheadline.bold())
                     .foregroundColor(.dash.blue)
                 Text(body)

@@ -55,7 +55,7 @@ struct SendIntro<Content: View>: View {
                     if let balanceLabel = balanceLabel {
                         Text(balanceLabel).font(.subheadline)
                     } else {
-                        Text(String(localized: "Balance", comment: "Send Screen: to address") + ":").font(.subheadline)
+                        Text(String(localized: "Balance", comment: "Send screen: label before the user's balance, a noun; a colon and the amount follow.") + ":").font(.subheadline)
                     }
 
                     if balanceHidden {

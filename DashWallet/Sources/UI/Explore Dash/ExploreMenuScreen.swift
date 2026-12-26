@@ -63,8 +63,8 @@ struct ExploreMenuScreen: View {
             }
 
             TopIntro(
-                title: String(localized: "Explore Dash", comment: ""),
-                subtitle: String(localized: "Find merchants who accept Dash and where to buy it.", comment: "")
+                title: String(localized: "Explore Dash", comment: "Explore menu: screen title. Explore Dash is a feature name: find merchants and places to get Dash."),
+                subtitle: String(localized: "Find merchants who accept Dash and where to buy it.", comment: "Explore menu: description under the Explore Dash title.")
             )
             .padding(.leading, 20)
             .padding(.trailing, 60)
@@ -75,8 +75,10 @@ struct ExploreMenuScreen: View {
             VStack(spacing: 2) {
                 if shouldShowGetTestDash {
                     MenuItem(
-                        title: String(localized: "Get Test Dash", comment: ""),
-                        subtitle: String(localized: "Test Dash is free and can be obtained from what is called a faucet.", comment: ""),
+                        title: String(localized: "Get Test Dash",
+                            comment: "Explore menu: title of the item that opens a faucet website, shown only on testnet. Test Dash = coins of the test network, with no value."),
+                        subtitle: String(localized: "Test Dash is free and can be obtained from what is called a faucet.",
+                            comment: "Explore menu: subtitle of the Get Test Dash item. Faucet = a website that gives out free test coins."),
                         icon: .custom("dashCurrency", maxHeight: 30),
                         action: { getTestDashAction() }
                     )
@@ -94,15 +96,16 @@ struct ExploreMenuScreen: View {
                 .frame(minHeight: 56)
 
                 MenuItem(
-                    title: String(localized: "Where to Spend?", comment: ""),
-                    subtitle: String(localized: "Find merchants that accept Dash payments", comment: ""),
+                    title: String(localized: "Where to Spend?", comment: "Explore menu: title of the item that opens the list of merchants that accept Dash."),
+                    subtitle: String(localized: "Find merchants that accept Dash payments", comment: "Explore menu: subtitle of the Where to Spend? item."),
                     icon: .custom("image-menu-merchant", maxHeight: 30),
                     action: { showWhereToSpend() }
                 )
                 .frame(minHeight: 56)
 
                 MenuItem(
-                    title: String(localized: "Username Marketplace", comment: "Username marketplace"),
+                    title: String(localized: "Username Marketplace",
+                        comment: "Explore menu: title of the item that opens the Username Marketplace, where Dash usernames are bought and sold."),
                     subtitle: String(localized: "Buy, sell and transfer DashPay usernames", comment: "Username marketplace: Explore row subtitle"),
                     icon: .system("at.circle.fill"),
                     action: { showUsernameMarketplace() }
@@ -110,8 +113,8 @@ struct ExploreMenuScreen: View {
                 .frame(minHeight: 56)
 
                 MenuItem(
-                    title: String(localized: "ATMs", comment: ""),
-                    subtitle: String(localized: "Find ATMs where you can buy or sell Dash", comment: ""),
+                    title: String(localized: "ATMs", comment: "Explore menu: title of the item that opens the list of ATMs that buy or sell Dash. ATM = cash machine."),
+                    subtitle: String(localized: "Find ATMs where you can buy or sell Dash", comment: "Explore menu: subtitle of the ATMs item. ATM = cash machine."),
                     icon: .custom("image-menu-atm", maxHeight: 30),
                     action: { showAtms() }
                 )
@@ -159,7 +162,7 @@ struct ExploreMenuScreen: View {
     private func showMerchants() {
         let merchantVC = MerchantListViewController()
         merchantVC.customNavBar = MerchantListViewController.CustomNavBarConfiguration(
-            title: String(localized: "Where to Spend", comment: ""),
+            title: String(localized: "Where to Spend", comment: "Explore › Where to Spend: screen title, the list of merchants that accept Dash."),
             onBack: { [weak merchantVC] in merchantVC?.closeOrPop() },
             onInfo: nil)
         merchantVC.payWithDashHandler = { onShowSendPayment() }

@@ -43,7 +43,8 @@ struct SyncInfoMenuScreen: View {
                 }
             })
 
-            TopIntro(title: String(localized: "Sync Info", comment: ""))
+            TopIntro(title: String(localized: "Sync Info",
+                comment: "Menu › Sync Info: screen title. The screen lists diagnostic pages about how the wallet syncs with the Dash network."))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)

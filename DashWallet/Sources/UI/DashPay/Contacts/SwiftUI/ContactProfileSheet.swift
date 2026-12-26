@@ -68,7 +68,8 @@ struct ContactProfileSheet: View {
         // "Transaction" title and a back button that returns to the profile.
         DashUIKit.BottomSheet(
             title: selectedPaymentId == nil
-                ? "" : String(localized: "Transaction", comment: "DashPay Contacts"),
+                ? "" : String(localized: "Transaction",
+                    comment: "DashPay › Contact profile: title of the sheet when it shows the details of one payment to or from this contact. A noun."),
             showBackButton: Binding(
                 get: { selectedPaymentId != nil },
                 set: { _ in }),
@@ -185,7 +186,7 @@ struct ContactProfileSheet: View {
                 // this row's tap copies.
                 ContactIdentityIdView(
                     identityId: contact.contactIdentityId,
-                    onCopy: { showToast(String(localized: "Copied", comment: "")) })
+                    onCopy: { showToast(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")) })
                 if let message = contact.publicMessage, !message.isEmpty {
                     Text(message)
                         .font(.system(size: 14))
@@ -392,7 +393,7 @@ struct ContactProfileSheet: View {
                 Button {
                     saveMeta()
                 } label: {
-                    Text(String(localized: "Save", comment: ""))
+                    Text(String(localized: "Save", comment: "DashPay › Contact profile: button, a verb: save the edited note about this contact."))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.dash.blue)
                         .frame(height: 30)

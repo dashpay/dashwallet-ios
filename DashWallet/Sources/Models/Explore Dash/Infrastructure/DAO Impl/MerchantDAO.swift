@@ -602,7 +602,8 @@ extension MerchantDAO {
             guard let db = self.connection.db else {
                 self.connection.logNoConnection(operation: "merchant location count")
                 completion(.failure(NSError(domain: "MerchantDAO", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: String(localized: "Database connection is unavailable.", comment: "Explore: merchant list error"),
+                    NSLocalizedDescriptionKey: String(localized: "Database connection is unavailable.",
+                        comment: "Explore › Where to Spend and ATMs: error message when the local list of places cannot be read."),
                 ])))
                 return
             }

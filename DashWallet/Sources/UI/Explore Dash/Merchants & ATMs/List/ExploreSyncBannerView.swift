@@ -22,7 +22,8 @@ class ExploreSyncBannerView: UIView {
     private let label: UILabel = {
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.text = String(localized: "Sync in progress… Results may not be complete.", comment: "Explore Dash")
+        label.text = String(localized: "Sync in progress… Results may not be complete.",
+            comment: "Explore › Where to Spend and ATMs: banner while the list of places is still downloading.")
         label.textColor = .white
         label.font = .dw_font(forTextStyle: .footnote)
         label.textAlignment = .center

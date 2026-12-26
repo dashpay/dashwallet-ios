@@ -85,21 +85,24 @@ struct WalletsScreen: View {
                                         Button {
                                             pendingSwitch = row
                                         } label: {
-                                            Label(String(localized: "Switch to this wallet", comment: "Wallets"), systemImage: "arrow.left.arrow.right")
+                                            Label(String(localized: "Switch to this wallet",
+                                                comment: "Wallets › wallet menu: item that makes this the active wallet. A verb phrase."), systemImage: "arrow.left.arrow.right")
                                         }
                                     }
                                     Button {
                                         renameText = row.displayName
                                         renameTarget = row
                                     } label: {
-                                        Label(String(localized: "Rename", comment: "Wallets"), systemImage: "pencil")
+                                        Label(String(localized: "Rename",
+                                            comment: "Wallets › a wallet's menu: item that opens the Rename Wallet dialog. A verb."), systemImage: "pencil")
                                     }
                                     Button {
                                         recoveryPhraseFlow.beginWallet(
                                             walletId: row.walletId,
                                             displayName: row.displayName)
                                     } label: {
-                                        Label(String(localized: "View Recovery Phrase", comment: ""), systemImage: "key")
+                                        Label(String(localized: "View Recovery Phrase",
+                                            comment: "Wallets › a wallet's menu: item that shows this wallet's recovery phrase after the PIN. A verb phrase."), systemImage: "key")
                                     }
                                     #if DEBUG
                                     Button {
@@ -156,19 +159,20 @@ struct WalletsScreen: View {
         }
         // Rename
         .alert(
-            String(localized: "Rename Wallet", comment: "Wallets"),
+            String(localized: "Rename Wallet", comment: "Wallets: title of the dialog that renames a wallet. A verb phrase."),
             isPresented: Binding(
                 get: { renameTarget != nil },
                 set: { if !$0 { renameTarget = nil } })
         ) {
-            TextField(String(localized: "Wallet name", comment: "Wallets"), text: $renameText)
+            TextField(String(localized: "Wallet name", comment: "Wallets › Rename Wallet dialog: placeholder of the text field for the wallet's new name."), text: $renameText)
             Button(String(localized: "Cancel", comment: ""), role: .cancel) { renameTarget = nil }
-            Button(String(localized: "Save", comment: "Wallets")) {
+            Button(String(localized: "Save", comment: "Wallets › Rename Wallet dialog: button, a verb: save the new wallet name.")) {
                 if let target = renameTarget { viewModel.rename(walletId: target.walletId, to: renameText) }
                 renameTarget = nil
             }
         } message: {
-            Text(String(localized: "Leave the name empty to reset it to the default.", comment: "Wallets"))
+            Text(String(localized: "Leave the name empty to reset it to the default.",
+                comment: "Wallets › Rename Wallet dialog: message; an empty name gives the wallet back its default name."))
         }
         // Add Wallet (create / import)
         .sheet(isPresented: $showAddWallet) {
@@ -217,11 +221,12 @@ struct WalletsScreen: View {
                 },
                 trailing: {
                     DashUIKit.NavigationBarElement.plus.button { showAddWallet = true }
-                        .accessibilityLabel(String(localized: "Add Wallet", comment: "Wallets"))
+                        .accessibilityLabel(String(localized: "Add Wallet",
+                            comment: "Wallets: VoiceOver label of the plus button that adds another wallet to this device. A verb phrase."))
                 })
 
             HStack {
-                Text(String(localized: "Wallets", comment: "Wallets"))
+                Text(String(localized: "Wallets", comment: "Wallets: screen title; the screen lists the wallets stored on this device."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -287,7 +292,7 @@ struct WalletsScreen: View {
         } else {
             viewModel.errorMessage = String(
                 localized: "This is the only wallet on this network, but other wallet data is stored on this device (or the wallet list could not be read), so it can't be removed here. Remove the other wallet first, or add another wallet on this network.",
-                comment: "Wallets")
+                comment: "Wallets: error message when the user tries to remove the only wallet of the current network (testnet or mainnet).")
         }
     }
 }
@@ -335,18 +340,20 @@ private struct WalletRowView: View {
                     Button {
                         onSwitch()
                     } label: {
-                        Label(String(localized: "Switch to this wallet", comment: "Wallets"), systemImage: "arrow.left.arrow.right")
+                        Label(String(localized: "Switch to this wallet",
+                            comment: "Wallets › wallet menu: item that makes this the active wallet. A verb phrase."), systemImage: "arrow.left.arrow.right")
                     }
                 }
                 Button {
                     onRename()
                 } label: {
-                    Label(String(localized: "Rename", comment: "Wallets"), systemImage: "pencil")
+                    Label(String(localized: "Rename", comment: "Wallets › a wallet's menu: item that opens the Rename Wallet dialog. A verb."), systemImage: "pencil")
                 }
                 Button {
                     onViewRecoveryPhrase()
                 } label: {
-                    Label(String(localized: "View Recovery Phrase", comment: ""), systemImage: "key")
+                    Label(String(localized: "View Recovery Phrase",
+                        comment: "Wallets › a wallet's menu: item that shows this wallet's recovery phrase after the PIN. A verb phrase."), systemImage: "key")
                 }
                 #if DEBUG
                 Button {
@@ -394,7 +401,7 @@ private struct RemoveWalletSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Remove Wallet", comment: "Wallets"),
+            title: String(localized: "Remove Wallet", comment: "Wallets › Remove Wallet: sheet title; the sheet removes one wallet from this device. A verb phrase."),
             showBackButton: .constant(false),
             onClose: onCancel
         ) {
@@ -402,19 +409,20 @@ private struct RemoveWalletSheet: View {
                 Color.dash.primaryBackground.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        Text(String(localized: "Remove \"\(row.displayName)\"", comment: "Wallets"))
+                        Text(String(localized: "Remove \"\(row.displayName)\"",
+                            comment: "Wallets › Remove Wallet: heading of the sheet. %@ = the wallet's name. A verb phrase: remove this wallet."))
                             .font(.title2).fontWeight(.bold)
                             .foregroundColor(.dash.primaryText)
 
                         Text(String(
                             localized: "This removes this wallet from this device on every network where it is stored, including its private keys and synced data. Other wallets are not affected. Your funds are NOT deleted — they remain on the Dash network and can only be recovered with this wallet's recovery phrase. If you have not backed up the phrase, you will lose access to these funds.",
-                            comment: "Wallets"))
+                            comment: "Wallets › Remove Wallet: warning about what removing does. NOT is stressed: the funds stay on the network."))
                             .font(.subheadline)
                             .foregroundColor(.dash.secondaryText)
 
                         Text(String(
                             localized: "Type this wallet's recovery phrase to confirm.",
-                            comment: "Wallets"))
+                            comment: "Wallets › Remove Wallet: instruction above the field where the user types this wallet's recovery phrase."))
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.dash.primaryText)
 
@@ -429,13 +437,14 @@ private struct RemoveWalletSheet: View {
                         if showMismatch {
                             Text(String(
                                 localized: "That is not this wallet's recovery phrase.",
-                                comment: "Wallets"))
+                                comment: "Wallets › Remove Wallet: error under the field when the typed words are not this wallet's recovery phrase."))
                                 .font(.footnote)
                                 .foregroundColor(.dash.red)
                         }
 
                         Button(action: confirm) {
-                            Text(String(localized: "Remove Wallet", comment: "Wallets"))
+                            Text(String(localized: "Remove Wallet",
+                                comment: "Wallets › Remove Wallet: button that removes the wallet after its recovery phrase was typed. A verb phrase."))
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(Color.dash.whiteText)
                                 .frame(maxWidth: .infinity)
@@ -515,9 +524,11 @@ private struct AddWalletSheet: View {
 
     private var title: String {
         switch step {
-        case .chooser: return String(localized: "Add Wallet", comment: "Wallets")
-        case .create: return String(localized: "New Wallet", comment: "Wallets")
-        case .importPhrase: return String(localized: "Import Wallet", comment: "Wallets")
+        case .chooser: return String(localized: "Add Wallet",
+            comment: "Wallets › Add Wallet: sheet title, where the user chooses to create a new wallet or import one. A verb phrase.")
+        case .create: return String(localized: "New Wallet", comment: "Wallets › Add Wallet: sheet title while a new wallet with a new recovery phrase is created. A noun phrase.")
+        case .importPhrase: return String(localized: "Import Wallet",
+            comment: "Wallets › Add Wallet: sheet title while a wallet is restored from its recovery phrase. A verb phrase.")
         }
     }
 
@@ -543,7 +554,7 @@ private struct AddWalletSheet: View {
             Spacer(minLength: 20)
             Text(String(
                 localized: "Add another wallet to this device. You can create a brand-new wallet or restore one from its recovery phrase.",
-                comment: "Wallets"))
+                comment: "Wallets › Add Wallet: description at the top of the sheet, above the two choices."))
                 .font(.subheadline)
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -551,14 +562,15 @@ private struct AddWalletSheet: View {
 
             Button(action: { step = .create }) {
                 chooserRow(
-                    title: String(localized: "Create New Wallet", comment: "Wallets"),
-                    subtitle: String(localized: "Generate a new recovery phrase", comment: "Wallets"),
+                    title: String(localized: "Create New Wallet", comment: "Wallets › Add Wallet: title of the choice that creates a brand-new wallet. A verb phrase."),
+                    subtitle: String(localized: "Generate a new recovery phrase", comment: "Wallets › Add Wallet: subtitle under Create New Wallet. A verb phrase."),
                     systemImage: "plus.circle")
             }
             Button(action: { step = .importPhrase }) {
                 chooserRow(
-                    title: String(localized: "Import from Phrase", comment: "Wallets"),
-                    subtitle: String(localized: "Restore an existing wallet", comment: "Wallets"),
+                    title: String(localized: "Import from Phrase",
+                        comment: "Wallets › Add Wallet: title of the choice that restores a wallet from its recovery phrase. A verb phrase."),
+                    subtitle: String(localized: "Restore an existing wallet", comment: "Wallets › Add Wallet: subtitle under Import from Phrase. A verb phrase."),
                     systemImage: "square.and.arrow.down")
             }
             Spacer()
@@ -614,14 +626,16 @@ private struct CreateWalletView: View {
                 RecoveryPhraseLengthPicker(selection: $phraseLength)
                     .disabled(viewModel.addInProgress || viewModel.switchInProgress)
 
-                Text(String(localized: "Write down these \(phraseLength.rawValue) words in order and keep them somewhere safe. They are the ONLY way to recover this wallet. Anyone with them can spend your funds.", comment: "Wallets"))
+                Text(String(localized: "Write down these \(phraseLength.rawValue) words in order and keep them somewhere safe. They are the ONLY way to recover this wallet. Anyone with them can spend your funds.",
+                    comment: "Wallets › Add Wallet › New Wallet: instruction above the new recovery phrase. %lld = the number of words (12 or 24). ONLY is stressed."))
                     .font(.subheadline)
                     .foregroundColor(.dash.secondaryText)
 
                 phraseGrid
 
                 Toggle(isOn: $confirmedWrittenDown) {
-                    Text(String(localized: "I have written down my recovery phrase.", comment: "Wallets"))
+                    Text(String(localized: "I have written down my recovery phrase.",
+                        comment: "Wallets › Add Wallet › New Wallet: text of the switch the user turns on to confirm the phrase was written down."))
                         .font(.system(size: 15))
                         .foregroundColor(.dash.primaryText)
                 }
@@ -632,7 +646,8 @@ private struct CreateWalletView: View {
                         if viewModel.addInProgress || viewModel.switchInProgress {
                             SwiftUI.ProgressView().tint(Color.dash.whiteText)
                         }
-                        Text(String(localized: "Create Wallet", comment: "Wallets"))
+                        Text(String(localized: "Create Wallet",
+                            comment: "Wallets › Add Wallet › New Wallet: button that creates the wallet with the shown recovery phrase. A verb phrase."))
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(Color.dash.whiteText)
                     }
@@ -717,7 +732,7 @@ private struct ImportWalletView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text(String(
                     localized: "Enter the recovery phrase of the wallet you want to add.",
-                    comment: "Wallets"))
+                    comment: "Wallets › Add Wallet › Import Wallet: instruction above the field for the recovery phrase."))
                     .font(.subheadline)
                     .foregroundColor(.dash.secondaryText)
 
@@ -734,10 +749,11 @@ private struct ImportWalletView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(String(
                             localized: "This wallet is already on this device.",
-                            comment: "Wallets"))
+                            comment: "Wallets › Add Wallet › Import Wallet: note when the entered recovery phrase belongs to a wallet already on this device."))
                             .font(.footnote)
                             .foregroundColor(.dash.secondaryText)
-                        Button(String(localized: "Switch to it", comment: "Wallets")) {
+                        Button(String(localized: "Switch to it",
+                            comment: "Wallets › Add Wallet › Import Wallet: button under This wallet is already on this device; switches to that wallet. A verb phrase.")) {
                             onSwitchToExisting(existingWalletId)
                         }
                         .font(.system(size: 15, weight: .semibold))
@@ -750,7 +766,8 @@ private struct ImportWalletView: View {
                         if viewModel.addInProgress || viewModel.switchInProgress {
                             SwiftUI.ProgressView().tint(Color.dash.whiteText)
                         }
-                        Text(String(localized: "Import Wallet", comment: "Wallets"))
+                        Text(String(localized: "Import Wallet",
+                            comment: "Wallets › Add Wallet › Import Wallet: button that restores the wallet from the entered recovery phrase. A verb phrase."))
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(Color.dash.whiteText)
                     }

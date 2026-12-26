@@ -51,11 +51,11 @@ struct WalletAccountsScreen: View {
 
                 if viewModel.rows.isEmpty {
                     ContentUnavailableView(
-                        String(localized: "No Accounts", comment: "Wallet accounts"),
+                        String(localized: "No Accounts", comment: "Wallets › Accounts: title of the empty state when the wallet has no accounts yet."),
                         systemImage: "folder",
                         description: Text(String(
                             localized: "Accounts are created automatically when the wallet syncs.",
-                            comment: "Wallet accounts")))
+                            comment: "Wallets › Accounts: text of the empty state under No Accounts.")))
                 } else {
                     ScrollView {
                         VStack(spacing: 0) {
@@ -102,7 +102,8 @@ struct WalletAccountsScreen: View {
             )
 
             HStack {
-                Text(String(localized: "Accounts", comment: "Wallet accounts"))
+                Text(String(localized: "Accounts",
+                    comment: "Menu › Wallets › wallet › Accounts: screen title, a noun: the accounts (separate balances with their own addresses) in this wallet."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -187,7 +188,8 @@ private struct AccountRowView: View {
             } else if row.showsBalance {
                 coreBalanceRow
             } else {
-                Text(String(localized: "Special Purpose Account", comment: "Wallet accounts"))
+                Text(String(localized: "Special Purpose Account",
+                    comment: "Wallets › Accounts: shown on an account that holds no balance, e.g. one that derives keys for a special purpose."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                     .italic()
@@ -202,7 +204,7 @@ private struct AccountRowView: View {
     private var coreBalanceRow: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Confirmed", comment: "Wallet accounts"))
+                Text(String(localized: "Confirmed", comment: "Wallets › Accounts: caption above the confirmed balance, the funds already confirmed by the network. An adjective."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                 Text(row.confirmed.formattedDashAmount)
@@ -242,7 +244,7 @@ private struct AccountRowView: View {
     private var platformBalanceRow: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Balance", comment: "Wallet accounts"))
+                Text(String(localized: "Balance", comment: "Menu › Wallets › wallet › Accounts: label above the wallet's Dash Platform balance, a noun. Balance = the money held."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                 Text(Self.formatCredits(row.platformCredits))
@@ -260,10 +262,12 @@ private struct AccountRowView: View {
             // DIP-17 pools are flat — no external/internal split.
             HStack(spacing: 16) {
                 Label(
-                    String.localizedStringWithFormat(String(localized: "%d used", comment: "Wallet accounts — address pool"), row.platformAddressesUsed),
+                    String.localizedStringWithFormat(String(localized: "%d used",
+                        comment: "Wallets › Accounts: count of a Platform account's used addresses. %d = the number of used addresses. Keep it short."), row.platformAddressesUsed),
                     systemImage: "checkmark.circle")
                 Label(
-                    String(localized: "\(row.platformAddressesTotal) total", comment: "Wallet accounts — address pool"),
+                    String(localized: "\(row.platformAddressesTotal) total",
+                        comment: "Wallets › Accounts: count of all of a Platform account's addresses. %lld = the number of addresses. Keep it short."),
                     systemImage: "tray.full")
                 Spacer()
             }
@@ -273,12 +277,14 @@ private struct AccountRowView: View {
             HStack(spacing: 16) {
                 if row.receiveAddressCount > 0 {
                     Label(
-                        String(localized: "\(row.receiveAddressCount) receive", comment: "Wallet accounts — address pool"),
+                        String(localized: "\(row.receiveAddressCount) receive",
+                            comment: "Wallets › Accounts: count of the account's receiving addresses. %lld = the number of addresses. Keep it short."),
                         systemImage: "arrow.down.circle")
                 }
                 if row.changeAddressCount > 0 {
                     Label(
-                        String(localized: "\(row.changeAddressCount) change", comment: "Wallet accounts — address pool"),
+                        String(localized: "\(row.changeAddressCount) change",
+                            comment: "Wallets › Accounts: count of change addresses (a noun: they get back the rest of a payment). %lld = the number. Keep it short."),
                         systemImage: "arrow.up.arrow.down.circle")
                 }
                 Spacer()

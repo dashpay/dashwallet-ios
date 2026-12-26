@@ -37,7 +37,7 @@ struct KeysOverviewContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 // Title
-                Text(String(localized: "Masternode keys", comment: ""))
+                Text(String(localized: "Masternode keys", comment: "Menu › Tools › Masternode Keychain: screen title; the screen lists the wallet's masternode key types."))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundColor(Color(uiColor: .dw_label()))
                     .padding(.horizontal, 20)
@@ -90,14 +90,16 @@ struct KeyItemButton: View {
                         .font(.subheadline)
                         .foregroundColor(Color(uiColor: .dw_label()))
 
-                    Text(String(localized: "\(item.keyCount) key(s)", comment: "Masternode keys: number of keys"))
+                    Text(String(localized: "\(item.keyCount) key(s)",
+                        comment: "Menu › Tools › Masternode Keychain: line under a key type. %lld = how many keys of this type the wallet has."))
                         .font(.caption)
                         .foregroundColor(Color(uiColor: .dw_secondaryText()))
                 }
 
                 Spacer()
 
-                Text(String.localizedStringWithFormat(String(localized: "%ld used", comment: "Masternode keys: number of keys in use"), item.usedCount))
+                Text(String.localizedStringWithFormat(String(localized: "%ld used",
+                    comment: "Menu › Tools › Masternode Keychain: count at the end of a key type's row. %ld = how many keys of this type masternodes use."), item.usedCount))
                     .font(.footnote)
                     .foregroundColor(Color(uiColor: .dw_secondaryText()))
                     .padding(.trailing, 8)

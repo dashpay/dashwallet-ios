@@ -65,9 +65,11 @@ class DashSpendUserAuthViewModel: ObservableObject {
                 showError = true
                 
                 if let dashSpendError = error as? DashSpendError {
-                    errorMessage = dashSpendError.errorDescription ?? String(localized: "An error occurred", comment: "")
+                    errorMessage = dashSpendError.errorDescription ?? String(localized: "An error occurred",
+                        comment: "DashSpend › Sign-in screen: error message when signing in failed for an unknown reason.")
                 } else {
-                    errorMessage = error.localizedDescription.isEmpty ? String(localized: "An error occurred", comment: "") : error.localizedDescription
+                    errorMessage = error.localizedDescription.isEmpty ? String(localized: "An error occurred",
+                        comment: "DashSpend › Sign-in screen: error message when signing in failed for an unknown reason.") : error.localizedDescription
                 }
             }
             

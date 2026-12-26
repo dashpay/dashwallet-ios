@@ -74,12 +74,13 @@ NS_ASSUME_NONNULL_BEGIN
         dateFormatter.timeStyle = NSDateFormatterShortStyle;
     }
 
-    NSString *prefix = NSLocalizedString(@"Last device sync", @"Explore Dash");
+    NSString *prefix = NSLocalizedString(@"Last device sync", @"Settings › About: label before the state or date of the last Explore Dash merchant data sync to this device.");
     SyncState state = [ExploreDashObjcWrapper syncState];
     switch (state) {
         case SyncStateInititialing:
         case SyncStateFetchingInfo:
-            return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Fetching Info", @"Explore Dash")];
+            return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Fetching Info",
+                @"Settings › About: state of the Explore Dash merchant data sync while the app asks the server about new data.")];
         case SyncStateSyncing:
             return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Syncing...", @"Explore Dash")];
         case SyncStateSynced: {
@@ -89,7 +90,8 @@ NS_ASSUME_NONNULL_BEGIN
         }
         case SyncStateError: {
             NSDate *date = [ExploreDashObjcWrapper lastFailedSyncDate];
-            NSString *str = [NSString stringWithFormat:@"%@: %@ %@", prefix, NSLocalizedString(@"Failed to sync on", @"Explore Dash"), [dateFormatter stringFromDate:date]];
+            NSString *str = [NSString stringWithFormat:@"%@: %@ %@", prefix, NSLocalizedString(@"Failed to sync on",
+                @"Settings › About: words before a date when the Explore Dash data sync failed, as in Failed to sync on 27 Dec 2026."), [dateFormatter stringFromDate:date]];
             return str;
         }
     }
@@ -105,7 +107,8 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     NSDate *date = [ExploreDashObjcWrapper lastServerUpdateDate];
-    return [NSString stringWithFormat:@"%@: %@", NSLocalizedString(@"Last server update", @"Explore Dash"), [dateFormatter stringFromDate:date]];
+    return [NSString stringWithFormat:@"%@: %@", NSLocalizedString(@"Last server update",
+        @"Settings › About: label before the date the Explore Dash merchant data was last updated on the server."), [dateFormatter stringFromDate:date]];
 }
 
 - (NSString *)status {
@@ -118,7 +121,8 @@ NS_ASSUME_NONNULL_BEGIN
     NSString *rateString = [NSString stringWithFormat:NSLocalizedString(@"Rate: %@ = %@", @"Settings › About: line with the exchange rate. First %@ = one unit of the local currency (e.g. $1.00), second %@ = its value in Dash (e.g. 0.000009 DASH)."),
                                                       [CurrencyExchangerObjcWrapper localCurrencyStringForDashAmount:DW_DUFFS_PER_DASH / CurrencyExchangerObjcWrapper.localCurrencyDashPrice.doubleValue],
                                                       [CurrencyExchangerObjcWrapper stringForDashAmount:DW_DUFFS_PER_DASH / CurrencyExchangerObjcWrapper.localCurrencyDashPrice.doubleValue]];
-    NSString *updatedString = [NSString stringWithFormat:NSLocalizedString(@"Updated: %@", @"ex., Updated: 27.12, 8:30"),
+    NSString *updatedString = [NSString stringWithFormat:NSLocalizedString(@"Updated: %@",
+        @"Settings › About › technical info: when the info was last refreshed. %@ = a date and time (e.g. 27.12, 8:30)."),
                                                          [dateFormatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[DWAuthenticationService shared].secureTime]].lowercaseString];
     // Block + connection lines read SwiftDashSDK SPV state (C1 cat 4) — the
     // DashSync chain heights and DSPeerManager are frozen/dead post-M6.
@@ -130,7 +134,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 #if DASHPAY
     if ([DWGlobalOptions sharedInstance].dashpayUsername) {
-        usernameString = [NSString stringWithFormat:NSLocalizedString(@"Current user: %@", nil),
+        usernameString = [NSString stringWithFormat:NSLocalizedString(@"Current user: %@",
+            @"Settings › About › technical info: the DashPay user of this wallet. %@ = the username."),
                                                     [DWGlobalOptions sharedInstance].dashpayUsername];
     }
 #endif

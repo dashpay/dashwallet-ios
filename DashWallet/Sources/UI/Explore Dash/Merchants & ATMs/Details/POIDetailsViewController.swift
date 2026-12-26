@@ -400,7 +400,13 @@ extension POIDetailsViewController {
             try await CTXSpendRepository.shared.refreshToken()
             return true
         } catch DashSpendError.tokenRefreshFailed {
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Your session expired", comment: "DashSpend"), textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"),
+                heading: String(localized: "Your session expired",
+                    comment: "DashSpend: error message or dialog title when the sign-in to the gift card provider is no longer valid."),
+                textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.",
+                    comment: "Explore › Where to Spend › Merchant details: message of the Your session expired dialog. DashSpend is a feature name."),
+                positiveButtonText: String(localized: "Dismiss",
+                    comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."))
             return false
         }
     }
@@ -416,19 +422,37 @@ extension POIDetailsViewController {
             await MainActor.run {
                 PiggyCardsRepository.shared.logout()
             }
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Your session expired", comment: "DashSpend"), textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"),
+                heading: String(localized: "Your session expired",
+                    comment: "DashSpend: error message or dialog title when the sign-in to the gift card provider is no longer valid."),
+                textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.",
+                    comment: "Explore › Where to Spend › Merchant details: message of the Your session expired dialog. DashSpend is a feature name."),
+                positiveButtonText: String(localized: "Dismiss",
+                    comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."))
             return false
         } catch DashSpendError.unauthorized {
             // Unauthorized error - log out and show session expired message
             await MainActor.run {
                 PiggyCardsRepository.shared.logout()
             }
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Your session expired", comment: "DashSpend"), textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"),
+                heading: String(localized: "Your session expired",
+                    comment: "DashSpend: error message or dialog title when the sign-in to the gift card provider is no longer valid."),
+                textBlock1: String(localized: "It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.\n\nPlease sign in again to continue exploring where to spend your Dash.",
+                    comment: "Explore › Where to Spend › Merchant details: message of the Your session expired dialog. DashSpend is a feature name."),
+                positiveButtonText: String(localized: "Dismiss",
+                    comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."))
             return false
         } catch {
             // Network or other transient error - show error but don't log out
             logger.error("PiggyCards: Token refresh failed with error: \(error)")
-            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"), heading: String(localized: "Connection Error", comment: "DashSpend"), textBlock1: String(localized: "Unable to verify your session. Please check your internet connection and try again.", comment: "DashSpend"), positiveButtonText: String(localized: "Dismiss", comment: ""))
+            await showModalDialog(style: .warning, icon: .system("exclamationmark.triangle.fill"),
+                heading: String(localized: "Connection Error",
+                    comment: "Explore › Where to Spend › Merchant details: title of the dialog when the gift card provider sign-in could not be checked."),
+                textBlock1: String(localized: "Unable to verify your session. Please check your internet connection and try again.",
+                    comment: "Explore › Where to Spend › Merchant details: message of the Connection Error dialog."),
+                positiveButtonText: String(localized: "Dismiss",
+                    comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."))
             return false
         }
     }
@@ -458,11 +482,14 @@ extension ExplorePointOfUse {
         switch category {
         case .merchant(let m):
             if m.type == .online {
-                return String(localized: "Online Merchant", comment: "Online Merchant")
+                return String(localized: "Online Merchant",
+                    comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant sells online only.")
             } else {
                 return m.type == .onlineAndPhysical
-                    ? String(localized: "Physical Merchant, Online", comment: "Explore Dash")
-                    : String(localized: "Physical Merchant", comment: "Explore Dash")
+                    ? String(localized: "Physical Merchant, Online",
+                        comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant has shops and also sells online.")
+                    : String(localized: "Physical Merchant",
+                        comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant has shops and does not sell online.")
             }
         case .atm:
             return nil

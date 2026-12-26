@@ -157,13 +157,14 @@ final class AboutDashViewModel: ObservableObject {
 
         switch explore.syncState {
         case .inititialing, .fetchingInfo:
-            exploreStatus = String(localized: "Fetching Info", comment: "Explore Dash")
+            exploreStatus = String(localized: "Fetching Info",
+                comment: "Settings › About: state of the Explore Dash merchant data sync while the app asks the server about new data.")
         case .syncing:
             exploreStatus = String(localized: "Syncing...", comment: "Explore Dash")
         case .synced:
-            exploreStatus = String(localized: "Synced", comment: "Explore Dash")
+            exploreStatus = String(localized: "Synced", comment: "Settings › About: state of the Explore Dash merchant data sync when it is up to date. An adjective.")
         case .error:
-            exploreStatus = String(localized: "Sync failed", comment: "Explore Dash")
+            exploreStatus = String(localized: "Sync failed", comment: "Settings › About: state of the Explore Dash merchant data sync when it failed.")
         }
 
         if let syncDate = explore.lastSyncTryDate ?? explore.lastFailedSyncDate {

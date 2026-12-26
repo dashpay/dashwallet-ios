@@ -329,8 +329,10 @@ enum RawTransactionInspector {
                     fields.append(.init(
                         label: String(localized: "Masternode type", comment: "Raw transaction"),
                         value: masternodeType == 1
-                            ? String(localized: "Evonode", comment: "")
-                            : String(localized: "Masternode", comment: "")))
+                            ? String(localized: "Evonode",
+                                comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
+                            : String(localized: "Masternode",
+                                comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun.")))
                 }
             }
 
@@ -343,16 +345,19 @@ enum RawTransactionInspector {
             let port = UInt16(portBytes[portBytes.startIndex]) << 8
                 | UInt16(portBytes[portBytes.startIndex + 1])
             fields.append(.init(
-                label: String(localized: "Service", comment: "Masternodes"),
+                label: String(localized: "Service",
+                    comment: "Transaction details › Raw transaction, Unban sheet: provider transaction field; the value is the node's IP address and port."),
                 value: "\(Self.ipText(ipBytes)):\(port)"))
 
             guard let scriptLength = try? reader.readVarInt(),
                   let script = try? reader.readBytes(Int(scriptLength)),
                   let inputsHash = try? reader.readBytes(32) else { break }
             fields.append(.init(
-                label: String(localized: "Operator payout", comment: "Masternode unban"),
+                label: String(localized: "Operator payout",
+                    comment: "Transaction details › Raw transaction, Unban sheet: provider transaction field; the address paid the operator's reward."),
                 value: script.isEmpty
-                    ? String(localized: "None", comment: "Masternode unban")
+                    ? String(localized: "None",
+                        comment: "Transaction details › raw transaction › masternode update: value of the Operator payout row when no payout address is set. Means: no address.")
                     : (ScriptAddressCodec.address(forScript: script, network: network)
                         ?? script.map { String(format: "%02x", $0) }.joined())))
             fields.append(.init(
@@ -364,9 +369,11 @@ enum RawTransactionInspector {
                    let p2pPort = try? reader.readUInt16(),
                    let httpPort = try? reader.readUInt16() {
                     fields.append(.init(
-                        label: String(localized: "Platform Node ID", comment: ""),
+                        label: String(localized: "Platform Node ID",
+                            comment: "Transaction details › Raw transaction, Unban sheet: provider transaction field; the evonode's Platform node ID."),
                         value: nodeId.map { String(format: "%02x", $0) }.joined()))
-                    fields.append(.init(label: String(localized: "Platform P2P port", comment: "Raw transaction"), value: "\(p2pPort)"))
+                    fields.append(.init(label: String(localized: "Platform P2P port",
+                        comment: "Raw transaction, Unban sheet: provider transaction field; the evonode's Platform P2P port. Keep P2P."), value: "\(p2pPort)"))
                     fields.append(.init(label: String(localized: "Platform HTTP port", comment: "Raw transaction"), value: "\(httpPort)"))
                 }
             }

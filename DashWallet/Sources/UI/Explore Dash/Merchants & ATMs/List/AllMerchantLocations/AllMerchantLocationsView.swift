@@ -159,7 +159,7 @@ private struct LocationsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.listSpacing) {
             HStack(spacing: 8) {
-                Text(String(localized: "Select location", comment: "Explore Dash"))
+                Text(String(localized: "Select location", comment: "Explore › Where to Spend › All locations: title above the list of a merchant's locations, a verb phrase."))
                     .font(.footnoteMedium)
                     .foregroundStyle(Color.dash.primaryText)
 
@@ -220,7 +220,7 @@ private struct LocationsSection: View {
     private var emptyPlaceholder: some View {
         HStack {
             Spacer()
-            Text(String(localized: "No locations found.", comment: "Explore Dash"))
+            Text(String(localized: "No locations found.", comment: "Explore › Where to Spend › All locations: text shown when the merchant has no locations to list."))
                 .font(.subhead)
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)

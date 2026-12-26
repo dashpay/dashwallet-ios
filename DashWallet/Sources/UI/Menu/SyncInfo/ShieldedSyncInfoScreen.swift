@@ -41,7 +41,8 @@ struct ShieldedSyncInfoScreen: View {
 
             // Header
             HStack {
-                Text(String(localized: "Shielded Sync Info", comment: "Sync diagnostics"))
+                Text(String(localized: "Shielded Sync Info",
+                    comment: "Sync Info › Shielded Sync Info: screen title; the screen shows how the sync of the private shielded balance is going."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -74,7 +75,8 @@ struct ShieldedSyncInfoScreen: View {
         }
         .background(Color.dash.primaryBackground)
         .navigationBarHidden(true)
-        .alert(Text(String(localized: "Sync Now", comment: "Sync diagnostics")), isPresented: Binding(
+        .alert(Text(String(localized: "Sync Now",
+            comment: "Sync Info › Shielded Sync Info: title of the error alert when a sync started with Sync Now could not start. A verb phrase.")), isPresented: Binding(
             get: { syncRequestError != nil },
             set: { if !$0 { syncRequestError = nil } }
         )) {
@@ -91,18 +93,18 @@ struct ShieldedSyncInfoScreen: View {
             if !coordinator.isShieldedRunning {
                 Image(systemName: "exclamationmark.circle")
                     .foregroundColor(.orange)
-                Text(String(localized: "Shielded sync is not running", comment: "Sync diagnostics"))
+                Text(String(localized: "Shielded sync is not running", comment: "Sync Info › Shielded Sync Info: status shown when the shielded sync service has not started."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color.dash.secondaryText)
             } else if monitor.isSyncing {
                 SwiftUI.ProgressView().scaleEffect(0.7)
-                Text(String(localized: "Syncing…", comment: "Sync diagnostics"))
+                Text(String(localized: "Syncing…", comment: "Sync Info › a sync status screen: status label next to a spinner while a sync is running."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
             } else if monitor.isBound == false {
                 Image(systemName: "shield.slash")
                     .foregroundColor(.orange)
-                Text(String(localized: "Not bound", comment: "Sync diagnostics"))
+                Text(String(localized: "Not bound", comment: "Sync Info › Shielded Sync Info: status when the shielded sync is not linked to a wallet yet. Bound = linked."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color.dash.secondaryText)
             } else if let lastSync = monitor.lastSyncTime {
@@ -112,7 +114,8 @@ struct ShieldedSyncInfoScreen: View {
             } else {
                 Image(systemName: "circle.dashed")
                     .foregroundColor(Color.dash.secondaryText)
-                Text(String(localized: "Not synced yet", comment: "Sync diagnostics"))
+                Text(String(localized: "Not synced yet",
+                    comment: "Sync Info › a sync status screen: status shown when no sync has finished yet since the screen started tracking."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -131,10 +134,11 @@ struct ShieldedSyncInfoScreen: View {
     private var balanceCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             row(
-                title: String(localized: "Total Shielded Balance", comment: "Sync diagnostics"),
+                title: String(localized: "Total Shielded Balance", comment: "Sync Info › Shielded Sync Info: row title, the whole private shielded balance. A noun."),
                 value: coordinator.shieldedBalanceState.credits.map(PlatformCreditsFormatter.dashString) ?? "—")
             row(
-                title: String(localized: "Notes Synced", comment: "Sync diagnostics"),
+                title: String(localized: "Notes Synced",
+                    comment: "Sync Info › Shielded Sync Info: row title, the number of notes synced. Note = a piece of the shielded balance, not a written note."),
                 value: formattedCount(monitor.notesSynced))
         }
         .padding(16)
@@ -145,12 +149,14 @@ struct ShieldedSyncInfoScreen: View {
     private var liveProgressCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(String(localized: "Current Pass", comment: "Sync diagnostics"))
+                Text(String(localized: "Current Pass",
+                    comment: "Sync Info › Shielded Sync Info: title of the card with the progress of the sync that is running now. Pass = one sync run."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
                 if let elapsed = monitor.currentSyncElapsed {
-                    Text(String.localizedStringWithFormat(String(localized: "%.1f s", comment: "Seconds, abbreviated"), elapsed))
+                    Text(String.localizedStringWithFormat(String(localized: "%.1f s",
+                        comment: "Sync Info › Shielded Sync Info › Current Pass: time the running sync has taken. %.1f = seconds with one decimal. s = seconds."), elapsed))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(Color.dash.secondaryText)
                         .monospacedDigit()
@@ -158,16 +164,19 @@ struct ShieldedSyncInfoScreen: View {
             }
             if monitor.currentSyncScanned != nil || monitor.currentTreeCommitted != nil {
                 dualProgressRow(
-                    label: String(localized: "Downloaded", comment: "Sync diagnostics"),
+                    label: String(localized: "Downloaded",
+                        comment: "Sync Info › Shielded Sync Info › Current Pass: label of the progress bar of downloaded shielded notes. A past participle."),
                     value: monitor.currentSyncScanned,
                     total: monitor.currentTreeTotal)
                 dualProgressRow(
-                    label: String(localized: "Checked", comment: "Sync diagnostics"),
+                    label: String(localized: "Checked",
+                        comment: "Sync Info › Shielded Sync Info › Current Pass: label of the progress bar of notes checked for this wallet. A past participle."),
                     value: monitor.currentTreeCommitted,
                     total: monitor.currentTreeTotal)
             }
             if let height = monitor.currentSyncBlockHeight, height > 0 {
-                row(title: String(localized: "Block Height", comment: "Sync diagnostics"),
+                row(title: String(localized: "Block Height",
+                    comment: "Menu › Sync Info › Shielded Sync Info: row title; the value is the block number the shielded (private) balance sync has reached."),
                     value: formattedCount(height))
             }
         }
@@ -179,12 +188,14 @@ struct ShieldedSyncInfoScreen: View {
     private var durationsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let last = monitor.lastSyncDuration {
-                row(title: String(localized: "Last Sync Duration", comment: "Sync diagnostics"),
-                    value: String.localizedStringWithFormat(String(localized: "%.2f s", comment: "Seconds, abbreviated"), last))
+                row(title: String(localized: "Last Sync Duration", comment: "Sync Info › Shielded Sync Info: row title, how long the last finished sync took."),
+                    value: String.localizedStringWithFormat(String(localized: "%.2f s",
+                        comment: "Sync Info › Shielded Sync Info: a duration. %.2f = a number of seconds with two decimals. s = seconds, abbreviated."), last))
                 // Only worth a row when it meaningfully exceeds the last pass.
                 if let longest = monitor.longestSyncDuration, longest > last + 0.05 {
-                    row(title: String(localized: "Longest Pass", comment: "Sync diagnostics"),
-                        value: String.localizedStringWithFormat(String(localized: "%.2f s", comment: "Seconds, abbreviated"), longest))
+                    row(title: String(localized: "Longest Pass", comment: "Sync Info › Shielded Sync Info: row title, how long the slowest sync run took. Pass = one sync run."),
+                        value: String.localizedStringWithFormat(String(localized: "%.2f s",
+                            comment: "Sync Info › Shielded Sync Info: a duration. %.2f = a number of seconds with two decimals. s = seconds, abbreviated."), longest))
                 }
             }
         }
@@ -196,20 +207,24 @@ struct ShieldedSyncInfoScreen: View {
     private var countersCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(String(localized: "Queries Since Launch", comment: "Sync diagnostics"))
+                Text(String(localized: "Queries Since Launch",
+                    comment: "Sync Info › a sync status screen: title of the card that counts the network queries since the app started."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                 Spacer()
-                Text(String(localized: "\(monitor.syncCountSinceLaunch) syncs", comment: "Sync diagnostics - number of syncs since app launch"))
+                Text(String(localized: "\(monitor.syncCountSinceLaunch) syncs",
+                    comment: "Sync Info › a sync status screen › Queries Since Launch: the number of syncs since the app started. %lld = the number of syncs."))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Color.dash.secondaryText)
             }
             HStack(spacing: 8) {
-                counterBadge(label: String(localized: "Scanned", comment: "Sync diagnostics"),
+                counterBadge(label: String(localized: "Scanned",
+                    comment: "Sync Info › Shielded Sync Info › Queries Since Launch: counter of notes scanned. Note = a piece of the shielded balance. A participle."),
                              count: monitor.totalScanned, color: .blue)
                 counterBadge(label: String(localized: "New", comment: "Sync diagnostics"),
                              count: monitor.totalNewNotes, color: .purple)
-                counterBadge(label: String(localized: "Spent", comment: "Sync diagnostics"),
+                counterBadge(label: String(localized: "Spent",
+                    comment: "Menu › Sync Info › Shielded Sync Info: label of a counter, an adjective: how many of the wallet's shielded notes were found spent. Keep it short."),
                              count: monitor.totalNewlySpent, color: .orange)
             }
         }
@@ -220,7 +235,7 @@ struct ShieldedSyncInfoScreen: View {
 
     private func errorCard(message: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Last Error", comment: "Sync diagnostics"))
+            Text(String(localized: "Last Error", comment: "Sync Info › a sync status screen: title of the card with the last error message of the sync. A noun phrase."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.red)
             Text(message)
@@ -256,7 +271,7 @@ struct ShieldedSyncInfoScreen: View {
         }) {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.clockwise")
-                Text(String(localized: "Sync Now", comment: "Sync diagnostics"))
+                Text(String(localized: "Sync Now", comment: "Sync Info › a sync status screen: button that starts a sync at once. A verb phrase: sync now."))
             }
             .font(.system(size: 14, weight: .semibold))
             .padding(.horizontal, 8)
@@ -323,7 +338,8 @@ struct ShieldedSyncInfoScreen: View {
                     .monospacedDigit()
             } else if let value {
                 SwiftUI.ProgressView().scaleEffect(0.6)
-                Text(String.localizedStringWithFormat(String(localized: "%@ notes", comment: "Sync diagnostics - shielded note count"),
+                Text(String.localizedStringWithFormat(String(localized: "%@ notes",
+                    comment: "Sync Info › Shielded Sync Info › Current Pass: count of notes processed so far. %@ = the number. Note = a piece of the shielded balance."),
                             formattedCount(value), value))
                     .font(.system(size: 11))
                     .foregroundColor(Color.dash.secondaryText)

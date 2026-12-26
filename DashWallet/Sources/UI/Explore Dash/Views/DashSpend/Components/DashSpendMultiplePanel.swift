@@ -33,7 +33,8 @@ struct DashSpendMultiplePanel: View {
     private var inventoryWarning: String? {
         for (denomination, count) in quantities where count > 0 {
             if let limit = inventoryLimits[denomination], count >= limit {
-                return String(localized: "Merchant has only \(limit) cards available", comment: "DashSpend")
+                return String(localized: "Merchant has only \(limit) cards available",
+                    comment: "DashSpend › Buy gift card screen: warning when the user picks more cards than the store has. %lld = the number of cards left.")
             }
         }
         return nil
@@ -123,7 +124,8 @@ private struct DenominationCard: View {
                 HStack {
                     Spacer()
                     DashButton(
-                        text: String(localized: "Reset", comment: "DashSpend"),
+                        text: String(localized: "Reset",
+                            comment: "DashSpend › Buy gift card screen: small button, a verb: clear the chosen quantities of gift cards. Keep it short."),
                         size: .extraSmall,
                         action: onReset
                     )

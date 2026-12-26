@@ -97,7 +97,7 @@ struct GiftCardRedeemWebScreen: View {
                 if viewModel.canGoBack {
                     headerButton(
                         systemImage: "chevron.backward",
-                        label: String(localized: "Back", comment: "Accessibility"),
+                        label: String(localized: "Back", comment: "DashSpend › Redeem gift card web page: VoiceOver label of the back arrow, a verb: go to the previous page."),
                         action: { viewModel.goBack() }
                     )
                 }
@@ -106,7 +106,8 @@ struct GiftCardRedeemWebScreen: View {
 
                 headerButton(
                     systemImage: "safari",
-                    label: String(localized: "Open in browser", comment: "DashSpend"),
+                    label: String(localized: "Open in browser",
+                        comment: "DashSpend › Redeem gift card web page: button (in the header, as a VoiceOver label of an icon), a verb phrase: open this page in Safari."),
                     action: { viewModel.openInBrowser() }
                 )
 
@@ -144,7 +145,7 @@ struct GiftCardRedeemWebScreen: View {
 
             Text(String(
                 localized: "External website. Never enter your PIN or recovery phrase here.",
-                comment: "DashSpend"
+                comment: "DashSpend › Redeem gift card web page: warning under the page's address. PIN = the wallet's PIN."
             ))
             .font(.footnote)
             .foregroundColor(.dash.secondaryText)
@@ -158,7 +159,7 @@ struct GiftCardRedeemWebScreen: View {
 
     private func challengeBanner(_ challenge: String) -> some View {
         HStack(spacing: 6) {
-            Text(String(localized: "Code:", comment: "DashSpend"))
+            Text(String(localized: "Code:", comment: "DashSpend › Redeem gift card web page: label before the gift card's challenge code, a noun. A code follows the colon."))
                 .font(.footnote)
                 .foregroundColor(.dash.secondaryText)
 
@@ -175,7 +176,8 @@ struct GiftCardRedeemWebScreen: View {
                     .frame(width: 44, height: 36)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(String(localized: "Copy challenge code", comment: "DashSpend"))
+            .accessibilityLabel(String(localized: "Copy challenge code",
+                comment: "DashSpend › Redeem gift card web page: VoiceOver label of the copy button. Challenge code = a code the gift card page asks for."))
         }
         .padding(.leading, 16)
         .padding(.trailing, 4)
@@ -214,7 +216,7 @@ struct GiftCardRedeemWebScreen: View {
 
     private var errorState: some View {
         VStack(spacing: 12) {
-            Text(String(localized: "This page could not be loaded.", comment: "DashSpend"))
+            Text(String(localized: "This page could not be loaded.", comment: "DashSpend › Redeem gift card web page: error message when the page did not open."))
                 .font(.subhead)
                 .foregroundColor(.dash.primaryText)
                 .multilineTextAlignment(.center)
@@ -227,7 +229,8 @@ struct GiftCardRedeemWebScreen: View {
             )
 
             DashButton(
-                text: String(localized: "Open in browser", comment: "DashSpend"),
+                text: String(localized: "Open in browser",
+                    comment: "DashSpend › Redeem gift card web page: button (in the header, as a VoiceOver label of an icon), a verb phrase: open this page in Safari."),
                 style: .plain,
                 action: { viewModel.openInBrowser() }
             )
