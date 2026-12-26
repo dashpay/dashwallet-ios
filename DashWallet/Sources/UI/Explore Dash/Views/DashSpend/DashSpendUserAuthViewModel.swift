@@ -207,7 +207,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
 
     private func isSixDigitCode(_ text: String) -> Bool {
         let digits = text.filter { $0 != " " }
-        return digits.count == 6 && digits.allSatisfy { $0 >= "0" && $0 <= "9" }
+        return digits.count == 6 && digits.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     private func continueCardsRelay() {
@@ -258,7 +258,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
     private func show(_ error: Error) {
         if error is CancellationError { return }
         guard let relayError = error as? CardsRelayError else {
-            message = Message(kind: .error, text: String(localized: "An error occurred", comment: ""))
+            message = Message(kind: .error, text: String(localized: "An error occurred", comment: "DashSpend sign-in: generic error"))
             return
         }
 
@@ -285,7 +285,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
     private func refusalText(_ error: CardsRelayError) -> String {
         let noLongerWorks = String(localized: "This code no longer works. Send a new code.",
                                    comment: "DashSpend sign-in")
-        let generic = String(localized: "An error occurred", comment: "")
+        let generic = String(localized: "An error occurred", comment: "DashSpend sign-in: generic error")
 
         switch error {
         case .codeInvalid(let attemptsLeft):

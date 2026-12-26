@@ -1,6 +1,6 @@
 # CardsRelay sign-in: log in to the third DashSpend provider from a merchant's details
 
-**Owner:** romchornyi · Introduced in the stacked PRs listed below · Decisions [ADR-0096](../../adr/0096-extend-the-cardsrelay-client-with-check-session-and-context-bound-verification.md), [ADR-0097](../../adr/0097-keep-each-session-and-its-email-in-one-device-only-keychain-item.md), [ADR-0098](../../adr/0098-retire-unremovable-sessions-in-a-list-outside-the-keychain.md), [ADR-0099](../../adr/0099-sign-out-of-cardsrelay-through-its-own-throwing-call.md)
+**Owner:** romchornyi · Introduced in the stacked PRs #1648–#1651 · Decisions [ADR-0096](../../adr/0096-extend-the-cardsrelay-client-with-check-session-and-context-bound-verification.md), [ADR-0097](../../adr/0097-keep-each-session-and-its-email-in-one-device-only-keychain-item.md), [ADR-0098](../../adr/0098-retire-unremovable-sessions-in-a-list-outside-the-keychain.md), [ADR-0099](../../adr/0099-sign-out-of-cardsrelay-through-its-own-throwing-call.md)
 
 ## Why
 

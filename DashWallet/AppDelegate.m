@@ -297,6 +297,13 @@ NS_ASSUME_NONNULL_BEGIN
         return;
     }
     
+    // While a send waits for the network every link is dropped, unsupported ones included: an
+    // alert would cover the screen its outcome shows on.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
+        return;
+    }
+
     if (![DWURLParser canHandleURL:url]) {
         // A dashpay:// verb this version does not know (e.g. sign) is a link from
         // a newer app, not a malformed one.

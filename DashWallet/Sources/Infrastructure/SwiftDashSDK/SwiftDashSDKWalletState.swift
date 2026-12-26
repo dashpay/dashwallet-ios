@@ -812,3 +812,18 @@ public final class SwiftDashSDKWalletState: NSObject, ObservableObject {
         }
     }
 }
+
+/// The active wallet and network. `activeWalletDidChangeNotification` is
+/// posted for a switch and also for a rebind of the same wallet (a rows
+/// rebuild, a stores reset), so a reader that must tell them apart compares
+/// this before and after.
+struct ActiveWalletContext: Equatable {
+    let walletId: Data?
+    let network: Network?
+
+    @MainActor static var current: ActiveWalletContext {
+        ActiveWalletContext(
+            walletId: SwiftDashSDKHost.shared.wallet?.walletId,
+            network: SwiftDashSDKHost.shared.runningNetwork)
+    }
+}
