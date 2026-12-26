@@ -29,8 +29,23 @@ this section describes the flow as it works once all three are in.
   calls the wallet's existing send, transfer, withdrawal, shield/unshield and identity seams. No
   new way of spending money.
   [ADR-0092](../../adr/0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md).
-- **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue authenticates and
-  prepares the send, Confirm shows the prepared fee and total, and its tap only broadcasts. A fee
+- **Fee on Send, prepared fee on Confirm:** Send shows an estimate; Continue prepares the send
+  without a prompt, Confirm shows the prepared fee and total, and its Send asks for the PIN (or
+  biometrics) for the amount plus the fee, then broadcasts. Every refusal that needs no PIN comes
+  before the prompt, on every route, and is the send's outcome with its one log line: the wallet,
+  network or Current identity changed, offline, another send running (on Core routes), the amount below the
+  minimum, a Max no longer confirmed, an asset-lock route's own checks (a removal reloading the
+  wallet, too many inputs), Platform to Shielded's shield capacity, a Shielded Max's sweep and the
+  Core to Shielded Max drain's preview, and Continue's pricing again, with its balance and funding
+  checks (every route but Core to Core, a Shielded source and that drain): a typed amount now short, or a
+  fee above the confirmed one, fails as not sent (a Core to Identity miner fee is not held: it is a
+  wallet-wide estimate, dashwallet-ios#1856). Some refusals still come after the prompt:
+  those the SDK decides inside the spend (dashpay/platform#7449) and those not asked earlier yet
+  (dashwallet-ios#1857). They run in one place (`ExternalSendExecutor.preflight`)
+  within 30 seconds; meanwhile Confirm is in progress (Send busy, no Cancel, no swipe), and a close
+  of the flow ends them without a prompt. The send runs them all again after the prompt. A
+  cancelled or failed prompt sends nothing, releases the prepared send and goes back to Send
+  ([ADR-0093](../../adr/0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md)). A fee
   that no longer fits sends the holder back to Send. The fee is exact where the send is built
   before Confirm (Core → Core and payment requests) and on a Shielded source, whose spend the SDK
   plans at Continue (`shieldedPlanSpend`: the notes and their pool fee) and runs exactly at Confirm.
@@ -69,7 +84,8 @@ this section describes the flow as it works once all three are in.
   at spend); otherwise Send plans it again. Notes that
   moved between Confirm and the tap are refused by the SDK with nothing reserved: for a Max, Send
   failed says the maximum could not be confirmed and Send plans it again; a typed amount fails with
-  nothing sent.
+  nothing sent. The same goes for a Max that Confirm's Send cannot check again: funds short, a
+  risen or unreadable fee, or no answer within the preflight's 30 seconds.
 - **Callbacks:** a dash: link's `sender` is called back after a payment request only when another
   app opened the link ([ADR-0007](../../adr/0007-call-a-payment-links-sender-back-only-when-another-app-opened-the-link.md)).
 
