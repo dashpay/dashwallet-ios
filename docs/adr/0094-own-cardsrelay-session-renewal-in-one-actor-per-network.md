@@ -58,8 +58,10 @@ possibly spent.
   renewal, when the store fails to clear it, when an earlier presentation of the credential had an unknown
   outcome and the renewal that followed was refused or never sent, and when the store's record may hold
   another pair than the held one (a failed save). "Cleared" in the table means none of these applies.
-- **A renewal that is superseded** (a sign-out, a wallet or network switch, or a replaced session while it
-  runs) ends nothing itself. When a sign-out ran during the check, the merchant details do not show
+- **A renewal that is superseded** (its wallet's session is ended or replaced while it runs, for example
+  by a sign-out) ends nothing itself. A wallet or network switch does not supersede it: the renewal runs
+  on for its own wallet and network, and only a not-yet-sent check is cancelled by the repository's
+  context check. When a sign-out ran during the check, the merchant details do not show
   **Your session expired** even for an ended session.
 
 ## Consequences
