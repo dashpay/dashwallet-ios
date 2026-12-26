@@ -611,6 +611,13 @@ struct ExternalSendAmountScreen: View {
     // MARK: - Amount
 
     private var amountRow: some View {
+        enterAmountView
+            // The amount being sent is signed: it does not change on screen while the send waits.
+            .disabled(isSendBusy)
+    }
+
+    /// Not private, and of its own type rather than `some View`, so a test can call `onPaste`.
+    var enterAmountView: EnterAmountView {
         EnterAmountView(
             primaryAmount: dashAmountText,
             secondaryAmount: fiatAmountText,
@@ -622,10 +629,9 @@ struct ExternalSendAmountScreen: View {
             onMax: { viewModel.fillMaxFromWallet() },
             onSwap: toggleAmountUnit,
             onCurrencyTap: toggleAmountUnit,
+            onPaste: { viewModel.pasteAmountFromClipboard() },
             onSelectInputType: selectAmountCurrency
         )
-        // The amount being sent is signed: it does not change on screen while the send waits.
-        .disabled(isSendBusy)
     }
 
     // MARK: - Keyboard
@@ -641,7 +647,7 @@ struct ExternalSendAmountScreen: View {
                 ? String(localized: "Send", comment: "")
                 : String(localized: "Continue", comment: ""),
             actionEnabled: viewModel.canContinue,
-            inProgress: isSendBusy || viewModel.isCoreDrainLoading,
+            inProgress: viewModel.isAmountEntryLocked,
             actionHandler: continueAction
         )
     }
@@ -688,21 +694,7 @@ struct ExternalSendAmountScreen: View {
         #endif
     }
 
-    /// From the amount step's Send to the review, and from the review's Send
-    /// on — `isSendingToContact` covers the review's exit as well as the
-    /// broadcast.
-    private var isContactSendInFlight: Bool {
-        #if DASHPAY
-        return viewModel.isContactPaymentInFlight
-        #else
-        return false
-        #endif
-    }
-
-    /// A contact payment in flight, or any confirmed send waiting for the network.
-    private var isSendBusy: Bool {
-        isContactSendInFlight || viewModel.isSendWaitingForNetwork
-    }
+    private var isSendBusy: Bool { viewModel.isSendBusy }
 
     /// Leaving mid-send would hide the outcome — the success, or the "don't send it again"
     /// notice — so the step stays until it.
@@ -805,7 +797,7 @@ struct ExternalSendAmountScreen: View {
     }
 
     private func toggleAmountUnit() {
-        viewModel.unit = isDashInputSelected ? .fiat : .dash
+        viewModel.toggleUnitFromAmountRow()
     }
 
     private func selectAmountCurrency(_ currencyCode: String) {
