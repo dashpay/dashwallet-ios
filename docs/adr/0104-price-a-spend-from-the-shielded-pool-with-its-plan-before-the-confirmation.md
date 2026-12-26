@@ -48,10 +48,14 @@ Send confirmation, and the two had drifted apart.
   amount or fee is spent; a larger one is refused.
 - That top-up is refused, from any source, while an earlier one from the pool to the same identity has no known result.
 - `TransferCost` is the one place that turns a kind of spend into its fee, its total and their marks, for both screens:
-  no mark for a figure that is charged, "Up to" for a limit the SDK holds the spend to, "~" for the app's estimate and
-  "≈" for a drain of the whole balance.
-- A withdrawal from the identity, and a top-up of it from Platform or Core, stay estimates: the SDK reports no fee before
-  those calls. Their totals now carry "~", and count the fee in where it is paid on top of the amount.
+  no mark for a figure that is charged, "Up to" for a limit the SDK holds the spend to and for the reserve in the
+  next point, "~" for the app's estimate and "≈" for a drain of the whole balance.
+- A transfer from the identity to Platform shows as "Up to" the reserve the app holds back for its fee, 0.002 DASH. The
+  SDK has no estimate for it. The protocol's minimum fee, shown before, is below what is charged: 0.000065 DASH against
+  0.0001 on testnet and 0.00031 at protocol version 16. The reserve is the app's own margin; nothing holds the transfer
+  to it.
+- A withdrawal from the identity to Core, and a top-up of it from Platform or Core, stay estimates: the SDK reports no
+  fee before those calls. Their totals now carry "~", and count the fee in where it is paid on top of the amount.
 - Max and the check that the balance covers an amount keep reserving for the most expensive spend.
 
 ## Consequences

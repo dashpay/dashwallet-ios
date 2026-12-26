@@ -335,7 +335,7 @@ final class TransferCostTests: XCTestCase {
 
         let withdrawal = InternalTransferViewModel.makeForPreview(target: .core, identitySource: true, amountText: "0.05")
         XCTAssertFalse(withdrawal.spendsShieldedPool)
-        let fee = IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
+        let fee = IdentityWithdrawViewModel.estimatedWithdrawalFeeCredits
         let cost = withdrawal.confirmCost(shieldedQuote: nil)
         assertCost(
             cost, fee: fee, .estimate,

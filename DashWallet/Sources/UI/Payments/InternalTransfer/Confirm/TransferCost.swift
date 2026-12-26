@@ -31,7 +31,8 @@ struct TransferCost: Equatable {
     enum Precision: Equatable {
         /// What is charged.
         case exact
-        /// The most that is charged: "Up to …".
+        /// The most that is charged, or the reserve held back for a fee
+        /// nothing prices: "Up to …".
         case limit
         /// The app's own estimate: "~ …".
         case estimate
@@ -60,6 +61,11 @@ struct TransferCost: Equatable {
     /// A spend from Platform addresses: the SDK reports the most it can be
     /// charged, on top of the amount.
     static func platformAddresses(amountDuffs: UInt64, feeCredits: UInt64?) -> TransferCost {
+        limitOnTop(amountDuffs: amountDuffs, feeCredits: feeCredits)
+    }
+
+    /// A spend whose fee is paid on top of the amount and shown as a limit.
+    static func limitOnTop(amountDuffs: UInt64, feeCredits: UInt64?) -> TransferCost {
         onTop(amountDuffs: amountDuffs, feeCredits: feeCredits, precision: .limit)
     }
 

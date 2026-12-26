@@ -2253,11 +2253,9 @@ final class InternalTransferViewModel: ObservableObject {
     func confirmCost(shieldedQuote: ShieldedSpendQuote?) -> TransferCost {
         if isCoreShieldedDrain { return .coreDrain(coreShieldedDrainConfirmation) }
         if isIdentitySource {
-            // The SDK has no estimate for either transition: the protocol's
-            // minimum fee plus, to Core, the Core fee.
-            return .estimatedOnTop(
-                amountDuffs: dashDuffsUnsigned,
-                feeCredits: IdentityWithdrawViewModel.estimatedFeeCredits(target: resolvedWithdrawalTarget))
+            // The SDK has no estimate for either transition.
+            return IdentityWithdrawViewModel.confirmCost(
+                amountDuffs: dashDuffsUnsigned, target: resolvedWithdrawalTarget)
         }
         if isIdentityDestination {
             switch source {
