@@ -46407,7 +46407,7 @@
       }
     },
     "A temporary problem occurred. Please try again." : {
-      "comment" : "DashSpend sign-in"
+      "comment" : "Error on the DashSpend sign-in screens when CardsRelay is temporarily unavailable, the user can try again"
     },
     "A top-up hasn't finished" : {
       "comment" : "Usernames: unfinished identity top-up",
@@ -68935,7 +68935,7 @@
       }
     },
     "An error occurred" : {
-      "comment" : "DashSpend sign-in: generic error",
+      "comment" : "Generic error shown on the DashSpend sign-in screens when nothing more specific is known",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -103436,7 +103436,7 @@
       }
     },
     "Buying gift cards from CardsRelay is not available yet." : {
-      "comment" : "DashSpend"
+      "comment" : "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet"
     },
     "by default all transactions to or from your linked accounts (exchanges, staking, etc) will be marked as a transfer." : {
       "comment" : "Reclassify transactions info screen",
@@ -200000,7 +200000,7 @@
       }
     },
     "Enter a valid email address." : {
-      "comment" : "DashSpend sign-in"
+      "comment" : "Error on the DashSpend sign-in when CardsRelay refused the typed email address"
     },
     "Enter address" : {
       "comment" : "Dash DEX",
@@ -469301,7 +469301,7 @@
       }
     },
     "Send a new code" : {
-      "comment" : "DashSpend sign-in"
+      "comment" : "Button on the DashSpend sign-in code step that asks CardsRelay to email a new code"
     },
     "Send Contact Request" : {
       "comment" : "DashPay Contacts",
@@ -488509,7 +488509,7 @@
       }
     },
     "Signing in didn't finish on this device. Send a new code." : {
-      "comment" : "DashSpend sign-in"
+      "comment" : "Message on the DashSpend sign-in code step when the code was accepted but the session could not be saved on this device"
     },
     "Signing with the owner key — the withdrawal goes to the registered payout address." : {
       "comment" : "Tracked masternodes",
@@ -573281,7 +573281,7 @@
       }
     },
     "This code no longer works. Send a new code." : {
-      "comment" : "DashSpend sign-in"
+      "comment" : "Message on the DashSpend sign-in code step when the code expired or its attempts are used up"
     },
     "This connection already exists." : {
       "comment" : "DashConnect re-login",
@@ -604610,7 +604610,7 @@
       }
     },
     "Too many requests. Try again in %@." : {
-      "comment" : "DashSpend sign-in, m:ss or h:mm:ss"
+      "comment" : "Message on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
     },
     "Tools" : {
       "localizations" : {
@@ -672839,7 +672839,7 @@
       }
     },
     "We sent a new code to your email." : {
-      "comment" : "DashSpend sign-in"
+      "comment" : "Confirmation on the DashSpend sign-in code step after a new code was emailed"
     },
     "We Upgraded" : {
       "localizations" : {
@@ -683632,7 +683632,7 @@
       }
     },
     "Wrong code. %lld attempts left." : {
-      "comment" : "DashSpend sign-in",
+      "comment" : "Error on the DashSpend sign-in code step when the code is wrong, %lld is the number of attempts left",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -683655,7 +683655,7 @@
       }
     },
     "Wrong code. Please try again." : {
-      "comment" : "DashSpend sign-in"
+      "comment" : "Error on the DashSpend sign-in code step when the typed code is wrong"
     },
     "Yes" : {
       "localizations" : {

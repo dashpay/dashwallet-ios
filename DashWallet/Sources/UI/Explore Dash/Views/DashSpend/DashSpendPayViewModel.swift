@@ -838,7 +838,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     }
     
     private static var cardsRelayUnsupportedMessage: String {
-        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "DashSpend")
+        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet")
     }
 
     // MARK: - CTX Integration
