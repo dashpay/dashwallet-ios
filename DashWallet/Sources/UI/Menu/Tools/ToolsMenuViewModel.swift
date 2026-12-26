@@ -161,7 +161,8 @@ class ToolsMenuViewModel: ObservableObject {
                 }
             ),
             MenuItemModel(
-                title: String(localized: "Connections", comment: "DashConnect"),
+                title: String(localized: "Connections",
+                    comment: "More › Tools: menu row and screen title of DashConnect, the list of apps the user signed in to with this wallet. A plural noun."),
                 icon: .custom("menu-connections", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .connections

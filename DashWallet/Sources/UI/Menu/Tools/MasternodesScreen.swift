@@ -174,7 +174,7 @@ extension PlatformMasternode {
 
     var statusName: String {
         switch masternodeStatus {
-        case .active: return String(localized: "Active", comment: "Masternode status")
+        case .active: return String(localized: "Active", comment: "More › Tools › Masternodes: status of a masternode that is valid on the network, not banned. An adjective.")
         case .inactive: return String(localized: "PoSe banned",
             comment: "Masternodes: status of a masternode in the list and on its details: banned for failing its service checks. PoSe (Proof of Service) is a term, keep it.")
         case .retired: return String(localized: "Retired",
@@ -410,7 +410,8 @@ private struct MasternodeListRow: View {
                     Text(epochBlocks == 1
                         ? String(localized: "1 block proposed this epoch",
                             comment: "Masternodes: line under an evonode in the list: it proposed one block in the current epoch (a fixed period of Platform blocks).")
-                        : String(localized: "\(Self.countFormatter.string(from: NSNumber(value: epochBlocks)) ?? "\(epochBlocks)") blocks proposed this epoch", comment: "Evonode epoch blocks card"))
+                        : String(localized: "\(Self.countFormatter.string(from: NSNumber(value: epochBlocks)) ?? "\(epochBlocks)") blocks proposed this epoch",
+                            comment: "More › Tools › Masternodes: line on an evonode's card. %@ = the number of blocks (2 or more). Epoch: a Platform period of about 9 days."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                 }

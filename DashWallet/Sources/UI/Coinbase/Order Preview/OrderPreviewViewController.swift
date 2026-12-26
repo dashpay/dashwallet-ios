@@ -86,7 +86,7 @@ class OrderPreviewViewController: BaseViewController, NetworkReachabilityHandlin
         vc.descriptionText = String(localized: """
             In addition to the displayed Coinbase fee, we include a spread in the price. When using Advanced Trade, no spread is included because you are interacting directly with the order book.\n
             Cryptocurrency markets are volatile, and this allows us to temporarily lock in a price for trade execution.
-            """, comment: "Coinbase/Buy Dash/Fee Info")
+            """, comment: "Coinbase › Fees in crypto purchases sheet: text. Spread: a margin added to the price. Advanced Trade: a Coinbase product name.")
         vc.actionButtonText = String(localized: "Learn More...", comment: "Coinbase › Fee info sheet: button, a verb phrase, that opens Coinbase's page about fees.")
 
         let nvc = BaseNavigationController(rootViewController: vc)

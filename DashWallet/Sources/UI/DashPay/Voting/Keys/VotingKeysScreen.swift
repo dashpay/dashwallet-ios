@@ -184,7 +184,8 @@ private struct VotingKeysScreen: View {
                 voteButton(
                     title: choice == .lock
                         ? String(localized: "Block (vote)", defaultValue: "Block", comment: "Voting: the button that casts a vote to block a username")
-                        : String(localized: "Approve", comment: "Voting"),
+                        : String(localized: "Approve",
+                            comment: "Voting: a vote choice and its button, a verb: vote to give the contested username to the person who requested it."),
                     style: choice == .lock ? .filledRed : .filledBlue)
             } else if keys.mode == .quickVoting {
                 voteButton(title: String(localized: "Vote for all",
@@ -203,7 +204,8 @@ private struct VotingKeysScreen: View {
             titleVisibility: .visible,
             presenting: nodePendingRemoval
         ) { node in
-            Button(String(localized: "Remove", comment: ""), role: .destructive) {
+            Button(String(localized: "Remove",
+                comment: "Voting › voting keys: button, a verb, in the question that removes an imported masternode voting key from this wallet."), role: .destructive) {
                 removalError = voting.removeImportedVotingKey(for: node)
             }
             Button(String(localized: "Cancel", comment: ""), role: .cancel) {}

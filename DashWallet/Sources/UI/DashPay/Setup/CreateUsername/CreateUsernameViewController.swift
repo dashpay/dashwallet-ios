@@ -575,7 +575,8 @@ struct CreateUsernameView: View {
             }
             Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
         } message: {
-            Text(String(localized: "“\(viewModel.username)” will be purchased for \(((viewModel.takenNameSalePriceCredits ?? 0) / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash. The price is paid from your wallet balance.", comment: "Usernames"))
+            Text(String(localized: "“\(viewModel.username)” will be purchased for \(((viewModel.takenNameSalePriceCredits ?? 0) / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash. The price is paid from your wallet balance.",
+                comment: "DashPay › Create username › Buy username alert: message. First %@ = the username, second %@ = the price as a number (e.g. 0.25)."))
         }
         .alert(
             String(localized: "Username request completed", comment: "DashPay › Create username: title of the alert after the user bought a listed username."),
@@ -739,8 +740,9 @@ struct CreateUsernameView: View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.AddressFieldView(
                 text: $viewModel.username,
-                label: String(localized: "Username", comment: "Usernames"),
-                placeholder: String(localized: "Enter a username", comment: "DashPay › Create username: placeholder of the username text field."),
+                label: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
+                placeholder: String(localized: "Enter a username",
+                    comment: "DashPay › Create username: placeholder of the username text field."),
                 hasError: hasUsernameError,
                 isDisabled: screenLockedAfterAuth,
                 // No `onScanQR`: a username has no QR form, and the field draws

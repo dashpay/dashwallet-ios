@@ -37,14 +37,15 @@ struct ConnectionsUnavailableState: View {
                 .frame(width: 80, height: 80)
 
                 VStack(spacing: 4) {
-                    Text(String(localized: "Available on test networks only", comment: "DashConnect"))
+                    Text(String(localized: "Available on test networks only",
+                        comment: "DashConnect › Connections screen on mainnet: title saying that DashConnect works only on Dash test networks for now."))
                         .dashFont(.title3Medium)
                         .foregroundColor(Color.dash.primaryText)
 
                     Text(
                         String(
                             localized: "DashConnect login is not yet available on mainnet",
-                            comment: "DashConnect"
+                            comment: "DashConnect › Connections screen: text under 'Available on test networks only'. Mainnet: the main Dash network, with real money."
                         )
                     )
                     .dashFont(.subhead)

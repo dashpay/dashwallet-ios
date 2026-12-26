@@ -48,7 +48,8 @@ class BuySellServiceItemCell: UICollectionViewCell {
 
             statusIcon.backgroundColor = .systemRed
 
-            statusLabel.text = String(localized: "Disconnected", comment: "Buy Sell Portal")
+            statusLabel.text = String(localized: "Disconnected",
+                comment: "Buy & Sell Dash: status under a service (e.g. Coinbase, Uphold) whose account is no longer linked to the wallet. An adjective.")
             statusLabel.textColor = .systemRed
 
             if let balance = item.balanceValue {

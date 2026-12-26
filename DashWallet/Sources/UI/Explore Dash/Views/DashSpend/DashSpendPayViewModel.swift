@@ -236,8 +236,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     }
     var showLimits: Bool { error == nil && !showCost && hasValidLimits }
     var hasValidLimits: Bool { minimumAmount > 0 || maximumAmount > 0 }
-    var minimumLimitMessage: String { String(localized: "Min: \(fiatFormatter.string(for: minimumAmount) ?? "0.0")", comment: "DashSpend") }
-    var maximumLimitMessage: String { String(localized: "Max: \(fiatFormatter.string(for: maximumAmount) ?? "0.0")", comment: "DashSpend") }
+    var minimumLimitMessage: String { String(localized: "Min: \(fiatFormatter.string(for: minimumAmount) ?? "0.0")",
+        comment: "Explore › DashSpend › gift card amount: the smallest amount the merchant accepts. Min: minimum. %@ = a fiat amount with currency sign (e.g. $5.00).") }
+    var maximumLimitMessage: String { String(localized: "Max: \(fiatFormatter.string(for: maximumAmount) ?? "0.0")",
+        comment: "Explore › DashSpend › gift card amount: the largest amount the merchant accepts. Max: maximum. %@ = a fiat amount with currency sign (e.g. $500.00).") }
     /// Always false: legacy DashSync mixing was removed with `CoinJoinService`
     /// (only the SDK sweep survives), so no mix is ever in progress here.
     var isMixing: Bool { false }

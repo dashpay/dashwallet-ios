@@ -3261,7 +3261,7 @@
       }
     },
     "“%@” will be purchased for %@ Dash. The price is paid from your wallet balance." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Buy username alert: message. First %@ = the username, second %@ = the price as a number (e.g. 0.25).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -8557,7 +8557,7 @@
       }
     },
     "%@ blocks proposed this epoch" : {
-      "comment" : "Evonode epoch blocks card",
+      "comment" : "More › Tools › Masternodes: line on an evonode's card. %@ = the number of blocks (2 or more). Epoch: a Platform period of about 9 days.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -13778,7 +13778,7 @@
       }
     },
     "%@ left of %@" : {
-      "comment" : "DashConnect connection sheet: what is left of a key's budget, then the budget; amounts with units",
+      "comment" : "DashConnect › connection details: what is left of an app key's budget. First %@ = the amount left, second %@ = the whole budget (e.g. 0.5 DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15641,7 +15641,7 @@
       }
     },
     "%@, spending up to %@ of your identity's credits until %@" : {
-      "comment" : "DashConnect App Connect v2: what a key can do, an amount with its unit (0.5 DASH), a date",
+      "comment" : "DashConnect: what an app key may do. First %@ = the action (e.g. Edit your DashPay profile), second %@ = an amount (e.g. 0.5 DASH), third %@ = a date.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15904,7 +15904,7 @@
       }
     },
     "%@, with no limit on spending your identity's credits, until %@" : {
-      "comment" : "DashConnect App Connect v2: what a key can do, a date",
+      "comment" : "DashConnect: what an app key may do. First %@ = the action (e.g. Edit your DashPay profile), second %@ = a date (e.g. 29 Oct 2027).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -29023,7 +29023,7 @@
       }
     },
     "%lld days" : {
-      "comment" : "DashConnect expiry presets: a number of days",
+      "comment" : "DashConnect › approval sheet › Connection expiration period: option for how long the connection lasts. %lld = a number of days.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -51239,7 +51239,7 @@
       }
     },
     "Act as you in %1$@ until %2$@, including buying and sending its tokens. It can spend up to %3$@ of your identity balance on fees and token purchases, but can send any amount of your %1$@ tokens." : {
-      "comment" : "DashConnect App Connect v2: the app's name, a date (29 Oct 2027), an amount with its unit (0.5 DASH); the app's name again",
+      "comment" : "DashConnect: what an app key may do. %1$@ = the app's name (twice), %2$@ = a date (e.g. 29 Oct 2027), %3$@ = an amount (e.g. 0.5 DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -51502,7 +51502,7 @@
       }
     },
     "Act as you in all of %@'s contracts" : {
-      "comment" : "DashConnect App Connect v2: the placeholder is the app's name",
+      "comment" : "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = the app's name. Contracts: Platform data contracts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -51765,7 +51765,7 @@
       }
     },
     "Act as you in all of %@'s contracts, including claiming and spending its tokens" : {
-      "comment" : "DashConnect App Connect v2: the placeholder is the app's name",
+      "comment" : "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = the app's name. Contracts: Platform data contracts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -52028,7 +52028,7 @@
       }
     },
     "Act as you in one of %@'s contracts" : {
-      "comment" : "DashConnect App Connect v2: the placeholder is the app's name",
+      "comment" : "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = the app's name. Contracts: Platform data contracts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -52291,7 +52291,7 @@
       }
     },
     "Active" : {
-      "comment" : "DashConnect\nDashConnect connection status\nMasternode status",
+      "comment" : "DashConnect › Connections screen: status of an app connection that is on, and the name of the tab that lists such connections. An adjective.\nMore › Tools › Masternodes: status of a masternode that is valid on the network, not banned. An adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -59939,7 +59939,7 @@
       }
     },
     "Advanced mode" : {
-      "comment" : "Settings",
+      "comment" : "Settings: row with a switch that shows extra technical screens and options. Mode: a setting of the app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -70784,7 +70784,7 @@
       }
     },
     "Another DashConnect request is in progress. Try again when it finishes." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen: error message when a new sign-in request comes while another one is still being handled.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -73154,7 +73154,7 @@
       }
     },
     "App contract" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › approval sheet: label above the ID of the app's Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -73417,7 +73417,7 @@
       }
     },
     "App ID" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › approval and connection details sheets: label of the row with the app's ID on Dash Platform, a long code.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -75256,7 +75256,7 @@
       }
     },
     "Approval failed" : {
-      "comment" : "DashConnect error",
+      "comment" : "DashConnect: error message when approving an app's sign-in request did not succeed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -75519,7 +75519,7 @@
       }
     },
     "Approve" : {
-      "comment" : "DashConnect\nVoting",
+      "comment" : "DashConnect › sign-in approval sheet: button, a verb, that accepts the app's sign-in request.\nVoting: a vote choice and its button, a verb: vote to give the contested username to the person who requested it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -76045,7 +76045,7 @@
       }
     },
     "Approve connection to %@?" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › sign-in approval sheet: title. %@ = the app's name (e.g. Yappr).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -76836,7 +76836,7 @@
       }
     },
     "Apps on the Dash network use your Platform identity instead of accounts and passwords" : {
-      "comment" : "DashConnect: no username",
+      "comment" : "DashConnect › Connections screen, when the user has no username yet: text under the title. Platform identity: the user's identity on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -84461,7 +84461,7 @@
       }
     },
     "Available on test networks only" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen on mainnet: title saying that DashConnect works only on Dash test networks for now.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -95828,7 +95828,7 @@
       }
     },
     "Bound to contract, document type “%@”" : {
-      "comment" : "Identities: this key only signs one document type of one data contract",
+      "comment" : "More › Identities › identity keys: this key signs only one document type of one data contract. %@ = the document type's name (e.g. profile).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -110081,7 +110081,7 @@
       }
     },
     "Change" : {
-      "comment" : "DashConnect approve sheet",
+      "comment" : "DashConnect › approval sheet: small button, a verb, to change the limit or end date next to it. Not money given back. Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -111454,7 +111454,7 @@
       }
     },
     "Change the identity funding limit" : {
-      "comment" : "DashConnect approve sheet: accessibility",
+      "comment" : "DashConnect › approval sheet: VoiceOver label of the Change button next to the identity funding limit.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -111717,7 +111717,7 @@
       }
     },
     "Change when the connection expires" : {
-      "comment" : "DashConnect approve sheet: accessibility",
+      "comment" : "DashConnect › approval sheet: VoiceOver label of the Change button next to the date the connection ends.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -114662,7 +114662,7 @@
       }
     },
     "Checking connection request…" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen: text next to a spinner while the wallet reads a new sign-in request from an app.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -125030,7 +125030,7 @@
       }
     },
     "Completing DashConnect request…" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen: text next to a spinner while the wallet disconnects an app or finishes a request. DashConnect is a feature name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -128711,7 +128711,7 @@
       }
     },
     "Connect an app" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen: VoiceOver label of the + button that starts connecting a new app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -129237,7 +129237,7 @@
       }
     },
     "Connect your DashPay username to apps on the Dash network to sign in without passwords or accounts" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen with no connections: text under 'No apps connected yet'. DashPay is the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -129500,7 +129500,7 @@
       }
     },
     "Connected" : {
-      "comment" : "Buy Sell Portal\nDashConnect connection sheet: when the connection was made",
+      "comment" : "Buy & Sell Dash: status under a service (e.g. Coinbase, Uphold) whose account is linked to the wallet. An adjective.\nDashConnect › connection details sheet: label above the date the connection was made. A past participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -130289,7 +130289,7 @@
       }
     },
     "Connected since %@" : {
-      "comment" : "DashConnect re-login",
+      "comment" : "DashConnect › sign-in approval sheet, for an app already connected: line under 'This connection already exists.' %@ = a date (e.g. 29 Oct 2026).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -130552,7 +130552,7 @@
       }
     },
     "Connected to %@. Go back to your browser to continue." : {
-      "comment" : "DashConnect: an approved sign-in with no return link; the placeholder is the app's name",
+      "comment" : "DashConnect › Connections screen: message after a sign-in was approved when the wallet cannot go back to the app. %@ = the app's name.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -131130,7 +131130,7 @@
       }
     },
     "Connection disconnected" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › connection details sheet: label above the date the user ended the connection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -131656,7 +131656,7 @@
       }
     },
     "Connection expiration period" : {
-      "comment" : "DashConnect expiry presets",
+      "comment" : "DashConnect › approval sheet: title of the sheet with options for how long the app's connection lasts (e.g. 30 days).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -131919,7 +131919,7 @@
       }
     },
     "Connection expired" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › connection details sheet: label above the date an expired connection ended.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -132445,7 +132445,7 @@
       }
     },
     "Connection will expire" : {
-      "comment" : "DashConnect approve sheet",
+      "comment" : "DashConnect › approval sheet: label of the date the app's connection ends, and of the calendar that changes it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -132708,7 +132708,7 @@
       }
     },
     "Connections" : {
-      "comment" : "DashConnect",
+      "comment" : "More › Tools: menu row and screen title of DashConnect, the list of apps the user signed in to with this wallet. A plural noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -143595,7 +143595,7 @@
       }
     },
     "Could act as you in %1$@ until %2$@, including buying and sending its tokens. It could spend up to %3$@ of your identity balance on fees and token purchases, but could send any amount of your %1$@ tokens." : {
-      "comment" : "DashConnect connection sheet, a connection that ended: the app's name, a date, an amount with its unit; the app's name again",
+      "comment" : "DashConnect › connection details, ended connection: what the app key could do. %1$@ = the app's name (twice), %2$@ = a date, %3$@ = an amount.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -145698,7 +145698,7 @@
       }
     },
     "Could not complete the DashConnect request: %@" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when a sign-in request failed. %@ = the reason, an error message. DashConnect is a feature name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -146224,7 +146224,7 @@
       }
     },
     "Could not disconnect: %@" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › connection details sheet: error message when disconnecting an app failed. %@ = the reason, an error message.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -147013,7 +147013,7 @@
       }
     },
     "Could not generate an ephemeral DashConnect key." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the wallet could not create the temporary key a sign-in needs. Ephemeral: temporary, used once.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171008,7 +171008,7 @@
       }
     },
     "DashConnect cannot publish from this wallet: the app runtime is on %@, which does not match the network DashConnect is configured for." : {
-      "comment" : "DashConnect: the placeholder is the network name",
+      "comment" : "DashConnect: error message when the wallet runs on another Dash network than DashConnect. %@ = a network name (e.g. Testnet).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171271,7 +171271,7 @@
       }
     },
     "DashConnect login is not yet available on mainnet" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen: text under 'Available on test networks only'. Mainnet: the main Dash network, with real money.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171534,7 +171534,7 @@
       }
     },
     "DashConnect requires a registered Platform identity." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the wallet has no Dash Platform identity, which signing in to apps needs.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171797,7 +171797,7 @@
       }
     },
     "DashConnect requires an active SwiftDashSDK wallet." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when no wallet is loaded. SwiftDashSDK is a software library name, keep it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -172060,7 +172060,7 @@
       }
     },
     "DashConnect requires the SwiftDashSDK runtime." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the wallet's Dash software library has not started. SwiftDashSDK is a library name, keep it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -172323,7 +172323,7 @@
       }
     },
     "DashConnect requires the SwiftData model container." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the wallet's local database is not available. SwiftData is a framework name, keep it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -179687,7 +179687,7 @@
       }
     },
     "Deny" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › sign-in approval sheet: button, a verb, that refuses the app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -184734,7 +184734,7 @@
       }
     },
     "Disconnect" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections: button, a verb, that ends an app's connection and turns off its keys.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -184997,7 +184997,7 @@
       }
     },
     "Disconnect %@" : {
-      "comment" : "DashConnect: accessibility, a row's button; the app's name",
+      "comment" : "DashConnect › Connections screen: VoiceOver label of a list row's Disconnect button. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -185260,7 +185260,7 @@
       }
     },
     "Disconnect %@?" : {
-      "comment" : "DashConnect: confirm a disconnect; the app's name",
+      "comment" : "DashConnect › connection details sheet: title of the question asked before disconnecting. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -186049,7 +186049,7 @@
       }
     },
     "Disconnected" : {
-      "comment" : "Buy Sell Portal\nDashConnect\nDashConnect connection status",
+      "comment" : "Buy & Sell Dash: status under a service (e.g. Coinbase, Uphold) whose account is no longer linked to the wallet. An adjective.\nDashConnect › Connections screen: name of the tab that lists the connections the user ended. An adjective.\nDashConnect › Connections: title of the message after a disconnect that has more to tell. A past participle: the app was disconnected.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -196078,7 +196078,7 @@
       }
     },
     "Edit your DashPay profile" : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect: start of a line of what an app key may do; a limit and a date follow. DashPay is the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -207647,7 +207647,7 @@
       }
     },
     "Expired" : {
-      "comment" : "DashConnect connection status\nDashConnect: status of a connection whose access time ended",
+      "comment" : "DashConnect › Connections screen: status of a connection whose time ran out, and the name of the tab that lists such connections. An adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -210280,7 +210280,7 @@
       }
     },
     "Failed" : {
-      "comment" : "Dash DEX\nDash DEX / tx history row: the error badge of a failed swap",
+      "comment" : "Home › shielded activity list: status of a shielded transfer that did not go through. An adjective.\nHome › transaction history, a swap row: VoiceOver label of the error badge of a swap that failed. An adjective.\nHome › transaction history, a swap row: status of a swap that failed. An adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -211069,7 +211069,7 @@
       }
     },
     "Failed to generate secure random bytes for DashConnect (%d)." : {
-      "comment" : "DashConnect: the placeholder is a system status code",
+      "comment" : "DashConnect: error message when the device could not make the random numbers a sign-in key needs. %d = a system error code.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -231380,7 +231380,7 @@
       }
     },
     "Funding left" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › connection details sheet: label above how much of each app key's spending budget is left.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -231643,7 +231643,7 @@
       }
     },
     "Funding limit" : {
-      "comment" : "DashConnect funding limit keypad",
+      "comment" : "DashConnect › approval sheet: title of the keypad sheet where the user types the most the app may spend from the identity's Platform balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -239008,7 +239008,7 @@
       }
     },
     "Got it" : {
-      "comment" : "DashConnect",
+      "comment" : "Button that closes an info sheet (DashConnect info sheets, Home balance info). An acknowledgement, like 'OK, I understand'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -250575,7 +250575,7 @@
       }
     },
     "Identity funding limit" : {
-      "comment" : "DashConnect approve sheet",
+      "comment" : "DashConnect › approval sheet: label of the most the app may spend from the identity's balance. Identity: the user's Dash Platform identity.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -250838,7 +250838,7 @@
       }
     },
     "Identity funding limits" : {
-      "comment" : "DashConnect connection sheet\nDashConnect funding limit presets",
+      "comment" : "DashConnect › approval sheet: title of the sheet with preset limits on how much the app may spend from the identity's Platform balance.\nDashConnect › connection details sheet: label above the most the app may spend from the identity's Platform balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -255049,7 +255049,7 @@
       }
     },
     "If this wallet claimed it before, turn on Advanced mode in Settings, then open More › Identities and tap Find identities to restore your identity." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation already claimed alert: hint. Advanced mode, Settings, More, Identities, Find identities: names of app screens and buttons.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -258784,7 +258784,7 @@
       }
     },
     "In addition to the displayed Coinbase fee, we include a spread in the price. When using Advanced Trade, no spread is included because you are interacting directly with the order book.\n\nCryptocurrency markets are volatile, and this allows us to temporarily lock in a price for trade execution." : {
-      "comment" : "Coinbase/Buy Dash/Fee Info",
+      "comment" : "Coinbase › Fees in crypto purchases sheet: text. Spread: a margin added to the price. Advanced Trade: a Coinbase product name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -269824,7 +269824,7 @@
       }
     },
     "Invalid QR payload" : {
-      "comment" : "DashConnect error",
+      "comment" : "DashConnect: error message when the content of a scanned QR code cannot be read. Payload: the data inside the QR code.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -308006,7 +308006,7 @@
       }
     },
     "Max limit is %@" : {
-      "comment" : "DashConnect funding limit keypad: the cap with its unit, e.g. 5 DASH",
+      "comment" : "DashConnect › Funding limit keypad: error for a typed amount above the highest limit. %@ = that limit with unit (e.g. 5 DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -309058,7 +309058,7 @@
       }
     },
     "Max: %@" : {
-      "comment" : "DashSpend",
+      "comment" : "Explore › DashSpend › gift card amount: the largest amount the merchant accepts. Max: maximum. %@ = a fiat amount with currency sign (e.g. $500.00).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -309596,7 +309596,7 @@
       }
     },
     "Maximum of %@" : {
-      "comment" : "DashConnect approve sheet: the funding limit with its unit, e.g. 0.5 DASH\nDashConnect connection sheet: an amount with its unit, e.g. 0.5 DASH",
+      "comment" : "DashConnect › approval sheet and connection details sheet: a spending limit. %@ = an amount with unit (e.g. 0.5 DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -310123,7 +310123,7 @@
       }
     },
     "May receive messages encrypted to you in %@" : {
-      "comment" : "DashConnect App Connect v2: before approval, whether the app gets a key for messages is not known yet; the placeholder is the app's name",
+      "comment" : "DashConnect › approval sheet: a line of what the app may be able to do; whether it gets this is known only after approval. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -312239,7 +312239,7 @@
       }
     },
     "Min limit is %@" : {
-      "comment" : "DashConnect funding limit keypad: the smallest limit with its unit",
+      "comment" : "DashConnect › Funding limit keypad: error for a typed amount below the smallest limit. %@ = that limit with unit (e.g. 0.001 DASH).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -312502,7 +312502,7 @@
       }
     },
     "Min: %@" : {
-      "comment" : "DashSpend",
+      "comment" : "Explore › DashSpend › gift card amount: the smallest amount the merchant accepts. Min: minimum. %@ = a fiat amount with currency sign (e.g. $5.00).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -327335,7 +327335,7 @@
       }
     },
     "No active connections" : {
-      "comment" : "DashConnect: an empty tab",
+      "comment" : "DashConnect › Connections screen: text of the Active tab when it has no connections.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -328387,7 +328387,7 @@
       }
     },
     "No apps connected yet" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen: title shown when the user has never connected an app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -331280,7 +331280,7 @@
       }
     },
     "No disconnected connections" : {
-      "comment" : "DashConnect: an empty tab",
+      "comment" : "DashConnect › Connections screen: text of the Disconnected tab when it has no connections.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -331807,7 +331807,7 @@
       }
     },
     "No expired connections" : {
-      "comment" : "DashConnect: an empty tab",
+      "comment" : "DashConnect › Connections screen: text of the Expired tab when it has no connections.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -350738,7 +350738,7 @@
       }
     },
     "Not cast — %@" : {
-      "comment" : "Voting",
+      "comment" : "Voting › vote result sheet: status of one masternode's vote that was not sent. Cast: submit a vote. %@ = the reason, an error message.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -353894,7 +353894,7 @@
       }
     },
     "Not every key was turned off: %lld still on your identity. The connection stays listed; disconnect it again to turn them off." : {
-      "comment" : "DashConnect: after a disconnect that stopped part-way or left keys live",
+      "comment" : "DashConnect › Connections: message after a disconnect that did not turn off every app key. %lld = the number of keys still on.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -354946,7 +354946,7 @@
       }
     },
     "Not known" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › connection details sheet: value shown when the identity funding limit cannot be read. An adjective, like 'unknown'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -364155,7 +364155,7 @@
       }
     },
     "Open %@" : {
-      "comment" : "DashConnect: return to an app the wallet does not know; the placeholder is a website, e.g. yap.pr",
+      "comment" : "DashConnect › return step after a sign-in: button, a verb, that opens the app's website. %@ = a web address (e.g. yap.pr).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -367846,7 +367846,7 @@
       }
     },
     "Other identities can add their own contracts to this group, and the key will act as you in those too." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval and connection details sheets: sentence added to what an app key may do when others manage the app's group of data contracts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -417170,7 +417170,7 @@
       }
     },
     "Reading the details of this connection" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › connection details sheet: VoiceOver label of the spinner while the connection's details load.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -419537,7 +419537,7 @@
       }
     },
     "Receive messages encrypted to you in %@" : {
-      "comment" : "DashConnect App Connect v2: the placeholder is the app's name",
+      "comment" : "DashConnect › connection details sheet: a line of what the app can do. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -422427,7 +422427,7 @@
       }
     },
     "Reconnect" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › Connections: button, a verb, that connects an app again by scanning its new QR code; on a list row and the details sheet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -422690,7 +422690,7 @@
       }
     },
     "Reconnect %@" : {
-      "comment" : "DashConnect: accessibility, a row's button; the app's name",
+      "comment" : "DashConnect › Connections screen: VoiceOver label of a list row's Reconnect button. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -429786,7 +429786,7 @@
       }
     },
     "Registering names or changing your keys" : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval and connection details sheets: an item in the list of what the app will NOT have access to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -432942,7 +432942,7 @@
       }
     },
     "Remove" : {
-      "comment" : "DashConnect: takes a refused connection off the list\nWallets",
+      "comment" : "DashConnect › Connections: button, a verb, that takes a refused connection off the list; nothing changes on the network.\nSecurity › Wallets: menu item, a verb, that removes a wallet from this device.\nVoting › voting keys: button, a verb, in the question that removes an imported masternode voting key from this wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -449406,7 +449406,7 @@
       }
     },
     "Retry loading identity" : {
-      "comment" : "Identity recovery",
+      "comment" : "DashPay: button, a verb phrase, that tries again to load the user's Dash Platform identity after it took too long.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -449932,7 +449932,7 @@
       }
     },
     "Return to %@?" : {
-      "comment" : "DashConnect: asks before returning to an app the wallet does not know; the placeholder is a website, e.g. yap.pr",
+      "comment" : "DashConnect › return step after a sign-in: title asking whether to go back to the app's website. %@ = a web address (e.g. yap.pr).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -455192,7 +455192,7 @@
       }
     },
     "Scan QR Code" : {
-      "comment" : "Dash DEX",
+      "comment" : "QR scanner screen: instruction under the frame where the camera looks for a QR code.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -462291,7 +462291,7 @@
       }
     },
     "See what %@ did NOT have access to" : {
-      "comment" : "DashConnect connection sheet: the app's name",
+      "comment" : "DashConnect › connection details sheet, a connection that ended: title of a list of what the app could not do. %@ = the app's name. NOT is stressed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -462554,7 +462554,7 @@
       }
     },
     "See what %@ will be able to do" : {
-      "comment" : "DashConnect connection sheet: the app's name\nDashConnect: the app's name",
+      "comment" : "DashConnect › approval and connection details sheets: title of a list of what the app can do. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -462817,7 +462817,7 @@
       }
     },
     "See what %@ will NOT have access to" : {
-      "comment" : "DashConnect connection sheet: the app's name\nDashConnect: the app's name",
+      "comment" : "DashConnect › approval and connection details sheets: title of a list of what the app cannot do. %@ = the app's name. NOT is stressed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -463080,7 +463080,7 @@
       }
     },
     "See what you allowed %@ to do" : {
-      "comment" : "DashConnect connection sheet: the app's name",
+      "comment" : "DashConnect › connection details sheet, a connection that ended: title of a list of what the app was allowed to do. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -463343,7 +463343,7 @@
       }
     },
     "See your username" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › approval and connection details sheets: an item in the list of what the app can do.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478171,7 +478171,7 @@
       }
     },
     "Set date" : {
-      "comment" : "DashConnect expiry date picker\nDashConnect expiry presets",
+      "comment" : "DashConnect › approval sheet › Connection expiration period: option, a verb, to pick an end date, and the title of the calendar it opens.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478434,7 +478434,7 @@
       }
     },
     "Set limit" : {
-      "comment" : "DashConnect funding limit presets",
+      "comment" : "DashConnect › approval sheet › Identity funding limits: option, a verb, to type a limit of one's own.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -479748,6 +479748,7 @@
       }
     },
     "Setup Wallet" : {
+      "comment" : "Today widget: button, a verb, that opens the app to create or restore a wallet when none is set up.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -487806,7 +487807,7 @@
       }
     },
     "Sign in to %@ again?" : {
-      "comment" : "DashConnect re-login",
+      "comment" : "DashConnect › sign-in approval sheet: title when the app is already connected. %@ = the app's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -488069,7 +488070,7 @@
       }
     },
     "Sign in to apps without passwords" : {
-      "comment" : "DashConnect: no username",
+      "comment" : "DashConnect › Connections screen: title shown when the user has no username yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -492017,7 +492018,7 @@
       }
     },
     "Some keys on your identity (%lld) may belong to another app of the same developer, so this wallet left them on. Each one shows on its own row in Connections; disconnect it there if you no longer need it." : {
-      "comment" : "DashConnect: after a disconnect that left keys another app of the same developer may hold",
+      "comment" : "DashConnect › Connections: message after a disconnect that left some keys on. %lld = the number of those keys. Connections is this screen's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -498383,7 +498384,7 @@
       }
     },
     "SPV: %@ (%lld%%)" : {
-      "comment" : "ex., SPV: syncing (87%)",
+      "comment" : "Settings › About: technical line with the sync state, e.g. SPV: syncing (87%). SPV: keep it. %@ = the state (e.g. syncing), %lld = the progress in percent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -503907,7 +503908,7 @@
       }
     },
     "Submit" : {
-      "comment" : "DashConnect funding limit keypad",
+      "comment" : "DashConnect › approval sheet: button, a verb, that confirms the typed funding limit or the picked end date.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -505485,7 +505486,7 @@
       }
     },
     "Success" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections screen: title of the message after an action succeeded. A noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -509167,7 +509168,7 @@
       }
     },
     "Switch to \"%@\"? The app will reload with this wallet active." : {
-      "comment" : "Wallets",
+      "comment" : "Security › Wallets: message of the question asked before switching wallets. %@ = the wallet's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -522367,7 +522368,7 @@
       }
     },
     "The active wallet or identity changed. Try again." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the user switched wallet or identity while a sign-in was being approved.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -523209,7 +523210,7 @@
       }
     },
     "The app asks for a key on a contract group it does not own." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract group: a set of Dash Platform data contracts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -523472,7 +523473,7 @@
       }
     },
     "The app asks for a key on a contract it does not own." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -523735,7 +523736,7 @@
       }
     },
     "The app asks for a key on a document type its contract does not define." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Document type: a kind of record in a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -523998,7 +523999,7 @@
       }
     },
     "The app asks for a key that has already expired." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -524261,7 +524262,7 @@
       }
     },
     "The app asks for an encryption key on a contract other than its own." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -524524,7 +524525,7 @@
       }
     },
     "The app's contract does not exist on this network." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -524787,7 +524788,7 @@
       }
     },
     "The app's contract has no readable owner." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -525050,7 +525051,7 @@
       }
     },
     "The app's contract keeps no current key bound to it for the encryption it asks for." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -525313,7 +525314,7 @@
       }
     },
     "The app's encryption key on this identity changed after this sign-in was first approved. Ask the app to sign in again." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect: error message when approving a sign-in again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -527943,7 +527944,7 @@
       }
     },
     "The credit limit does not limit how many of your tokens it can move." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval and connection details sheets: sentence added to what an app key may do. Credits: the identity's Platform balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -532210,7 +532211,7 @@
       }
     },
     "The DashConnect login contract is not available on this network." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when this Dash network has no DashConnect sign-in data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -532999,7 +533000,7 @@
       }
     },
     "The details of this connection could not be read." : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › connection details sheet: message when the connection's details could not be loaded.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -533262,7 +533263,7 @@
       }
     },
     "The details of this sign-in changed while it was on screen. Check them and approve again." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › sign-in approval sheet: error message when the request's details changed while it was shown.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -537839,7 +537840,7 @@
       }
     },
     "The loginKeyResponse document on Platform could not be read." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message. loginKeyResponse is a technical name, keep it. Platform: Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -541837,7 +541838,7 @@
       }
     },
     "The network answered with an older copy of your identity. Try again in a moment." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the network returned out-of-date data about the user's identity.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -542469,7 +542470,7 @@
       }
     },
     "The network has not caught up with your identity's keys yet. Try again in a moment." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect: error message when the network does not show the identity's newest keys yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -542732,7 +542733,7 @@
       }
     },
     "The network refused this sign-in for good. Ask the app for a new code." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect: error message when the network rejected the sign-in. Code: the app's QR code or link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -550069,7 +550070,7 @@
       }
     },
     "The request names a Dash Platform system contract as the app." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. System contract: a data contract built into Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -551671,7 +551672,7 @@
       }
     },
     "The sign-in may still land: some temporary keys (%lld) may not be placed yet. Disconnect again to be sure they are turned off." : {
-      "comment" : "DashConnect: after a disconnect whose fence keys the read after it does not show",
+      "comment" : "DashConnect › Connections: message after a disconnect. %lld = the number of temporary keys. Land: take effect on the network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -551934,7 +551935,7 @@
       }
     },
     "The sign-in request is more than 10 minutes old." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -559094,7 +559095,7 @@
       }
     },
     "The wallet could not check how old this sign-in request is. Try again." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect: error message when the wallet could not check the sign-in request's age.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -559357,7 +559358,7 @@
       }
     },
     "The wallet could not check whether this sign-in was already answered. Try again." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect: error message when the wallet could not check if the request was answered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -559620,7 +559621,7 @@
       }
     },
     "The wallet could not read the network's time to check this connection's expiry. Try again." : {
-      "comment" : "DashConnect approve sheet",
+      "comment" : "DashConnect › approval sheet: error message when the wallet could not check the chosen end date of the connection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -559883,7 +559884,7 @@
       }
     },
     "The wallet could not read your identity's encryption key for this app from the network. Try again." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect: error message when the identity's encryption key could not be read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -569729,7 +569730,7 @@
       }
     },
     "This also turned off keys on your identity that this wallet has no record of giving (%lld), such as keys given on another device or DashPay profile keys." : {
-      "comment" : "DashConnect: after a disconnect that turned off keys no approval in this wallet names",
+      "comment" : "DashConnect › Connections: message after a disconnect that also turned off keys this wallet did not give. %lld = the number of those keys.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570571,7 +570572,7 @@
       }
     },
     "This app asks for more keys than one approval can add. Ask the app to ask for fewer." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570834,7 +570835,7 @@
       }
     },
     "This app has a key on another identity of this wallet. Switch to that identity to turn it off." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections: error message when the app's key is on another Dash Platform identity of this wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -571414,7 +571415,7 @@
       }
     },
     "This app will be able to:" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › sign-in approval sheet: heading above the list of what the app can do.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -571677,7 +571678,7 @@
       }
     },
     "This app will NOT have access to:" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › sign-in approval sheet: heading above the list of what the app cannot do. NOT is stressed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -571940,7 +571941,7 @@
       }
     },
     "This app's earlier sign-ins left more keys than one approval can replace. Disconnect the app, then sign in again." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -573374,7 +573375,7 @@
       }
     },
     "This connection already exists." : {
-      "comment" : "DashConnect re-login",
+      "comment" : "DashConnect › sign-in approval sheet: note when the app is already connected; approving replaces that connection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -574689,7 +574690,7 @@
       }
     },
     "This DashConnect QR is for %@, but this wallet currently supports %@ only." : {
-      "comment" : "DashConnect: the placeholders are network names",
+      "comment" : "DashConnect: error after scanning a QR code for another Dash network. First %@ = the code's network (e.g. Mainnet), second %@ = this wallet's network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -576004,7 +576005,7 @@
       }
     },
     "This identity cannot take another key." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the user's Dash Platform identity has no room for another key.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -580216,7 +580217,7 @@
       }
     },
     "This limit cannot be shared between the app's keys." : {
-      "comment" : "DashConnect funding limit keypad",
+      "comment" : "DashConnect › Funding limit keypad: error when the typed limit is too small to give each of the app's keys a part of it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -583901,7 +583902,7 @@
       }
     },
     "This network does not support this kind of sign-in yet." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -586124,7 +586125,7 @@
       "comment" : "QR scanner"
     },
     "This QR code is not a DashConnect QR code." : {
-      "comment" : "DashConnect error",
+      "comment" : "DashConnect: error message after scanning a QR code that is not a DashConnect sign-in code. DashConnect is a feature name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -587176,7 +587177,7 @@
       }
     },
     "This sign-in is for another identity. Switch to it in this wallet and ask the app again." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Identity: a Dash Platform identity of this wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -587439,7 +587440,7 @@
       }
     },
     "This sign-in request can no longer be approved. Ask the app for a new code." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message. Code: the app's QR code or link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -587702,7 +587703,7 @@
       }
     },
     "This sign-in request has expired. Ask the app for a new one." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -587965,7 +587966,7 @@
       }
     },
     "This sign-in request is dated ahead of this device's clock. Check this device's date and time, then ask the app for a new code." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Code: the app's QR code or link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -592436,7 +592437,7 @@
       }
     },
     "This version of the wallet cannot read how the app's contract keeps its keys. Update the wallet." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -592699,7 +592700,7 @@
       }
     },
     "This version of the wallet cannot read the document types of the app's contract. Update the wallet." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -592962,7 +592963,7 @@
       }
     },
     "This version of the wallet cannot read the network's answer about your identity's encryption key for this app. Update the wallet." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -593225,7 +593226,7 @@
       }
     },
     "This wallet already claimed this invitation, but its identity isn't loaded. Turn on Advanced mode in Settings, open More › Identities and tap Find identities, then try again." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Accept invitation card: hint. Advanced mode, Settings, More, Identities, Find identities: names of app screens and buttons.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -593595,7 +593596,7 @@
       }
     },
     "This wallet cannot record the key it would give the app, so the sign-in was not started." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when the wallet cannot save its sign-in records.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -593858,7 +593859,7 @@
       }
     },
     "This wallet could not check what this sign-in would give the app." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › sign-in approval sheet: message when the wallet could not work out what the sign-in would allow the app to do.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -594648,7 +594649,7 @@
       }
     },
     "This wallet could not save the approval, so nothing was sent. Try again." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when saving the sign-in approval failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -594911,7 +594912,7 @@
       }
     },
     "This wallet could not tell yet which app holds some keys on your identity (%lld), so it left them on. Open Connections again later to check them." : {
-      "comment" : "DashConnect: after a disconnect that found keys whose app is not known yet",
+      "comment" : "DashConnect › Connections: message after a disconnect. %lld = the number of keys left on. Connections is this screen's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -595174,7 +595175,7 @@
       }
     },
     "This wallet does not know this app, so it cannot confirm where it will return you (%@)." : {
-      "comment" : "DashConnect approve sheet: an app the wallet does not know; the placeholder is a website, e.g. yap.pr",
+      "comment" : "DashConnect › sign-in approval sheet: warning about an app the wallet does not know. %@ = the web address the wallet returns to afterwards (e.g. yap.pr).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -597331,7 +597332,7 @@
       }
     },
     "This wallet holds DashConnect records a newer version wrote. Update the wallet, then try again." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: error message when a newer app version saved DashConnect data this version cannot read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599171,7 +599172,7 @@
       }
     },
     "This wallet will not answer this sign-in request." : {
-      "comment" : "DashConnect App Connect v2",
+      "comment" : "DashConnect › sign-in approval sheet: message for a request the wallet refuses; the reason is shown under it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599434,7 +599435,7 @@
       }
     },
     "This wallet's copy of your identity is out of date, so it cannot confirm the app's key was turned off. Try again later." : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect › Connections: error message after a disconnect. Identity: the user's Dash Platform identity.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -605224,7 +605225,7 @@
       }
     },
     "Top up identity" : {
-      "comment" : "DashConnect approve sheet",
+      "comment" : "DashConnect › approval sheet: button, a verb, that adds funds to the identity's Platform balance when it is too low.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -631265,7 +631266,7 @@
       }
     },
     "Unknown app" : {
-      "comment" : "DashConnect",
+      "comment" : "DashConnect: name shown for an app whose sign-in request gives no name, on the approval sheet and in Connections.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -637208,7 +637209,7 @@
       }
     },
     "Use at most %lld digits after the decimal point" : {
-      "comment" : "DashConnect funding limit keypad: the number of decimal places a limit can have",
+      "comment" : "DashConnect › Funding limit keypad: error for a typed amount with too many decimals. %lld = the largest number of decimal places allowed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -638786,7 +638787,7 @@
       }
     },
     "Username" : {
-      "comment" : "DashConnect\nDashConnect connection sheet\nReceive screen\nUsernames\nVoting",
+      "comment" : "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -674779,7 +674780,7 @@
       }
     },
     "What are identity funding limits?" : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect: title of the info sheet about identity funding limits, and VoiceOver label of the button that opens it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -675831,7 +675832,7 @@
       }
     },
     "What is left of the keys' budgets could not be read." : {
-      "comment" : "DashConnect connection sheet",
+      "comment" : "DashConnect › connection details sheet: message when how much of each app key's spending budget is left could not be loaded.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -676094,7 +676095,7 @@
       }
     },
     "What is spendable Dash?" : {
-      "comment" : "DashConnect approve sheet",
+      "comment" : "DashConnect › approval sheet: title of the info sheet on spendable Dash, the home screen balance, and VoiceOver label of the button opening it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682934,7 +682935,7 @@
       }
     },
     "Write \"%@\" documents as you" : {
-      "comment" : "DashConnect App Connect v2: the placeholder is a document type name",
+      "comment" : "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = a document type name (e.g. post).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -706301,7 +706302,7 @@
       }
     },
     "Your Dash balance" : {
-      "comment" : "DashConnect App Connect",
+      "comment" : "DashConnect › approval and connection details sheets: an item in the list of what the app will NOT have access to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -717805,7 +717806,7 @@
       }
     },
     "Your recovery phrase or wallet keys" : {
-      "comment" : "DashConnect App Connect",
+      "comment" : "DashConnect › approval and connection details sheets: an item in the list of what the app will NOT have access to.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -718594,7 +718595,7 @@
       }
     },
     "Your requested username will be voted on for 2 weeks. For immediate contacts and payments, you can create a similar instant username.\nIf your original request is approved, it replaces the instant one, preserving contacts and history. If not, continue using the instant one uninterrupted." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create an instant username sheet: text. Instant username: a name that works at once while the requested name is voted on.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -722067,7 +722068,7 @@
       }
     },
     "Your spendable Dash balance" : {
-      "comment" : "DashConnect approve sheet",
+      "comment" : "DashConnect › approval sheet: an item in the list of what the app will NOT have access to, with an info button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

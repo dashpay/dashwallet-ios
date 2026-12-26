@@ -277,7 +277,7 @@ class SettingsMenuViewModel: ObservableObject {
         // one of them.
         items.append(
             MenuItemModel(
-                title: String(localized: "Advanced mode", comment: "Settings"),
+                title: String(localized: "Advanced mode", comment: "Settings: row with a switch that shows extra technical screens and options. Mode: a setting of the app."),
                 icon: .custom("image.about", maxHeight: 30),
                 showInfo: true,
                 showToggle: true,

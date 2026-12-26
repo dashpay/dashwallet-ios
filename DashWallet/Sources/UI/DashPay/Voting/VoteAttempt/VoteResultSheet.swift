@@ -130,7 +130,8 @@ struct VoteResultSheet: View {
         if outcome.succeeded { return String(localized: "✓ Voted", comment: "Username voting › vote result: status of a masternode whose vote went through. Keep the check mark.") }
         if isRetrying { return String(localized: "Sending…", comment: "Username voting › vote result: status of a masternode's vote while it is being sent again.") }
         if outcome.mayHaveLanded { return outcome.failure ?? "" }
-        return String(localized: "Not cast — \(outcome.failure ?? "")", comment: "Voting")
+        return String(localized: "Not cast — \(outcome.failure ?? "")",
+            comment: "Voting › vote result sheet: status of one masternode's vote that was not sent. Cast: submit a vote. %@ = the reason, an error message.")
     }
 
     /// Green for a vote that landed, neutral for one that may have, red otherwise.

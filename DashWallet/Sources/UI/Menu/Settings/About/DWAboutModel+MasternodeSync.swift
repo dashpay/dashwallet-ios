@@ -65,6 +65,7 @@ extension DWAboutModel {
         case .error: stateName = String(localized: "error", comment: "About screen tech info: SPV state")
         case .unknown: stateName = String(localized: "unknown", comment: "About screen tech info: SPV state")
         }
-        return String(localized: "SPV: \(stateName) (\(Int((spv.progress * 100).rounded()))%)", comment: "ex., SPV: syncing (87%)")
+        return String(localized: "SPV: \(stateName) (\(Int((spv.progress * 100).rounded()))%)",
+            comment: "Settings › About: technical line with the sync state, e.g. SPV: syncing (87%). SPV: keep it. %@ = the state (e.g. syncing), %lld = the progress in percent.")
     }
 }

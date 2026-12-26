@@ -36,7 +36,8 @@ extension ConnectionRequest {
     /// The app's name, trimmed, or "Unknown app" when the request names none.
     var resolvedAppLabel: String {
         let trimmed = appLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? String(localized: "Unknown app", comment: "DashConnect") : trimmed
+        return trimmed.isEmpty ? String(localized: "Unknown app",
+            comment: "DashConnect: name shown for an app whose sign-in request gives no name, on the approval sheet and in Connections.") : trimmed
     }
 
     /// Whether the app is connected already: approving replaces that
@@ -49,21 +50,23 @@ extension ConnectionRequest {
     var approvalTitle: String {
         String(
             format: isRelogin
-                ? String(localized: "Sign in to %@ again?", comment: "DashConnect re-login")
-                : String(localized: "Approve connection to %@?", comment: "DashConnect"),
+                ? String(localized: "Sign in to %@ again?", comment: "DashConnect › sign-in approval sheet: title when the app is already connected. %@ = the app's name.")
+                : String(localized: "Approve connection to %@?", comment: "DashConnect › sign-in approval sheet: title. %@ = the app's name (e.g. Yappr)."),
             resolvedAppLabel)
     }
 
     /// What the sheets say over `connectedSinceText`.
     static var alreadyConnectedText: String {
-        String(localized: "This connection already exists.", comment: "DashConnect re-login")
+        String(localized: "This connection already exists.",
+            comment: "DashConnect › sign-in approval sheet: note when the app is already connected; approving replaces that connection.")
     }
 
     /// Since when the connection this request replaces has been on, e.g.
     /// "Connected since 29 Oct 2026"; `nil` for a first connection.
     var connectedSinceText: String? {
         existingConnection.map {
-            String(localized: "Connected since \(Self.connectedSinceFormatter.string(from: $0.updatedAt))", comment: "DashConnect re-login")
+            String(localized: "Connected since \(Self.connectedSinceFormatter.string(from: $0.updatedAt))",
+                comment: "DashConnect › sign-in approval sheet, for an app already connected: line under 'This connection already exists.' %@ = a date (e.g. 29 Oct 2026).")
         }
     }
 
@@ -121,7 +124,7 @@ struct ApproveConnectionSheet: View {
                             // in full and selectable, so it can be compared with
                             // the one the app publishes.
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(String(localized: "App contract", comment: "DashConnect"))
+                                Text(String(localized: "App contract", comment: "DashConnect › approval sheet: label above the ID of the app's Dash Platform data contract."))
                                     .font(.footnote)
                                     .foregroundColor(.secondaryText)
                                 Text(request.appContractId)
@@ -144,7 +147,7 @@ struct ApproveConnectionSheet: View {
                         if request.login == .unresolved {
                             Text(String(
                                 localized: "This wallet could not check what this sign-in would give the app.",
-                                comment: "DashConnect"))
+                                comment: "DashConnect › sign-in approval sheet: message when the wallet could not work out what the sign-in would allow the app to do."))
                                 .font(.subhead)
                                 .foregroundColor(.primaryText)
                             if let reason = request.unresolvedLoginReason {
@@ -155,7 +158,7 @@ struct ApproveConnectionSheet: View {
                         } else if case .refused(let refusal) = request.login {
                             Text(String(
                                 localized: "This wallet will not answer this sign-in request.",
-                                comment: "DashConnect App Connect v2"))
+                                comment: "DashConnect › sign-in approval sheet: message for a request the wallet refuses; the reason is shown under it."))
                                 .font(.subhead)
                                 .foregroundColor(.primaryText)
                             Text(refusal.reason)
@@ -167,7 +170,7 @@ struct ApproveConnectionSheet: View {
                             VStack(spacing: 4) {
                                 if let walletUsername = request.walletUsername {
                                     DashConnectDetailRow(
-                                        label: String(localized: "Username", comment: "DashConnect"),
+                                        label: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
                                         value: walletUsername
                                     )
                                 }
@@ -207,8 +210,9 @@ struct ApproveConnectionSheet: View {
                         DashButton(
                             // With the login unresolved there is nothing to approve.
                             text: request.login == .unresolved
-                                ? String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.")
-                                : String(localized: "Approve", comment: "DashConnect"),
+                                ? String(localized: "Try again",
+                                    comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.")
+                                : String(localized: "Approve", comment: "DashConnect › sign-in approval sheet: button, a verb, that accepts the app's sign-in request."),
                             style: .filledBlue,
                             size: .large,
                             stretch: true,
@@ -219,7 +223,7 @@ struct ApproveConnectionSheet: View {
                     }
 
                     DashButton(
-                        text: String(localized: "Deny", comment: "DashConnect"),
+                        text: String(localized: "Deny", comment: "DashConnect › sign-in approval sheet: button, a verb, that refuses the app's sign-in request."),
                         style: .tintedBlue,
                         size: .large,
                         stretch: true,
@@ -243,15 +247,16 @@ struct ApproveConnectionSheet: View {
         let candidates = [
             request.appUrl.trimmingCharacters(in: .whitespacesAndNewlines),
             request.appLabel.trimmingCharacters(in: .whitespacesAndNewlines),
-            String(localized: "Unknown app", comment: "DashConnect"),
+            String(localized: "Unknown app", comment: "DashConnect: name shown for an app whose sign-in request gives no name, on the approval sheet and in Connections."),
         ]
-        return candidates.first(where: { !$0.isEmpty }) ?? String(localized: "Unknown app", comment: "DashConnect")
+        return candidates.first(where: { !$0.isEmpty }) ?? String(localized: "Unknown app",
+            comment: "DashConnect: name shown for an app whose sign-in request gives no name, on the approval sheet and in Connections.")
     }
 
     private func permissions(granted: [String], withheld: [String]) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(String(localized: "This app will be able to:", comment: "DashConnect"))
+                Text(String(localized: "This app will be able to:", comment: "DashConnect › sign-in approval sheet: heading above the list of what the app can do."))
                     .font(.subhead)
                     .foregroundColor(.primaryText)
 
@@ -262,7 +267,8 @@ struct ApproveConnectionSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                Text(String(localized: "This app will NOT have access to:", comment: "DashConnect"))
+                Text(String(localized: "This app will NOT have access to:",
+                    comment: "DashConnect › sign-in approval sheet: heading above the list of what the app cannot do. NOT is stressed."))
                     .font(.subhead)
                     .foregroundColor(.primaryText)
 

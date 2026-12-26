@@ -404,7 +404,7 @@ struct UsernameRequestStatusScreen: View {
     /// due.
     private var detailsCard: some View {
         card {
-            detailRow(String(localized: "Username", comment: "Usernames")) {
+            detailRow(String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun.")) {
                 Text(viewModel.label)
             }
 
