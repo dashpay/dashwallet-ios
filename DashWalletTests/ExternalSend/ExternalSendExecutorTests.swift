@@ -141,6 +141,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             let fee: UInt64
             let isMax: Bool
             var lockMinerFee: UInt64 = 0
+            var paysCurrentIdentity = false
         }
 
         var result: CoreTwoStepResult = .completed
@@ -151,10 +152,10 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         func run(
             route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64,
-            lockMinerFeeDuffs: UInt64, isMax: Bool
+            lockMinerFeeDuffs: UInt64, isMax: Bool, paysCurrentIdentity: Bool
         ) async -> CoreTwoStepResult {
             runs.append(Run(route: route, destination: destination, amount: amount, fee: bindingFeeDuffs, isMax: isMax,
-                            lockMinerFee: lockMinerFeeDuffs))
+                            lockMinerFee: lockMinerFeeDuffs, paysCurrentIdentity: paysCurrentIdentity))
             sawPreauthorized.append(DWIdentityAuthorizer.isPreauthorized)
             await suspension?()
             return result
@@ -4553,7 +4554,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for isMax in [false, true] {
             let result = await live.run(
                 route: .coreToShielded, destination: notShielded, amount: Self.amount, bindingFeeDuffs: 1,
-                lockMinerFeeDuffs: 0, isMax: isMax)
+                lockMinerFeeDuffs: 0, isMax: isMax, paysCurrentIdentity: false)
             let refused = isFailure(result, matching: isNoShieldedAddress, recorded: false)
             XCTAssertTrue(refused, "isMax \(isMax): \(result)")
         }
@@ -4568,7 +4569,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
         let result = await LiveCoreTwoStepSend().run(
             route: .coreToIdentity, destination: destination(for: .coreToIdentity), amount: Self.amount,
-            bindingFeeDuffs: Self.twoStepFee, lockMinerFeeDuffs: 0, isMax: false)
+            bindingFeeDuffs: Self.twoStepFee, lockMinerFeeDuffs: 0, isMax: false, paysCurrentIdentity: true)
         registry.endRemoval()
 
         let refused = isFailure(result, matching: {
@@ -4777,7 +4778,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         let other = Destination(type: .shieldedAddress, text: try shieldedText(mainnet: !running))
         for isMax in [false, true] {
             let result = await twoStep.run(
-                route: .coreToShielded, destination: other, amount: Self.amount, bindingFeeDuffs: 0, lockMinerFeeDuffs: 0, isMax: isMax)
+                route: .coreToShielded, destination: other, amount: Self.amount, bindingFeeDuffs: 0, lockMinerFeeDuffs: 0, isMax: isMax,
+                paysCurrentIdentity: false)
             guard case .failed(_, let recorded) = result else { return XCTFail("\(result)") }
             XCTAssertFalse(recorded)
         }
@@ -4975,6 +4977,56 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: Self.identityA))
         XCTAssertFalse(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: Data(repeating: 0xB2, count: 32)))
         XCTAssertFalse(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: nil))
+    }
+
+    /// A Core top-up decides once, at Continue, whether it pays the Current identity: that decision is what the seam is
+    /// handed (its branch: own top-up or `toOtherIdentity`), typed and Max alike.
+    func testTheCoreTopUpSeamTakesTheBranchTheExecutorDecided() async throws {
+        balances.spendable = Self.amount * 10
+        for isMax in [false, true] {
+            for (identityId, own) in [(Self.identityA, true), (Data(repeating: 0xB2, count: 32), false)] {
+                let executor = makeExecutor()
+                let destination = Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId))
+                let amount = isMax ? plannedLockMax() : Self.amount
+                let prepared = try await executor.prepare(
+                    route: .coreToIdentity, destination: destination, amount: amount, isMax: isMax, sweepCredits: nil)
+                XCTAssertEqual(prepared.paysCurrentIdentity, own, "max \(isMax)")
+                _ = await confirmSend(executor, prepared)
+                XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, own, "max \(isMax) own \(own)")
+            }
+        }
+        // Only Core to Identity carries the decision.
+        _ = await confirmSend(makeExecutor(), try await prepare(makeExecutor(), .coreToPlatform))
+        XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, false)
+    }
+
+    /// The Current identity switched after Confirm's prompt: the decision made for the old one no longer holds, so the
+    /// send is refused, nothing runs; also before the prompt. Typed and Max, own and someone else's identity.
+    func testACoreTopUpWhoseCurrentIdentitySwitchedIsNotSent() async throws {
+        balances.spendable = Self.amount * 10
+        for isMax in [false, true] {
+            for identityId in [Self.identityA, Data(repeating: 0xB2, count: 32)] {
+                currentIdentityId = Self.identityA
+                let executor = makeExecutor()
+                let destination = Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId))
+                let amount = isMax ? plannedLockMax() : Self.amount
+                let prepared = try await executor.prepare(
+                    route: .coreToIdentity, destination: destination, amount: amount, isMax: isMax, sweepCredits: nil)
+                await assertAuthorized(executor, prepared)
+                currentIdentityId = Data(repeating: 0xC3, count: 32)
+                let outcome = await executor.send(prepared)
+                XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
+                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=contextChanged") == true, "\(loggedLines)")
+
+                currentIdentityId = Self.identityA
+                let before = try await executor.prepare(
+                    route: .coreToIdentity, destination: destination, amount: amount, isMax: isMax, sweepCredits: nil)
+                currentIdentityId = nil
+                await assertRefusedBeforeThePrompt(executor, before, "failed")
+            }
+        }
+        XCTAssertTrue(twoStep.runs.isEmpty)
+        currentIdentityId = Self.identityA
     }
 
     private func prepareTopUp(_ executor: ExternalSendExecutor, of identityId: Data) async throws -> PreparedExternalSend {
@@ -5249,7 +5301,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             lockMinerFeeDuffs: 0, isMax: true)
         let result = await live.run(
             route: .coreToShielded, destination: recipient, amount: Self.amount, bindingFeeDuffs: 7,
-            lockMinerFeeDuffs: 0, isMax: true)
+            lockMinerFeeDuffs: 0, isMax: true, paysCurrentIdentity: false)
 
         XCTAssertEqual(reads, [[Self.amount, 7], [Self.amount, 7]])
         let checked = try XCTUnwrap(refusal)

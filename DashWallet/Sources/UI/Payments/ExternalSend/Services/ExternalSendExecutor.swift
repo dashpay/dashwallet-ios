@@ -105,11 +105,13 @@ enum CoreTwoStepResult {
 /// The asset-lock routes from Core (to Shielded, Platform and Identity). `bindingFeeDuffs` is the fee Confirm showed
 /// less the lock transaction's L1 miner fee, which the Core transaction pays on top of the lock; `isMax` is the
 /// whole-balance send, which the seam resolves per route. `lockMinerFeeDuffs` is the lock transaction's L1 miner fee
-/// Confirm showed: the lock is never built paying more (`assetLockFeeRose`).
+/// Confirm showed: the lock is never built paying more (`assetLockFeeRose`). `paysCurrentIdentity`: on Core to
+/// Identity, whether the destination is the Current identity the send was prepared for
+/// (`PreparedExternalSend.paysCurrentIdentity`), which picks the seam's branch; false on the other routes.
 protocol CoreTwoStepSending {
     func run(
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
-        isMax: Bool
+        isMax: Bool, paysCurrentIdentity: Bool
     ) async -> CoreTwoStepResult
     /// The refusal `run` would meet with the same arguments that needs no PIN and builds nothing, read by the reader
     /// `run` uses, as the error `run` would fail with; nil when there is none. Confirm's Send asks it before its
@@ -660,6 +662,14 @@ final class PreparedExternalSend {
     /// The Current identity an Identity-source send was prepared for, read before its balance check; nil on the other
     /// routes, or when there was no Current identity.
     fileprivate(set) var sourceIdentityId: Data?
+    /// The Current identity a Core to Identity send was prepared under; nil on the other routes, or when there was
+    /// none. `isStillPreparedFor` refuses the send once it changed.
+    fileprivate(set) var topUpCurrentIdentityId: Data?
+    /// Whether a Core to Identity send pays the Current identity it was prepared under (`topUpCurrentIdentityId`), the
+    /// one decision of Confirm's fee check (`heldFeesAreWithin`) and of the seam's branch (`LiveCoreTwoStepSend`):
+    /// the Current identity's own top-up takes no miner fee ceiling, someone else's is held to the confirmed one.
+    /// False on the other routes.
+    fileprivate(set) var paysCurrentIdentity = false
     /// Whose the destination is on Send's read, the one Confirm shows (`SendAmountRequest.destinationOwner`).
     fileprivate(set) var destinationOwner: CreditSendDestinationOwner = .unknownToSite
     private var plan: Plan?
@@ -898,11 +908,17 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             throw ExternalSendError.initialRestoreSync
         }
         let context = currentContext()
-        let sourceIdentityId = route.source == .identity ? currentIdentityId() : nil
+        let identityAtPrepare = route.source == .identity || route == .coreToIdentity ? currentIdentityId() : nil
         let prepared = try await prepareRoute(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
         prepared.context = context
-        prepared.sourceIdentityId = sourceIdentityId
+        prepared.sourceIdentityId = route.source == .identity ? identityAtPrepare : nil
+        if route == .coreToIdentity {
+            prepared.topUpCurrentIdentityId = identityAtPrepare
+            prepared.paysCurrentIdentity = LiveCoreTwoStepSend.identityId(of: destination).map {
+                LiveCoreTwoStepSend.paysCurrentIdentity($0, current: identityAtPrepare)
+            } ?? false
+        }
         prepared.destinationOwner = destinationOwner
         return prepared
     }
@@ -1156,12 +1172,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .coreToIdentity:
             // Someone else's identity is held to the confirmed miner fee (`toOtherIdentity`); the Current identity's
             // top-up takes no ceiling, and its miner fee is the wallet-wide estimate any new coin raises
-            // (dashwallet-ios#1856). Told apart as the send tells them (`paysCurrentIdentity`).
-            guard let destination = prepared.routedDestination,
-                  let identityId = LiveCoreTwoStepSend.identityId(of: destination),
-                  LiveCoreTwoStepSend.paysCurrentIdentity(identityId, current: currentIdentityId())
-            else { return fresh.assetLockMinerFee <= prepared.assetLockMinerFee }
-            return true
+            // (dashwallet-ios#1856). Told apart by the send's own decision (`paysCurrentIdentity`).
+            return prepared.paysCurrentIdentity || fresh.assetLockMinerFee <= prepared.assetLockMinerFee
         case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
@@ -1569,6 +1581,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             DWLogger.log("External send refused: the Current identity changed since it was prepared")
             return false
         }
+        // A Core top-up decided at Continue whether it pays the Current identity (`paysCurrentIdentity`).
+        if prepared.route == .coreToIdentity, prepared.topUpCurrentIdentityId != currentIdentityId() {
+            DWLogger.log("External send refused: the Current identity changed since the Core top-up was prepared")
+            return false
+        }
         return true
     }
 
@@ -1720,7 +1737,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             await twoStep.run(
                 route: prepared.route, destination: destination, amount: prepared.amount,
                 bindingFeeDuffs: Self.twoStepBindingFee(prepared), lockMinerFeeDuffs: prepared.assetLockMinerFee,
-                isMax: prepared.isMax)
+                isMax: prepared.isMax, paysCurrentIdentity: prepared.paysCurrentIdentity)
         }
         switch result {
         case .completed:
@@ -2182,7 +2199,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
 
     func run(
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
-        isMax: Bool
+        isMax: Bool, paysCurrentIdentity: Bool
     ) async -> CoreTwoStepResult {
         switch route {
         case .coreToShielded:
@@ -2192,7 +2209,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         case .coreToIdentity:
             return await toIdentity(
                 destination: destination, amount: amount, platformFeeDuffs: bindingFeeDuffs,
-                lockMinerFeeDuffs: lockMinerFeeDuffs)
+                lockMinerFeeDuffs: lockMinerFeeDuffs, paysCurrentIdentity: paysCurrentIdentity)
         case .coreToPlatform:
             return await toPlatformAddress(
                 destination: destination, amount: amount, platformFeeDuffs: bindingFeeDuffs,
@@ -2304,8 +2321,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     }
 
     /// Whether a Core top-up of `identityId` is the Current identity's own (`topUpIdentityWithFunding`, no miner fee
-    /// ceiling) rather than someone else's (`toOtherIdentity`, held to the confirmed miner fee). The one predicate of
-    /// the send and of Confirm's Send's fee check (`heldFeesAreWithin`).
+    /// ceiling) rather than someone else's (`toOtherIdentity`, held to the confirmed miner fee). Decided once, when the
+    /// send is prepared (`PreparedExternalSend.paysCurrentIdentity`).
     static func paysCurrentIdentity(_ identityId: Data, current: Data?) -> Bool {
         current == identityId
     }
@@ -2504,10 +2521,12 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// The Current identity is topped up with `topUpIdentityWithFunding`, which reports no asset-lock outpoint, so a
     /// failure is classified by its type. Someone else's identity is topped up through a lock that records it
     /// (`topUpExternalIdentityWithFunding`, dashpay/platform#5931/#6139), which reports its outpoint once built and
-    /// is held to the miner fee Confirm showed (`lockMinerFeeDuffs`).
+    /// is held to the miner fee Confirm showed (`lockMinerFeeDuffs`). Which one is the executor's decision
+    /// (`paysCurrentIdentity`), never read again here.
     @MainActor
     private func toIdentity(
-        destination: Destination, amount: UInt64, platformFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64
+        destination: Destination, amount: UInt64, platformFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
+        paysCurrentIdentity: Bool
     ) async -> CoreTwoStepResult {
         // Held like the coordinator's asset-lock calls, so a removal of unconfirmed transactions cannot reload the
         // runtime under the funding call and lose the just-built lock's local record.
@@ -2526,8 +2545,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return .failed(PlatformAddressSyncCoordinator.SendError.invalidAmount, assetLockRecorded: false)
         }
         let check = Self.identityTopUpInputCheck(lockDuffs: lockDuffs)
-        guard Self.paysCurrentIdentity(
-            identityId, current: DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId) else {
+        guard paysCurrentIdentity else {
             return await toOtherIdentity(
                 wallet: wallet, identityId: identityId, lockDuffs: lockDuffs, lockMinerFeeDuffs: lockMinerFeeDuffs,
                 check: check)
