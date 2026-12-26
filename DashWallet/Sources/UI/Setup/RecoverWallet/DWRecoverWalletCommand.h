@@ -26,6 +26,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)execute;
 
+/// Like `execute`, but reports the result: `completion` runs on the main queue
+/// with nil once the wallet and its recovery phrase are stored, or with the
+/// error that stopped the restore.
+- (void)executeWithCompletion:(void (^)(NSError *_Nullable error))completion NS_SWIFT_DISABLE_ASYNC;
+
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 

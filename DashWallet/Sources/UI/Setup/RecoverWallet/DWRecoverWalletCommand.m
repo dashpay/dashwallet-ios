@@ -42,13 +42,18 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)execute {
-    [self recoverWalletWithPhrase:self.phrase];
+    [self recoverWalletWithPhrase:self.phrase completion:nil];
+}
+
+- (void)executeWithCompletion:(void (^)(NSError *_Nullable error))completion {
+    NSParameterAssert(completion);
+    [self recoverWalletWithPhrase:self.phrase completion:completion];
 }
 
 #pragma mark - Private
 
-- (void)recoverWalletWithPhrase:(NSString *)phrase {
-    [self importWalletIntoSwiftDashSDK:phrase];
+- (void)recoverWalletWithPhrase:(NSString *)phrase completion:(void (^_Nullable)(NSError *_Nullable error))completion {
+    [self importWalletIntoSwiftDashSDK:phrase completion:completion];
 
     // Every network: the phrase is provisioned on all of them, so no scope
     // narrows the gate (a stale keychain-recovery scope must not survive here).
@@ -61,13 +66,15 @@ NS_ASSUME_NONNULL_BEGIN
     // DashSync's parallel SPV was retired in M6.
 }
 
-- (void)importWalletIntoSwiftDashSDK:(NSString *)phrase {
+- (void)importWalletIntoSwiftDashSDK:(NSString *)phrase completion:(void (^_Nullable)(NSError *_Nullable error))completion {
     if (phrase.length == 0) {
+        [self failImport:completion];
         return;
     }
 
     NSString *pin = [DWAuthenticationService shared].currentPin;
     if (pin.length == 0) {
+        [self failImport:completion];
         return;
     }
 
@@ -82,10 +89,35 @@ NS_ASSUME_NONNULL_BEGIN
         network = DWSwiftDashSDKNetworkDevnet;
     }
     else {
+        [self failImport:completion];
         return; // unreachable: networkKind is total over the three cases
     }
 
-    [DWSwiftDashSDKWalletCreator importWalletWithMnemonic:phrase pin:pin network:network];
+    if (completion) {
+        [DWSwiftDashSDKWalletCreator importWalletWithMnemonic:phrase
+                                                          pin:pin
+                                                      network:network
+                                                   completion:completion];
+    }
+    else {
+        [DWSwiftDashSDKWalletCreator importWalletWithMnemonic:phrase pin:pin network:network];
+    }
+}
+
+/// Reports an import that could not start. Asynchronous like a real result,
+/// so callers always get it after `executeWithCompletion:` returns.
+- (void)failImport:(void (^_Nullable)(NSError *_Nullable error))completion {
+    if (!completion) {
+        return;
+    }
+    NSError *error = [NSError errorWithDomain:@"org.dashfoundation.dash.recover-wallet"
+                                         code:-1
+                                     userInfo:@{
+                                         NSLocalizedDescriptionKey : NSLocalizedString(@"An unknown error occurred. Please try again later.", nil),
+                                     }];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        completion(error);
+    });
 }
 
 @end
