@@ -2987,6 +2987,18 @@ final class ExternalSendExecutorTests: XCTestCase {
                        shieldedCoordinatorRoutes.flatMap { _ in [.sweepAll, .exact(Self.amount * 1000)] })
     }
 
+    /// The biometric limit counts the plan's total debit, rounded up to duffs once: rounding the sweep down and the
+    /// fee up separately loses a duff when the two remainders add up to more than one.
+    func testShieldedMaxAsksForThePlansTotalDebitRoundedUpOnce() async throws {
+        shieldedPlans.feeCredits = 500_000
+        let executor = makeExecutor()
+        for route in shieldedCoordinatorRoutes {
+            let prepared = try await prepare(executor, route, amount: 6_082, isMax: true, sweepCredits: 6_082_800)
+            await assertAuthorized(executor, prepared)
+        }
+        XCTAssertEqual(prompt.spendAmounts, shieldedCoordinatorRoutes.map { _ in 6_583 })
+    }
+
     /// Continue plans every Shielded spend, Max and typed, for each route's own spend; Confirm shows the plan's fee as
     /// exact (in duffs rounded up), not the Send screen's estimate.
     func testShieldedSpendPreparesThePlansExactFeeOnEveryRoute() async throws {

@@ -969,7 +969,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// The last check and the prompt's start share one main-actor turn.
     func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
         -> ConfirmAuthorization {
-        let (debit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
+        let (shownDebit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
+        // A Shielded plan states its whole debit in credits: rounded up once, not as `amount` (a Max's sweep, rounded
+        // down) plus `fee` (rounded up).
+        let debit = prepared.shieldedPlan.map { ExternalSendFeeEstimator.duffs($0.totalDebitedCredits) } ?? shownDebit
         if overflow, prepared.holdsPlan {
             discard(prepared)
             return .refused(report(SendDecision(.notSent(.failed), cause: "debitOverflow"), of: prepared))
@@ -986,7 +989,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         promptOpens()
         let authentication = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
-            spendAmount: prepared.route.source == .identity ? AmountRules.dashValue(of: debit) : debit,
+            spendAmount: prepared.route.source == .identity ? ExternalSendFeeEstimator.duffs(debit) : debit,
             prompt: prompt)
         DWLogger.log("External send: Confirm's prompt for \(prepared.route) ended \(authentication)")
         switch authentication {
