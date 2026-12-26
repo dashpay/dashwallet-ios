@@ -768,7 +768,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .identityTopUp(let underlying):
                 return underlying.localizedDescription
             case .identityBalanceUnavailable:
-                return String(localized: "Couldn’t check your identity balance. Check your connection and try again.", comment: "DashPay: existing identity top-up before a username")
+                return String(localized: "Couldn’t check your identity balance. Check your connection and try again.",
+                    comment: "DashPay › Username registration: error when the balance of the user's identity could not be read before topping it up for the username.")
             case .insufficientCoreBalanceForTopUp(let neededDuffs, let availableDuffs):
                 return String(localized: "Your identity needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH more to register this name, but only \(availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH can be sent from your wallet. Add funds and try again.",
                     comment: "DashPay › Username registration: error, the top-up cannot be paid. First %@ = amount needed, second %@ = amount the wallet can send.")

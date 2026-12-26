@@ -151532,7 +151532,7 @@
       }
     },
     "Couldn’t check your identity balance. Check your connection and try again." : {
-      "comment" : "DashPay: existing identity top-up before a username",
+      "comment" : "DashPay › Username registration: error when the balance of the user's identity could not be read before topping it up for the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
