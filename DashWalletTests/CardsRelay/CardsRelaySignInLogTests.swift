@@ -334,8 +334,9 @@ final class CardsRelaySignInLogTests: XCTestCase {
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
     }
 
-    /// A delete that fails: the coordinator's line, the client's failure line and the logout line; the next
-    /// launch's sweep then removes the retired item and writes its own line.
+    /// A delete that fails: the coordinator's two lines (the end failed, then the record is marked for a relaunch),
+    /// the client's failure line and the logout line; the next launch's sweep then removes the retired item and
+    /// writes its own line.
     func testFailedSignOutIsRetiredAndTheNextLaunchSweepRemovesIt() async throws {
         try await seedSignedIn()
         let repository = makeRepository()
@@ -352,6 +353,7 @@ final class CardsRelaySignInLogTests: XCTestCase {
 
         assertLines(lines, [
             "ending the session on sign-out failed",
+            "ending the session's record failed, it is marked so a relaunch ends it",
             "call=signOut network=testnet outcome=sessionStoreFailed",
             "call=logout outcome=sessionStoreFailed",
             "sweep item removed",
