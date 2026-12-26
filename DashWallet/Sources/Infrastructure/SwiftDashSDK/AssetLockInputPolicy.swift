@@ -56,6 +56,10 @@ enum AssetLockInputPolicy {
     /// and its length prefix) on top of a regular two-output transaction.
     static let payloadAllowanceBytes: UInt64 = 40
 
+    /// One change output's fee at the SDK's Core fee rate: the margin a Core lock's Max ceiling keeps over the pool
+    /// estimate, since the build may add change. What the lock does not spend returns as that change.
+    static var changeOutputFeeDuffs: UInt64 { SwiftDashSDKTransactionSender.fee(forBytes: 34) }
+
     /// The size of a one-credit asset lock without inputs and without change:
     /// key-wallet's base (version, type, locktime, counts, the burn output)
     /// plus the payload. A selection that needs no change pays only this and
@@ -419,24 +423,6 @@ enum AssetLockFeeQuote {
         guard let coins = pooledCoins() else { return .unreadable }
         if let fee = feeDuffs(lockDuffs: lockDuffs, finalCoinValues: coins.finalValues) { return .priced(feeDuffs: fee) }
         return coins.fundsOnceFinal(lockDuffs: lockDuffs) ? .coversOnceFinal : .cannotCover
-    }
-
-    /// The largest lock the final coins fund now, and its fee. After the SDK refused that lock for a higher fee, it
-    /// is what the same coins leave after the reported fee. A zero lock when they fund nothing; nil when the coins
-    /// cannot be read.
-    static func largestLock() -> (lockDuffs: UInt64, feeDuffs: UInt64)? {
-        finalPooledCoinValues().flatMap { largestLock(finalCoinValues: $0) }
-    }
-
-    static func largestLock(finalCoinValues values: [UInt64]) -> (lockDuffs: UInt64, feeDuffs: UInt64)? {
-        let lock = AssetLockInputPolicy.maxLockDuffs(utxoValues: values)
-        guard lock > 0, let fee = AssetLockInputPolicy.lockFeeDuffs(utxoValues: values, amountDuffs: lock) else {
-            return (0, 0)
-        }
-        guard let reported, reported.lockDuffs == lock, reported.finalCoinValues == values.sorted(by: >),
-              reported.feeDuffs > fee else { return (lock, fee) }
-        let rose = reported.feeDuffs - fee
-        return lock > rose ? (lock - rose, reported.feeDuffs) : (0, reported.feeDuffs)
     }
 
     /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.

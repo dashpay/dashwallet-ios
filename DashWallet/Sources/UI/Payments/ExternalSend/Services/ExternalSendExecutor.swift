@@ -1066,6 +1066,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 case .coversOnceFinal, .unreadable:
                     throw ExternalSendError.feeUnavailable
                 }
+            } else if isMax && (route == .coreToIdentity || route == .coreToPlatform) {
+                // A Core lock's Max is planned from the pool estimate; its ceiling keeps one change output's fee over
+                // it, which Confirm shows: the lock pays at most that, and what it does not spend returns as change.
+                minerFee += AssetLockInputPolicy.changeOutputFeeDuffs
+                fee += AssetLockInputPolicy.changeOutputFeeDuffs
             }
             // Platform to Core, typed or Max, is decided by the SDK's preflight of that amount, exact in credits: in
             // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits. Its
@@ -1313,11 +1318,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// Whether Confirm prices `route`'s lock with its own miner fee quote (`AssetLockFeeQuote`), the ceiling the SDK
-    /// holds the build to: every Core lock, typed or Max, but a Core to Shielded Max, whose drain has its own preview.
+    /// holds the build to: a typed Core lock. A Core to Shielded Max is the drain's own preview; a Core to Identity or
+    /// Platform Max is the pool estimate plus a change output's fee (`AssetLockInputPolicy.changeOutputFeeDuffs`).
     nonisolated static func quotesItsLockMinerFee(_ route: SendRoute, isMax: Bool) -> Bool {
         switch route {
-        case .coreToShielded: return !isMax
-        case .coreToIdentity, .coreToPlatform: return true
+        case .coreToShielded, .coreToIdentity, .coreToPlatform: return !isMax
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
              .identityToPlatform, .identityToIdentity:

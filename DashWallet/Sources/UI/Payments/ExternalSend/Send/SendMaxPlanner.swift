@@ -75,8 +75,8 @@ struct CoreMaxRead {
 /// transfer pays from, less the fee reserve, as preparation checks it. Platform to an Identity is the most the
 /// top-up's input planning can fund (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`). A Shielded source's Max
 /// is the SDK's sweep plan for the route's spend (`shieldedPlanSpend`, a withdrawal's capped at Platform's largest
-/// withdrawal), which Continue plans again for exactly those credits. A Core lock to an Identity or a Platform address has
-/// no Max on the old Send: its Max is the largest lock the coins fund, priced as Confirm prices it, less the Platform fee.
+/// withdrawal), which Continue plans again for exactly those credits. The other route the old Send has no Max for (Core
+/// to an Identity) sends exactly the amount, so their Max is the source balance less the Send screen's fee estimate.
 /// The Identity source's Max is the ViewModel's (`AmountRules.identityMax`). A route with no Max now says why, in the
 /// old screens' words, or that what it plans from could not be read (`SendMaxPlanResult.unavailable`).
 struct LiveSendMaxPlanner: SendMaxPlanning {
@@ -87,8 +87,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     private let shieldedPlans: ShieldedSpendPlanning
     /// Whether an earlier Shielded spend still confirms (`ShieldedTransferCoordinator.spendWaitingForConfirmation`).
     private let shieldedSpendWaiting: @MainActor () -> ShieldedSpendWaiting
-    /// The largest Core lock the coins fund and its miner fee (`AssetLockFeeQuote.largestLock`).
-    private let largestLock: @MainActor () -> (lockDuffs: UInt64, feeDuffs: UInt64)?
+    /// The coins a Core lock spends (`AssetLockFeeQuote.pooledCoins`): final now, and all of them.
+    private let pooledCoins: @MainActor () -> AssetLockFeeQuote.PooledCoins?
 
     nonisolated init(fees: SendFeeEstimating = ExternalSendFeeEstimator(),
                      coreRead: @escaping @MainActor () -> CoreMaxRead = { CoreMaxRead.live() },
@@ -98,10 +98,10 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                      shieldedSpendWaiting: @escaping @MainActor () -> ShieldedSpendWaiting = {
                          ShieldedTransferCoordinator.spendWaitingForConfirmation()
                      },
-                     largestLock: @escaping @MainActor () -> (lockDuffs: UInt64, feeDuffs: UInt64)? = {
-                         AssetLockFeeQuote.largestLock()
+                     pooledCoins: @escaping @MainActor () -> AssetLockFeeQuote.PooledCoins? = {
+                         AssetLockFeeQuote.pooledCoins()
                      }) {
-        self.largestLock = largestLock
+        self.pooledCoins = pooledCoins
         self.fees = fees
         self.coreRead = coreRead
         self.fundingCandidates = fundingCandidates
@@ -125,7 +125,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             let core = await MainActor.run { coreRead() }
             return Self.plan(core.feeAwareMax, zeroReason: core.zeroReason)
         case .coreToIdentity, .coreToPlatform:
-            return await lockMax(route)
+            return await balanceLessFee(route)
         case .platformToPlatform:
             let duffs = await platformFunding.transferAccountCredits().map {
                 TransferSpendAmountPolicy.spendableCredits(
@@ -176,19 +176,30 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     /// The Core balance less the fee; unread when the balance or the fee cannot be read. The balance and why it is 0
     /// come from one read (`CoreMaxRead`): with no Core balance the balance itself is why, in Core to Core's words;
     /// with one the fee takes, the fee is.
-    /// A Core lock's Max: the largest lock the coins fund (its miner fee priced as Confirm prices it), less the
-    /// Platform side's fee the lock carries.
-    private func lockMax(_ route: SendRoute) async -> SendMaxPlanResult {
+    private func balanceLessFee(_ route: SendRoute) async -> SendMaxPlanResult {
         let core = await MainActor.run { coreRead() }
         guard let balance = core.spendable else { return .unavailable(reason: nil) }
         guard balance > 0 else { return .unavailable(reason: core.zeroReason) }
-        guard case .fee(let fee, let minerFee) = await fees.estimate(route: route, amount: balance),
-              let lock = await MainActor.run(body: { largestLock() }) else {
+        guard case .fee(var fee, let minerFee) = await fees.estimate(route: route, amount: balance) else {
             return .unavailable(reason: nil)
         }
-        let platformFee = fee - min(fee, minerFee)
-        return Self.plan(lock.lockDuffs > platformFee ? lock.lockDuffs - platformFee : 0,
-                         zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        // A Core lock's Max carries the margin its miner-fee ceiling keeps over the pool estimate
+        // (`AssetLockInputPolicy.changeOutputFeeDuffs`).
+        if minerFee > 0 { fee += AssetLockInputPolicy.changeOutputFeeDuffs }
+        let maxDuffs = balance > fee ? balance - fee : 0
+        // A lock spends only final coins: when only coins still confirming would fund it, waiting is why.
+        if minerFee > 0, let coins = await MainActor.run(body: { pooledCoins() }) {
+            let lockDuffs = maxDuffs + fee - minerFee - AssetLockInputPolicy.changeOutputFeeDuffs
+            let finalLock = AssetLockInputPolicy.maxLockDuffs(utxoValues: coins.finalValues)
+            if lockDuffs > finalLock || maxDuffs == 0, coins.fundsOnceFinal(lockDuffs: Swift.max(lockDuffs, 1)) {
+                let confirming = coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +)
+                if confirming > 0 {
+                    return .unavailable(reason: SendAmountError.fundsStillConfirming(
+                        confirming, nothingUsableYet: finalLock == 0).errorDescription)
+                }
+            }
+        }
+        return Self.plan(maxDuffs, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
     }
 
     /// The same one-shot quote the controller's `refresh` takes, without its recovery states: a Max transfer still
