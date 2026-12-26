@@ -2474,6 +2474,15 @@ final class ShieldedTxLookup {
     /// The recipients each Platform-address funding recorded, by outpoint (txid display hex and vout): the SDK
     /// writes them with the lock and never changes them, so each lock is read once. Dropped with the answers above.
     @MainActor private var recordedPlatformRecipientsByOutPoint: [String: [Data]] = [:]
+    /// Outpoints whose recipients read answered nil (not found, or not readable now): not read again until a lock is
+    /// saved or the answers are reset (a wallet start or switch, a store change, a removal of history).
+    @MainActor private var unreadablePlatformRecipients: Set<String> = []
+    /// Outpoints whose recipients read is running: never started twice.
+    @MainActor private var platformRecipientReadsInFlight: Set<String> = []
+    /// Bumped with every reset of the answers: a read that started before a reset keeps nothing.
+    @MainActor private var answersEpoch: UInt64 = 0
+    /// The one refresh scheduled after a recipients read finished, not yet started.
+    @MainActor private var pendingRecipientsRefresh: Task<Void, Never>?
     /// The container the cached answers were read for.
     @MainActor private var answersContainer: ObjectIdentifier?
 
@@ -2500,6 +2509,9 @@ final class ShieldedTxLookup {
         var isOwnPlatformAddress: @MainActor @Sendable (_ walletId: Data, _ storageBytes: Data) -> Bool? = { _, _ in
             nil
         }
+        /// The running wallet: only its own locks' recorded recipients can be read (the SDK reads the wallet's state).
+        /// Nil reads every lock's.
+        var activeWalletId: @MainActor @Sendable () -> Data? = { nil }
 
         /// The running wallet's container, read through SwiftData in a
         /// detached task.
@@ -2549,7 +2561,8 @@ final class ShieldedTxLookup {
                 descriptor.fetchLimit = 1
                 guard let row = (try? container.mainContext.fetch(descriptor))?.first else { return nil }
                 return row.walletId == walletId
-            })
+            },
+            activeWalletId: { SwiftDashSDKHost.shared.wallet?.walletId })
     }
 
     private let source: RefreshSource
@@ -2763,18 +2776,19 @@ final class ShieldedTxLookup {
         let shieldedResolved = Self.resolvingRecipients(of: built, mainnet: mainnet) { walletId, raw43 in
             cachedOwnership(walletId, raw43, source.isOwnShieldedRecipient)
         }
-        // Each lock's recipients are read once: the SDK never changes them.
+        // Each lock's recipients are read once (the SDK never changes them), off this refresh: it publishes with what
+        // is known now, so a burst of refreshes never waits on a read, and the stale-snapshot guard above is the last
+        // suspension. A lock of another wallet is never read (the SDK reads only the running wallet's), and one that
+        // answered nil is read again only after a lock save or a reset.
+        if reason == "asset-lock-saved" { unreadablePlatformRecipients = [] }
+        let activeWalletId = source.activeWalletId()
         for (txidHex, info) in shieldedResolved
         where info.fundingTypeRaw == Self.platformFundingType && info.hasPlatformAddressRecipients {
             let key = "\(txidHex):\(info.vout)"
-            guard recordedPlatformRecipientsByOutPoint[key] == nil else { continue }
-            if let recipients = await source.platformRecipients(txidHex, info.vout), generation == refreshGeneration {
-                recordedPlatformRecipientsByOutPoint[key] = recipients
-            }
-        }
-        guard generation == refreshGeneration, source.activeContainer() === container else {
-            DWLogger.log("🛡️ SHIELD-TX-REFRESH [\(refreshID)] stale after the recorded recipients reason=\(reason)")
-            return
+            guard recordedPlatformRecipientsByOutPoint[key] == nil, !platformRecipientReadsInFlight.contains(key),
+                  !unreadablePlatformRecipients.contains(key),
+                  activeWalletId.map({ $0 == info.walletId }) ?? true else { continue }
+            readPlatformRecipients(txidHex: txidHex, vout: info.vout, key: key)
         }
         let recorded = recordedPlatformRecipientsByOutPoint
         let map = Self.resolvingIdentityAndPlatformRecipients(
@@ -2957,6 +2971,41 @@ final class ShieldedTxLookup {
     private func clearCachedAnswers() {
         ownRecipientAnswers = [:]
         recordedPlatformRecipientsByOutPoint = [:]
+        unreadablePlatformRecipients = []
+        platformRecipientReadsInFlight = []
+        answersEpoch &+= 1
+    }
+
+    /// Reads a Platform-address funding's recorded recipients off the refresh: the refresh that asked publishes with
+    /// what is known now, and a read that answers is kept, whatever refresh asked for it (the SDK never changes them),
+    /// then one coalesced refresh publishes it. A nil answer is remembered (`unreadablePlatformRecipients`).
+    @MainActor
+    private func readPlatformRecipients(txidHex: String, vout: UInt32, key: String) {
+        platformRecipientReadsInFlight.insert(key)
+        let epoch = answersEpoch
+        let read = source.platformRecipients
+        Task { @MainActor [weak self] in
+            let answer = await read(txidHex, vout)
+            guard let self, epoch == self.answersEpoch else { return }
+            self.platformRecipientReadsInFlight.remove(key)
+            guard let answer else {
+                self.unreadablePlatformRecipients.insert(key)
+                return
+            }
+            self.recordedPlatformRecipientsByOutPoint[key] = answer
+            self.scheduleRecipientsRefresh()
+        }
+    }
+
+    @MainActor
+    private func scheduleRecipientsRefresh() {
+        guard pendingRecipientsRefresh == nil else { return }
+        pendingRecipientsRefresh = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let self else { return }
+            self.pendingRecipientsRefresh = nil
+            await self.refresh(reason: "recorded-recipients-read")
+        }
     }
 
     private static func recipient(address: String, isOwn: Bool?) -> ShieldedLockInfo.Recipient {

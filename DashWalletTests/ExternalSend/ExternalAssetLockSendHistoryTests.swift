@@ -338,6 +338,11 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             await fulfillment(of: [published], timeout: 2)
         }
 
+        // The Platform lock's recipients are read off the refresh, then published by their own refresh.
+        let deadline = Date().addingTimeInterval(2)
+        while lookup.platformFundingInfo(forTxidHex: platformTxid)?.recipient == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         XCTAssertEqual(lookup.platformFundingInfo(forTxidHex: platformTxid)?.recipient,
                        .external(address: platformAddress))
         XCTAssertEqual(lookup.identityFundingInfo(forTxidHex: identityTxid)?.recipient,
@@ -486,11 +491,66 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
         await fulfillment(of: [published], timeout: 2)
         try await Task.sleep(for: .milliseconds(400))
-        XCTAssertEqual(counts.builds, 1, "one refresh for the burst")
+        XCTAssertEqual(counts.builds, 2, "one refresh for the burst, one when its recipients were read")
         XCTAssertEqual(counts.reads, 3, "one read per lock")
 
         await lookup.refresh(reason: "again")
         XCTAssertEqual(counts.reads, 3, "a lock's recipients are not read again")
+    }
+
+    /// A burst of refreshes with one slow recipients read and one nil read still publishes at once: no refresh waits
+    /// on a read. The slow read runs once and is kept, though newer refreshes started meanwhile; the nil answer is not
+    /// read again until a lock is saved; another wallet's lock is never read.
+    @MainActor
+    func testABurstWithASlowAndANilReadStillPublishesAndReadsEachLockOnce() async throws {
+        let schema = DashModelContainer.schema
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        let slowTxid = String(repeating: "f1", count: 32)
+        let nilTxid = String(repeating: "f2", count: 32)
+        let foreignTxid = String(repeating: "f3", count: 32)
+        for (txid, owner) in [(slowTxid, walletId), (nilTxid, walletId), (foreignTxid, Data(repeating: 7, count: 32))] {
+            container.mainContext.insert(PersistentAssetLock(
+                outPointHex: "\(txid):0", walletId: owner, transactionBytes: Data(), fundingTypeRaw: 4,
+                identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 1, identityRecipient: nil,
+                platformAddressRecipients: Data([1])))
+        }
+        try container.mainContext.save()
+        final class Reads: @unchecked Sendable { var byTxid: [String: Int] = [:]; var release: CheckedContinuation<Void, Never>? }
+        let reads = Reads()
+        let storage = Self.platformStorage
+        let lookup = ShieldedTxLookup(source: .init(
+            activeContainer: { container },
+            buildSnapshot: ShieldedTxLookup.RefreshSource.live.buildSnapshot,
+            isMainnet: { false },
+            isOwnIdentity: { _, _ in false },
+            platformRecipients: { txid, _ in
+                reads.byTxid[txid, default: 0] += 1
+                if txid == slowTxid { await withCheckedContinuation { reads.release = $0 } }
+                return txid == nilTxid ? nil : [storage]
+            },
+            isOwnPlatformAddress: { _, _ in false },
+            activeWalletId: { [walletId] in walletId }))
+
+        for round in 0..<5 { await lookup.refresh(reason: "burst-\(round)") }
+        XCTAssertNotNil(lookup.platformFundingInfo(forTxidHex: slowTxid), "published without waiting on the slow read")
+        XCTAssertEqual(reads.byTxid[slowTxid], 1, "the slow read runs once across the burst")
+        XCTAssertEqual(reads.byTxid[nilTxid], 1, "a nil answer is not read again")
+        XCTAssertNil(reads.byTxid[foreignTxid], "another wallet's lock is never read")
+
+        reads.release?.resume()
+        let deadline = Date().addingTimeInterval(2)
+        while lookup.platformFundingInfo(forTxidHex: slowTxid)?.recipient == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(lookup.platformFundingInfo(forTxidHex: slowTxid)?.recipient, .external(address: platformAddress))
+        await lookup.refresh(reason: "after")
+        XCTAssertEqual(reads.byTxid[slowTxid], 1, "the slow read is kept, not repeated")
+        XCTAssertEqual(reads.byTxid[nilTxid], 1)
+        await lookup.refresh(reason: "asset-lock-saved")
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(reads.byTxid[nilTxid], 2, "a lock save lets the nil answer be read again")
     }
 
     /// What cannot be read cannot say a lock is the wallet's own: no wallet, no store, or a row read that throws counts
