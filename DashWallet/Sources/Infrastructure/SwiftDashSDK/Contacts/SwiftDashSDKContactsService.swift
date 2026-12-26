@@ -98,13 +98,20 @@ final class SwiftDashSDKContactsService: ObservableObject {
             }
         }
 
-        /// The contract closing the request's document type is the state the
-        /// gate names, found only at the send: it reads the same.
+        /// Where the network's DashPay contract takes no new contact request.
+        /// The SDK refuses the send before it signs; a network that closed the
+        /// document type after the SDK read the contract refuses it itself.
+        static var requestsClosedNotice: String {
+            String(
+                localized: "Contact requests are temporarily unavailable on this network. Your existing contacts and payments to them work as before.",
+                comment: "DashPay Contacts: the network takes no new contact request")
+        }
+
         private static func message(for error: Error) -> String {
             if case PlatformWalletError.documentTypeClosedToNewDocuments = error {
-                return ClassicContactRequestGate.closedNotice
+                return requestsClosedNotice
             }
-            if PlatformRefusal.of(error) == .documentTypeClosed { return ClassicContactRequestGate.closedNotice }
+            if PlatformRefusal.of(error) == .documentTypeClosed { return requestsClosedNotice }
             return PlatformRefusal.text(for: error)
         }
     }
@@ -112,11 +119,6 @@ final class SwiftDashSDKContactsService: ObservableObject {
     // MARK: - Private state
 
     private let authorizer = DWIdentityAuthorizer()
-
-    /// Decides whether the running network still takes the contact requests
-    /// this service sends. Every action that would send one, or add the keys
-    /// for one, runs through it; screens read its `availability`.
-    let requestGate = ClassicContactRequestGate()
     private var saveObserverCancellable: AnyCancellable?
     private var activeWalletCancellable: AnyCancellable?
 
@@ -385,17 +387,30 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     // MARK: - Actions
 
+    /// Runs a contact action in the one order every such action takes: the
+    /// user's approval, the identity's own key pair, the request. A step that
+    /// throws stops the ones after it, so a refused PIN adds no key and sends
+    /// nothing.
+    ///
+    /// The steps are injected so tests run without an SDK.
+    static func runContactAction<Output>(
+        authorize: () async throws -> Void,
+        ensureOwnKeys: () async throws -> Bool,
+        send: (_ keysAdded: Bool) async throws -> Output
+    ) async throws -> Output {
+        try await authorize()
+        let keysAdded = try await ensureOwnKeys()
+        return try await send(keysAdded)
+    }
+
     /// Send a contact request. PIN/biometric-gated (broadcasts a
     /// Platform document). `usernameHint` is the DPNS label the user
     /// picked in search — stored locally so the pending-outgoing row
     /// can render a name before the profile cache syncs.
-    ///
-    /// Throws `ClassicContactRequestGate.Refusal` before the PIN prompt
-    /// where the network no longer takes the request.
     func sendContactRequest(to recipientId: Data, usernameHint: String?) async throws {
         let (wallet, modelContainer, ownerId) = try requireContext()
 
-        try await requestGate.run(
+        try await Self.runContactAction(
             authorize: { try await self.authorize() },
             ensureOwnKeys: {
                 try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
@@ -431,9 +446,6 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// request — PIN/biometric-gated). The SDK registers the external
     /// contact account on establish, which is what later makes
     /// `sendDashPayPayment` to this contact possible.
-    ///
-    /// Throws `ClassicContactRequestGate.Refusal` before the PIN prompt
-    /// where the network no longer takes the reciprocal request.
     func acceptContactRequest(from senderId: Data) async throws {
         let (wallet, modelContainer, ownerId) = try requireContext()
 
@@ -475,7 +487,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             throw ServiceError.sdk(error)
         }
 
-        try await requestGate.run(
+        try await Self.runContactAction(
             authorize: { try await self.authorize() },
             ensureOwnKeys: {
                 try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
@@ -908,12 +920,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// the ENCRYPTION/DECRYPTION pair the identity is missing on Platform
     /// (`DWIdentityKeyUpgrader` — the same lazy repair the contact actions
     /// run). No-op returning false when Platform already has both keys.
-    ///
-    /// Throws `ClassicContactRequestGate.Refusal` before the PIN prompt
-    /// where the network no longer takes the requests the pair is for.
     func enableDashPay() async throws -> Bool {
         let (wallet, modelContainer, ownerId) = try requireContext()
-        let upgraded = try await requestGate.run(
+        let upgraded = try await Self.runContactAction(
             authorize: { try await self.authorize() },
             ensureOwnKeys: {
                 try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
@@ -942,12 +951,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// both `sendContactRequest` and the reciprocal request inside
     /// `acceptContactRequest` need our own enabled ECDSA ENCRYPTION
     /// key for DIP-15 ECDH. No-op once both keys exist; called only from
-    /// `requestGate.run`, after the gate and the PIN prompt, so any
-    /// IdentityUpdate is covered by the same user approval as the
-    /// contact action it unblocks and never runs where the network no
-    /// longer takes that action. Returns true when
-    /// an IdentityUpdate was broadcast (the explicit Enable DashPay
-    /// flow surfaces this; the contact actions ignore it).
+    /// `runContactAction`, after the PIN prompt, so any IdentityUpdate is
+    /// covered by the same user approval as the contact action it
+    /// unblocks. Returns true when an IdentityUpdate was broadcast (the
+    /// explicit Enable DashPay flow surfaces this; the contact actions
+    /// ignore it).
     @discardableResult
     private func ensureOwnDashPayKeys(
         wallet: ManagedPlatformWallet,

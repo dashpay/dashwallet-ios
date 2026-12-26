@@ -135597,7 +135597,7 @@
       }
     },
     "Contact requests are temporarily unavailable on this network. Your existing contacts and payments to them work as before." : {
-      "comment" : "DashPay Contacts: the network stopped taking the contact requests this version sends"
+      "comment" : "DashPay Contacts: the network takes no new contact request"
     },
     "Contact settings" : {
       "comment" : "DashPay Contacts",
@@ -151236,9 +151236,6 @@
           }
         }
       }
-    },
-    "Couldn't check whether contact requests are available right now. Nothing was sent. Please try again." : {
-      "comment" : "DashPay Contacts: the network did not answer whether it still takes contact requests"
     },
     "Couldn't check which keys of this evonode are in the wallet." : {
       "comment" : "Evonode withdrawal",

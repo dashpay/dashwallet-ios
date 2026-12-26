@@ -179,10 +179,10 @@ final class PlatformRefusalTests: XCTestCase {
         typealias ServiceError = SwiftDashSDKContactsService.ServiceError
         XCTAssertEqual(
             ServiceError.sdk(PlatformWalletError.documentTypeClosedToNewDocuments("raw")).errorDescription,
-            ClassicContactRequestGate.closedNotice)
+            ServiceError.requestsClosedNotice)
         XCTAssertEqual(
             ServiceError.sdk(PlatformWalletError.consensusRejection(consensus(10_416, .basic), "raw")).errorDescription,
-            ClassicContactRequestGate.closedNotice)
+            ServiceError.requestsClosedNotice)
     }
 
     func testShouldWordRefusedIdentityKeysWithoutTheSDKsText() throws {
