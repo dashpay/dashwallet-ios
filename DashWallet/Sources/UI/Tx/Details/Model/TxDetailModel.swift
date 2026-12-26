@@ -764,7 +764,9 @@ extension TxDetailModel {
             return [
                 DWTitleDetailCellModel(
                     style: .default, title: String(localized: "From", comment: ""),
-                    plainDetail: String(localized: "Your identity", comment: "")),
+                    plainDetail: String(
+                        localized: "Your identity",
+                        comment: "Home › details of a payment: the user's own identity on Dash Platform, as where the money came from or went to")),
                 DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
             ]
         }

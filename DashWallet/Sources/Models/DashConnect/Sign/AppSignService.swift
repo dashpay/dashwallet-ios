@@ -99,7 +99,7 @@ final class AppSignService {
         guard request.network == network else {
             throw AppConnect.Refusal(.failed, String(
                 localized: "This request is for \(request.network.displayName), but your wallet is on \(network.displayName).",
-                comment: "DashConnect sign: the placeholders are network names"))
+                comment: "DashConnect › Sign a request: error message. In order: %@ = the network the request is for, %@ = the network the wallet uses, e.g. Testnet"))
         }
     }
 
@@ -401,7 +401,7 @@ final class AppSignService {
     private static func notHeld(_ owner: Data) -> AppConnect.Refusal {
         AppConnect.Refusal(.failed, String(
             localized: "This request is for the identity \(owner.toBase58String()), which is not in this wallet.",
-            comment: "DashConnect sign: the placeholder is an identity id") + "\n\n" + String(
+            comment: "DashConnect › Sign a request: error message. %@ = the id of an identity") + "\n\n" + String(
             localized: "Open this request in the wallet that holds this identity.",
             comment: "DashConnect sign: a request for an identity that is in none of this wallet's"))
     }
@@ -426,7 +426,7 @@ final class AppSignService {
         case .noEligibleKey:
             return AppConnect.Refusal(.failed, String(
                 localized: "This wallet holds no key of your identity that may sign this request.",
-                comment: "DashConnect sign"))
+                comment: "DashConnect › Sign a request: error message. Key = a cryptographic key of the identity"))
         case .keyChanged, .readFailed, .signingFailed:
             return error
         }

@@ -68,7 +68,9 @@ struct AppSignSheet: View {
     @ViewBuilder private var content: some View {
         switch viewModel.phase {
         case .checking:
-            AppSignProgress(text: String(localized: "Checking the request…", comment: "DashConnect sign"))
+            AppSignProgress(text: String(
+                localized: "Checking the request…",
+                comment: "DashConnect › Sign a request: status while the wallet reads and checks the request"))
         case .sending:
             AppSignProgress(
                 text: String(localized: "Waiting for Dash Platform…", comment: "DashConnect sign: a signed request is on its way"),
@@ -81,21 +83,25 @@ struct AppSignSheet: View {
             let shown = name ?? DashConnectIdentifierFormatting.truncateMiddle(id.toBase58String())
             AppSignOutcomeView(
                 illustration: .none,
-                title: String(localized: "This request is for \(shown)", comment: "DashConnect sign: the placeholder is the name of another identity of the wallet"),
+                title: String(
+                    localized: "This request is for \(shown)",
+                    comment: "DashConnect › Sign a request: title when another identity of this wallet has to sign. %@ = the name of that identity"),
                 text: String(
                     localized: "Your wallet is using another identity. Switch to \(shown) to continue. Your wallet then uses it everywhere, until you switch back.",
-                    comment: "DashConnect sign: the placeholder is the name of another identity of the wallet"),
+                    comment: "DashConnect › Sign a request: message over the button that switches. %@ = the name of the identity that has to sign"),
                 detail: id.toBase58String(), returnHost: viewModel.returnHost
             ) {
                 primary(String(
                     localized: "Switch to \(shown)",
-                    comment: "DashConnect sign: the placeholder is the name of another identity of the wallet"), viewModel.switchIdentity)
+                    comment: "DashConnect › Sign a request: button that makes another identity of the wallet the active one. %@ = the name of that identity"), viewModel.switchIdentity)
                 leaveButtons
             }
         case .unreadable:
             AppSignOutcomeView(
                 illustration: .error,
-                title: String(localized: "Could not check this request", comment: "DashConnect sign"),
+                title: String(
+                    localized: "Could not check this request",
+                    comment: "DashConnect › Sign a request: title of an error, over a Try again button"),
                 text: AppSignViewModel.unreadableText, returnHost: nil
             ) {
                 // No way back to the app: nothing has been answered yet.
@@ -116,7 +122,9 @@ struct AppSignSheet: View {
             returnHost: viewModel.returnHost
         ) {
             if result == .insufficientCredits, let onTopUp {
-                primary(String(localized: "Top up identity", comment: "DashConnect approve sheet"), onTopUp)
+                primary(String(
+                    localized: "Top up identity",
+                    comment: "DashConnect › Sign a request: button, a verb, that adds funds to the identity's balance when it is too low."), onTopUp)
             }
             if AppSignViewModel.canSendAgain(result) {
                 let text = result == .pending
@@ -154,7 +162,9 @@ struct AppSignSheet: View {
     }
 
     private func returnText(_ host: String) -> String {
-        String(localized: "Return to \(host)", comment: "DashConnect sign: the placeholder is a website, e.g. yap.pr")
+        String(
+            localized: "Return to \(host)",
+            comment: "DashConnect › Sign a request: button that opens the app or website the request came from. %@ = a website, e.g. yap.pr")
     }
 
     private var stayText: String {
@@ -202,34 +212,50 @@ struct AppSignSheet: View {
         case .notSent:
             return String(localized: "Not sent yet", comment: "DashConnect sign: signed, but never sent")
         case .stale:
-            return String(localized: "This request is out of date", comment: "DashConnect sign")
+            return String(
+                localized: "This request is out of date",
+                comment: "DashConnect › Sign a request: title of the result when the identity changed since the app made the request")
         case .insufficientCredits:
-            return String(localized: "Identity balance too low", comment: "DashConnect sign")
+            return String(
+                localized: "Identity balance too low",
+                comment: "DashConnect › Sign a request: title of the result when the identity's credits cannot pay for the request")
         case .rejected:
-            return String(localized: "Dash Platform refused this request", comment: "DashConnect sign")
+            return String(
+                localized: "Dash Platform refused this request",
+                comment: "DashConnect › Sign a request: title of the result when the network does not accept the signed request")
         case .refused:
-            return String(localized: "This request cannot be signed", comment: "DashConnect sign")
+            return String(
+                localized: "This request cannot be signed",
+                comment: "DashConnect › Sign a request: title of an error, over a message with the reason")
         }
     }
 
     private static func text(of result: AppSignViewModel.Result) -> String {
         switch result {
         case .confirmed:
-            return String(localized: "The request was signed and confirmed on Dash Platform.", comment: "DashConnect sign")
+            return String(
+                localized: "The request was signed and confirmed on Dash Platform.",
+                comment: "DashConnect › Sign a request: message under the title Done")
         case .alreadyDone:
-            return String(localized: "You approved this request before, and it was confirmed on Dash Platform. Nothing was signed again.", comment: "DashConnect sign")
+            return String(
+                localized: "You approved this request before, and it was confirmed on Dash Platform. Nothing was signed again.",
+                comment: "DashConnect › Sign a request: message under the title Already done, when a link is opened twice")
         case .pending:
             return String(
                 localized: "The request was signed and sent, but the wallet does not know the result yet. It may still go through. Checking again never does it twice.",
-                comment: "DashConnect sign")
+                comment: "DashConnect › Sign a request: message over a Check again button. Go through = succeed")
         case .notSent:
-            return String(localized: "You approved this request, but it did not reach Dash Platform. Nothing was done, and it is safe to try again.", comment: "DashConnect sign")
+            return String(
+                localized: "You approved this request, but it did not reach Dash Platform. Nothing was done, and it is safe to try again.",
+                comment: "DashConnect › Sign a request: message under the title Not sent yet, over a Try again button")
         case .stale:
             return String(
                 localized: "Something else changed your identity in the meantime. Go back to the app and try again.",
                 comment: "DashConnect sign: a used nonce or an old revision")
         case .insufficientCredits:
-            return String(localized: "Your identity's balance cannot pay for this request. Nothing was done.", comment: "DashConnect sign")
+            return String(
+                localized: "Your identity's balance cannot pay for this request. Nothing was done.",
+                comment: "DashConnect › Sign a request: message under the title Identity balance too low")
         case .rejected:
             return String(
                 localized: "Nothing was done. If the app cannot fix it, this is the reason to give its support.",
@@ -266,7 +292,9 @@ private struct AppSignApproval: View {
                                 .dashFont(.title1)
                                 .foregroundColor(Color.dash.primaryText)
                                 .accessibilityAddTraits(.isHeader)
-                            Text(String(localized: "Approve only if you started this yourself.", comment: "DashConnect sign"))
+                            Text(String(
+                                localized: "Approve only if you started this yourself.",
+                                comment: "DashConnect › Sign a request: warning under the sheet's title. This = the request on the sheet"))
                                 .dashFont(.subhead)
                                 .foregroundColor(Color.dash.secondaryText)
                             Text(origin)
@@ -318,10 +346,12 @@ private struct AppSignApproval: View {
         }
         if description.feeIncrease > 0 {
             SystemMessageView(
-                title: String(localized: "The app raised the network fee", comment: "DashConnect sign"),
+                title: String(
+                    localized: "The app raised the network fee",
+                    comment: "DashConnect › Sign a request: title of a warning: the app asks to pay more than the usual fee"),
                 subtitle: String(
                     localized: "You pay \(String(description.feeIncrease))% more than the usual processing fee.",
-                    comment: "DashConnect sign: the placeholder is a whole number"),
+                    comment: "DashConnect › Sign a request: message of the warning about a raised network fee. %@ = a whole number, followed by a percent sign"),
                 backgroundColor: Color.dash.yellowAlpha10)
         }
     }
@@ -352,7 +382,9 @@ private struct AppSignApproval: View {
                     .dashFont(.headline)
                     .foregroundColor(Color.dash.primaryText)
                     .accessibilityAddTraits(.isHeader)
-                Text(String(localized: "The exact content of the request, as your wallet reads it.", comment: "DashConnect sign"))
+                Text(String(
+                    localized: "The exact content of the request, as your wallet reads it.",
+                    comment: "DashConnect › Sign a request: explanation under the heading Decoded fields, over the raw content"))
                     .dashFont(.footnote)
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -394,13 +426,13 @@ private struct AppSignApproval: View {
         case (.link, let host?):
             return String(
                 localized: "It came as a link and wants to return to \(host).",
-                comment: "DashConnect sign: under the sheet's title; the placeholder is a website, e.g. yap.pr")
+                comment: "DashConnect › Sign a request: under the sheet's title. It = the request. %@ = a website, e.g. yap.pr")
         case (.link, nil):
             return String(localized: "It came as a link that names no website.", comment: "DashConnect sign: under the sheet's title")
         case (.scanned, let host?):
             return String(
                 localized: "It came as a code and names the website \(host).",
-                comment: "DashConnect sign: under the sheet's title; the placeholder is a website, e.g. yap.pr")
+                comment: "DashConnect › Sign a request: under the sheet's title. It = the request, a code = a QR code. %@ = a website, e.g. yap.pr")
         case (.scanned, nil):
             return String(localized: "It came as a code that names no website.", comment: "DashConnect sign: under the sheet's title")
         }
@@ -446,16 +478,22 @@ private struct AppSignApproval: View {
                 DashConnectDetailLine(title: String(localized: "Signs as", comment: "DashConnect sign: the identity that signs"), value: name)
             }
             DashConnectDetailLine(
-                title: String(localized: "Identity", comment: "DashConnect"),
+                title: String(
+                    localized: "Identity",
+                    comment: "DashConnect › Sign a request: label of the ID of the identity that signs. Identity = the user's account on Dash Platform."),
                 value: DashConnectIdentifierFormatting.truncateMiddle(approval.identityId))
             DashConnectDetailLine(
-                title: String(localized: "Signing key", comment: "DashConnect sign"),
+                title: String(
+                    localized: "Signing key",
+                    comment: "DashConnect › Sign a request: label of the key that signs the request, a noun"),
                 value: String(
                     localized: "Key \(String(approval.key.id)), \(AppSignDescription.name(of: approval.key.purpose)), \(AppSignDescription.name(of: approval.key.securityLevel))",
-                    comment: "DashConnect sign: a key's number, what it is for and its security level, e.g. Key 3, Authentication, Critical"))
+                    comment: "DashConnect › Sign a request: the key that signs. In order: %@ = its number, %@ = what it is for (Authentication), %@ = its security level (Critical)"))
             TimelineView(.periodic(from: .now, by: 5)) { context in
                 DashConnectDetailLine(
-                    title: String(localized: "Request expires", comment: "DashConnect sign"),
+                    title: String(
+                        localized: "Request expires",
+                        comment: "DashConnect › Sign a request: label of the time until which the request can be approved. Expires: a verb"),
                     value: AppSignViewModel.expiryText(approval.expiresAt, now: context.date))
             }
         }
@@ -474,7 +512,9 @@ private struct AppSignApproval: View {
             }
             if viewModel.hasSeenDecodedFields {
                 DashUIKit.DashButton(
-                    text: String(localized: "Approve", comment: "DashConnect"),
+                    text: String(
+                        localized: "Approve",
+                        comment: "DashConnect › Sign a request: button, a verb, that signs and sends the request."),
                     isEnabled: viewModel.canApprove, isLoading: viewModel.isApproving,
                     fillsWidth: true, size: .large,
                     style: approval.effects.risk.level == .critical ? .filledRed : .filledBlue, action: viewModel.approve)
@@ -486,7 +526,9 @@ private struct AppSignApproval: View {
                     action: { withAnimation { scroll.scrollTo(Self.fieldsId, anchor: .top) } })
             }
             DashUIKit.DashButton(
-                text: String(localized: "Deny", comment: "DashConnect"),
+                text: String(
+                    localized: "Deny",
+                    comment: "DashConnect › Sign a request: button, a verb, that refuses the request."),
                 isEnabled: !viewModel.isApproving,
                 fillsWidth: true, size: .large, style: .tintedGray, action: { viewModel.decline() })
         }
@@ -580,7 +622,7 @@ private struct AppSignOutcomeView<Buttons: View>: View {
                 if let returnHost {
                     Text(String(
                         localized: "This wallet does not know this app and cannot confirm where \(returnHost) leads. Open it only if you started this there.",
-                        comment: "DashConnect sign: over the button that returns to the app; the placeholder is a website, e.g. yap.pr"))
+                        comment: "DashConnect › Sign a request: warning over the button that returns to the app. It and there = the website. %@ = a website, e.g. yap.pr"))
                         .dashFont(.footnote)
                         .foregroundColor(Color.dash.secondaryText)
                         .multilineTextAlignment(.center)

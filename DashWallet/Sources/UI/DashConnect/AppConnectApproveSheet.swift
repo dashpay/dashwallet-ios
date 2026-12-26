@@ -368,7 +368,9 @@ struct DashConnectReturnStep: View {
                 VStack(spacing: 10) {
                     DashConnectInlineErrorToast(message: note)
                     DashUIKit.DashButton(
-                        text: String(localized: "Return to \(host)", comment: "DashConnect sign: the placeholder is a website, e.g. yap.pr"),
+                        text: String(
+                            localized: "Return to \(host)",
+                            comment: "DashConnect › Sign a request: button that opens the app or website the request came from. %@ = a website, e.g. yap.pr"),
                         fillsWidth: true, size: .large, style: .filledBlue, action: onOpen)
                     DashUIKit.DashButton(
                         text: String(

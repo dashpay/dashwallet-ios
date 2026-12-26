@@ -223,7 +223,9 @@ final class SwiftDashSDKAppSignPlatform: AppSignPlatform {
         if balance != nil { return .toppedUp }
         if executor.mayHaveSent { return .unconfirmed }
         let message = executor.inputLimitCheck == nil ? executor.errorMessage : AssetLockInputLimit.message
-        return .failed(message ?? String(localized: "Wallet is not ready", comment: "DashPay"))
+        return .failed(message ?? String(
+            localized: "Wallet is not ready",
+            comment: "DashConnect › Sign a request: error when the wallet is not loaded yet, so the identity cannot be topped up."))
     }
 
     // MARK: - History

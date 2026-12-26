@@ -192,10 +192,10 @@ struct AppSignFundingCard: View {
         return funding.isCertain
             ? String(
                 localized: "Your identity needs \(amount) more",
-                comment: "DashConnect sign: the identity's balance is too low; the placeholder is an amount with its unit, e.g. 0.49 DASH")
+                comment: "DashConnect › Sign a request: title when the balance of the identity is too low. %@ = the missing amount with its unit, e.g. 0.49 DASH")
             : String(
                 localized: "Your identity may need \(amount) more",
-                comment: "DashConnect sign: the identity's balance covers the request but maybe not its fee; the placeholder is an amount with its unit, e.g. 0.49 DASH")
+                comment: "DashConnect › Sign a request: title when the balance may not cover the estimated fee. %@ = the missing amount with its unit, e.g. 0.49 DASH")
     }
 
     private var text: String {
@@ -241,7 +241,7 @@ private struct AppSignTopUpRow: View {
                         .foregroundColor(Color.dash.primaryText)
                     Text(String(
                         localized: "\(Self.dash(option.balanceDuffs - option.balanceDuffs % 10_000)) available",
-                        comment: "DashConnect sign: what is in a balance; the placeholder is an amount with its unit, e.g. 0.49 DASH"))
+                        comment: "DashConnect › Sign a request: under a balance that can pay the top-up. %@ = the amount in it with its unit, e.g. 0.49 DASH"))
                         .dashFont(.footnote)
                         .foregroundColor(Color.dash.secondaryText)
                         .lineLimit(1)
@@ -296,7 +296,9 @@ struct AppSignDetailRow: View {
                     DashConnectDetailLine(
                         title: line.title,
                         value: showsCredits
-                            ? String(localized: "\(credits.formatted()) credits", comment: "DashConnect sign: an amount in Platform's own unit")
+                            ? String(
+                                localized: "\(credits.formatted()) credits",
+                                comment: "DashConnect › Sign a request: an amount in credits, Dash Platform's own unit (not a loan). %@ = the number of credits")
                             : line.value,
                         isSelectable: false)
                     Image(systemName: "arrow.left.arrow.right")
@@ -423,7 +425,9 @@ struct AppSignNotInWalletView: View {
                     DashConnectInlineErrorToast(message: note)
                     if let returnHost {
                         DashUIKit.DashButton(
-                            text: String(localized: "Return to \(returnHost)", comment: "DashConnect sign: the placeholder is a website, e.g. yap.pr"),
+                            text: String(
+                                localized: "Return to \(returnHost)",
+                                comment: "DashConnect › Sign a request: button that opens the app or website the request came from. %@ = a website, e.g. yap.pr"),
                             fillsWidth: true, size: .large, style: .filledBlue, action: onReturn)
                         DashUIKit.DashButton(
                             text: String(localized: "Stay in wallet", comment: "DashConnect sign: do not return to the app"),
@@ -446,11 +450,11 @@ struct AppSignNotInWalletView: View {
         guard let host = request.host else {
             return String(
                 localized: "The app requested a signature from \(requested), but this wallet uses \(active). Sign in to the app as \(active) and try again.",
-                comment: "DashConnect sign: the placeholders are the name of the identity asked for, then twice the name of the wallet's")
+                comment: "DashConnect › Sign a request: message when the identity asked for is not in this wallet. In order: %@ = the identity asked for, %@ = the wallet's identity, %@ = the wallet's identity again")
         }
         return String(
             localized: "\(host) requested a signature from \(requested), but this wallet uses \(active). Sign in to \(host) as \(active) and try again.",
-            comment: "DashConnect sign: the placeholders are a website, the name of the identity asked for, the name of the wallet's identity, the website, and that name again")
+            comment: "DashConnect › Sign a request: message when the identity asked for is not in this wallet. In order: %@ = a website, %@ = the identity asked for, %@ = the wallet's identity, %@ = the website again, %@ = the wallet's identity again")
     }
 
     /// Names come from Platform: a character that means something in Markdown

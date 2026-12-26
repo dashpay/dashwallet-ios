@@ -71,7 +71,9 @@ struct AppSignDescription: Equatable {
         switch summary.kind {
         case .creditTransfer(let transfer):
             let amount = PlatformCreditsFormatter.dashString(transfer.amount)
-            title = String(localized: "Send \(amount)", comment: "DashConnect sign: the sheet's title; the placeholder is an amount with its unit, e.g. 0.5 DASH")
+            title = String(
+                localized: "Send \(amount)",
+                comment: "DashConnect › Sign a request: the sheet's title and the title of an action, a verb: credits go to another identity or address. %@ = an amount with its unit, e.g. 0.5 DASH")
             actions = [Action(
                 title: String(localized: "Send from your identity balance", comment: "DashConnect sign: a credit transfer"),
                 lines: [
@@ -96,10 +98,14 @@ struct AppSignDescription: Equatable {
             }
         case .dataContractCreate(let contract):
             title = String(localized: "Create a data contract", comment: "DashConnect sign: the sheet's title")
-            actions = [Self.contract(contract, title: String(localized: "New data contract", comment: "DashConnect sign"))]
+            actions = [Self.contract(contract, title: String(
+                localized: "New data contract",
+                comment: "DashConnect › Sign a request: heading over the details of a data contract that the request creates"))]
         case .dataContractUpdate(let contract):
             title = String(localized: "Change a data contract", comment: "DashConnect sign: the sheet's title")
-            actions = [Self.contract(contract, title: String(localized: "Changed data contract", comment: "DashConnect sign"))]
+            actions = [Self.contract(contract, title: String(
+                localized: "Changed data contract",
+                comment: "DashConnect › Sign a request: heading over the details of a data contract that the request changes. Changed: an adjective"))]
         case .other where !moves.isEmpty:
             title = Self.title(of: moves)
             actions = moves.map(Self.action)
@@ -108,7 +114,7 @@ struct AppSignDescription: Equatable {
             actions = [Action(
                 title: String(
                     localized: "This wallet has no description for this kind of request. Read its decoded fields before you approve.",
-                    comment: "DashConnect sign"),
+                    comment: "DashConnect › Sign a request: warning in place of a description. Decoded fields = the raw content shown below"),
                 lines: [Line(
                     title: String(localized: "Kind", comment: "DashConnect sign: the technical name of a request's kind"),
                     value: AppSignText.escaped(summary.kindName))])]
@@ -151,11 +157,17 @@ struct AppSignDescription: Equatable {
         let amount = PlatformCreditsFormatter.dashString(moves.reduce(0) { $0.addingClamped($1.credits) })
         switch moves[0].destination {
         case .identity, .platformAddress:
-            return String(localized: "Send \(amount)", comment: "DashConnect sign: the sheet's title; the placeholder is an amount with its unit, e.g. 0.5 DASH")
+            return String(
+                localized: "Send \(amount)",
+                comment: "DashConnect › Sign a request: the sheet's title and the title of an action, a verb: credits go to another identity or address. %@ = an amount with its unit, e.g. 0.5 DASH")
         case .coreAddress, .registeredPayout:
-            return String(localized: "Withdraw \(amount)", comment: "DashConnect sign: credits leave the identity for a Core address; the placeholder is an amount with its unit, e.g. 0.5 DASH")
+            return String(
+                localized: "Withdraw \(amount)",
+                comment: "DashConnect › Sign a request: title of an action, a verb: credits leave the identity for a Dash address. %@ = an amount with its unit, e.g. 0.5 DASH")
         case .shielded:
-            return String(localized: "Move \(amount) to a shielded address", comment: "DashConnect sign: the placeholder is an amount with its unit, e.g. 0.5 DASH")
+            return String(
+                localized: "Move \(amount) to a shielded address",
+                comment: "DashConnect › Sign a request: title of an action, a verb: credits move to the private Shielded balance of someone. %@ = an amount with its unit, e.g. 0.5 DASH")
         }
     }
 
@@ -184,7 +196,9 @@ struct AppSignDescription: Equatable {
 
     private static func added(_ key: ManagedPlatformWallet.IdentityPubkey) -> Action {
         Action(
-            title: String(localized: "Add key \(String(key.keyId))", comment: "DashConnect sign: the placeholder is the number of a key"),
+            title: String(
+                localized: "Add key \(String(key.keyId))",
+                comment: "DashConnect › Sign a request: title of an action: a public key is added to the identity. %@ = the key's number"),
             lines: keyLines(
                 purpose: key.purpose, level: key.securityLevel, bounds: key.contractBounds,
                 totalBudget: key.totalBudget, expiresAt: key.expiresAt)
@@ -200,7 +214,9 @@ struct AppSignDescription: Equatable {
     /// A public key in full, which tells it from any other; the post-quantum
     /// ones are thousands of characters, and are shortened.
     private static func publicKeyLine(_ key: Data) -> Line {
-        let title = String(localized: "Public key", comment: "Identities: the key itself")
+        let title = String(
+            localized: "Public key",
+            comment: "Identities › Key details and DashConnect › Sign a request: label of the key itself, shown as text")
         let hex = key.hexEncodedString()
         guard key.count > 64 else { return Line(title: title, value: hex) }
         return Line(title: title, value: DashConnectIdentifierFormatting.truncateMiddle(hex, prefix: 32, suffix: 32), whole: hex)
@@ -208,7 +224,9 @@ struct AppSignDescription: Equatable {
 
     private static func turnedOff(_ id: UInt32, key: AppSignIdentityKey?) -> Action {
         Action(
-            title: String(localized: "Turn off key \(String(id))", comment: "DashConnect sign: the placeholder is the number of a key"),
+            title: String(
+                localized: "Turn off key \(String(id))",
+                comment: "DashConnect › Sign a request: title of an action, a verb: a key of the identity stops working for good. %@ = the key's number"),
             lines: key.map {
                 keyLines(
                     purpose: $0.purpose, level: $0.securityLevel, bounds: $0.bounds,
@@ -222,7 +240,9 @@ struct AppSignDescription: Equatable {
     ) -> [Line] {
         [
             Line(title: String(localized: "Key use", comment: "DashConnect sign: a key's purpose"), value: name(of: purpose)),
-            Line(title: String(localized: "Security level", comment: "DashConnect sign"), value: name(of: level)),
+            Line(title: String(
+                localized: "Security level",
+                comment: "DashConnect › Sign a request: label of a key's security level, e.g. Critical or High"), value: name(of: level)),
             Line(title: String(localized: "Works for", comment: "DashConnect sign: what a key is limited to"), value: text(of: bounds)),
             Line(
                 title: String(localized: "Spending limit", comment: "DashConnect sign: a key's budget"),
@@ -262,15 +282,17 @@ struct AppSignDescription: Equatable {
         case nil:
             return String(localized: "Everything your identity can do at this level", comment: "DashConnect sign: a key with no bounds")
         case .singleContract(let id):
-            return String(localized: "The contract \(id.toBase58String())", comment: "DashConnect sign: the placeholder is a contract id")
+            return String(
+                localized: "The contract \(id.toBase58String())",
+                comment: "DashConnect › Sign a request: what a key is limited to. Contract = a data contract on Dash Platform. %@ = its id")
         case .singleContractDocumentType(let id, let name):
             return String(
                 localized: "\"\(AppSignText.escaped(name))\" documents of the contract \(id.toBase58String())",
-                comment: "DashConnect sign: a document type name, then a contract id")
+                comment: "DashConnect › Sign a request: what a key is limited to. %@ = the technical name of the document type, %@ = the id of a data contract")
         case .contractGroup(let id):
             return String(
                 localized: "Every contract in the group \(id.toBase58String()), also ones added later",
-                comment: "DashConnect sign: the placeholder is a contract group id")
+                comment: "DashConnect › Sign a request: what a key is limited to. Contract = a data contract. %@ = the id of the contract group")
         }
     }
 
@@ -289,25 +311,39 @@ struct AppSignDescription: Equatable {
         var recipientTitle = Self.recipientTitle
         switch document.action {
         case "Create":
-            title = String(localized: "Create a \"\(type)\" document", comment: "DashConnect sign: a document type name")
+            title = String(
+                localized: "Create a \"\(type)\" document",
+                comment: "DashConnect › Sign a request: title of an action, a verb. %@ = the technical name of the document type, e.g. \"domain\"")
         case "Replace":
-            title = String(localized: "Change a \"\(type)\" document", comment: "DashConnect sign: a document type name")
+            title = String(
+                localized: "Change a \"\(type)\" document",
+                comment: "DashConnect › Sign a request: title of an action, a verb. %@ = the technical name of the document type, e.g. \"domain\"")
         case "Delete", "IndexOnlyDelete":
-            title = String(localized: "Delete a \"\(type)\" document", comment: "DashConnect sign: a document type name")
+            title = String(
+                localized: "Delete a \"\(type)\" document",
+                comment: "DashConnect › Sign a request: title of an action, a verb. %@ = the technical name of the document type, e.g. \"domain\"")
         case "Transfer":
-            title = String(localized: "Give away a \"\(type)\" document", comment: "DashConnect sign: a document type name")
+            title = String(
+                localized: "Give away a \"\(type)\" document",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the document gets a new owner, without a price. %@ = the technical name of the document type, e.g. \"domain\"")
             recipientTitle = String(localized: "New owner", comment: "DashConnect sign: who gets a document")
         case "Purchase":
-            title = String(localized: "Buy a \"\(type)\" document", comment: "DashConnect sign: a document type name")
+            title = String(
+                localized: "Buy a \"\(type)\" document",
+                comment: "DashConnect › Sign a request: title of an action, a verb. %@ = the technical name of the document type, e.g. \"domain\"")
         case "UpdatePrice":
-            title = String(localized: "Set the price of a \"\(type)\" document", comment: "DashConnect sign: a document type name")
+            title = String(
+                localized: "Set the price of a \"\(type)\" document",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the price at which others can buy it. %@ = the technical name of the document type, e.g. \"domain\"")
         default:
             title = String(
                 localized: "\(AppSignText.escaped(document.action)) a \"\(type)\" document",
-                comment: "DashConnect sign: a technical action name, then a document type name")
+                comment: "DashConnect › Sign a request: title of an action. %@ = the technical name of the action, in English, %@ = the technical name of the document type")
         }
         return Action(title: title, lines: [
-            document.amount.map { amountLine(String(localized: "Price", comment: "DashConnect sign"), $0) },
+            document.amount.map { amountLine(String(
+                localized: "Price",
+                comment: "DashConnect › Sign a request: label of an amount, a noun: what a document costs"), $0) },
             document.recipientId.map { identityLine(recipientTitle, $0) },
             Line(title: contractTitle, value: document.dataContractId.toBase58String()),
             Line(title: String(localized: "Document", comment: "DashConnect sign: a document's id"), value: document.documentId.toBase58String()),
@@ -318,42 +354,68 @@ struct AppSignDescription: Equatable {
         let title: String
         var recipientTitle = Self.recipientTitle
         var amountIsPrice = false
-        let frozenTitle = String(localized: "Identity", comment: "DashConnect")
+        let frozenTitle = String(
+            localized: "Identity",
+            comment: "DashConnect › Sign a request: label of the ID of the identity whose tokens are frozen. Identity = an account on Dash Platform.")
         switch token.action {
         case "Transfer":
-            title = String(localized: "Send tokens", comment: "DashConnect sign")
+            title = String(
+                localized: "Send tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: tokens go to another identity")
         case "Burn":
-            title = String(localized: "Destroy your tokens", comment: "DashConnect sign: burn tokens")
+            title = String(
+                localized: "Destroy your tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the user's own tokens are burned, removed for good")
         case "Mint":
-            title = String(localized: "Create new tokens", comment: "DashConnect sign: mint tokens")
+            title = String(
+                localized: "Create new tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: tokens are minted")
         case "Freeze":
-            title = String(localized: "Freeze an identity's tokens", comment: "DashConnect sign")
+            title = String(
+                localized: "Freeze an identity's tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the identity can no longer move its tokens")
             recipientTitle = frozenTitle
         case "Unfreeze":
-            title = String(localized: "Unfreeze an identity's tokens", comment: "DashConnect sign")
+            title = String(
+                localized: "Unfreeze an identity's tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the identity can move its frozen tokens again")
             recipientTitle = frozenTitle
         case "DestroyFrozenFunds":
-            title = String(localized: "Destroy an identity's frozen tokens", comment: "DashConnect sign")
+            title = String(
+                localized: "Destroy an identity's frozen tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: tokens frozen before are removed for good")
             recipientTitle = frozenTitle
         case "Claim":
-            title = String(localized: "Claim tokens", comment: "DashConnect sign")
+            title = String(
+                localized: "Claim tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the identity collects tokens that are set aside for it")
         case "EmergencyAction":
             title = String(localized: "Pause or resume a token", comment: "DashConnect sign: a token's emergency action")
         case "ConfigUpdate":
-            title = String(localized: "Change a token's settings", comment: "DashConnect sign")
+            title = String(
+                localized: "Change a token's settings",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the rules of a token on Dash Platform change")
         case "DirectPurchase":
-            title = String(localized: "Buy tokens", comment: "DashConnect sign")
+            title = String(
+                localized: "Buy tokens",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the identity buys tokens with its credits")
             amountIsPrice = true
         case "SetPriceForDirectPurchase":
-            title = String(localized: "Set a token's price", comment: "DashConnect sign")
+            title = String(
+                localized: "Set a token's price",
+                comment: "DashConnect › Sign a request: title of an action, a verb: the price at which others can buy the token")
         default:
-            title = String(localized: "Token action \(AppSignText.escaped(token.action))", comment: "DashConnect sign: the placeholder is a technical action name")
+            title = String(
+                localized: "Token action \(AppSignText.escaped(token.action))",
+                comment: "DashConnect › Sign a request: title of an action the wallet has no words for. %@ = the technical name of the action, in English")
         }
         return Action(title: title, lines: [
             token.tokenCount.map { Line(title: amountTitle, value: units($0)) },
             token.amount.map {
                 amountIsPrice
-                    ? amountLine(String(localized: "Total price", comment: "DashConnect sign"), $0)
+                    ? amountLine(String(
+                        localized: "Total price",
+                        comment: "DashConnect › Sign a request: label of an amount: what all the tokens cost together"), $0)
                     : Line(title: amountTitle, value: units($0))
             },
             token.recipientId.map { identityLine(recipientTitle, $0) },
@@ -368,7 +430,9 @@ struct AppSignDescription: Equatable {
         Action(title: title, lines: [
             Line(title: contractTitle, value: contract.contractId.toBase58String()),
             contract.documentTypeNames.isEmpty ? nil : Line(
-                title: String(localized: "Document types", comment: "DashConnect sign"),
+                title: String(
+                    localized: "Document types",
+                    comment: "DashConnect › Sign a request: label of a list of document types in a data contract, a noun"),
                 value: contract.documentTypeNames.map(AppSignText.escaped).joined(separator: ", ")),
         ].compactMap { $0 })
     }
@@ -376,7 +440,9 @@ struct AppSignDescription: Equatable {
     /// A token amount as Platform counts it: how many decimals the token
     /// shows is not part of the request.
     private static func units(_ count: UInt64) -> String {
-        String(localized: "\(String(count)) of the token's smallest units", comment: "DashConnect sign: a token amount without its decimals")
+        String(
+            localized: "\(String(count)) of the token's smallest units",
+            comment: "DashConnect › Sign a request: an amount of a token whose decimals are not known. %@ = a whole number")
     }
 
     private static var amountTitle: String { String(localized: "Amount", comment: "") }

@@ -119,7 +119,9 @@ struct CreditSendActivityItem: Identifiable, Equatable {
             return String(
                 localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
         case .identity:
-            return String(localized: "Your identity", comment: "")
+            return String(
+                localized: "Your identity",
+                comment: "Home › details of a payment: the user's own identity on Dash Platform, as where the money came from or went to")
         }
     }
 
@@ -134,7 +136,9 @@ struct CreditSendActivityItem: Identifiable, Equatable {
             return String(
                 localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
         case .identity:
-            return String(localized: "Your identity", comment: "")
+            return String(
+                localized: "Your identity",
+                comment: "Home › details of a payment: the user's own identity on Dash Platform, as where the money came from or went to")
         }
     }
 }

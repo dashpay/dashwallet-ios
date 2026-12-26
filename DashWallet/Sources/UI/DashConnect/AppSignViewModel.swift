@@ -414,7 +414,7 @@ final class AppSignViewModel: ObservableObject {
         case .notStored:
             return String(
                 localized: "The wallet could not save the signed request, so nothing was sent. Try again.",
-                comment: "DashConnect sign")
+                comment: "DashConnect › Sign a request: error message, a problem with the storage of the device")
         case .notSigned:
             return String(
                 localized: "The wallet could not sign this request. Try again.",
@@ -567,7 +567,7 @@ final class AppSignViewModel: ObservableObject {
     static var unreadableText: String {
         String(
             localized: "The wallet could not reach Dash Platform to check this request. Try again.",
-            comment: "DashConnect sign")
+            comment: "DashConnect › Sign a request: error message, a network problem before the request is shown")
     }
 
     // MARK: - Going back to the app
