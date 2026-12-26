@@ -23,7 +23,7 @@ struct GiftCardDetailsPoweredBySection: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            Text(String(localized: "Powered by", comment: "DashSpend"))
+            Text(String(localized: "Powered by", comment: "DashSpend › Gift card details: text above the name of the company that provides the gift card."))
                 .font(.caption)
                 .foregroundColor(.dash.tertiaryText)
 

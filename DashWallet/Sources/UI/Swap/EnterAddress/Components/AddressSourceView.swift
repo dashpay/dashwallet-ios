@@ -119,7 +119,8 @@ struct AddressSourceView: View {
         case .notAvailable:
             String(localized: "Not available", comment: "Dash DEX")
         case .loading:
-            String(localized: "Loading...", comment: "Dash DEX")
+            String(localized: "Loading...",
+                comment: "Dash DEX › Enter address › Paste address from: shown in place of the address of a linked Coinbase or Uphold account while it loads.")
         case .loggedOut:
             nil
         }
@@ -129,7 +130,8 @@ struct AddressSourceView: View {
         switch state {
         case .loggedOut:
             AnyView(
-                Text(String(localized: "Log In", comment: "Dash DEX"))
+                Text(String(localized: "Log In",
+                    comment: "Dash DEX › Enter address › Paste address from: small button, a verb: sign in to Coinbase or Uphold to paste its address. Keep it short."))
                     .font(.subheadMedium)
                     .foregroundColor(.dash.blue)
             )

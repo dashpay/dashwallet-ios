@@ -170,7 +170,7 @@ final class SwapKitSwapProvider: SwapProvider {
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: String(
                     localized: "Could not load Buy Dash options — please check your connection and try again",
-                    comment: "SwapKit"
+                    comment: "Dash DEX › Buy Dash: error message when the list of coins to buy Dash with could not be loaded."
                 )]
             )
         }
@@ -564,7 +564,8 @@ final class SwapKitSwapProvider: SwapProvider {
             throw NSError(
                 domain: "SwapKit",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: String(localized: "No deposit address returned by SwapKit", comment: "SwapKit")]
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "No deposit address returned by SwapKit",
+                    comment: "Dash DEX: error message when the swap service returned no address to send the coins to. SwapKit is a service name.")]
             )
         }
 
@@ -1047,9 +1048,11 @@ final class SwapKitSwapProvider: SwapProvider {
     static func addressCheckFailureMessage(for error: Error) -> String {
         switch error {
         case HTTPClientError.statusCode, HTTPClientError.mapping, HTTPClientError.decoder:
-            return String(localized: "The swap service isn't responding. Please try again later.", comment: "SwapKit")
+            return String(localized: "The swap service isn't responding. Please try again later.",
+                comment: "Dash DEX › Enter address: error message when the swap service gave no valid answer while the address was checked.")
         default:
-            return String(localized: "Address validation unavailable — please check your connection", comment: "SwapKit")
+            return String(localized: "Address validation unavailable — please check your connection",
+                comment: "Dash DEX › Enter address: error message when the app cannot reach the service that checks the entered address.")
         }
     }
 

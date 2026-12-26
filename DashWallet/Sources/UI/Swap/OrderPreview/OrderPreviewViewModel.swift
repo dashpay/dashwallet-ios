@@ -161,7 +161,8 @@ final class OrderPreviewViewModel: ObservableObject {
 
             return (
                 url: url,
-                text: String(localized: "View MayaChain explorer", comment: "Dash DEX")
+                text: String(localized: "View MayaChain explorer",
+                    comment: "Dash DEX › Swap status screen: link that opens the swap on the MayaChain explorer website. MayaChain is a name.")
             )
         }
 
@@ -176,7 +177,8 @@ final class OrderPreviewViewModel: ObservableObject {
 
             return (
                 url: url,
-                text: String(localized: "View NEAR Intents explorer", comment: "Dash DEX")
+                text: String(localized: "View NEAR Intents explorer",
+                    comment: "Dash DEX › Swap status screen: link that opens the swap on the NEAR Intents explorer website. NEAR Intents is a name.")
             )
         }
 
@@ -201,7 +203,7 @@ final class OrderPreviewViewModel: ObservableObject {
             ? String(localized: "Fee", comment: "Swap order preview")
             : (
                 executionNetwork == "—"
-                    ? String(localized: "Swap fee", comment: "Dash DEX")
+                    ? String(localized: "Swap fee", comment: "Dash DEX › Order preview: row title, the fee charged for the swap, used when the network name is unknown.")
                     : String(localized: "\(executionNetwork) fee", comment: "Dash DEX")
             )
     }
@@ -219,7 +221,8 @@ final class OrderPreviewViewModel: ObservableObject {
         // while the quote is live, and switches to "Refresh quote" once it expires.
         remainingSubmitSeconds > 0
             ? String(localized: "Confirm", comment: "Dash DEX")
-            : String(localized: "Refresh quote", comment: "Dash DEX")
+            : String(localized: "Refresh quote",
+                comment: "Dash DEX › Order preview: button, a verb phrase: get a new price offer after the old one expired. Quote = the price offer.")
     }
 
     private var dashSatoshis: Int64
@@ -389,7 +392,8 @@ final class OrderPreviewViewModel: ObservableObject {
                 }
                 guard let point = makeQuotePoint(dashSatoshis: dashSatoshis, quote: newQuote) else {
                     setFailure(swapFieldError(
-                        .quoteRefreshFailed, String(localized: "Unable to refresh quote. Please try again.", comment: "Swap")),
+                        .quoteRefreshFailed, String(localized: "Unable to refresh quote. Please try again.",
+                            comment: "Dash DEX › Order preview: error when a new price offer could not be got. Quote = the price offer.")),
                         origin: origin)
                     return
                 }
@@ -473,7 +477,8 @@ final class OrderPreviewViewModel: ObservableObject {
 
     private func resolveExecutionData(from quote: SwapQuoteResult) throws -> SwapExecutionData {
         guard let vaultAddress = quote.inboundAddress, !vaultAddress.isEmpty else {
-            throw swapFieldError(.depositAddressMissing, String(localized: "Deposit address is missing. Please refresh and try again.", comment: "Dash DEX"))
+            throw swapFieldError(.depositAddressMissing, String(localized: "Deposit address is missing. Please refresh and try again.",
+                comment: "Dash DEX › Order preview: error message when the swap service returned no address to send the Dash to."))
         }
 
         let trimmedMemo = quote.memo?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -492,7 +497,8 @@ final class OrderPreviewViewModel: ObservableObject {
         // `prettifyProviders` — matching text in it would tie a money rule to UI copy.
         if resolvedMemo != nil, dashSatoshis < MayaDepositRules.minimumDepositDuffs {
             let minimum = Decimal(MayaDepositRules.minimumDepositDuffs) / Decimal(kOneDash)
-            let format = String(localized: "The minimum DASH deposit for this swap is %@.", comment: "Dash DEX")
+            let format = String(localized: "The minimum DASH deposit for this swap is %@.",
+                comment: "Dash DEX › Order preview: error message. %@ = a Dash amount with its currency code (e.g. DASH 0.1).")
             throw swapFieldError(.belowMayaMinimum, String(format: format, minimum.formattedDashAmount))
         }
 
@@ -693,7 +699,7 @@ final class OrderPreviewViewModel: ObservableObject {
             if !isSuccessAlreadyShown {
                 swapStatus = .failed(reason: String(
                     localized: "Swap timed out. Contact support if funds were sent.",
-                    comment: "Dash DEX"
+                    comment: "Dash DEX › Swap status screen: reason shown when the swap did not finish in time."
                 ))
             }
             backendOutcome = .refunded
@@ -751,7 +757,8 @@ final class OrderPreviewViewModel: ObservableObject {
             throw swapFieldError(.quoteError, apiError)
         }
         guard let firstPoint = makeQuotePoint(dashSatoshis: dashSatoshis, quote: firstQuote) else {
-            throw swapFieldError(.quoteRefreshFailed, String(localized: "Unable to refresh quote. Please try again.", comment: "Swap"))
+            throw swapFieldError(.quoteRefreshFailed, String(localized: "Unable to refresh quote. Please try again.",
+                comment: "Dash DEX › Order preview: error when a new price offer could not be got. Quote = the price offer."))
         }
         points.append(firstPoint)
 

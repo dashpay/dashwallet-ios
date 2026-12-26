@@ -45,7 +45,7 @@
         return nil;
     }
 
-    NSString *detail = NSLocalizedString(@"Fee will be deducted from requested amount.", nil);
+    NSString *detail = NSLocalizedString(@"Fee will be deducted from requested amount.", @"Uphold › Transfer confirmation: note that the Uphold fee is taken out of the entered amount.");
     DWTitleDetailCellModel *info =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
                                                 title:nil

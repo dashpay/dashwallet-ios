@@ -79,7 +79,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.titleLabel.text = NSLocalizedString(@"Enter your 2FA code below", nil);
+    self.titleLabel.text = NSLocalizedString(@"Enter your 2FA code below", @"Uphold › Transfer: title of the screen asking for the Uphold two-factor authentication code.");
     self.titleLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleTitle3];
     self.titleLabel.textColor = [UIColor dw_darkTitleColor];
 

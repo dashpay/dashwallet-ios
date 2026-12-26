@@ -115,7 +115,7 @@ NS_ASSUME_NONNULL_BEGIN
         dateFormatter.dateFormat = [NSDateFormatter dateFormatFromTemplate:@"Mdjma" options:0 locale:[NSLocale currentLocale]];
     }
 
-    NSString *rateString = [NSString stringWithFormat:NSLocalizedString(@"Rate: %@ = %@", @"ex., Rate 1 US $ = 0.000009 Dash"),
+    NSString *rateString = [NSString stringWithFormat:NSLocalizedString(@"Rate: %@ = %@", @"Settings › About: line with the exchange rate. First %@ = one unit of the local currency (e.g. $1.00), second %@ = its value in Dash (e.g. 0.000009 DASH)."),
                                                       [CurrencyExchangerObjcWrapper localCurrencyStringForDashAmount:DW_DUFFS_PER_DASH / CurrencyExchangerObjcWrapper.localCurrencyDashPrice.doubleValue],
                                                       [CurrencyExchangerObjcWrapper stringForDashAmount:DW_DUFFS_PER_DASH / CurrencyExchangerObjcWrapper.localCurrencyDashPrice.doubleValue]];
     NSString *updatedString = [NSString stringWithFormat:NSLocalizedString(@"Updated: %@", @"ex., Updated: 27.12, 8:30"),

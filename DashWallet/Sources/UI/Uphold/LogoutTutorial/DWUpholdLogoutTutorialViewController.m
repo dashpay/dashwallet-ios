@@ -50,7 +50,7 @@ NS_ASSUME_NONNULL_BEGIN
 
                                                                  [strongSelf.delegate upholdLogoutTutorialViewControllerDidCancel:strongSelf];
                                                              }];
-        DWAlertAction *goToWebsiteAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"Go to Website", nil)
+        DWAlertAction *goToWebsiteAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"Go to Website", @"Uphold: button of the logout dialog and of the Uphold error alert, a verb phrase: open the Uphold website in the browser.")
                                                                     style:DWAlertActionStyleDefault
                                                                   handler:^(DWAlertAction *_Nonnull action) {
                                                                       __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -72,8 +72,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.titleLabel.text = NSLocalizedString(@"Log out from Uphold", nil);
-    self.descriptionLabel.text = NSLocalizedString(@"You will also need to log out from the Uphold website using your browser", nil);
+    self.titleLabel.text = NSLocalizedString(@"Log out from Uphold", @"Uphold screen: title of the dialog shown when the user disconnects the Uphold account.");
+    self.descriptionLabel.text = NSLocalizedString(@"You will also need to log out from the Uphold website using your browser", @"Uphold screen: message of the dialog shown when the user disconnects the Uphold account.");
 }
 
 @end

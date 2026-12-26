@@ -221,13 +221,14 @@ extension BuySellPortalViewController: DWLocationObserver {
     private func requestLocation() {
         let geoblockMessage = String(
             localized: "Due to regulatory constraints, we need to verify that you are not in the UK.  We only check your location when you enter the Coinbase features.",
-            comment: "Geoblock"
+            comment: "Buy & Sell Dash: message of the dialog that asks for location access before the Coinbase features open. UK = the United Kingdom."
         )
 
         showModalDialog(
             style: .regular,
             icon: .system("location.fill"),
-            heading: String(localized: "Location", comment: ""),
+            heading: String(localized: "Location",
+                comment: "Buy & Sell Dash: heading of the dialogs about the user's location and location access for the Coinbase features. A noun."),
             textBlock1: geoblockMessage,
             positiveButtonText: String(localized: "Continue", comment: ""),
             positiveButtonAction: { [weak self] in
@@ -249,21 +250,24 @@ extension BuySellPortalViewController: DWLocationObserver {
     }
 
     private func informGeoblocked() {
-        let title = String(localized: "Location", comment: "")
+        let title = String(localized: "Location",
+            comment: "Buy & Sell Dash: heading of the dialogs about the user's location and location access for the Coinbase features. A noun.")
 
         if DWLocationManager.shared.authorizationStatus == .denied {
             showModalDialog(
                 style: .regular,
                 icon: .system("location.fill"),
                 heading: title,
-                textBlock1: String(localized: "If you choose to grant permissions at a later time and you are not in the UK, you can use Coinbase", comment: "Geoblock"),
+                textBlock1: String(localized: "If you choose to grant permissions at a later time and you are not in the UK, you can use Coinbase",
+                    comment: "Buy & Sell Dash: message of the dialog shown when location access was refused; Coinbase can be used later if access is given and the user is not in the UK."),
                 positiveButtonText: String(localized: "OK", comment: "")
             )
         } else {
             showModalDialog(
                 style: .warning,
                 icon: .system("exclamationmark.triangle.fill"),
-                heading: String(localized: "Due to regulatory constraints, you cannot use the Coinbase features while you are in the UK", comment: "Geoblock"),
+                heading: String(localized: "Due to regulatory constraints, you cannot use the Coinbase features while you are in the UK",
+                    comment: "Buy & Sell Dash: heading of the dialog shown when the user is in the UK, so the Coinbase features cannot be used. UK = the United Kingdom."),
                 positiveButtonText: String(localized: "OK", comment: "")
             )
         }

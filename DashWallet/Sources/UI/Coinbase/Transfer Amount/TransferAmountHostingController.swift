@@ -26,7 +26,7 @@ final class TransferAmountHostingController: BaseViewController, NavigationBarDi
 
     private static let transferSuccessText = String(
         localized: "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device",
-        comment: "Coinbase"
+        comment: "Coinbase › Transfer Dash: message on the success screen after Dash was sent from Coinbase to this wallet."
     )
 
     private let viewModel = TransferAmountViewModel()

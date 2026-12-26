@@ -243,7 +243,7 @@ struct POIDetailsView: View {
         Button(action: websiteAction) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Website", comment: ""))
+                    Text(String(localized: "Website", comment: "Explore › Merchant details: label above the merchant's website address, a noun."))
                         .font(.caption)
                         .foregroundColor(.dash.secondaryText)
                             
@@ -551,7 +551,8 @@ struct POIDetailsView: View {
     private var atmButtonsView: some View {
         HStack(spacing: 5) {
             DashButton(
-                text: String(localized: "Buy Dash", comment: ""),
+                text: String(localized: "Buy Dash",
+                    comment: "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore."),
                 style: .filled,
                 size: .large,
                 action: payAction
@@ -561,7 +562,8 @@ struct POIDetailsView: View {
             if case .atm(let atm) = merchant.category, 
                atm.type == .buySell || atm.type == .sell {
                 DashButton(
-                    text: String(localized: "Sell Dash", comment: ""),
+                    text: String(localized: "Sell Dash",
+                        comment: "A verb phrase, sell Dash: a menu item on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore."),
                     style: .filled,
                     size: .large,
                     action: { sellDashHandler?() }

@@ -28,7 +28,8 @@ struct SwapFeeInfoSheet: View {
         VStack(spacing: 0) {
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Fees in crypto purchases", comment: "Dash DEX"))
+                Text(String(localized: "Fees in crypto purchases",
+                    comment: "Title of the sheet that explains the fees of a crypto purchase (Coinbase order preview and Dash DEX order preview)."))
                     .dashFont(.title1)
                     .foregroundColor(Color.dash.primaryText)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -75,13 +76,13 @@ struct SwapFeeInfoSheet: View {
         if usesGenericFeeInfo {
             return String(
                 localized: "The displayed fee combines SwapKit routing costs, including service, outbound, and on-chain network fees. It is shown in the coin you are buying, and the quoted receive amount already accounts for it.",
-                comment: "SwapKit"
+                comment: "Dash DEX › Fee info sheet: explanation of the swap fee. SwapKit is a service name."
             )
         }
 
         return String(
             localized: "In addition to the displayed Maya fee, we include a spread in the price. \nCryptocurrency markets are volatile, and this allows us to temporary lock in a price for trade execution.",
-            comment: "Dash DEX"
+            comment: "Dash DEX › Fee info sheet: explanation of the fees of a swap through Maya. Spread = an amount added to the price. Maya is a service name."
         )
     }
 }

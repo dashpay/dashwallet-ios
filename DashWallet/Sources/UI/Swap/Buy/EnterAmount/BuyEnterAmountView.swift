@@ -46,7 +46,7 @@ struct BuyEnterAmountView: View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.NavigationBar(leading: { DashUIKit.NavigationBarElement.back.button { onBack?() } })
             TopIntro(
-                title: String(localized: "Enter Amount", comment: "Dash DEX")
+                title: String(localized: "Enter Amount", comment: "Dash DEX › Buy Dash: title of the screen where the user enters how much to buy.")
             )
             .padding(.horizontal, Layout.hPadding)
             .padding(.bottom, 6)
@@ -111,7 +111,7 @@ struct BuyEnterAmountView: View {
         } else if viewModel.isValidating {
             HStack(spacing: 8) {
                 SwiftUI.ProgressView()
-                Text(String(localized: "Checking amount…", comment: "Dash DEX"))
+                Text(String(localized: "Checking amount…", comment: "Dash DEX › Buy Dash › Enter amount: status text next to a spinner while the entered amount is being checked."))
                     .dashFont(.caption1)
                     .foregroundStyle(Color.dash.tertiaryText)
             }

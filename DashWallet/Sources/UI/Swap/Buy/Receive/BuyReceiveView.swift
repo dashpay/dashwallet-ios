@@ -64,14 +64,16 @@ struct BuyReceiveView: View {
                         contentCard
 
                         SystemMessageView(
-                            title: String(localized: "This address expires in 10 minutes", comment: "Dash DEX"),
-                            subtitle: String(localized: "Send your \(viewModel.coinCode) before the timer runs out. If you send after the address expires, your funds will be refunded — not converted.", comment: "Dash DEX")
+                            title: String(localized: "This address expires in 10 minutes", comment: "Dash DEX › Buy Dash › Deposit address screen: title of the warning box."),
+                            subtitle: String(localized: "Send your \(viewModel.coinCode) before the timer runs out. If you send after the address expires, your funds will be refunded — not converted.",
+                                comment: "Dash DEX › Buy Dash › Deposit address screen: warning under 'This address expires in 10 minutes'. %@ = the coin's ticker (e.g. BTC).")
                         )
 
                         Spacer(minLength: 0)
 
                         DashUIKit.DashButton(
-                            text: String(localized: "Back home", comment: "Dash DEX"),
+                            text: String(localized: "Back home",
+                                comment: "Dash DEX › Buy Dash › Deposit address screen: button that closes the swap screens and returns to the Home screen."),
                             fillsWidth: true,
                             size: .large,
                             style: .tintedGray,
@@ -107,10 +109,12 @@ struct BuyReceiveView: View {
             if let memo = viewModel.memoText {
                 Divider()
                 copyableDetailRow(
-                    title: String(localized: "Memo / Tag", comment: "Dash DEX"),
+                    title: String(localized: "Memo / Tag",
+                        comment: "Dash DEX › Buy Dash › Deposit address screen: title of the row with the memo, a note some networks need with a transfer."),
                     displayValue: memo,
                     copyValue: memo,
-                    helper: String(localized: "Your transfer must include this memo. Funds sent without it cannot be matched to your swap and will be lost.", comment: "Dash DEX / dex_receive_memo_warning"),
+                    helper: String(localized: "Your transfer must include this memo. Funds sent without it cannot be matched to your swap and will be lost.",
+                        comment: "Dash DEX › Buy Dash › Deposit address screen: warning under the memo row. Memo = a note some networks need with a transfer."),
                     helperColor: Color.dash.orange
                 )
             }

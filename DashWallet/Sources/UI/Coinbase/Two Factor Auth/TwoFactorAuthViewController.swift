@@ -36,7 +36,8 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
     private var numberKeyboard: NumberKeyboard!
     internal var contentView: UIView!
 
-    let contactCoinbaseString = String(localized: "Contact Coinbase Support", comment: "Coinbase Two Factor Auth")
+    let contactCoinbaseString = String(localized: "Contact Coinbase Support",
+        comment: "Coinbase: link on the two-factor code screen and button on the failed transfer screen, a verb phrase: contact Coinbase's support team.")
 
     internal var isErrorShown = false
 
@@ -99,7 +100,8 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
     }
 
     func styleTitle() {
-        screenLabel.text = String(localized: "Enter Coinbase 2FA code", comment: "Coinbase Two Factor Auth")
+        screenLabel.text = String(localized: "Enter Coinbase 2FA code",
+            comment: "Coinbase › Two-factor code screen: screen title asking for the Coinbase two-factor authentication code.")
         screenLabel.font = UIFont.dw_font(forTextStyle: .headline).withWeight(UIFont.Weight.semibold.rawValue).withSize(20)
         screenLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(screenLabel)
@@ -107,7 +109,7 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
 
     func styleSubTitle() {
         subTitle.text = String(localized: "This extra step shows it’s really you trying to make a transaction.",
-                                          comment: "Coinbase Two Factor Auth")
+                                          comment: "Coinbase › Two-factor code screen: subtitle under the title.")
         subTitle.font = UIFont.dw_font(forTextStyle: .body)
         subTitle.numberOfLines = 0
         subTitle.translatesAutoresizingMaskIntoConstraints = false
@@ -122,7 +124,8 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
         contactCoinbase.isUserInteractionEnabled = true
 
         let needHelpAttributedString =
-            NSMutableAttributedString(string: String(localized: "Need help? ", comment: "Coinbase Two Factor Auth"),
+            NSMutableAttributedString(string: String(localized: "Need help? ",
+                comment: "Coinbase › Two-factor code screen: text before the 'Contact Coinbase Support' link. Keep the space at the end."),
                                       attributes: nil)
         let contactCoinbasnAttributedLinkString = NSMutableAttributedString(string: contactCoinbaseString,
                                                                             attributes: [
@@ -159,7 +162,8 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
         twoFactorAuthField.autocorrectionType = .no
         twoFactorAuthField.autocapitalizationType = .none
         twoFactorAuthField.spellCheckingType = .no
-        twoFactorAuthField.placeholder = String(localized: "Coinbase 2FA code", comment: "Coinbase Two Factor Auth")
+        twoFactorAuthField.placeholder = String(localized: "Coinbase 2FA code",
+            comment: "Coinbase › Two-factor code screen: placeholder of the field for the two-factor authentication code.")
         contentView.addSubview(twoFactorAuthField)
     }
 
@@ -173,7 +177,7 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
         hintLabel
             .text =
             String(localized: "It could be the code from the SMS on your phone. If not, enter the code from the authentication app.",
-                              comment: "Coinbase Two Factor Auth")
+                              comment: "Coinbase › Two-factor code screen: hint under the code field, where to find the code.")
         hintLabel.font = UIFont.dw_font(forTextStyle: .caption1)
         hintLabel.numberOfLines = 0
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -199,7 +203,7 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
         attributedText.append(NSAttributedString(string: " "))
         attributedText
             .append(NSAttributedString(string: String(localized: "The code is incorrect. Please check and try again!",
-                                                                 comment: "Coinbase Two Factor Auth")))
+                                                                 comment: "Coinbase › Two-factor code screen: error shown when the entered code is wrong.")))
 
         hintLabel.attributedText = attributedText
     }
@@ -253,13 +257,16 @@ extension TwoFactorAuthViewController: UITextFieldDelegate {
 extension TwoFactorAuthViewController: NavigationStackControllable {
     func shouldPopViewController() -> Bool {
         if isCancelingToFail {
-            let title = String(localized: "Are you sure you want to cancel this transaction?", comment: "Coinbase/Buy Dash/Cancel Order")
+            let title = String(localized: "Are you sure you want to cancel this transaction?",
+                comment: "Coinbase › Two-factor code screen: title of the alert shown when the user goes back from the screen after the purchase was placed.")
             let message = String(localized: "Canceling this transaction does not cancel the trade order. You will receive DASH on your Coinbase account shortly.",
-                                            comment: "Coinbase/Buy Dash/Cancel Order")
+                                            comment: "Coinbase › Two-factor code screen: message of the alert shown when the user goes back; the purchase on Coinbase stays and the Dash stays in the Coinbase account.")
             let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            let noAction = UIAlertAction(title: String(localized: "No", comment: ""), style: .cancel)
+            let noAction = UIAlertAction(title: String(localized: "No",
+                comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: no, keep it."), style: .cancel)
             alert.addAction(noAction)
-            let yesAction = UIAlertAction(title: String(localized: "Yes", comment: ""), style: .default) { [weak self] _ in
+            let yesAction = UIAlertAction(title: String(localized: "Yes",
+                comment: "Coinbase: button of the alert that asks to confirm cancelling, an answer: yes, cancel it."), style: .default) { [weak self] _ in
                 self?.cancelHandler?()
             }
             alert.addAction(yesAction)

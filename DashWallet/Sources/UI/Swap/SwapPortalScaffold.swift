@@ -71,8 +71,10 @@ struct SwapPortalScaffold: View {
                                 assetName: DashIcon.Menu.receiveDisabled.assetName,
                                 fallbackName: "menu-receive"
                             ),
-                            title: String(localized: "Buy Dash", comment: "Dash DEX Portal"),
-                            helpText: String(localized: "From any crypto to your Dash Wallet", comment: "Dash DEX Portal"),
+                            title: String(localized: "Buy Dash",
+                                comment: "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore."),
+                            helpText: String(localized: "From any crypto to your Dash Wallet",
+                                comment: "Dash DEX screen: help text under Buy Dash; another coin is swapped to Dash that arrives in this wallet."),
                             accessory: .none
                         )
                         .contentShape(.rect)
@@ -93,8 +95,10 @@ struct SwapPortalScaffold: View {
                             assetName: DashIcon.Menu.sendDisabled.assetName,
                             fallbackName: "menu-send"
                         ),
-                        title: String(localized: "Sell Dash", comment: "Dash DEX Portal"),
-                        helpText: String(localized: "From Dash Wallet to any crypto", comment: "Dash DEX Portal"),
+                        title: String(localized: "Sell Dash",
+                            comment: "A verb phrase, sell Dash: a menu item on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore."),
+                        helpText: String(localized: "From Dash Wallet to any crypto",
+                            comment: "Dash DEX screen: help text under Sell Dash; Dash from this wallet is swapped to another coin."),
                         accessory: .none
                     )
                     .contentShape(.rect)

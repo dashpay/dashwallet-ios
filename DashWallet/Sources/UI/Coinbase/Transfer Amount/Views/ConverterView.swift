@@ -322,7 +322,7 @@ final class SourceView: UIView {
 
     public func update(with item: SourceViewDataProvider?, isBalanceHidden: Bool) {
         guard let item else {
-            titleLabel.text = String(localized: "Select the coin", comment: "Coinbase")
+            titleLabel.text = String(localized: "Select the coin", comment: "Coinbase › Convert Crypto: shown in the converter instead of a coin name until a coin is chosen.")
             return
         }
 

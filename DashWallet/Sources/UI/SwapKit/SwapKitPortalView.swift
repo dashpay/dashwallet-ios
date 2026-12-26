@@ -31,7 +31,7 @@ struct SwapKitPortalView: View {
             title: String(localized: "Dash DEX", comment: "Dash DEX Portal"),
             description: String(
                 localized: "Swap crypto into Dash, or convert Dash to any crypto supported across SwapKit networks",
-                comment: "Dash DEX Portal"
+                comment: "Dash DEX screen: description under the Dash DEX title. SwapKit is a service name."
             ),
             showBuy: true,
             isOnline: isOnline,

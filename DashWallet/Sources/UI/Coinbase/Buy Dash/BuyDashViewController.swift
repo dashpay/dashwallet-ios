@@ -60,7 +60,8 @@ final class BuyDashViewController: CoinbaseAmountViewController {
         let titleLabel = UILabel()
         titleLabel.font = .dw_mediumFont(ofSize: 16)
         titleLabel.minimumScaleFactor = 0.5
-        titleLabel.text = String(localized: "Buy Dash", comment: "Coinbase/Buy Dash")
+        titleLabel.text = String(localized: "Buy Dash",
+            comment: "A verb phrase, buy Dash: a menu item and screen title on the Coinbase, Uphold and Dash DEX screens, and a button on an ATM's details in Explore.")
         titleViewStackView.addArrangedSubview(titleLabel)
 
         let dashPriceLabel = UILabel()
@@ -146,8 +147,9 @@ extension BuyDashViewController {
                 self?.addPaymentMethod()
             }
         case .transactionFailed(.notEnoughFunds):
-            title = String(localized: "You don’t have enough balance", comment: "Coinbase")
-            message = String(localized: "Would you like to make a deposit for your purchase using a linked bank account?", comment: "Coinbase")
+            title = String(localized: "You don’t have enough balance", comment: "Coinbase › Buy Dash: title of the alert when the Coinbase balance is too low for the purchase.")
+            message = String(localized: "Would you like to make a deposit for your purchase using a linked bank account?",
+                comment: "Coinbase › Buy Dash: message of the alert when the Coinbase balance is too low; it offers to pay from a linked bank account.")
             action = UIAlertAction(title: String(localized: "Confirm", comment: "Coinbase"), style: .default) { [weak self] _ in
                 self?.handleBuy(retryWithDeposit: true)
             }

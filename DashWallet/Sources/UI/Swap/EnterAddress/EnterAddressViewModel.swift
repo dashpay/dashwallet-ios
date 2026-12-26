@@ -47,7 +47,7 @@ class EnterAddressViewModel: ObservableObject {
     }
 
     var placeholderText: String {
-        String(localized: "Long press to paste", comment: "Dash DEX")
+        String(localized: "Long press to paste", comment: "Dash DEX › Enter address: placeholder of the address field.")
     }
 
     var isContinueEnabled: Bool {
@@ -62,7 +62,8 @@ class EnterAddressViewModel: ObservableObject {
     var addressValidationErrorMessage: String? {
         guard showAddressError else { return nil }
         let chainLabel = SwapCryptoCurrency.chainDisplayName(coin.chain)
-        return String(localized: "Enter a valid \(chainLabel) address. \(coin.code) here is on \(chainLabel), so an Ethereum (0x…) address won’t work.", comment: "Swap")
+        return String(localized: "Enter a valid \(chainLabel) address. \(coin.code) here is on \(chainLabel), so an Ethereum (0x…) address won’t work.",
+            comment: "Dash DEX › Enter address: error under the address field. First %@ = the network name (e.g. Arbitrum), second %@ = the coin's ticker (e.g. USDC), third %@ = the same network name. Keep 0x… as is.")
     }
 
     // MARK: - Private

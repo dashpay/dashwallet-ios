@@ -42,7 +42,8 @@ extension Service {
         case .coinbase: return String(localized: "Coinbase", comment: "Dash Portal")
         case .uphold: return String(localized: "Uphold", comment: "Dash Portal")
         case .topper: return String(localized: "Topper", comment: "Dash Portal")
-        case .maya: return String(localized: "Maya", comment: "Dash Portal")
+        case .maya: return String(localized: "Maya",
+            comment: "Name of the Maya swap service, a brand name: a screen title, a service in Buy & Sell Dash, and the network shown next to a coin in the Dash DEX coin list.")
         // The product's name, not the provider's. "Dash DEX" is what the Home
         // shortcut and the portal's own title already call it; SwapKit is the
         // service behind it and stays in `SwapKitSwapProvider.displayName`.
@@ -52,11 +53,14 @@ extension Service {
 
     var subtitle: String {
         switch self {
-        case .coinbase: return String(localized: "Link your account", comment: "Dash Portal")
-        case .uphold: return String(localized: "Link your account", comment: "Dash Portal")
-        case .topper: return String(localized: "Buy Dash · No account needed", comment: "Dash Portal")
-        case .maya: return String(localized: "Swap Dash · No account needed", comment: "Dash Portal")
-        case .swapKit: return String(localized: "Sell Dash · Best price across networks", comment: "Dash Portal")
+        case .coinbase: return String(localized: "Link your account", comment: "Buy & Sell Dash: subtitle under Coinbase or Uphold when no account of that service is linked yet.")
+        case .uphold: return String(localized: "Link your account", comment: "Buy & Sell Dash: subtitle under Coinbase or Uphold when no account of that service is linked yet.")
+        case .topper: return String(localized: "Buy Dash · No account needed",
+            comment: "Buy & Sell Dash screen: subtitle of the Topper service, which sells Dash without an account. Keep the middle dot as a separator.")
+        case .maya: return String(localized: "Swap Dash · No account needed",
+            comment: "Buy & Sell Dash screen: subtitle of the Maya service, which swaps Dash without an account. Keep the middle dot as a separator.")
+        case .swapKit: return String(localized: "Sell Dash · Best price across networks",
+            comment: "Buy & Sell Dash screen: subtitle of the Dash DEX service, which compares prices across swap networks. Keep the middle dot as a separator.")
         }
     }
 

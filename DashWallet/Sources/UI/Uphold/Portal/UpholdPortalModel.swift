@@ -38,9 +38,9 @@ struct UpholdEntryPointItem: IntegrationEntryPointItem {
     var description: String {
         switch type {
         case .buyDash:
-            return String(localized: "Receive directly into Dash Wallet", comment: "Uphold Entry Point")
+            return String(localized: "Receive directly into Dash Wallet", comment: "Coinbase and Uphold screens: subtitle of Buy Dash; the Dash arrives in this wallet.")
         case .transferDash:
-            return String(localized: "From Uphold to Dash Wallet", comment: "Uphold Entry Point")
+            return String(localized: "From Uphold to Dash Wallet", comment: "Uphold screen: subtitle of the Transfer Dash item, Dash moves from Uphold into this wallet.")
         default:
             return ""
         }
@@ -88,15 +88,16 @@ final class UpholdPortalModel: BaseIntegrationModel {
     }
     
     override var balanceTitle: String {
-        String(localized: "Dash balance on Uphold", comment: "Uphold Entry Point")
+        String(localized: "Dash balance on Uphold", comment: "Uphold screen: title above the Dash balance of the linked Uphold account.")
     }
     
     override var signInTitle: String {
-        String(localized: "Link Uphold Account", comment: "Uphold Entry Point")
+        String(localized: "Link Uphold Account",
+            comment: "Button on a service screen, a verb phrase: connect the user's Uphold account to this wallet (the Uphold screen; the Coinbase screen has the same text).")
     }
     
     override var signOutTitle: String {
-        String(localized: "Disconnect Uphold Account", comment: "Uphold Entry Point")
+        String(localized: "Disconnect Uphold Account", comment: "Uphold screen: button, a verb phrase: unlink the Uphold account from this wallet.")
     }
     
     override var authenticationUrl: URL? {
@@ -177,7 +178,8 @@ final class UpholdPortalModel: BaseIntegrationModel {
     }
 
     var successMessageText: String {
-        String(localized: "Your transaction was sent and the amount should appear in your wallet in a few minutes.", comment: "")
+        String(localized: "Your transaction was sent and the amount should appear in your wallet in a few minutes.",
+            comment: "Uphold › Transfer: message of the alert after a transfer from Uphold to this wallet was sent.")
     }
     
     private func checkCapabilities() {

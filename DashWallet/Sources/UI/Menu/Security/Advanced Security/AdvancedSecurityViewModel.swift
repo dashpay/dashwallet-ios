@@ -105,7 +105,8 @@ final class AdvancedSecurityViewModel: ObservableObject {
 
     var lockTimerTitle: String {
         store.lockTimerInterval == 0
-            ? String(localized: "Logout", comment: "a verb, Logout Immediately")
+            ? String(localized: "Logout",
+                comment: "Settings › Advanced Security: title of the lock timer row when its value 'Immediately' is shown next to it. A verb: log out of the wallet, so the PIN is asked again.")
             : String(localized: "Logout after", comment: "Logout after 5 min")
     }
 

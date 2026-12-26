@@ -86,7 +86,8 @@ struct DashSpendPriceUpdatedDialog: View {
                         dash: GiftCardAmountText.exactDash(change.requestedAmount))
             }
 
-            DashSpendDetailsRow(title: String(localized: "Difference", comment: "DashSpend")) {
+            DashSpendDetailsRow(title: String(localized: "Difference",
+                comment: "DashSpend › Price updated dialog: row title, a noun: how much more the gift card costs now than the price the user confirmed.")) {
                 figures("+\(increasePercent) · \(fiat(change.differenceFiat))",
                         dash: "+" + GiftCardAmountText.exactDash(change.differenceAmount))
             }

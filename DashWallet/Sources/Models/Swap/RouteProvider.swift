@@ -29,17 +29,19 @@ enum RouteProvider {
 
     var displayLabel: String {
         switch self {
-        case .maya: return String(localized: "Maya", comment: "Swap route provider")
-        case .near: return String(localized: "NEAR", comment: "Swap route provider")
-        case .multiple: return String(localized: "Multiple networks", comment: "Swap route provider")
+        case .maya: return String(localized: "Maya",
+            comment: "Name of the Maya swap service, a brand name: a screen title, a service in Buy & Sell Dash, and the network shown next to a coin in the Dash DEX coin list.")
+        case .near: return String(localized: "NEAR", comment: "Name of the NEAR swap network, a brand name, shown next to a coin in the Dash DEX coin list.")
+        case .multiple: return String(localized: "Multiple networks", comment: "Dash DEX › Select coin: shown next to a coin that several swap networks can swap.")
         }
     }
 
     /// Compact label for narrow trailing column in CoinSelector.
     var shortLabel: String {
         switch self {
-        case .maya: return String(localized: "Maya", comment: "Swap route provider short")
-        case .near: return String(localized: "NEAR", comment: "Swap route provider short")
+        case .maya: return String(localized: "Maya",
+            comment: "Name of the Maya swap service, a brand name: a screen title, a service in Buy & Sell Dash, and the network shown next to a coin in the Dash DEX coin list.")
+        case .near: return String(localized: "NEAR", comment: "Name of the NEAR swap network, a brand name, shown next to a coin in the Dash DEX coin list.")
         case .multiple: return String(localized: "Multiple", comment: "Swap route provider short")
         }
     }

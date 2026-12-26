@@ -94,23 +94,24 @@ public enum PaymentMethodType: String, Codable {
     var displayString: String {
         switch self {
         case .achBankAccount, .sepaBankAccount, .idealBankAccount, .eftBankAccount:
-            return String(localized: "Bank Account", comment: "Coinbase/Payment Methods")
+            return String(localized: "Bank Account", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, a bank account linked to Coinbase.")
         case .fiatAccount:
-            return String(localized: "Fiat Account", comment: "Coinbase/Payment Methods")
+            return String(localized: "Fiat Account",
+                comment: "Coinbase › Buy Dash › payment methods: name of a payment type, a Coinbase account that holds money such as dollars or euros.")
         case .bankWire:
-            return String(localized: "Bank Wire", comment: "Coinbase/Payment Methods")
+            return String(localized: "Bank Wire", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, a bank wire transfer.")
         case .creditCard:
-            return String(localized: "Credit Card", comment: "Coinbase/Payment Methods")
+            return String(localized: "Credit Card", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, a credit or debit card.")
         case .secure3dCard:
-            return String(localized: "Credit Card", comment: "Coinbase/Payment Methods")
+            return String(localized: "Credit Card", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, a credit or debit card.")
         case .interac:
             return String(localized: "Interac", comment: "Coinbase/Payment Methods")
         case .applePay:
-            return String(localized: "Apple Pay", comment: "Coinbase/Payment Methods")
+            return String(localized: "Apple Pay", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, Apple's brand name Apple Pay.")
         case .googlePay:
-            return String(localized: "Google Pay", comment: "Coinbase/Payment Methods")
+            return String(localized: "Google Pay", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, Google's brand name Google Pay.")
         case .payPal:
-            return String(localized: "PayPal", comment: "Coinbase/Payment Methods")
+            return String(localized: "PayPal", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, the brand name PayPal.")
         }
     }
 

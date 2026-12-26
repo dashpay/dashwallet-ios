@@ -84,8 +84,10 @@ struct ExploreMenuScreen: View {
                 }
 
                 MenuItem(
-                    title: String(localized: "Buy & Sell Dash", comment: ""),
-                    subtitle: String(localized: "Select a service to buy, sell, convert and transfer Dash", comment: "Buy Sell Dash"),
+                    title: String(localized: "Buy & Sell Dash",
+                        comment: "Title of the Buy & Sell Dash screen, which lists the services to buy, sell and convert Dash, and of the Explore menu item that opens it."),
+                    subtitle: String(localized: "Select a service to buy, sell, convert and transfer Dash",
+                        comment: "Subtitle under the Buy & Sell Dash title, on its screen and on the Explore menu item that opens it."),
                     icon: .custom("image.buy.and.sell", maxHeight: 30),
                     action: { showBuySellPortal() }
                 )

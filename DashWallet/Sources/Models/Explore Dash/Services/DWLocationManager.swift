@@ -171,7 +171,8 @@ extension DWLocationManager {
         case .restricted:
             return String(localized: "Restricted", comment: "Location Service Status")
         case .denied:
-            return String(localized: "Denied", comment: "Location Service Status")
+            return String(localized: "Denied",
+                comment: "Explore › Merchants filters: status of the app's location permission, an adjective: the user refused access to the location.")
         default:
             return String(localized: "Authorized", comment: "Location Service Status")
         }

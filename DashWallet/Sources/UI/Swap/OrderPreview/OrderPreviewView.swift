@@ -42,7 +42,7 @@ struct OrderPreviewView: View {
             .dexOfflineToast(isOnline: viewModel.isOnline)
             .task { await viewModel.onAppearLoad() }
             .alert(
-                String(localized: "Swap in progress", comment: "Dash DEX"),
+                String(localized: "Swap in progress", comment: "Dash DEX › Order preview: title of the alert shown when another swap is still running."),
                 isPresented: pendingSwapAlertIsPresented
             ) {
                 Button(String(localized: "OK", comment: "Dash DEX")) {
@@ -70,7 +70,8 @@ struct OrderPreviewView: View {
                 DashUIKit.NavigationBarElement.back.button { onCancel() }
             })
 
-            TopIntro(title: String(localized: "Order preview", comment: "Dash DEX"))
+            TopIntro(title: String(localized: "Order preview",
+                comment: "Dash DEX › Order preview: screen title; it shows the swap before it is confirmed. Order = a swap request."))
                 .padding(.top, 10)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -87,7 +88,8 @@ struct OrderPreviewView: View {
             .modifier(MenuViewModifier(shadowRadius: 20))
             .padding(.horizontal, 20)
 
-            Text(String(localized: "The final amount you receive may differ from this estimate by up to \(SwapKitConstants.defaultSlippagePercent)% due to price slippage.", comment: "Dash DEX"))
+            Text(String(localized: "The final amount you receive may differ from this estimate by up to \(SwapKitConstants.defaultSlippagePercent)% due to price slippage.",
+                comment: "Dash DEX › Order preview: note under the amounts. %lld = the largest difference in percent (e.g. 2), followed by the percent sign."))
                 .dashFont(.caption1)
                 .foregroundColor(Color.dash.tertiaryText)
                 .multilineTextAlignment(.center)
@@ -102,7 +104,8 @@ struct OrderPreviewView: View {
                     HStack(spacing: 8) {
                         DashIcon.SystemMessage.timerSmall.image
 
-                        Text(String(localized: "Quote expires", comment: "Dash DEX"))
+                        Text(String(localized: "Quote expires",
+                            comment: "Dash DEX › Order preview: label before the countdown until the price offer ends. Quote = the price offer."))
                             .dashFont(.subheadMedium)
                             .foregroundColor(Color.dash.primaryText)
                     }
