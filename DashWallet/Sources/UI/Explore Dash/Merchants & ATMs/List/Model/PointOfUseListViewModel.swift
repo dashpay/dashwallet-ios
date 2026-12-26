@@ -439,11 +439,12 @@ final class PointOfUseListViewModel: ObservableObject {
     /// the old schema.
     func refreshSyncBanner() {
         let fileExists = FileManager.default.fileExists(atPath: databaseURL.path)
-        isSyncBannerVisible = !fileExists || ExploreDatabaseConnection.hasOldMerchantIdSchema(at: databaseURL)
+        isSyncBannerVisible = !fileExists || ExploreDatabaseConnection.hasOutdatedSchema(at: databaseURL)
     }
 
     private func databaseDidUpdate() {
-        isSyncBannerVisible = false
+        // From the file on disk: an install that failed announces the update too, to reopen the connection.
+        refreshSyncBanner()
 
         // The database connection is reopened after an update; refetch once
         // it has been.
