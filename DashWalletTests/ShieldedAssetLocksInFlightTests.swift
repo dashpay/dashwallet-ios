@@ -573,6 +573,36 @@ final class ShieldedAssetLocksInFlightTests: XCTestCase {
         XCTAssertFalse(ShieldedAssetLocksInFlight.shared.contains(resumedLock, drainOperation: nil))
     }
 
+    /// "Already spent" is handled the same on every route: a Shielded (type 5) and a Core → Platform (type 4) resume
+    /// that end with it read the lock consumed, as an identity top-up resume (type 2) does (`claimingLock`).
+    @MainActor
+    func testAnAlreadySpentResumeReadsTheLockConsumedOnEveryRoute() async throws {
+        let (shielded, shieldedLookup) = resumeHoldingTheLock(drain: nil)
+        shielded.finishResumedAssetLock(.submittedUnconfirmed, drainOperation: nil, reportedAlreadySpent: true,
+                                        lookup: shieldedLookup)
+        XCTAssertEqual(shieldedLookup.info(forTxidHex: drainTxidHex)?.statusRaw, AssetLockRecoveryService.consumedStatus,
+                       "type 5")
+
+        let (platform, platformLookup) = resumeHoldingTheLock(drain: nil)
+        platform.settleAlreadySpentFundResume(.submittedUnconfirmed, lookup: platformLookup)
+        XCTAssertEqual(platform.phase, .submittedUnconfirmed)
+        XCTAssertEqual(platformLookup.allEntries().first?.info.statusRaw, AssetLockRecoveryService.consumedStatus,
+                       "type 4")
+
+        let identityLookup = ShieldedTxLookup()
+        identityLookup.store([drainTxidHex: lockInfo(status: AssetLockStatus.instantSendLocked.rawValue, drain: nil)])
+        _ = try await AssetLockRecoveryService.claimingLock(
+            txidWire: resumedLock.txidWire, vout: resumedLock.vout, registry: ShieldedAssetLocksInFlight(),
+            lookup: identityLookup, consumed: AssetLockRecoveryService.consumesLock) {
+            AssetLockRecoveryService.Outcome.completionUnconfirmed
+        }
+        XCTAssertEqual(identityLookup.allEntries().first?.info.statusRaw, AssetLockRecoveryService.consumedStatus,
+                       "type 2")
+        while ShieldedAssetLocksInFlight.shared.contains(resumedLock, drainOperation: nil) {
+            ShieldedAssetLocksInFlight.shared.release(resumedLock)
+        }
+    }
+
     /// A Max resume that ends without a verified success (an already-consumed
     /// report) releases its operation claim at once, so the lock offers
     /// Finish now again.
