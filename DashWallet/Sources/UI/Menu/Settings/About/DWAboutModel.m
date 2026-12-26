@@ -79,8 +79,7 @@ NS_ASSUME_NONNULL_BEGIN
     switch (state) {
         case SyncStateInititialing:
         case SyncStateFetchingInfo:
-            return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Fetching Info",
-                @"Settings › About: state of the Explore Dash merchant data sync while the app asks the server about new data.")];
+            return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Fetching Info", @"Settings › About: state of the Explore Dash merchant data sync while the app asks the server about new data.")];
         case SyncStateSyncing:
             return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Syncing...", @"Explore Dash")];
         case SyncStateSynced: {
@@ -90,8 +89,7 @@ NS_ASSUME_NONNULL_BEGIN
         }
         case SyncStateError: {
             NSDate *date = [ExploreDashObjcWrapper lastFailedSyncDate];
-            NSString *str = [NSString stringWithFormat:@"%@: %@ %@", prefix, NSLocalizedString(@"Failed to sync on",
-                @"Settings › About: words before a date when the Explore Dash data sync failed, as in Failed to sync on 27 Dec 2026."), [dateFormatter stringFromDate:date]];
+            NSString *str = [NSString stringWithFormat:@"%@: %@ %@", prefix, NSLocalizedString(@"Failed to sync on", @"Settings › About: words before a date when the Explore Dash data sync failed, as in Failed to sync on 27 Dec 2026."), [dateFormatter stringFromDate:date]];
             return str;
         }
     }
@@ -107,8 +105,7 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     NSDate *date = [ExploreDashObjcWrapper lastServerUpdateDate];
-    return [NSString stringWithFormat:@"%@: %@", NSLocalizedString(@"Last server update",
-        @"Settings › About: label before the date the Explore Dash merchant data was last updated on the server."), [dateFormatter stringFromDate:date]];
+    return [NSString stringWithFormat:@"%@: %@", NSLocalizedString(@"Last server update", @"Settings › About: label before the date the Explore Dash merchant data was last updated on the server."), [dateFormatter stringFromDate:date]];
 }
 
 - (NSString *)status {
@@ -122,7 +119,7 @@ NS_ASSUME_NONNULL_BEGIN
                                                       [CurrencyExchangerObjcWrapper localCurrencyStringForDashAmount:DW_DUFFS_PER_DASH / CurrencyExchangerObjcWrapper.localCurrencyDashPrice.doubleValue],
                                                       [CurrencyExchangerObjcWrapper stringForDashAmount:DW_DUFFS_PER_DASH / CurrencyExchangerObjcWrapper.localCurrencyDashPrice.doubleValue]];
     NSString *updatedString = [NSString stringWithFormat:NSLocalizedString(@"Updated: %@",
-        @"Settings › About › technical info: when the info was last refreshed. %@ = a date and time (e.g. 27.12, 8:30)."),
+                                                                           @"Settings › About › technical info: when the info was last refreshed. %@ = a date and time (e.g. 27.12, 8:30)."),
                                                          [dateFormatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[DWAuthenticationService shared].secureTime]].lowercaseString];
     // Block + connection lines read SwiftDashSDK SPV state (C1 cat 4) — the
     // DashSync chain heights and DSPeerManager are frozen/dead post-M6.
@@ -135,7 +132,7 @@ NS_ASSUME_NONNULL_BEGIN
 #if DASHPAY
     if ([DWGlobalOptions sharedInstance].dashpayUsername) {
         usernameString = [NSString stringWithFormat:NSLocalizedString(@"Current user: %@",
-            @"Settings › About › technical info: the DashPay user of this wallet. %@ = the username."),
+                                                                      @"Settings › About › technical info: the DashPay user of this wallet. %@ = the username."),
                                                     [DWGlobalOptions sharedInstance].dashpayUsername];
     }
 #endif
