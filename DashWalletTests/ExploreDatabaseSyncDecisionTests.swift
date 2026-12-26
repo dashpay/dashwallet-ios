@@ -113,9 +113,16 @@ final class ExploreDatabaseSyncDecisionTests: XCTestCase {
         XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
     }
 
-    func testAFileWithoutProviderRowsTableKeepsTheMerchantIdRule() throws {
+    func testAFileWithoutTheProviderRowsTableIsOutdated() throws {
         let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: nil)
-        XCTAssertFalse(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+        XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    func testAFileWithoutTheMerchantTableIsOutdated() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("explore-\(UUID().uuidString).db")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        try Connection(url.path).execute("CREATE TABLE other (a TEXT)")
+        XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
     }
 
     func testAFileThatCannotBeReadIsOutdated() throws {
