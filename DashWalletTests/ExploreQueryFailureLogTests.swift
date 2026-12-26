@@ -240,7 +240,7 @@ final class ExploreQueryFailureLogTests: XCTestCase {
         let db = try Connection(databaseURL.path)
         try db.execute("""
             CREATE TABLE gift_card_providers (merchantId TEXT, provider TEXT, savingsPercentage INTEGER,
-            denominationsType TEXT, sourceId TEXT)
+            denominationsType TEXT, sourceId TEXT, active INTEGER)
             """)
         let connection = ExploreDatabaseConnection()
         connection.db = db
@@ -267,7 +267,7 @@ final class ExploreQueryFailureLogTests: XCTestCase {
         let db = try Connection(databaseURL.path)
         try db.execute("""
             CREATE TABLE gift_card_providers (merchantId TEXT, provider TEXT, savingsPercentage INTEGER,
-            denominationsType TEXT, sourceId TEXT)
+            denominationsType TEXT, sourceId TEXT, active INTEGER)
             """)
         connection.db = db
         let page = (1...3).map { giftCardMerchant(id: $0) }
