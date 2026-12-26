@@ -658,6 +658,13 @@ final class SwiftDashSDKWalletWiper: NSObject {
             // nothing can enumerate the wallets whose rows still sit in
             // another devnet's store. Sweeping first means the mnemonic
             // outlives every scope that still needs it to be found.
+            // Every stored wallet leaves CardsRelay before anything is deleted, also on a network whose deletion
+            // backend cannot be built below and in the other devnet scopes swept next. This early call is for the
+            // sign-out only: the sweep and the backends below suspend after it, so each deletion loop runs the step
+            // again right before it deletes.
+            let storedWalletIds = storedWalletIdsByNetwork.values.reduce(into: Set<Data>()) { $0.formUnion($1) }
+            await prepareForDeletion(of: storedWalletIds)
+
             if networks.contains(.devnet) {
                 await sweepOtherDevnetScopes(
                     scopes: devnetScopes,
@@ -668,12 +675,11 @@ final class SwiftDashSDKWalletWiper: NSObject {
             for network in networks {
                 do {
                     let backend = try await deletionBackend(for: network, forFullWipe: true)
-                    // The live manager's synchronous `deleteWallet` throws
-                    // while a shielded stop is in flight on it. Nothing below
-                    // suspends before the deletions.
-                    await PlatformAddressSyncCoordinator.shared.awaitPendingShieldedStop()
                     var walletIds = backend.loadedWalletIds
                     walletIds.formUnion(storedWalletIdsByNetwork[network] ?? [])
+                    // Signs out the loaded wallets the stored list did not name. Nothing after this step suspends
+                    // before the deletions.
+                    await prepareForDeletion(of: walletIds.subtracting(storedWalletIds))
 
                     for walletId in walletIds.sorted(by: {
                         $0.lexicographicallyPrecedes($1)
@@ -728,6 +734,34 @@ final class SwiftDashSDKWalletWiper: NSObject {
         return result.succeeded
     }
 
+    /// The step right before the deletions, on every path that deletes wallets: signs `walletIds` out of CardsRelay,
+    /// then waits for a pending shielded stop (the live manager's synchronous `deleteWallet` throws while one is in
+    /// flight). Nothing after it may suspend before the deletions.
+    static func prepareForDeletion(of walletIds: Set<Data>,
+                                   signOut: (Set<Data>) async -> Void,
+                                   awaitShieldedStop: () async -> Void) async {
+        await signOut(walletIds)
+        await awaitShieldedStop()
+    }
+
+    private static func prepareForDeletion(of walletIds: Set<Data>) async {
+        await prepareForDeletion(
+            of: walletIds,
+            signOut: { await signOutOfCardsRelay(walletIds: $0) },
+            awaitShieldedStop: { await PlatformAddressSyncCoordinator.shared.awaitPendingShieldedStop() })
+    }
+
+    /// Signs the wallets out of CardsRelay on every network before they are deleted, through the shared client so its
+    /// in-memory state drops them too. Awaited, so a process killed during the wipe leaves no session of a deleted
+    /// wallet behind; a failed removal is retired by the store and retried by the launch sweep.
+    private static func signOutOfCardsRelay(walletIds: Set<Data>) async {
+        guard !walletIds.isEmpty else { return }
+        let cleanup = await DashSpendRepositoryFactory.shared.cardsRelaySessionCleanup
+        for walletId in walletIds {
+            await cleanup.signOutEverywhere(walletId: walletId)
+        }
+    }
+
     /// Delete the same wallet ids from every devnet store this device holds
     /// that is NOT the configured one.
     ///
@@ -762,6 +796,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 var scopedWalletIds = backend.loadedWalletIds
                 scopedWalletIds.formUnion(walletIds)
                 guard !scopedWalletIds.isEmpty else { continue }
+                // The stored ids were signed out before the sweep; the ones only this scope reports are signed out
+                // here. Nothing after this step suspends before the deletions.
+                await prepareForDeletion(of: scopedWalletIds.subtracting(walletIds))
                 for walletId in scopedWalletIds.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
                     do {
                         // The shared devnet mnemonic is left alone: it still
@@ -906,10 +943,9 @@ final class SwiftDashSDKWalletWiper: NSObject {
                 }
             }
 
-            // The live manager's synchronous `deleteWallet` throws while a
-            // shielded stop is in flight on it. Nothing below suspends before
-            // the deletions.
-            await PlatformAddressSyncCoordinator.shared.awaitPendingShieldedStop()
+            // Every deleted id: a deletion that keeps the shared secrets still removes the wallet from its store.
+            // Nothing after this step suspends before the deletions.
+            await prepareForDeletion(of: Set(deletions.map(\.walletId)))
             for deletion in deletions {
                 try deleteWalletFromSDK(
                     deletion.walletId,
