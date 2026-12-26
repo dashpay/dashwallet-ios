@@ -628,7 +628,10 @@ private struct DashSpendPreviewPayments: GiftCardPaying {
         throw DashSpendPreviewUnavailable()
     }
 
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data { throw DashSpendPreviewUnavailable() }
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
+        throw DashSpendPreviewUnavailable()
+    }
 }
 
 /// Records nothing.

@@ -498,6 +498,58 @@ final class CardsRelayRepositoryTests: XCTestCase {
         XCTAssertTrue(cleared, "the repository still shows the session the cleanup ended")
     }
 
+    /// A purchase calls the client, not the repository: a session it finds ended is published all the same, so the
+    /// merchant details offer the sign-in (cardsrelay-purchase, AC-17).
+    func testASessionAnyCallFindsEndedIsPublishedByTheRepository() async throws {
+        try await seedSignedIn(walletA, email: emailA)
+        let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
+        let api = CardsRelayAPI(callContext: context,
+                                coordinators: CardsRelaySessionCoordinators(store: sessionStore, transport: transport),
+                                transport: transport)
+        let repository = CardsRelayRepository(api: api, store: sessionStore, callContext: context)
+        let observed = observe(repository)
+        _ = await eventually { repository.isUserSignedIn }
+        let refused = "{\"code\":\"AUTH_INVALID\",\"message\":\"\"}"
+        for path in ["/gift-cards", "/refresh-token"] {
+            CardsRelayStubURLProtocol.stub(path: path, status: 401, body: refused)
+        }
+
+        let request = CardsRelayOrderRequest(merchantId: "mock-number-fixed",
+                                             amount: .denomination(CardsRelayAmount(text: "25")),
+                                             refundAddress: "yRefund", attemptKey: UUID().uuidString)
+        do {
+            _ = try await api.placeOrder(request, expecting: key(walletA))
+            XCTFail("the order was placed")
+        } catch let error as CardsRelayError {
+            XCTAssertEqual(error.kind, .signInAgain)
+        }
+
+        let cleared = await eventually { !repository.isUserSignedIn && observed.published(nil) }
+        XCTAssertTrue(cleared, "the merchant details still show the session that ended")
+    }
+
+    /// The app was closed during a renewal: the first call that loads the session ends it, whichever that is.
+    func testASessionEndedForItsUnfinishedRenewalIsPublishedByTheRepository() async throws {
+        try await seedSignedIn(walletA, email: emailA)
+        try await sessionStore.markRenewalStarted(for: key(walletA))
+        let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
+        let api = CardsRelayAPI(callContext: context,
+                                coordinators: CardsRelaySessionCoordinators(store: sessionStore, transport: transport),
+                                transport: transport)
+        let repository = CardsRelayRepository(api: api, store: sessionStore, callContext: context)
+        let observed = observe(repository)
+        let shown = await eventually { repository.isUserSignedIn }
+        XCTAssertTrue(shown)
+        do {
+            _ = try await api.signIn(for: key(walletA))
+            XCTFail("the session is still there")
+        } catch let error as CardsRelayError {
+            XCTAssertEqual(error, .renewalAbandoned)
+        }
+        let cleared = await eventually { !repository.isUserSignedIn && observed.published(nil) }
+        XCTAssertTrue(cleared, "the merchant details still show the session that ended")
+    }
+
     /// A switch while a login waits for a running verification closes that login: no code is asked and nothing is
     /// armed for the new wallet (pass 2, AC-17).
     func testASwitchWhileALoginWaitsForAVerificationClosesTheLogin() async throws {

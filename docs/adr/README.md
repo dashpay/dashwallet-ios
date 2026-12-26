@@ -93,6 +93,10 @@ where they disagree, ADR-0001 wins.
 | [0110](0110-turn-the-live-merchant-details-into-one-pure-cardsrelay-offer.md) | Turn the live merchant details into one pure CardsRelay offer | payments | Proposed | |
 | [0111](0111-gate-cardsrelays-pay-on-a-load-state-of-its-own-and-re-read-it-on-every-appearance.md) | Gate CardsRelay's Pay on a load state of its own and re-read it on every appearance | payments | Proposed | |
 | [0112](0112-compute-one-cardsrelay-price-half-a-cent-up-and-use-it-everywhere.md) | Compute one CardsRelay price half a cent up and use it everywhere | payments | Proposed | |
+| [0113](0113-run-a-cardsrelay-purchase-in-its-own-object.md) | Run a CardsRelay purchase in its own object | payments | Proposed | |
+| [0114](0114-save-cardsrelay-orders-in-their-own-table.md) | Save CardsRelay orders in their own table | storage | Proposed | |
+| [0115](0115-write-the-payments-txid-to-the-order-before-broadcasting.md) | Write the payment's txid to the order before broadcasting | payments | Proposed | |
+| [0116](0116-report-a-definite-refusal-after-still-processing-as-itself.md) | Report a definite refusal after a still-processing answer as itself | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

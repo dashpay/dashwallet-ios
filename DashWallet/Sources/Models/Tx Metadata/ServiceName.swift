@@ -23,6 +23,7 @@ enum ServiceName: String, CaseIterable {
     case coinbase = "coinbase"
     case ctxSpend = "ctxspend"
     case piggyCards = "piggycards"
+    case cardsRelay = "cardsrelay"
     case unknown = "unknown"
 }
 

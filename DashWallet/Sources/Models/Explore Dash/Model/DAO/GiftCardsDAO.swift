@@ -40,7 +40,8 @@ protocol GiftCardsDAO {
 // MARK: - GiftCardsDAOImpl
 
 class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
-    private var db: Connection { DatabaseConnection.shared.db }
+    private var db: Connection { connection() }
+    private let connection: () -> Connection
     private var cache: [String: GiftCard] = [:]
     // `cache` is read/written from several concurrent async contexts (DB continuations resume on a
     // global queue, the details-screen ticker and loadGiftCard run in parallel). A plain Dictionary
@@ -75,7 +76,9 @@ class GiftCardsDAOImpl: NSObject, GiftCardsDAO {
     
     static let shared = GiftCardsDAOImpl()
     
-    override init() {
+    /// - Parameter connection: the database read on each call; by default the app's own.
+    init(connection: @escaping () -> Connection = { DatabaseConnection.shared.db }) {
+        self.connection = connection
         super.init()
         Task {
             await loadAllCards()

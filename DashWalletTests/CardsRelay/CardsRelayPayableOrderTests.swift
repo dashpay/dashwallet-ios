@@ -1,0 +1,158 @@
+//
+//  CardsRelayPayableOrderTests.swift
+//  DashWalletTests
+//
+//  Copyright © 2026 Dash Core Group. All rights reserved.
+//
+//  Licensed under the MIT License (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//  https://opensource.org/licenses/MIT
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+
+@testable import dashpay
+import XCTest
+
+/// What CardsRelay's answer must say before it may be paid (AC-04), one test per reason it may not.
+final class CardsRelayPayableOrderTests: XCTestCase {
+    private typealias Refusal = CardsRelayPayableOrder.Refusal
+
+    private let paymentAddress = "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr"
+    private let refundAddress = "yRefundFixture"
+
+    private func order(status: String = "unpaid", amount: String = "1.2345", currency: String = "DASH",
+                       uri: String?? = nil, refund: String?? = nil,
+                       id: String = "0b8f4a52-0000-4000-8000-000000000001") throws -> CardsRelayOrder {
+        var object: [String: Any] = [
+            "id": id, "status": status, "paymentCryptoAmount": amount,
+            "paymentCryptoCurrency": currency, "paymentFiatAmount": "47.50", "paymentFiatCurrency": "USD",
+            "rate": "38.4615", "percentDiscount": "5.0", "expiresAt": "2026-11-18T15:30:00Z",
+        ]
+        if let uri = uri ?? "dash:\(paymentAddress)?amount=\(amount)" { object["paymentUrls"] = ["DASH.DASH": uri] }
+        if let refund = refund ?? refundAddress { object["refundAddress"] = refund }
+        return try JSONDecoder().decode(CardsRelayOrder.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private func check(_ order: CardsRelayOrder,
+                       network: WalletEnvironment.NetworkKind = .testnet) -> Result<CardsRelayPayableOrder, Refusal> {
+        CardsRelayPayableOrder.check(order, sentRefundAddress: refundAddress, network: network)
+    }
+
+    private func assertRefused(_ order: CardsRelayOrder, _ expected: Refusal,
+                               network: WalletEnvironment.NetworkKind = .testnet,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        switch check(order, network: network) {
+        case .success: XCTFail("the order can be paid", file: file, line: line)
+        case .failure(let refusal): XCTAssertEqual(refusal, expected, file: file, line: line)
+        }
+    }
+
+    // MARK: - Can be paid
+
+    func testAnUnpaidOrderIsPaidByItsExactAmountToItsAddress() throws {
+        let payable = try check(order()).get()
+        XCTAssertEqual(payable.id, "0b8f4a52-0000-4000-8000-000000000001")
+        XCTAssertEqual(payable.paymentAddress, paymentAddress)
+        XCTAssertEqual(payable.amount, 123_450_000)
+        XCTAssertEqual(payable.expiresAt, ISO8601DateFormatter().date(from: "2026-11-18T15:30:00Z"))
+    }
+
+    func testALinkWithNoAmountIsPaidByTheOrdersAmount() throws {
+        let payable = try check(order(uri: "dash:\(paymentAddress)")).get()
+        XCTAssertEqual(payable.amount, 123_450_000)
+    }
+
+    func testTheSameAmountWrittenWithTrailingZerosIsOneAmount() throws {
+        XCTAssertNoThrow(try check(order(uri: "dash:\(paymentAddress)?amount=1.23450000")).get())
+    }
+
+    func testAnExpiredOrderIsNotThisChecksToRefuse() throws {
+        let payable = try check(order()).get()
+        XCTAssertLessThan(payable.expiresAt, Date(), "the fixture is long expired")
+    }
+
+    // MARK: - Cannot be paid
+
+    func testOnlyAnOrderAwaitingPaymentIsPaid() throws {
+        for status in ["paid", "fulfilled", "rejected", "brand-new-status"] {
+            assertRefused(try order(status: status), .notAwaitingPayment)
+        }
+    }
+
+    func testAnotherCurrencyIsRefused() throws {
+        assertRefused(try order(currency: "BTC"), .notInDash)
+    }
+
+    func testNoLinkOrALinkWithNoAddressIsRefused() throws {
+        for uri in [String?.none, "", "dash:", "dash:?amount=1.2345", "bitcoin:\(paymentAddress)?amount=1.2345"] {
+            assertRefused(try order(uri: .some(uri)), .noPaymentAddress)
+        }
+    }
+
+    func testAnAddressOfAnotherNetworkIsRefused() throws {
+        assertRefused(try order(), .addressNotOnNetwork, network: .mainnet)
+    }
+
+    func testAShieldedOrUnreadableAddressIsRefused() throws {
+        for address in ["tdash1zqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq", "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLX"] {
+            assertRefused(try order(uri: "dash:\(address)?amount=1.2345"), .addressNotOnNetwork)
+        }
+    }
+
+    func testAnAmountThatIsNotAPositiveNumberOfDuffsIsRefused() throws {
+        for amount in ["0", "0.00000000", "-1", "", "abc", "1e2", "1.2345 DASH", "1.123456789"] {
+            assertRefused(try order(amount: amount, uri: "dash:\(paymentAddress)"), .noPositiveAmount)
+        }
+    }
+
+    func testTwoDifferentAmountsAreRefused() throws {
+        for amount in ["1.2346", "0", "9", "1.234500001"] {
+            assertRefused(try order(uri: "dash:\(paymentAddress)?amount=\(amount)"), .twoAmounts)
+        }
+    }
+
+    func testALinkAmountThatCannotBeReadIsNotTakenAsMissing() throws {
+        for query in ["?amount=abc", "?amount=", "?amount=-1", "&amount=abc", "?req-amount=x"] {
+            assertRefused(try order(uri: "dash:\(paymentAddress)\(query)"), .twoAmounts)
+        }
+    }
+
+    func testALinkThatNamesItsAmountMoreThanOnceOrAnotherWayIsRefused() throws {
+        for query in ["?amount=1.2345&amount=1.2345", "?amount=2&amount=1.2345", "?amount=1.2345&req-amount=1.2345",
+                      "?amount=1.2345&%61mount=9", "?Amount=9", "?amount", "?amount=1.23450000000001e0",
+                      "?amount=%201.2345"] {
+            assertRefused(try order(uri: "dash:\(paymentAddress)\(query)"), .twoAmounts)
+        }
+    }
+
+    func testAnIdThatCannotBeReadBackIsRefused() throws {
+        for id in ["", "a/b", "a b", String(repeating: "a", count: 129)] {
+            assertRefused(try order(id: id), .unusableId)
+        }
+    }
+
+    func testAMissingRefundAddressIsRefused() throws {
+        assertRefused(try order(refund: .some(nil)), .noRefundAddress)
+    }
+
+    func testAnotherRefundAddressIsRefused() throws {
+        assertRefused(try order(refund: "ySomeoneElse"), .otherRefundAddress)
+    }
+
+    // MARK: - Privacy
+
+    func testNoDescriptionShowsAnAddress() throws {
+        let payable = try check(order()).get()
+        var dumped = ""
+        dump(payable, to: &dumped)
+        for text in [dumped, "\(payable)", String(reflecting: payable)] {
+            XCTAssertFalse(text.contains(paymentAddress), text)
+        }
+    }
+}

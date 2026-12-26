@@ -53,6 +53,25 @@ enum CardsRelayLog {
         return allowed && (1...128).contains(length) ? value : unreadable
     }
 
+    /// An error code of the server is written only when it reads as a code (ADR-0082): letters and `_`, at most 30.
+    /// `clean` would let an address or a key through.
+    static func cleanCode(_ code: String) -> String {
+        let isCode = (1...30).contains(code.utf8.count) && code.utf8.allSatisfy {
+            ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A) || $0 == 0x5F
+        }
+        return isCode ? code : unreadable
+    }
+
+    /// A field name of the server is written only as letters, `_` and `-` (`Idempotency-Key`), at most 30.
+    private static func cleanInputName(_ name: String) -> String {
+        cleanCode(name.replacingOccurrences(of: "-", with: "_")) == unreadable ? unreadable : name
+    }
+
+    /// A txid of the server is written only as 64 hexadecimal characters.
+    static func cleanTxId(_ txid: String) -> String {
+        txid.utf8.count == 64 && txid.utf8.allSatisfy { Character(UnicodeScalar($0)).isHexDigit } ? txid : unreadable
+    }
+
     /// `requestedId` names the id a read by id asked for; it is written for a failure only, a success names the
     /// id the answer carries.
     static func line(call: Call, network: WalletEnvironment.NetworkKind, outcome: Outcome,
@@ -70,10 +89,10 @@ enum CardsRelayLog {
             tokens.append("outcome=\(caseName(of: failure))")
             tokens.append("kind=\(name(of: failure.kind))")
             if case .orderMayExist = failure { tokens.append("mayExist=true") }
-            if let code = code { tokens.append("code=\(clean(code))") }
+            if let code = code { tokens.append("code=\(cleanCode(code))") }
             if let messageLength = messageLength { tokens.append("messageLength=\(messageLength)") }
             let names = inputNames(of: failure)
-            if !names.isEmpty { tokens.append("inputs=\(names.map(clean).joined(separator: ","))") }
+            if !names.isEmpty { tokens.append("inputs=\(names.map(cleanInputName).joined(separator: ","))") }
             if let requestedId = requestedId, let key = requestedIdKey(of: call) {
                 tokens.append("\(key)=\(clean(requestedId))")
             }
@@ -94,8 +113,8 @@ enum CardsRelayLog {
     private static func orderTokens(_ order: CardsRelayOrder) -> [String] {
         var tokens = ["order=\(clean(order.id))", "status=\(name(of: order.status))"]
         if let reason = order.reason { tokens.append("reason=\(name(of: reason))") }
-        if let txId = order.refund?.txId { tokens.append("refundTx=\(clean(txId))") }
-        if let txId = order.partialRefund?.details?.txId { tokens.append("partialRefundTx=\(clean(txId))") }
+        if let txId = order.refund?.txId { tokens.append("refundTx=\(cleanTxId(txId))") }
+        if let txId = order.partialRefund?.details?.txId { tokens.append("partialRefundTx=\(cleanTxId(txId))") }
         return tokens
     }
 
@@ -153,8 +172,8 @@ enum CardsRelayLog {
              .stillProcessing, .sessionStoreFailed, .rateLimited, .codeInvalid, .codeExpired,
              .tooManyAttempts, .merchantNotFound, .orderNotFound, .endpointNotFound,
              .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled,
-             .orderRefused, .idempotencyConflict, .clientUnknown, .methodNotAllowed, .payloadTooLarge,
-             .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse:
+             .orderRefused, .unpaidOrdersPaused, .idempotencyConflict, .clientUnknown, .methodNotAllowed,
+             .payloadTooLarge, .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse:
             return []
         }
     }
@@ -188,6 +207,7 @@ enum CardsRelayLog {
         case .cryptoUnavailable: return "cryptoUnavailable"
         case .merchantDisabled: return "merchantDisabled"
         case .orderRefused: return "orderRefused"
+        case .unpaidOrdersPaused: return "unpaidOrdersPaused"
         case .idempotencyConflict: return "idempotencyConflict"
         case .clientUnknown: return "clientUnknown"
         case .methodNotAllowed: return "methodNotAllowed"

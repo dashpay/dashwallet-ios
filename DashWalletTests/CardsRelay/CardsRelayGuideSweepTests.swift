@@ -442,6 +442,7 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             refused("CRYPTO_UNAVAILABLE", 422, Fixtures.errorCryptoUnavailable, .cryptoUnavailable),
             refused("MERCHANT_DISABLED", 422, Fixtures.errorMerchantDisabled, .merchantDisabled),
             refused("ORDER_REFUSED", 403, Fixtures.errorOrderRefused, .orderRefused),
+            refused("UNPAID_ORDERS_BLOCK", 403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused),
             refused("IDEMPOTENCY_CONFLICT", 409, Fixtures.errorIdempotencyConflict, .idempotencyConflict),
             refused("CLIENT_UNKNOWN", 400, Fixtures.errorClientUnknown, .clientUnknown),
             refused("METHOD_NOT_ALLOWED", 405, Fixtures.errorMethodNotAllowed, .methodNotAllowed),
@@ -493,7 +494,8 @@ final class CardsRelayGuideSweepTests: XCTestCase {
             case .merchant:
                 return .merchant(try await api.merchant(id: cardId))
             case .placeOrder:
-                return .order(OrderSummary(try await api.placeOrder(orderRequest)))
+                let session = CardsRelaySessionKey(walletId: wallet, network: .testnet)
+                return .order(OrderSummary(try await api.placeOrder(orderRequest, expecting: session)))
             case .orderById:
                 return .order(OrderSummary(try await api.order(id: orderId)))
             case .orderByTransaction:

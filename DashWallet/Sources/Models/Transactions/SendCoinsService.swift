@@ -23,8 +23,10 @@ public final class SendCoinsService: NSObject {
     private let sendToAddress: AddressSend
 
     /// A send to a plain address. `sessionAuthSufficient` is `WalletSendService`'s flag:
-    /// `false` asks for the PIN or biometrics even when the app was just unlocked.
-    typealias AddressSend = (_ address: String, _ amount: UInt64, _ sessionAuthSufficient: Bool) async throws -> Data
+    /// `false` asks for the PIN or biometrics even when the app was just unlocked. `lastCheck` runs between that
+    /// prompt and the broadcast.
+    typealias AddressSend = (_ address: String, _ amount: UInt64, _ sessionAuthSufficient: Bool,
+                             _ lastCheck: WalletSendService.LastSendCheck?) async throws -> Data
 
     /// - Parameters:
     ///   - makeBIP70Service: builds the service `payWithDashUrl` pays through.
@@ -36,14 +38,14 @@ public final class SendCoinsService: NSObject {
         BIP70PaymentService.makeForCurrentWallet(requiresHTTPS: false)
     }, sendToAddress: AddressSend? = nil) {
         self.makeBIP70Service = makeBIP70Service
-        self.sendToAddress = sendToAddress ?? { address, amount, sessionAuthSufficient in
+        self.sendToAddress = sendToAddress ?? { address, amount, sessionAuthSufficient, lastCheck in
             try await WalletSendService.shared.sendCarryingUnknownOutcome(
-                address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient)
+                address: address, amount: amount, sessionAuthSufficient: sessionAuthSufficient, lastCheck: lastCheck)
         }
         super.init()
     }
 
-    /// Pays a gift card order that names a plain address and an amount (PiggyCards). The send
+    /// Pays a gift card order that names a plain address and an amount (PiggyCards, CardsRelay). The send
     /// is asked with `sessionAuthSufficient: false`, so `WalletSendService` prompts for the
     /// PIN or biometrics even when the app was just unlocked.
     ///
@@ -52,11 +54,13 @@ public final class SendCoinsService: NSObject {
     /// transaction it just handed to the network. Every other failure is thrown as
     /// `WalletSendService.send` throws it.
     ///
+    /// - Parameter lastCheck: runs between the PIN and the broadcast (`WalletSendService.finish`).
     /// - Returns: the wire-order txid of the broadcast transaction
     ///   (`Transaction.txHashData` convention).
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data {
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
         do {
-            return try await sendToAddress(address, amount, false)
+            return try await sendToAddress(address, amount, false, lastCheck)
         } catch let unknown as WalletSendService.BroadcastOutcomeUnknown {
             throw Self.paymentStatusUnknown(from: unknown)
         }

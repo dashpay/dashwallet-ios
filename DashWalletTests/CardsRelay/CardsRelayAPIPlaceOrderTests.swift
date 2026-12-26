@@ -53,8 +53,16 @@ private final class WaitRecorder: @unchecked Sendable {
     }
 }
 
-/// `placeOrder(_:)` through the stubbed transport: the request as sent, one body and one key for every send of an
-/// attempt, the waits of `REQUEST_IN_PROGRESS`, and the order refusals of the contract's error table.
+private final class SwitchingCallContext: CardsRelayCallContextSource, @unchecked Sendable {
+    var value: CardsRelayCallContext
+
+    init(_ value: CardsRelayCallContext) { self.value = value }
+
+    func current() -> CardsRelayCallContext { value }
+}
+
+/// `placeOrder(_:expecting:)` through the stubbed transport: the request as sent, one body and one key for every send
+/// of an attempt, the waits of `REQUEST_IN_PROGRESS`, and the order refusals of the contract's error table.
 final class CardsRelayAPIPlaceOrderTests: XCTestCase {
     private typealias Fixtures = CardsRelayGuideFixtures
 
@@ -85,6 +93,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// The wallet and network every test orders for; `makeAPI` answers them as the active ones.
+    private var activeSession: CardsRelaySessionKey { CardsRelaySessionKey(walletId: wallet, network: .testnet) }
 
     private var fixedRequest: CardsRelayOrderRequest {
         CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: .denomination(CardsRelayAmount(text: "25")),
@@ -183,7 +194,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(200, Fixtures.createdOrder)])
 
-        let order = try await makeAPI().placeOrder(fixedRequest)
+        let order = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
 
         XCTAssertEqual(order.id, "0b8f4a52-0000-4000-8000-000000000001")
         XCTAssertEqual(order.status, .unpaid)
@@ -212,7 +223,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(200, Fixtures.createdOrder)])
 
-        _ = try await makeAPI().placeOrder(rangeRequest)
+        _ = try await makeAPI().placeOrder(rangeRequest, expecting: activeSession)
 
         let body = bodyObject(sends.first)
         XCTAssertEqual(body["fiatAmount"] as? String, "52.50")
@@ -224,7 +235,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(200, Fixtures.premiumOrder)])
 
-        let order = try await makeAPI().placeOrder(rangeRequest)
+        let order = try await makeAPI().placeOrder(rangeRequest, expecting: activeSession)
 
         XCTAssertEqual(order.status, .unpaid)
         XCTAssertTrue(order.percentDiscount.text.hasPrefix("-"), order.percentDiscount.text)
@@ -235,7 +246,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         stub([answer(200, "{\"unexpected\": true}")])
         let api = makeAPI()
         await assertThrows(.orderMayExist(after: .unexpectedResponse(httpStatus: 200))) {
-            _ = try await api.placeOrder(fixedRequest)
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
         }
         XCTAssertEqual(sends.count, 1)
     }
@@ -247,8 +258,8 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         stub([answer(200, Fixtures.createdOrder)])
         let api = makeAPI()
 
-        let first = try await api.placeOrder(fixedRequest)
-        let second = try await api.placeOrder(fixedRequest)
+        let first = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        let second = try await api.placeOrder(fixedRequest, expecting: activeSession)
 
         XCTAssertEqual(first, second)
         assertIdenticalSends(count: 2)
@@ -259,7 +270,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         stub([answer(401, Fixtures.errorAuthInvalid), answer(200, Fixtures.createdOrder)])
         CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 200, body: renewedBody)
 
-        let order = try await makeAPI().placeOrder(fixedRequest)
+        let order = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
 
         XCTAssertEqual(order.status, .unpaid)
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.map(\.path), [ordersPath, "/refresh-token", ordersPath])
@@ -276,7 +287,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         CardsRelayStubURLProtocol.stub(path: "/refresh-token", answer: .failure(.notConnectedToInternet))
 
         do {
-            _ = try await makeAPI().placeOrder(fixedRequest)
+            _ = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
             XCTFail("the order call succeeded")
         } catch {
             XCTAssertEqual(error as? CardsRelayError, .connectionFailed,
@@ -291,7 +302,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
               answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
         CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 200, body: renewedBody)
 
-        _ = try await makeAPI().placeOrder(rangeRequest)
+        _ = try await makeAPI().placeOrder(rangeRequest, expecting: activeSession)
 
         assertIdenticalSends(count: 4)
     }
@@ -300,8 +311,8 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(200, Fixtures.createdOrder)])
         let api = makeAPI()
-        _ = try await api.placeOrder(fixedRequest)
-        _ = try await api.placeOrder(fixedRequest)
+        _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
         XCTAssertEqual(sends.first?.body, sends.last?.body)
         XCTAssertNotNil(sends.first?.body)
     }
@@ -312,7 +323,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
 
-        let order = try await makeAPI().placeOrder(fixedRequest)
+        let order = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
 
         XCTAssertEqual(order.status, .unpaid)
         assertIdenticalSends(count: 2)
@@ -324,7 +335,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(409, Fixtures.errorRequestInProgressWithoutRetryAfter), answer(200, Fixtures.createdOrder)])
 
-        _ = try await makeAPI().placeOrder(fixedRequest)
+        _ = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
 
         XCTAssertEqual(waits.seconds, [1])
     }
@@ -334,7 +345,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         stub([answer(409, Fixtures.errorRequestInProgress)])
         let api = makeAPI()
 
-        await assertThrows(.orderMayExist(after: .stillProcessing)) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.orderMayExist(after: .stillProcessing)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
 
         assertIdenticalSends(count: 4)
         XCTAssertEqual(waits.seconds, [2, 2, 2])
@@ -349,7 +362,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
               answer(409, Fixtures.errorRequestInProgressWithoutRetryAfter),
               answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
 
-        let order = try await makeAPI().placeOrder(fixedRequest)
+        let order = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
 
         XCTAssertEqual(order.status, .unpaid)
         assertIdenticalSends(count: 4)
@@ -360,7 +373,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(409, Fixtures.errorRequestInProgress)])
         do {
-            _ = try await makeAPI().placeOrder(fixedRequest)
+            _ = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
             XCTFail("expected an error")
         } catch {
             XCTAssertEqual((error as? CardsRelayError)?.kind, .temporary)
@@ -374,7 +387,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(status, body)])
         let api = makeAPI()
-        await assertThrows(expected, file: file, line: line) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(expected, file: file, line: line) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 1, "no repeat", file: file, line: line)
         XCTAssertEqual(waits.seconds, [], "no wait", file: file, line: line)
         assertOneLine(["call=placeOrder"] + fragments, file: file, line: line)
@@ -443,6 +458,11 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
                                 ["outcome=orderRefused", "code=ORDER_REFUSED"])
     }
 
+    func testUnpaidOrdersBlockIsARefusalOfItsOwn() async throws {
+        try await assertRefusal(403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused,
+                                ["outcome=unpaidOrdersPaused", "kind=refusal", "code=UNPAID_ORDERS_BLOCK"])
+    }
+
     /// Key and body never change, so a conflict means an earlier order with this key: it may exist.
     func testIdempotencyConflictIsNeverRepeatedAndTheOrderMayExist() async throws {
         try await assertRefusal(409, Fixtures.errorIdempotencyConflict, .orderMayExist(after: .idempotencyConflict),
@@ -454,9 +474,11 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         stub([answer(503, Fixtures.errorServiceUnavailable), answer(200, Fixtures.createdOrder)])
         let api = makeAPI()
 
-        await assertThrows(.orderMayExist(after: .serviceUnavailable)) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.orderMayExist(after: .serviceUnavailable)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
         XCTAssertEqual(sends.count, 1)
-        _ = try await api.placeOrder(fixedRequest)
+        _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
 
         assertIdenticalSends(count: 2)
         XCTAssertEqual(waits.seconds, [])
@@ -466,7 +488,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
 
     func testWithoutSessionIsNoSessionAndSendsNothing() async {
         let api = makeAPI()
-        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest, expecting: activeSession) }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
         assertOneLine(["call=placeOrder", "outcome=noSession", "kind=signInAgain"])
     }
@@ -474,7 +496,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
     func testWithoutActiveWalletIsNoSessionAndSendsNothing() async throws {
         try await signIn()
         let api = makeAPI(hasWallet: false)
-        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest, expecting: activeSession) }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
     }
 
@@ -487,7 +509,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 200, body: renewedBody)
         let api = makeAPI()
 
-        await assertThrows(.orderMayExist(after: .authInvalid)) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.orderMayExist(after: .authInvalid)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
 
         let renewals = CardsRelayStubURLProtocol.requests(forPath: "/refresh-token").count
         XCTAssertEqual(renewals, 1, "exactly one renewal per call")
@@ -525,7 +549,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             otherCallGeneration.set(renewed?.generation)
         })
 
-        await assertThrows(.orderMayExist(after: .authInvalid)) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.orderMayExist(after: .authInvalid)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
 
         XCTAssertEqual(waits.seconds, [2], "the call reached its in-progress wait")
         XCTAssertEqual(otherCallGeneration.value, 3, "the other call renewed to generation 3")
@@ -547,6 +573,38 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
 
     // MARK: - T35 a pass stays on the sign-in the call first sent (AC-25)
 
+    /// CardsRelay is processing the attempt: whatever the renewal then fails with, the order may exist.
+    func testARefusedRenewalAfterAStillProcessingAnswerLeavesTheOrderThatMayExist() async throws {
+        try await signIn()
+        stub([answer(409, Fixtures.errorRequestInProgress), answer(401, Fixtures.errorAuthInvalid)])
+        CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 400,
+                                       body: #"{"code": "VALIDATION_ERROR", "message": "no"}"#)
+
+        do {
+            _ = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
+            XCTFail("the order call succeeded")
+        } catch {
+            guard case .orderMayExist = error as? CardsRelayError else { return XCTFail("read as \(error)") }
+        }
+    }
+
+    func testASwitchDuringTheInProgressWaitSendsNothingMore() async throws {
+        try await signIn()
+        stub([answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
+        let transport = CardsRelayTransport(configuration: CardsRelayStubURLProtocol.makeConfiguration())
+        let context = SwitchingCallContext(CardsRelayCallContext(walletId: wallet, network: .testnet))
+        let api = CardsRelayAPI(callContext: context,
+                                coordinators: CardsRelaySessionCoordinators(store: store, transport: transport),
+                                transport: transport, log: { _ in },
+                                sleep: { _ in context.value = CardsRelayCallContext(walletId: nil, network: .testnet) })
+
+        await assertThrows(.orderMayExist(after: .noSession)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
+
+        XCTAssertEqual(sends.count, 1)
+    }
+
     func testSignInAgainDuringTheInProgressWaitSendsNothingMoreAndIsAuthInvalidWithTheOrderMayExist() async throws {
         try await signIn()
         stub([answer(409, Fixtures.errorRequestInProgress), answer(200, Fixtures.createdOrder)])
@@ -560,7 +618,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
                                 transport: transport, log: { _ in },
                                 sleep: { _ in _ = await coordinator.adopt(newPair, for: wallet) })
 
-        await assertThrows(.orderMayExist(after: .authInvalid)) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.orderMayExist(after: .authInvalid)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
 
         XCTAssertEqual(sends.map { $0.header("Authorization") }, ["Bearer test-access-1"],
                        "a later pass sent under the new sign-in")
@@ -583,7 +643,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
                                 transport: transport, log: { _ in },
                                 sleep: { _ in try? await coordinator.signOut(wallet) })
 
-        await assertThrows(.orderMayExist(after: .noSession)) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.orderMayExist(after: .noSession)) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
 
         XCTAssertEqual(sends.count, 1, "a later pass was sent after the sign-out")
         XCTAssertEqual(CardsRelayStubURLProtocol.requests(forPath: "/refresh-token").count, 0)
@@ -600,7 +662,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         CardsRelayStubURLProtocol.stub(path: "/refresh-token", status: 200, body: renewedBody)
         let api = makeAPI()
         let expected = CardsRelayError.orderMayExist(after: inner)
-        await assertThrows(expected, file: file, line: line) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(expected, file: file, line: line) {
+            _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+        }
         XCTAssertEqual(expected.kind, inner.kind, file: file, line: line)
         assertOneLine(["call=placeOrder", "mayExist=true", "kind=\(kindName(inner.kind))"] + fragments,
                       file: file, line: line)
@@ -615,10 +679,108 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         }
     }
 
-    func testRefusalAfterInProgressIsWrapped() async throws {
-        let refused = answer(403, Fixtures.errorOrderRefused)
-        try await assertMayExist([answer(409, Fixtures.errorRequestInProgress), refused],
-                                 after: .orderRefused, fragments: ["outcome=orderRefused", "code=ORDER_REFUSED"])
+    /// A refusal of the order itself after a still-processing answer is thrown as itself: CardsRelay returns an
+    /// existing order for the same key, so there is none.
+    func testARefusalOfTheOrderAfterInProgressIsReportedAsItself() async throws {
+        let refusals: [(Int, String, CardsRelayError)] = [
+            (404, Fixtures.errorMerchantNotFound, .merchantNotFound),
+            (400, Fixtures.errorValidation, .invalidInput(inputs: ["code", "email"])),
+            (422, Fixtures.errorAmountBelowLimit,
+             .amountBelowLimit(inputs: ["fiatAmount"], min: amount("5.00"), max: amount("200.00"))),
+            (422, Fixtures.errorAmountAboveLimit,
+             .amountAboveLimit(inputs: ["fiatAmount"], min: amount("5.00"), max: amount("200.00"))),
+            (422, Fixtures.errorDenominationNotOffered, .denominationNotOffered(inputs: ["denomination"])),
+            (422, Fixtures.errorOutOfStock, .outOfStock(inputs: ["quantity"], available: 1)),
+            (422, Fixtures.errorQuantityAboveLimit, .quantityAboveLimit(inputs: ["quantity"], maxQuantity: 3)),
+            (422, Fixtures.errorMixedCartNotSupported, .mixedCartNotSupported),
+            (422, Fixtures.errorDailyLimitReached, .dailyLimitReached),
+            (422, Fixtures.errorCryptoUnavailable, .cryptoUnavailable),
+            (422, Fixtures.errorMerchantDisabled, .merchantDisabled),
+            (403, Fixtures.errorOrderRefused, .orderRefused),
+            (403, Fixtures.errorUnpaidOrdersBlock, .unpaidOrdersPaused),
+        ]
+        for (status, body, expected) in refusals {
+            try await startAgain()
+            stub([answer(409, Fixtures.errorRequestInProgress), answer(status, body)])
+            let api = makeAPI()
+            await assertThrows(expected) { _ = try await api.placeOrder(fixedRequest, expecting: activeSession) }
+            XCTAssertEqual(sends.count, 2, "\(expected)")
+            XCTAssertFalse(recorder.lines.joined().contains("mayExist"), "\(expected)")
+        }
+    }
+
+    /// Refusals that say nothing about the order of this key leave it unknown after a still-processing answer.
+    func testAnyOtherFailureAfterInProgressLeavesTheOrderUnknown() async throws {
+        let failures: [(Int, String, CardsRelayError)] = [
+            (429, Fixtures.errorRateLimited, .rateLimited(retryAfter: 30)),
+            (503, Fixtures.errorServiceUnavailable, .serviceUnavailable),
+            (409, Fixtures.errorIdempotencyConflict, .idempotencyConflict),
+            (400, Fixtures.errorClientUnknown, .clientUnknown),
+            (405, Fixtures.errorMethodNotAllowed, .methodNotAllowed),
+            (413, Fixtures.errorPayloadTooLarge, .payloadTooLarge),
+            (403, Fixtures.errorRegionNotAllowed, .regionNotAllowed),
+            (404, Fixtures.errorNotFound, .endpointNotFound),
+            (422, Fixtures.errorUnknownCode,
+             .unrecognised(code: "BRAND_NEW_REFUSAL", httpStatus: 422, inputs: ["widget"])),
+        ]
+        for (status, body, inner) in failures {
+            try await startAgain()
+            stub([answer(409, Fixtures.errorRequestInProgress), answer(status, body)])
+            let api = makeAPI()
+            await assertThrows(.orderMayExist(after: inner)) {
+                _ = try await api.placeOrder(fixedRequest, expecting: activeSession)
+            }
+        }
+    }
+
+    private func startAgain() async throws {
+        CardsRelayStubURLProtocol.reset()
+        store = InMemoryCardsRelaySessionStore()
+        recorder = LogRecorder()
+        waits = WaitRecorder()
+        try await signIn()
+    }
+
+    func testEveryErrorIsClassedAsARefusalOfTheOrderOrNot() {
+        let refusals: [CardsRelayError] = [
+            .merchantNotFound, .invalidInput(inputs: []), .amountBelowLimit(inputs: [], min: nil, max: nil),
+            .amountAboveLimit(inputs: [], min: nil, max: nil), .denominationNotOffered(inputs: []),
+            .outOfStock(inputs: [], available: nil), .quantityAboveLimit(inputs: [], maxQuantity: nil),
+            .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled, .orderRefused,
+            .unpaidOrdersPaused,
+        ]
+        for error in refusals {
+            XCTAssertTrue(error.isRefusalOfTheOrder, "\(error)")
+            XCTAssertFalse(CardsRelayError.orderMayExist(after: error).isRefusalOfTheOrder, "\(error)")
+        }
+        let others: [CardsRelayError] = [
+            .authInvalid, .noSession, .renewalAbandoned, .serviceUnavailable, .connectionFailed, .stillProcessing,
+            .sessionStoreFailed, .rateLimited(retryAfter: 1), .codeInvalid(attemptsLeft: nil), .codeExpired,
+            .tooManyAttempts, .orderNotFound, .endpointNotFound, .idempotencyConflict, .clientUnknown,
+            .methodNotAllowed, .payloadTooLarge, .regionNotAllowed, .notAvailableOnNetwork,
+            .unrecognised(code: "X", httpStatus: 422, inputs: []), .unexpectedResponse(httpStatus: 422),
+        ]
+        for error in others { XCTAssertFalse(error.isRefusalOfTheOrder, "\(error)") }
+    }
+
+    // MARK: - The order is sent only for the wallet and network it was prepared for
+
+    func testAnotherActiveWalletSendsNothingAndLeavesNoOrder() async throws {
+        try await signIn()
+        let api = makeAPI()
+        let otherWallet = CardsRelaySessionKey(walletId: Data(repeating: 0xB2, count: 32), network: .testnet)
+        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest, expecting: otherWallet) }
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
+        XCTAssertFalse(recorder.lines.joined().contains("mayExist"))
+    }
+
+    func testAnotherActiveNetworkSendsNothingAndLeavesNoOrder() async throws {
+        try await signIn()
+        let api = makeAPI()
+        let otherNetwork = CardsRelaySessionKey(walletId: wallet, network: .mainnet)
+        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest, expecting: otherNetwork) }
+        XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 0)
+        XCTAssertFalse(recorder.lines.joined().contains("mayExist"))
     }
 
     func testConnectionFailureAfterInProgressIsWrapped() async throws {
@@ -641,7 +803,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         try await signIn()
         stub([answer(403, Fixtures.errorOrderRefused)])
         let api = makeAPI()
-        await assertThrows(.orderRefused) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.orderRefused) { _ = try await api.placeOrder(fixedRequest, expecting: activeSession) }
         XCTAssertFalse(recorder.lines.joined().contains("mayExist"), "no in-progress answer was seen")
     }
 
@@ -696,19 +858,23 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed",
                                                  amount: .denomination(CardsRelayAmount(text: "25")),
                                                  refundAddress: neverLoggedAddress, attemptKey: key)
-            await assertThrows(.invalidInput(inputs: ["attemptKey"])) { _ = try await api.placeOrder(request) }
+            await assertThrows(.invalidInput(inputs: ["attemptKey"])) {
+                _ = try await api.placeOrder(request, expecting: activeSession)
+            }
         }
         let badMerchant = CardsRelayOrderRequest(merchantId: "../x\n",
                                                  amount: .denomination(CardsRelayAmount(text: "25")),
                                                  refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
-        await assertThrows(.invalidInput(inputs: ["merchantId"])) { _ = try await api.placeOrder(badMerchant) }
+        await assertThrows(.invalidInput(inputs: ["merchantId"])) {
+            _ = try await api.placeOrder(badMerchant, expecting: activeSession)
+        }
         XCTAssertEqual(sends.count, 0)
         XCTAssertFalse(recorder.lines.joined().contains("mayExist"))
     }
 
     func testFailureBeforeAnySendIsNotWrapped() async throws {
         let api = makeAPI()
-        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest) }
+        await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest, expecting: activeSession) }
         XCTAssertEqual(sends.count, 0)
         XCTAssertFalse(recorder.lines.joined().contains("mayExist"), "nothing was sent")
     }
@@ -735,7 +901,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             try await signIn()
             stub([answer(409, inProgressBody(retryAfter: retryAfter)), answer(200, Fixtures.createdOrder)])
 
-            let order = try await makeAPI().placeOrder(fixedRequest)
+            let order = try await makeAPI().placeOrder(fixedRequest, expecting: activeSession)
 
             XCTAssertEqual(order.status, .unpaid, "retryAfter \(retryAfter)")
             XCTAssertEqual(waits.seconds.count, 1, "retryAfter \(retryAfter)")
@@ -754,8 +920,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 60 * 1_000_000_000) // returns early when cancelled
         })
         let request = fixedRequest
+        let session = activeSession
 
-        let task = Task { try await api.placeOrder(request) }
+        let task = Task { try await api.placeOrder(request, expecting: session) }
         for _ in 0 ..< 500 where waits.seconds.isEmpty {
             try await Task.sleep(nanoseconds: 10_000_000)
         }

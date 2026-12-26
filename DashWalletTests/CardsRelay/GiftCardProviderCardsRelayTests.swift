@@ -62,7 +62,8 @@ private final class RecordingPayments: GiftCardPaying {
         return Data(repeating: 0xAB, count: 32)
     }
 
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data {
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
         paymentCount += 1
         return Data(repeating: 0xAB, count: 32)
     }
@@ -212,7 +213,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
             website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: nil)
     }
 
-    /// A purchase for CardsRelay ends in an error and pays nothing: ordering is not built yet.
+    /// A CardsRelay card with no card id cannot be bought: nothing is ordered or paid.
     func testPurchaseForCardsRelayThrowsAndPaysNothing() async throws {
         use(.testnet)
         let payments = RecordingPayments()

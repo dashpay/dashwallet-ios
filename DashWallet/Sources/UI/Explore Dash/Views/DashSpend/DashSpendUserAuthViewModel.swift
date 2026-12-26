@@ -307,7 +307,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
              .merchantNotFound, .orderNotFound, .endpointNotFound,
              .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
-             .cryptoUnavailable, .merchantDisabled, .orderRefused, .idempotencyConflict,
+             .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
              .notAvailableOnNetwork,
              .unrecognised, .unexpectedResponse, .orderMayExist:
@@ -315,7 +315,7 @@ class DashSpendUserAuthViewModel: ObservableObject {
         }
     }
 
-    private static func countdownText(seconds: Int) -> String {
+    nonisolated static func countdownText(seconds: Int) -> String {
         let total = max(seconds, 0)
         let hours = total / 3600
         let minutes = (total % 3600) / 60

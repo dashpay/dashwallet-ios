@@ -173,6 +173,7 @@ actor CardsRelaySessionCoordinator {
             } catch {
                 log("ending a session with an unfinished renewal failed")
             }
+            publishEndedSession()
             record(.failure(.renewalAbandoned, code: nil, messageLength: nil))
             throw CardsRelayError.renewalAbandoned
         }
@@ -486,7 +487,7 @@ actor CardsRelaySessionCoordinator {
              .merchantNotFound, .orderNotFound, .endpointNotFound,
              .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
-             .cryptoUnavailable, .merchantDisabled, .orderRefused, .idempotencyConflict,
+             .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
              .notAvailableOnNetwork, .unrecognised, .unexpectedResponse, .orderMayExist:
             // The credential may have been spent: one more presentation, if the budget allows it.
@@ -597,6 +598,13 @@ actor CardsRelaySessionCoordinator {
         } catch {
             log("ending the session failed, it is not used again in this run")
         }
+        publishEndedSession()
+    }
+
+    /// The call that found the session ended may be any: the screens learn it here. Not awaited, so nothing runs in
+    /// between.
+    private func publishEndedSession() {
+        Task { @MainActor in CardsRelaySessionCleanup.postSessionsDidChange() }
     }
 
     // MARK: - Helpers
