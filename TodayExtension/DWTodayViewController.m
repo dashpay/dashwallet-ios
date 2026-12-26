@@ -177,7 +177,7 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
     }
     else {
         self.bubbleView = [BRBubbleView viewWithText:NSLocalizedString(@"Copy",
-                                                                  @"Today widget: small bubble shown over the receive address; tapping the address again copies it. A verb.")
+                                                                       @"Today widget: small bubble shown over the receive address; tapping the address again copies it. A verb.")
                                             tipPoint:CGPointMake(self.addressLabel.center.x, self.addressLabel.frame.origin.y - 5.0)
                                         tipDirection:BRBubbleTipDirectionDown];
         self.bubbleView.alpha = 0;
