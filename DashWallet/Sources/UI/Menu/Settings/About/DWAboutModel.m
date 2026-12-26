@@ -81,8 +81,7 @@ NS_ASSUME_NONNULL_BEGIN
         case SyncStateFetchingInfo:
             return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Fetching Info", @"Settings › About: state of the Explore Dash merchant data sync while the app asks the server about new data.")];
         case SyncStateSyncing:
-            return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Syncing...",
-                @"Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")];
+            return [NSString stringWithFormat:@"%@: %@", prefix, NSLocalizedString(@"Syncing...", @"Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")];
         case SyncStateSynced: {
             NSDate *date = [ExploreDashObjcWrapper lastSyncTryDate];
             NSString *str = [NSString stringWithFormat:@"%@: %@", prefix, [dateFormatter stringFromDate:date]];

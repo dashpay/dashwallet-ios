@@ -67,7 +67,7 @@ NS_ASSUME_NONNULL_END
 
     [string appendAttributedString:
                 [[NSAttributedString alloc] initWithString:NSLocalizedString(@"Network Unavailable",
-                    @"Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
+                                                                             @"Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
                                                 attributes:@{
                                                     NSForegroundColorAttributeName : [UIColor dw_darkTitleColor],
                                                     NSFontAttributeName : [UIFont dw_fontForTextStyle:UIFontTextStyleHeadline],

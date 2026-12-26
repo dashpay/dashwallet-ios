@@ -105,7 +105,7 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
 
     self.sendLabel.text = NSLocalizedString(@"Send", nil);
     self.receiveLabel.text = NSLocalizedString(@"Receive",
-        @"Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.");
+                                               @"Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.");
     self.scanLabel.text = NSLocalizedString(@"Scan QR Code", @"Today widget: label of the button that opens the wallet's QR code scanner. Keep it short.");
     [self.setupWalletButton setTitle:NSLocalizedString(@"Setup Wallet",
                                                        @"Today widget: button, a verb, that opens the app to create or restore a wallet when none is set up.")

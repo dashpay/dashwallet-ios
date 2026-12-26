@@ -60,11 +60,11 @@ static uint64_t const DEFAULT_BIOMETRIC_SPENDING_LIMIT = DW_DUFFS_PER_DASH / 2; 
     switch ([DWAuthenticationService shared].biometryType) {
         case LABiometryTypeTouchID:
             reason = NSLocalizedString(@"Enable Touch ID",
-                @"Set up › biometric login screen: button and system prompt reason, a verb phrase: use Touch ID to unlock the app. Touch ID is an Apple name, keep as is.");
+                                       @"Set up › biometric login screen: button and system prompt reason, a verb phrase: use Touch ID to unlock the app. Touch ID is an Apple name, keep as is.");
             break;
         case LABiometryTypeFaceID:
             reason = NSLocalizedString(@"Enable Face ID",
-                @"Set up › biometric login screen: button and system prompt reason, a verb phrase: use Face ID to unlock the app. Face ID is an Apple name, keep as is.");
+                                       @"Set up › biometric login screen: button and system prompt reason, a verb phrase: use Face ID to unlock the app. Face ID is an Apple name, keep as is.");
             break;
         default:
             reason = @" ";

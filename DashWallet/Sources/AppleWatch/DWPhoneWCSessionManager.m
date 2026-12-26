@@ -256,7 +256,7 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
     switch ((BRAWTransactionType)transaction.typeRawValue) {
         case BRAWTransactionTypeSent:
             transactionTypeString = NSLocalizedString(@"Sent",
-                @"Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.");
+                                                      @"Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.");
             break;
         case BRAWTransactionTypeReceive:
             transactionTypeString = NSLocalizedString(@"Received", @"Received transaction");

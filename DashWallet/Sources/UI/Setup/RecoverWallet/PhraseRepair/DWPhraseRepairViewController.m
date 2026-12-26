@@ -116,7 +116,7 @@ NS_ASSUME_NONNULL_END
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
 
     NSString *title = NSLocalizedString(@"Could not automatically recover missing or incorrect words",
-        @"Recover Wallet › repair phrase: result title when no correct words could be found for the entered recovery phrase.");
+                                        @"Recover Wallet › repair phrase: result title when no correct words could be found for the entered recovery phrase.");
     self.controller.progress = 1.0;
     self.controller.title = title;
 
@@ -141,7 +141,7 @@ NS_ASSUME_NONNULL_END
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
 
     NSString *title = [NSString stringWithFormat:NSLocalizedString(@"Found potential missing words:\n%@",
-        @"Recover Wallet › repair phrase: result title when several candidates fit. %@ = the candidate words, one per line."),
+                                                                   @"Recover Wallet › repair phrase: result title when several candidates fit. %@ = the candidate words, one per line."),
                                                  [potentialWords componentsJoinedByString:@"\n"]];
     self.controller.progress = 1.0;
     self.controller.title = title;
@@ -192,7 +192,7 @@ NS_ASSUME_NONNULL_END
 
     if ([words containsString:@" "]) {
         title = [NSString stringWithFormat:NSLocalizedString(@"Found missing words:\n%@",
-            @"Recover Wallet › repair phrase: result title. %@ = the words that were found, separated by spaces."),
+                                                             @"Recover Wallet › repair phrase: result title. %@ = the words that were found, separated by spaces."),
                                            words];
     }
     else {

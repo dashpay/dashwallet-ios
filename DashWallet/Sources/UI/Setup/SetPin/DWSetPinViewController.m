@@ -96,7 +96,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)setupView {
     self.descriptionLabel.text = NSLocalizedString(@"This PIN will be required to unlock your app every time when you use it.",
-        @"Set PIN screen: description under the PIN keypad.");
+                                                   @"Set PIN screen: description under the PIN keypad.");
     self.descriptionLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleCallout];
 
     [self.pinView configureWithKeyboard:self.keyboardView];

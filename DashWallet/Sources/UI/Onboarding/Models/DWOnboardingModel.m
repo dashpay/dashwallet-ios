@@ -52,7 +52,7 @@ static NSString *const HAS_WALLET_FLAG = @"BALANCE";
                 page.title = NSLocalizedString(@"Welcome", @"Onboarding: title of the first page for new users.");
             }
             page.detail = NSLocalizedString(@"An intuitive and familiar experience across all your devices",
-                @"Onboarding: description under the first page's title (Welcome / We Upgraded).");
+                                            @"Onboarding: description under the first page's title (Welcome / We Upgraded).");
             [items addObject:page];
         }
 
@@ -67,7 +67,7 @@ static NSString *const HAS_WALLET_FLAG = @"BALANCE";
             DWOnboardingPage *page = [[DWOnboardingPage alloc] init];
             page.title = NSLocalizedString(@"More Control", @"Onboarding: title of the page about customizing the wallet.");
             page.detail = NSLocalizedString(@"Have complete control and customize your wallet based on your needs",
-                @"Onboarding: description under the page title 'More Control'.");
+                                            @"Onboarding: description under the page title 'More Control'.");
             [items addObject:page];
         }
 
