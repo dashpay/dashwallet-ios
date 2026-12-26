@@ -164,7 +164,7 @@ final class ContestedUsernameFee: ObservableObject {
     struct UnresolvedProtocolVersion: LocalizedError {
         var errorDescription: String? {
             String(localized: "Network error. Please check your connection and try again.",
-                comment: "DashPay › Create username: error when the app does not yet know which Platform protocol version this network runs, so it cannot state what a contested username pays into its contest; nothing was sent.")
+                comment: "DashPay › Create username: error when the Platform protocol version is unknown, so the contested fund cannot be stated; nothing was sent.")
         }
     }
 
