@@ -351,18 +351,19 @@ enum PlatformAddressActivityRecorder {
     private static let ownOperationWindow: TimeInterval = 6 * 60 * 60
 
     /// The recipients a Platform-address funding lock recorded (`credits == nil` for the wallet's own remainder
-    /// address), by its wire-order txid and vout; nil when the lock recorded none or they cannot be read now.
-    typealias RecordedLockRecipients = @MainActor (_ txidWire: Data, _ vout: UInt32)
-        -> [PlatformAddressDestinationFunding]?
+    /// address), by its display-order txid; nil when they have not been read.
+    typealias RecordedLockRecipients = @MainActor (_ txidHex: String) -> [ShieldedTxLookup.RecordedPlatformRecipient]?
 
-    /// Read on the main actor, as the recorder runs: only for a recent own lock that recorded recipients, while an
-    /// increase on an own address has no other explanation.
-    static func liveRecordedLockRecipients(txidWire: Data, vout: UInt32) -> [PlatformAddressDestinationFunding]? {
-        try? SwiftDashSDKHost.shared.wallet?.assetLockPlatformAddressRecipients(txid: txidWire, vout: vout)
+    /// The recipients `ShieldedTxLookup` read off the main actor with its snapshot: the recorder, which runs on the
+    /// main actor, makes no SDK read itself.
+    static func liveRecordedLockRecipients(txidHex: String) -> [ShieldedTxLookup.RecordedPlatformRecipient]? {
+        ShieldedTxLookup.shared.recordedPlatformRecipients(forTxidHex: txidHex)
     }
 
-    /// Locks whose remainder already explained an increase, by outpoint: one remainder hides one increase, so a
-    /// later payment to the same address still reads as received.
+    /// Locks whose remainder already explained an increase, by wallet, network and outpoint: one remainder hides one
+    /// increase, so a later payment to the same address still reads as received. Cleared at a wallet start or switch
+    /// and after a removal of history (`resetClaimedRemainders`), and for a wallet and network whose history starts
+    /// again (an empty baseline).
     ///
     /// Known limits: the claims live in memory only, so after a restart within `ownOperationWindow` an unrelated
     /// increase on that remainder address no bigger than the lock's reserve can be hidden as the remainder. Two
@@ -370,22 +371,37 @@ enum PlatformAddressActivityRecorder {
     /// Received.
     private static var claimedRemainders: Set<String> = []
 
+    static func resetClaimedRemainders() {
+        claimedRemainders = []
+    }
+
+    /// Whether an increase on an own address is an own operation of an own Platform-address funding lock.
+    enum LockMatch: Equatable {
+        case own
+        case notOwn
+        /// A recent lock that recorded its recipients could be its source, and they have not been read yet: the
+        /// increase is neither recorded nor taken into the baseline, so the next pass decides it.
+        case undecided
+    }
+
     static func observe(
         addresses: [DerivedPlatformAddress],
         walletId: Data,
         network: Network,
         container: ModelContainer,
-        recordedLockRecipients: RecordedLockRecipients = { liveRecordedLockRecipients(txidWire: $0, vout: $1) }
+        recordedLockRecipients: RecordedLockRecipients = { liveRecordedLockRecipients(txidHex: $0) }
     ) {
         guard !addresses.isEmpty else { return }
         let networkRaw = Int64(network.rawValue)
         let dao = PlatformAddressActivityDAO.shared
         let baseline = dao.baselineBalances(walletId: walletId, networkRaw: networkRaw)
+        let claimScope = "\(walletId.map { String(format: "%02x", $0) }.joined()):\(networkRaw):"
 
         // First observation of this wallet+network: seed the baseline
         // silently. Recording the whole standing balance as "received
         // today" would be fabricated history.
         guard !baseline.isEmpty else {
+            claimedRemainders = claimedRemainders.filter { !$0.hasPrefix(claimScope) }
             for (address, balanceDuffs) in PlatformAddressActivityUnitPolicy
                 .initialBaselineBalances(addresses: addresses) {
                 dao.upsertBaseline(
@@ -424,13 +440,23 @@ enum PlatformAddressActivityRecorder {
 
         var recorded = false
         for increase in increases {
-            let internallyExplained = shuffleOnly
+            var internallyExplained = shuffleOnly
                 || matchesOwnUnshield(
                     address: increase.address, deltaDuffs: increase.delta,
                     walletId: walletId, network: network, container: container)
-                || matchesOwnAssetLockTopUp(
-                    address: increase.address, deltaDuffs: increase.delta,
-                    walletId: walletId, container: container, recordedLockRecipients: recordedLockRecipients)
+            if !internallyExplained {
+                switch matchesOwnAssetLockTopUp(
+                    address: increase.address, deltaDuffs: increase.delta, walletId: walletId,
+                    container: container, claimScope: claimScope, recordedLockRecipients: recordedLockRecipients) {
+                case .own:
+                    internallyExplained = true
+                case .notOwn:
+                    break
+                case .undecided:
+                    DWLogger.log("PLATFORM-ACTIVITY: +\(increase.delta) duffs waits for a lock's recorded recipients")
+                    continue
+                }
+            }
             if !internallyExplained {
                 dao.insertActivity(
                     walletId: walletId, networkRaw: networkRaw,
@@ -499,10 +525,11 @@ enum PlatformAddressActivityRecorder {
         deltaDuffs: Int64,
         walletId: Data,
         container: ModelContainer,
+        claimScope: String,
         recordedLockRecipients: RecordedLockRecipients
-    ) -> Bool {
+    ) -> LockMatch {
         guard let storageBytes = AddressTransformer.parseAddress(address),
-              storageBytes.count == 21 else { return false }
+              storageBytes.count == 21 else { return .notOwn }
         let addressHash = storageBytes.dropFirst()
         let cutoff = Date().addingTimeInterval(-ownOperationWindow)
         let topUpType = 4 // AssetLockAddressTopUp
@@ -510,33 +537,32 @@ enum PlatformAddressActivityRecorder {
             predicate: #Predicate {
                 $0.walletId == walletId && $0.fundingTypeRaw == topUpType && $0.updatedAt >= cutoff
             })
-        guard let rows = try? container.mainContext.fetch(descriptor) else { return false }
+        guard let rows = try? container.mainContext.fetch(descriptor) else { return .notOwn }
         if rows.contains(where: { lock in
             lock.recipientPlatformAddressHash == Data(addressHash)
                 && deltaDuffs <= lock.amountDuffs
         }) {
-            return true
+            return .own
         }
+        var unread = false
         for lock in rows where lock.platformAddressRecipients != nil
-            && !claimedRemainders.contains(lock.outPointHex) {
-            guard let colon = lock.outPointHex.firstIndex(of: ":"),
-                  let vout = UInt32(lock.outPointHex[lock.outPointHex.index(after: colon)...]),
-                  let displayTxid = Data(hex: String(lock.outPointHex[..<colon])), displayTxid.count == 32
-            else { continue }
-            guard let recipients = recordedLockRecipients(Data(displayTxid.reversed()), vout) else {
-                DWLogger.log("PLATFORM-ACTIVITY: recorded recipients of lock \(lock.outPointHex.prefix(8)) unreadable")
+            && !claimedRemainders.contains(claimScope + lock.outPointHex) {
+            guard let colon = lock.outPointHex.firstIndex(of: ":") else { continue }
+            guard let recipients = recordedLockRecipients(String(lock.outPointHex[..<colon]).lowercased()) else {
+                DWLogger.log("PLATFORM-ACTIVITY: recorded recipients of lock \(lock.outPointHex.prefix(8)) not read yet")
+                unread = true
                 continue
             }
             if ownRemainderMatches(
                 addressStorageBytes: storageBytes, deltaDuffs: deltaDuffs,
                 lockDuffs: lock.amountDuffs, recipients: recipients) {
-                claimedRemainders.insert(lock.outPointHex)
+                claimedRemainders.insert(claimScope + lock.outPointHex)
                 DWLogger.log("PLATFORM-ACTIVITY: +\(deltaDuffs) duffs is the remainder of own lock "
                     + "\(lock.outPointHex.prefix(8)), no Received row")
-                return true
+                return .own
             }
         }
-        return false
+        return unread ? .undecided : .notOwn
     }
 
     /// Whether an increase on an own address is the remainder of a lock that paid someone else's Platform address:
@@ -546,10 +572,10 @@ enum PlatformAddressActivityRecorder {
         addressStorageBytes: Data,
         deltaDuffs: Int64,
         lockDuffs: Int64,
-        recipients: [PlatformAddressDestinationFunding]
+        recipients: [ShieldedTxLookup.RecordedPlatformRecipient]
     ) -> Bool {
         guard recipients.contains(where: {
-            $0.credits == nil && $0.destination.storageBytes == addressStorageBytes
+            $0.credits == nil && $0.storageBytes == addressStorageBytes
         }) else { return false }
         let explicitDuffs = recipients.compactMap(\.credits)
             .reduce(Int64(0)) { $0 + PlatformAddressActivityUnitPolicy.duffs(fromCredits: $1) }

@@ -189,7 +189,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             buildSnapshot: ShieldedTxLookup.RefreshSource.live.buildSnapshot,
             isMainnet: { false },
             isOwnIdentity: { _, _ in false },
-            platformRecipients: { _, _ in [storage] },
+            platformRecipients: { _, _ in [.init(storageBytes: storage, credits: 1_000)] },
             isOwnPlatformAddress: { _, _ in false }))
         lookup.refreshOnAssetLockSaves()
         defer { lookup.stopRefreshingOnAssetLockSaves() }
@@ -221,7 +221,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
 
     // MARK: - The remainder of a payment to someone else's Platform address
 
-    private typealias Recipient = PlatformAddressDestinationFunding
+    private typealias Recipient = ShieldedTxLookup.RecordedPlatformRecipient
 
     /// The pair run's numbers: a 0.01 DASH payment in a 0.01062 lock, of which 0.00046 came back.
     private let lockDuffs: Int64 = 1_062_000
@@ -240,9 +240,8 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
     /// Someone else's address gets the amount, `remainderTo` the rest.
     private func recipients(remainderTo address: String) throws -> [Recipient] {
         let own = try storage(address)
-        return [Recipient(destination: PlatformAddressDestination(storageBytes: Data([0]) + Data(repeating: 0xEE, count: 20)),
-                          credits: paidCredits),
-                Recipient(destination: PlatformAddressDestination(storageBytes: own), credits: nil)]
+        return [Recipient(storageBytes: Data([0]) + Data(repeating: 0xEE, count: 20), credits: paidCredits),
+                Recipient(storageBytes: own, credits: nil)]
     }
 
     private struct RemainderWallet {
@@ -279,7 +278,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             identityIndexRaw: 0, amountDuffs: lockDuffs, statusRaw: 4, identityRecipient: nil,
             platformAddressRecipients: Data([1])))
         try wallet.container.mainContext.save()
-        wallet.lockRecipients[txidWire.base64EncodedString()] = recipients
+        wallet.lockRecipients[Transaction.displayHex(txidWire).lowercased()] = recipients
     }
 
     /// One BLAST pass that adds `increases` (credits) to the wallet's addresses.
@@ -293,7 +292,152 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                     address: address, accountIndex: 0, addressIndex: 0, isUsed: true, balance: balance)
             },
             walletId: wallet.walletId, network: .testnet, container: wallet.container,
-            recordedLockRecipients: { txid, _ in lockRecipients[txid.base64EncodedString()] })
+            recordedLockRecipients: { lockRecipients[$0] })
+    }
+
+    // MARK: - Pass 1 rules
+
+    /// A recipient the wallet's store has no row for is undecided (read as an own lock), unless this app built the
+    /// lock to pay someone else: then it is someone else's.
+    @MainActor
+    func testAnUndecidedRecipientIsSomeoneElsesOnlyWhenThisAppBuiltTheLockToPaySomeoneElse() {
+        for info in [identityLock(identityId), platformLock(recorded: true)] {
+            for built in [false, true] {
+                let map = ShieldedTxLookup.resolvingIdentityAndPlatformRecipients(
+                    of: [txidHex: info], mainnet: false,
+                    isOwnIdentity: { _, _ in nil },
+                    platformRecipients: { _, _ in [Self.platformStorage] },
+                    isOwnPlatformAddress: { _, _ in nil },
+                    builtToPaySomeoneElse: { _, _ in built })
+                guard case let recipient? = map[txidHex]?.recipient else { return XCTFail("a recipient") }
+                switch recipient {
+                case .external: XCTAssertTrue(built, "\(info.fundingTypeRaw)")
+                case .undecided: XCTAssertFalse(built, "\(info.fundingTypeRaw)")
+                case .own: XCTFail("a missing row is never own")
+                }
+            }
+        }
+    }
+
+    /// The details read every asset lock paying someone else as the lock it is ("Amount locked"), as the tax report
+    /// reads it as a payment; an own lock keeps its own heading.
+    @MainActor
+    func testTheDetailsCallEveryLockToSomeoneElseAmountLocked() {
+        let locked = String(localized: "Amount locked", comment: "")
+        for info in [resolved(identityLock(identityId), isOwn: false), resolved(platformLock(recorded: true), isOwn: false)] {
+            withLock(info) { tx in
+                XCTAssertEqual(TxDetailModel(transaction: tx).title, locked)
+                XCTAssertTrue(TaxReportGenerator.isReported(tx))
+            }
+        }
+        withLock(resolved(platformLock(recorded: true), isOwn: true)) { tx in
+            XCTAssertNotEqual(TxDetailModel(transaction: tx).title, locked)
+        }
+    }
+
+    /// A pending lock paying someone else shows its recipient on the home row, not "Pending".
+    @MainActor
+    func testAPendingLockToSomeoneElseShowsItsRecipient() {
+        for (info, address) in [(resolved(identityLock(identityId, status: 2), isOwn: false), identityAddress),
+                                (resolved(platformLock(recorded: true, status: 2), isOwn: false), platformAddress)] {
+            withLock(info) { tx in
+                XCTAssertFalse(tx.isPendingOwnFunding)
+                XCTAssertEqual(HomeTransactionRoute.details(of: tx), ShieldedActivityItem.shortAddress(address))
+            }
+        }
+        withLock(resolved(platformLock(recorded: true, status: 2), isOwn: true)) { tx in
+            XCTAssertTrue(tx.isPendingOwnFunding)
+        }
+    }
+
+    /// A pending unbound top-up counts as the checked identity's unfinished top-up only when it pays that identity or
+    /// records none.
+    @MainActor
+    func testAnUnfinishedTopUpIsOnlyOneThatPaysTheCheckedIdentity() throws {
+        let schema = DashModelContainer.schema
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        func pending(_ recipient: Data?) throws -> Bool {
+            for row in try container.mainContext.fetch(FetchDescriptor<PersistentAssetLock>()) {
+                container.mainContext.delete(row)
+            }
+            container.mainContext.insert(PersistentAssetLock(
+                outPointHex: "\(String(repeating: "c3", count: 32)):0", walletId: walletId, transactionBytes: Data(),
+                fundingTypeRaw: 2, identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 2,
+                identityRecipient: recipient))
+            try container.mainContext.save()
+            return DWIdentityRegistrationCoordinator.hasUnfinishedIdentityTopUp(
+                walletId: walletId, identityId: identityId, modelContainer: container)
+        }
+        XCTAssertTrue(try pending(identityId), "pays the checked identity")
+        XCTAssertTrue(try pending(nil), "records no identity: cannot be told")
+        XCTAssertFalse(try pending(Data(repeating: 4, count: 32)), "pays someone else's identity")
+    }
+
+    /// A burst of lock saves publishes one snapshot, and each lock's recorded recipients are read once however many
+    /// refreshes run.
+    @MainActor
+    func testABurstOfLockSavesRefreshesOnceAndReadsEachLockOnce() async throws {
+        let schema = DashModelContainer.schema
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        final class Counts: @unchecked Sendable {
+            var builds = 0
+            var reads = 0
+        }
+        let counts = Counts()
+        let storage = Self.platformStorage
+        let lookup = ShieldedTxLookup(source: .init(
+            activeContainer: { container },
+            buildSnapshot: { container in
+                counts.builds += 1
+                return await ShieldedTxLookup.RefreshSource.live.buildSnapshot(container)
+            },
+            isMainnet: { false },
+            isOwnIdentity: { _, _ in false },
+            platformRecipients: { _, _ in
+                counts.reads += 1
+                return [.init(storageBytes: storage, credits: 1_000)]
+            },
+            isOwnPlatformAddress: { _, _ in false }))
+        lookup.refreshOnAssetLockSaves(coalescingDelay: .milliseconds(200))
+        defer { lookup.stopRefreshingOnAssetLockSaves() }
+
+        let published = expectation(forNotification: .shieldedTxLookupDidChange, object: lookup)
+        for byte in ["d1", "d2", "d3"] {
+            container.mainContext.insert(PersistentAssetLock(
+                outPointHex: "\(String(repeating: byte, count: 32)):0", walletId: walletId, transactionBytes: Data(),
+                fundingTypeRaw: 4, identityIndexRaw: 0, amountDuffs: Int64(amount), statusRaw: 1,
+                identityRecipient: nil, platformAddressRecipients: Data([1])))
+            try container.mainContext.save()
+        }
+        await fulfillment(of: [published], timeout: 2)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(counts.builds, 1, "one refresh for the burst")
+        XCTAssertEqual(counts.reads, 3, "one read per lock")
+
+        await lookup.refresh(reason: "again")
+        XCTAssertEqual(counts.reads, 3, "a lock's recipients are not read again")
+        XCTAssertEqual(
+            lookup.recordedPlatformRecipients(forTxidHex: String(repeating: "d1", count: 32)),
+            [.init(storageBytes: storage, credits: 1_000)])
+    }
+
+    /// While a recent lock's recorded recipients have not been read, an increase on an own address is neither
+    /// recorded nor taken into the baseline; once they are, the same increase is decided (here: the remainder).
+    @MainActor
+    func testAnIncreaseWaitsForUnreadRecipientsInsteadOfBecomingAReceipt() throws {
+        var wallet = try remainderWallet(addresses: [ownAddresses[0]])
+        try addLock(&wallet, txidByte: 0x46, recipients: recipients(remainderTo: ownAddresses[0]))
+        let readable = wallet.lockRecipients
+        wallet.lockRecipients = [:]
+        observe(&wallet, [ownAddresses[0]: remainderCredits])
+        XCTAssertEqual(wallet.received, [], "no Received row from an unread lock")
+        wallet.lockRecipients = readable
+        observe(&wallet, [:])
+        XCTAssertEqual(wallet.received, [], "the same increase, decided once read, is the remainder")
     }
 
     @MainActor

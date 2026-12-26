@@ -67397,7 +67397,7 @@
       }
     },
     "Amount locked" : {
-      "comment" : "Transaction details: the Core asset lock of a send to a Shielded address, pool fee included"
+      "comment" : "Transaction details: the Core asset lock of a send to someone else, Platform fee included"
     },
     "Amount received" : {
       "localizations" : {

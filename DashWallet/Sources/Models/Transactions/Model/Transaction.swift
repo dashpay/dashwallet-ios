@@ -317,8 +317,7 @@ class Transaction: TransactionDataItem, Identifiable {
 
     /// The recorded recipient of a "to Shielded" asset lock, in its display
     /// form, when it is proven someone else's (`assetLockRecipientAddress` of a
-    /// Shielded lock). Drives the Shielded route and the details' To row and
-    /// "Amount locked", which name the Shielded pool fee in the lock.
+    /// Shielded lock). Drives the Shielded route and the details' To row.
     var shieldedRecipientAddress: String? {
         isShieldedTransfer ? assetLockRecipientAddress : nil
     }
@@ -378,6 +377,13 @@ class Transaction: TransactionDataItem, Identifiable {
     var isPendingIdentityFunding: Bool {
         guard let status = identityFundingLockInfo?.statusRaw else { return false }
         return (1...3).contains(status)
+    }
+
+    /// A pending identity or Platform-address funding of the wallet's own
+    /// balances: the home row's "Pending" pill. A pending lock paying someone
+    /// else (`assetLockRecipientAddress`) shows its recipient instead.
+    var isPendingOwnFunding: Bool {
+        (isPendingIdentityFunding || isPendingPlatformFunding) && assetLockRecipientAddress == nil
     }
 
     /// The subset of pending identity fundings whose recovery lives in the

@@ -89,11 +89,13 @@ class TxDetailModel: NSObject {
         if let route = transaction.internalTransferRoute, route != .coreToCore {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
         }
-        // The amount is the Core lock, which also carries the Shielded pool
-        // fee Platform takes before it credits the recipient: it is what was
-        // locked, not what the recipient received.
-        if transaction.shieldedRecipientAddress != nil {
-            return String(localized: "Amount locked", comment: "Transaction details: the Core asset lock of a send to a Shielded address, pool fee included")
+        // The amount is the Core lock, which also carries the Platform fee
+        // (the Shielded pool fee, an identity top-up's or an address
+        // funding's reserve) Platform takes before it credits the recipient:
+        // it is what was locked, not what the recipient received. The same
+        // read as the tax report's (`isExternalAssetLockSend`).
+        if transaction.assetLockRecipientAddress != nil {
+            return String(localized: "Amount locked", comment: "Transaction details: the Core asset lock of a send to someone else, Platform fee included")
         }
         // No direction is known before the selected wallet's accounting
         // arrives; the direction title of that case names a masternode.

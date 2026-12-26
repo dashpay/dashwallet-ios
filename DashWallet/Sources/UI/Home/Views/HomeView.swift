@@ -893,8 +893,9 @@ struct HomeViewContent<Content: View>: View {
                     : txItem.isPendingIdentityRegistration
                         ? String(localized: "Pending — tap to finish", comment: "DashPay registration recovery")
                     // A pending top-up has nothing to "finish" in another
-                    // flow — it recovers from the tx detail sheet.
-                    : txItem.isPendingIdentityFunding || txItem.isPendingPlatformFunding
+                    // flow — it recovers from the tx detail sheet. A pending
+                    // payment to someone else names its recipient instead.
+                    : txItem.isPendingOwnFunding
                         ? String(localized: "Pending", comment: "")
                         : (metadata?.details?.isEmpty == false
                             ? metadata?.details

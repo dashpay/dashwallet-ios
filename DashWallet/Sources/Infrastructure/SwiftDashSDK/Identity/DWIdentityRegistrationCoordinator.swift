@@ -3262,8 +3262,11 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         walletId: Data, identityId: Data?, modelContainer: ModelContainer
     ) -> Bool {
         let context = modelContainer.mainContext
-        // The lock records the topped-up identity's own HD index; an unbound
-        // top-up (type 2) is tied to none, so it counts for any identity.
+        // A bound top-up (type 1) records the topped-up identity's own HD
+        // index. An unbound top-up (type 2) records the identity it pays,
+        // which may be someone else's: it counts for this identity only when
+        // it pays it, or when it records none (a lock rebuilt from the chain,
+        // whose payee cannot be told).
         var identityIndex: Int32?
         if let identityId {
             let identityDescriptor = FetchDescriptor<PersistentIdentity>(
@@ -3281,7 +3284,8 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         return rows.contains { row in
             guard pendingStatuses.contains(row.statusRaw) else { return false }
             switch row.fundingTypeRaw {
-            case identityTopUpNotBound: return true
+            case identityTopUpNotBound:
+                return row.identityRecipient == nil || (identityId != nil && row.identityRecipient == identityId)
             case identityTopUp: return identityIndex == nil || row.identityIndexRaw == identityIndex
             default: return false
             }
