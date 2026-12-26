@@ -138,52 +138,66 @@ struct JoinDashPayCopy {
         case .retryLoading:
             return String(localized: "Retry loading identity", comment: "Identity recovery")
         case .loading:
-            return String(localized: "Loading identity…", comment: "DashPay registration recovery")
+            return String(localized: "Loading identity…",
+                comment: "DashPay › Create username and the username banner on Home: status while the wallet's identity (account) loads.")
         case .none:
-            return String(localized: "Join DashPay", comment: "")
+            return String(localized: "Join DashPay",
+                comment: "DashPay row and invitation card on Home: title inviting the user to join DashPay (create a username). DashPay is the product name.")
         case .callToAction:
-            return String(localized: "Upgrade to DashPay", comment: "")
+            return String(localized: "Upgrade to DashPay",
+                comment: "Home and More › DashPay row: row title inviting the user to upgrade the wallet to DashPay by registering a username. DashPay is the product name.")
         case .creating:
             return isContested
-                ? String(localized: "Requesting – \(username)", comment: "Usernames — Home row title while a contested username is being submitted")
-                : String(localized: "Creating – \(username)", comment: "Usernames — Home row title while a username is being registered")
+                ? String(localized: "Requesting – \(username)",
+                    comment: "Home and More › DashPay row: row title while a contested username request is being sent to the network. %@ = the requested username.")
+                : String(localized: "Creating – \(username)", comment: "Home and More › DashPay row: row title while a username is being registered. %@ = the requested username.")
         case .voting:
-            return String(localized: "Voting – \(username)", comment: "Usernames — Home row title while the network votes on a username")
+            return String(localized: "Voting – \(username)",
+                comment: "Home and More › DashPay row: row title while masternode owners vote on who gets the requested username. %@ = the requested username.")
         case .usernameRequired:
-            return String(localized: "Finish username registration", comment: "DashPay registration recovery")
+            return String(localized: "Finish username registration",
+                comment: "DashPay row and identity profile: title/button that resumes registering a username for an identity that has none yet.")
         case .registered, .creationFailed, .interrupted:
             return username
         case .approved:
-            return String(localized: "Your username has been successfully created", comment: "Usernames")
+            return String(localized: "Your username has been successfully created",
+                comment: "Home and More › DashPay row: row title shown once the user's requested username has been registered.")
         // A request that never completed and a name given to someone else
         // are both "rejected"; a locked name is its own ending, and saying
         // so is the difference between "pick another name" and "this name
         // now exists for nobody".
         case .failed, .contested:
-            return String(localized: "Rejected – \(username)", comment: "Usernames — Home row title after a username request was refused")
+            return String(localized: "Rejected – \(username)",
+                comment: "Home and More › DashPay row: row title after a username request failed or the name went to someone else in the vote. %@ = the requested username.")
         case .blocked:
-            return String(localized: "Blocked – \(username)", comment: "Usernames — Home row title after the network locked a requested username")
+            return String(localized: "Blocked – \(username)",
+                comment: "Home and More › DashPay row: title after the vote blocked the name, so nobody can have it. %@ = the requested username.")
         }
     }
     
     var subtitle: String {
         switch state {
         case .none:
-            return String(localized: "Request your username", comment: "")
+            return String(localized: "Request your username", comment: "Home and More › DashPay row: subtitle under 'Join DashPay', inviting the user to request a username.")
         case .usernameRequired:
-            return String(localized: "Your identity is ready. Use its existing credits to register a username.", comment: "DashPay registration recovery")
+            return String(localized: "Your identity is ready. Use its existing credits to register a username.",
+                comment: "Home and More › DashPay row: subtitle. Identity = the user's Dash Platform identity; credits = its balance, already paid.")
         case .callToAction:
             switch shieldedSnapshot?.state {
             case .maturing(let readyAt):
                 let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
-                return String(localized: "Your Shielded balance is resting — you can register privately around \(time)", comment: "Usernames")
+                return String(localized: "Your Shielded balance is resting — you can register privately around \(time)",
+                    comment: "Home and More › DashPay row: subtitle. Resting = shielded funds wait until usable. %@ = a time of day (e.g. 3:45 PM).")
             case .ready:
-                return String(localized: "Your Shielded balance is ready — register your username privately now", comment: "Usernames")
+                return String(localized: "Your Shielded balance is ready — register your username privately now",
+                    comment: "Home and More › DashPay row: subtitle. Shielded balance = the wallet's private balance; it can pay for a username now.")
             case .needsFunding, .poolTooSmall, nil:
-                return String(localized: "Add to your Shielded balance now and register your username privately a few hours later", comment: "Usernames")
+                return String(localized: "Add to your Shielded balance now and register your username privately a few hours later",
+                    comment: "Home and More › DashPay row: subtitle. Shielded balance = the wallet's private balance; new funds there wait a few hours.")
             }
         case .creating where surface == .more:
-            return String(localized: "Submitting username to the Dash network. It might take a few minutes.", comment: "Usernames")
+            return String(localized: "Submitting username to the Dash network. It might take a few minutes.",
+                comment: "More › DashPay row: subtitle while a username registration is being sent to the Dash network.")
         case .creationFailed:
             if let failureExplanation { return failureExplanation }
             // The step, then the reason on its own line — the same shape as the
@@ -201,24 +215,29 @@ struct JoinDashPayCopy {
         case .voting:
             let deciding = String(
                 localized: "Masternode owners are deciding whether you get this username.",
-                comment: "Usernames")
+                comment: "Home and More › DashPay row: subtitle while masternode owners vote on whether the user gets the requested username.")
             if let endTime = DWContestedNameStatusService.shared.pendingVotingEndTime {
-                return deciding + "\n" + String(localized: "Results on \(DWDateFormatter.sharedInstance.dateOnly(from: endTime))", comment: "Usernames — when a username vote closes")
+                return deciding + "\n" + String(localized: "Results on \(DWDateFormatter.sharedInstance.dateOnly(from: endTime))",
+                    comment: "Home and More › DashPay row: second subtitle line. Results = the vote's outcome. %@ = the date voting ends (e.g. Oct 25, 2026).")
             }
             return deciding + " " + String(
                 localized: "We will notify you when voting ends.",
-                comment: "Usernames")
+                comment: "Home and More › DashPay row: sentence after 'Masternode owners are deciding…' when the end date of the username vote is not known.")
         case .approved:
-            return String(localized: "Get started by setting up your profile picture and other information.", comment: "Usernames")
+            return String(localized: "Get started by setting up your profile picture and other information.",
+                comment: "Home and More › DashPay row: subtitle under 'Your username has been successfully created', next to an Edit profile button.")
         // One title, three reasons: the request never completed, the network
         // refused the name, or the vote went to someone else. Only the last
         // two are verdicts on the name itself.
         case .failed:
-            return String(localized: "Your username request did not go through. Try again.", comment: "Usernames")
+            return String(localized: "Your username request did not go through. Try again.",
+                comment: "Home and More › DashPay row: subtitle after a username request failed to complete; the user can try again.")
         case .blocked:
-            return String(localized: "The Dash network blocked this username. Nobody can register it — please try a different one.", comment: "Usernames")
+            return String(localized: "The Dash network blocked this username. Nobody can register it — please try a different one.",
+                comment: "Home and More › DashPay row: subtitle after the network voted to block (lock) the requested username for everyone.")
         case .contested:
-            return String(localized: "The voting gave this username to someone else. Please try again with a different username.", comment: "Usernames")
+            return String(localized: "The voting gave this username to someone else. Please try again with a different username.",
+                comment: "Home and More › DashPay row: subtitle after the username vote gave the requested name to another user.")
         case .loading, .retryLoading, .registered:
             return ""
         }
@@ -229,11 +248,13 @@ struct JoinDashPayCopy {
         case .usernameRequired:
             return String(localized: "Continue", comment: "DashPay registration recovery")
         case .callToAction:
-            return String(localized: "Upgrade", comment: "")
+            return String(localized: "Upgrade",
+                comment: "Home and More › DashPay row: button, a verb: start upgrading the wallet to DashPay (register a username). Keep it short: a small button.")
         case .approved:
-            return String(localized: "Edit profile", comment: "")
+            return String(localized: "Edit profile",
+                comment: "Home and More › DashPay row: button that opens the user's DashPay profile editor after the username was created. Keep it short: a small button.")
         case .failed, .blocked, .contested, .creationFailed:
-            return String(localized: "Try again", comment: "Usernames")
+            return String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.")
         default:
             return String(localized: "Retry", comment: "")
         }
@@ -341,7 +362,8 @@ struct JoinDashPayMenuItem: View {
                 HStack(spacing: 0) {
                     Spacer()
 
-                    Text(String(localized: "Available after sync finishes", comment: "DashPay"))
+                    Text(String(localized: "Available after sync finishes",
+                        comment: "Home and More › DashPay row: small badge shown while the wallet syncs with the network; the row's actions work only after sync."))
                         .dashFont(.footnote)
                         .foregroundStyle(Color.dash.blue)
                         .padding(.horizontal, 16)
@@ -457,7 +479,8 @@ struct JoinDashPayMenuItem: View {
                 // A glyph with no text child says nothing to VoiceOver — the
                 // same control on the request-details screen is named, and this
                 // one has to be too.
-                .accessibilityLabel(String(localized: "What is username voting?", comment: "Usernames"))
+                .accessibilityLabel(String(localized: "What is username voting?",
+                    comment: "DashPay row and Request details info button, and its sheet title. Username voting = masternode owners vote on who gets a name."))
             }
         }
         .padding(10)

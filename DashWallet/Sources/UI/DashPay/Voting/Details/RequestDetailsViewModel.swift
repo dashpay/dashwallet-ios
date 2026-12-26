@@ -91,11 +91,13 @@ final class RequestDetailsViewModel: ObservableObject {
     /// «<start> – <end>». Without every request's date the start reads «Not
     /// provided»; without a voting end either, the whole field does.
     var votingPeriodText: String {
-        let notProvided = String(localized: "Not provided", comment: "Voting")
+        let notProvided = String(localized: "Not provided",
+            comment: "Username voting › Request details: value of a row when the requester gave no link, or the start date is not known.")
         guard let votingEnd else { return notProvided }
         let end = dateFormatter.string(from: votingEnd)
         guard let votingPeriodStart else {
-            return String(localized: "Not provided – \(end)", comment: "Voting")
+            return String(localized: "Not provided – \(end)",
+                comment: "Username voting › Request details › Voting period row: the start date is not known. %@ = the date voting ends (e.g. Oct 25, 2026).")
         }
         return "\(dateFormatter.string(from: votingPeriodStart)) – \(end)"
     }
@@ -111,8 +113,10 @@ final class RequestDetailsViewModel: ObservableObject {
     var linkText: String? {
         switch linkState {
         case .reading: return nil
-        case .none: return String(localized: "Not provided", comment: "Voting")
-        case .failed: return String(localized: "Couldn't check for a link", comment: "Voting")
+        case .none: return String(localized: "Not provided",
+            comment: "Username voting › Request details: value of a row when the requester gave no link, or the start date is not known.")
+        case .failed: return String(localized: "Couldn't check for a link",
+            comment: "Username voting › Request details › Link row: the app could not check whether the requester published a proof link.")
         case .published(let url): return url.absoluteString
         }
     }
@@ -198,8 +202,10 @@ final class RequestDetailsViewModel: ObservableObject {
 
     var approveTitle: String {
         switch approveAction {
-        case .voteToApprove: return String(localized: "Vote to approve", comment: "Voting")
-        case .cancelApproval: return String(localized: "Cancel approval", comment: "Voting")
+        case .voteToApprove: return String(localized: "Vote to approve",
+            comment: "Username voting › Request details: main button that votes to approve this request (that this person gets the username).")
+        case .cancelApproval: return String(localized: "Cancel approval",
+            comment: "Username voting › Request details: main button that takes back the user's approve vote on this request. Approval = the earlier vote to approve.")
         }
     }
 }

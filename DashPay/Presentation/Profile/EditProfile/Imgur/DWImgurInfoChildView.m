@@ -48,7 +48,8 @@ NS_ASSUME_NONNULL_END
         title.translatesAutoresizingMaskIntoConstraints = NO;
         title.font = [UIFont dw_fontForTextStyle:UIFontTextStyleTitle2];
         title.textColor = [UIColor dw_darkTitleColor];
-        title.text = NSLocalizedString(@"Images Privacy Policy", nil);
+        title.text = NSLocalizedString(@"Images Privacy Policy",
+            @"DashPay › Edit profile › Upload photo: title of the sheet that explains how an uploaded photo is stored on Imgur, an image hosting service.");
         title.textAlignment = NSTextAlignmentCenter;
         [self addSubview:title];
 
@@ -58,11 +59,13 @@ NS_ASSUME_NONNULL_END
 
         DWImgurItemView *item2 = [[DWImgurItemView alloc] init];
         item2.translatesAutoresizingMaskIntoConstraints = NO;
-        item2.text = [[NSAttributedString alloc] initWithString:NSLocalizedString(@"Image uploaded can be viewed publicly by anyone.", nil)];
+        item2.text = [[NSAttributedString alloc] initWithString:NSLocalizedString(@"Image uploaded can be viewed publicly by anyone.",
+            @"DashPay › Edit profile › Upload photo › Images Privacy Policy: list item; the uploaded photo is public.")];
 
         DWImgurItemView *item3 = [[DWImgurItemView alloc] init];
         item3.translatesAutoresizingMaskIntoConstraints = NO;
-        item3.text = [[NSAttributedString alloc] initWithString:NSLocalizedString(@"You can always delete the image uploaded, as long as you have access to this wallet.", nil)];
+        item3.text = [[NSAttributedString alloc] initWithString:NSLocalizedString(@"You can always delete the image uploaded, as long as you have access to this wallet.",
+            @"DashPay › Edit profile › Upload photo › Images Privacy Policy: list item about deleting the uploaded photo later.")];
 
         UIStackView *stackView = [[UIStackView alloc] initWithArrangedSubviews:@[ item1, item2, item3 ]];
         stackView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -72,7 +75,8 @@ NS_ASSUME_NONNULL_END
 
         DWActionButton *okButton = [[DWActionButton alloc] init];
         okButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [okButton setTitle:NSLocalizedString(@"Agree", nil) forState:UIControlStateNormal];
+        [okButton setTitle:NSLocalizedString(@"Agree",
+            @"DashPay › Edit profile › Upload photo › Images Privacy Policy: button, a verb: accept the policy and upload the photo.") forState:UIControlStateNormal];
         [okButton addTarget:self
                       action:@selector(okButtonAction)
             forControlEvents:UIControlEventTouchUpInside];
@@ -140,7 +144,7 @@ NS_ASSUME_NONNULL_END
 
 - (void)updateItem1Text {
     NSString *s1 = NSLocalizedString(@"The image you select will be uploaded to Imgur anonymously.",
-                                     @"Don't translate 'Imgur'");
+                                     @"DashPay › Edit profile › Imgur policy: list item. Keep the word Imgur as written: the app shows the Imgur logo in its place.");
     NSRange range = [s1 rangeOfString:@"Imgur"];
     NSMutableAttributedString *att1 = [[NSMutableAttributedString alloc] initWithString:s1];
     if (range.location != NSNotFound) {

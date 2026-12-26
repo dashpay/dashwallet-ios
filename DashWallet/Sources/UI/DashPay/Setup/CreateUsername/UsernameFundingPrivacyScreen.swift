@@ -89,7 +89,8 @@ struct UsernameFundingPrivacyScreen: View {
 
             VStack(spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(localized: "Make your username private", comment: "Usernames"))
+                    Text(String(localized: "Make your username private",
+                        comment: "Join DashPay › Make your username private: screen title of the step that chooses which balance pays for the username."))
                         .dashFont(.title1)
                         .foregroundStyle(Color.dash.primaryText)
                         // Both lines wrap rather than truncate: the sheet that
@@ -98,7 +99,8 @@ struct UsernameFundingPrivacyScreen: View {
                         // wider than the sheet on one line.
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text(String(localized: "To help keep your payment activity private, we recommend paying for the username from your shielded balance", comment: "Usernames"))
+                    Text(String(localized: "To help keep your payment activity private, we recommend paying for the username from your shielded balance",
+                        comment: "Join DashPay › Make your username private: description under the title. Shielded balance = the wallet's private balance."))
                         .dashFont(.body)
                         .foregroundStyle(Color.dash.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -147,14 +149,17 @@ struct UsernameFundingPrivacyScreen: View {
             if canPayFromShielded {
                 DashUIKit.SimpleSelect(
                     title: String(localized: "Shielded balance", comment: "Usernames"),
-                    description: String(localized: "Keeps your username private", comment: "Usernames"),
+                    description: String(localized: "Keeps your username private",
+                        comment: "Join DashPay › Make your username private: description under the 'Shielded balance' option, the private way to pay."),
                     isSelected: selection == .shielded,
                     action: { selection = .shielded })
             }
 
             DashUIKit.SimpleSelect(
-                title: String(localized: "Dash balance", comment: "Usernames"),
-                description: String(localized: "Funds will be traceable to your username", comment: "Usernames"),
+                title: String(localized: "Dash balance",
+                    comment: "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance."),
+                description: String(localized: "Funds will be traceable to your username",
+                    comment: "Join DashPay › Make your username private: description under the 'Dash balance' option; paying from it links the funds to the username publicly."),
                 isSelected: selection == .core,
                 action: { selection = .core })
 
@@ -165,7 +170,8 @@ struct UsernameFundingPrivacyScreen: View {
                     // see anywhere but the advanced-mode breakdown, so "is
                     // there enough in it" is not a question the row can leave
                     // open.
-                    description: String(localized: "Pays from your \(viewModel.platformPaymentBalance) Dash already on Platform", comment: "Usernames"),
+                    description: String(localized: "Pays from your \(viewModel.platformPaymentBalance) Dash already on Platform",
+                        comment: "Make your username private: description of the 'Platform balance' option. %@ = an amount of Dash, no currency sign (e.g. 0.05)."),
                     isSelected: selection == .platformPayment,
                     action: { selection = .platformPayment })
             }
@@ -244,13 +250,15 @@ struct UsernameFundingPrivacyScreen: View {
     private var tipTitle: String {
         switch readinessState {
         case .maturing:
-            return String(localized: "Funds are resting", comment: "Usernames")
+            return String(localized: "Funds are resting", comment: "Make your username private: info box title. Resting = shielded funds wait a few hours until they can pay.")
         case .poolTooSmall:
-            return String(localized: "Privacy pool too small", comment: "Usernames")
+            return String(localized: "Privacy pool too small",
+                comment: "Join DashPay › Make your username private: title of the warning when the network's shared privacy pool holds too few funds for a private registration.")
         case .needsFunding where shieldedCredits > 0:
             // Something IS shielded, just not enough: a generic privacy tip
             // reads as "nothing happened" to someone who just shielded funds.
-            return String(localized: "Not enough shielded funds", comment: "Usernames")
+            return String(localized: "Not enough shielded funds",
+                comment: "Join DashPay › Make your username private: title of the info box when the shielded (private) balance is not enough to pay for the username.")
         default:
             return String(localized: "Privacy tip", comment: "Usernames")
         }
@@ -310,7 +318,8 @@ struct UsernameFundingPrivacyScreen: View {
         switch readinessState {
         case .maturing(let readyAt):
             let time = DateFormatter.localizedString(from: readyAt, dateStyle: .none, timeStyle: .short)
-            return String(localized: "Your shielded funds are resting. They will be ready around \(time) — creating your username before then links it to where the funds came from.", comment: "Usernames")
+            return String(localized: "Your shielded funds are resting. They will be ready around \(time) — creating your username before then links it to where the funds came from.",
+                comment: "Join DashPay › Make your username private: message while shielded funds rest (wait until usable). %@ = a time of day (e.g. 3:45 PM).")
 
         case .poolTooSmall(let current):
             // Shielding more of your own funds does not move this number, so
@@ -321,12 +330,14 @@ struct UsernameFundingPrivacyScreen: View {
             // The case this screen used to answer with silence: funds were
             // shielded, the screen looked identical, and nothing said how
             // much was still missing.
-            return String(localized: "Your shielded balance holds \(Self.dashText(shieldedCredits)) of the \(Self.dashText(requiredCredits)) Dash a private registration needs. Add \(CreateUsernameViewModel.shieldedShortfallDuffs(shortfallCredits).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash more, then let it rest a few hours.", comment: "Usernames")
+            return String(localized: "Your shielded balance holds \(Self.dashText(shieldedCredits)) of the \(Self.dashText(requiredCredits)) Dash a private registration needs. Add \(CreateUsernameViewModel.shieldedShortfallDuffs(shortfallCredits).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash more, then let it rest a few hours.",
+                comment: "Make your username private: message. Amounts in Dash: first %@ = shielded now, second %@ = needed, third %@ = still to add.")
 
         default:
             // Nothing shielded yet (or no snapshot at all): name the amount
             // rather than only the wait.
-            return String(localized: "Paying privately takes at least \(Self.dashText(requiredCredits)) Dash in your shielded balance. Funds move there in seconds, then rest a few hours before they can pay for a username.", comment: "Usernames")
+            return String(localized: "Paying privately takes at least \(Self.dashText(requiredCredits)) Dash in your shielded balance. Funds move there in seconds, then rest a few hours before they can pay for a username.",
+                comment: "Make your username private: message. %@ = the minimum amount of Dash, no currency sign (e.g. 0.03). Rest = wait until usable.")
         }
     }
 
@@ -349,7 +360,8 @@ struct UsernameFundingPrivacyScreen: View {
     private var shieldFirstButtons: some View {
         VStack(spacing: 20) {
             DashUIKit.DashButton(
-                text: String(localized: "Shield your funds first", comment: "Usernames"),
+                text: String(localized: "Shield your funds first",
+                    comment: "Join DashPay › Make your username private: button that takes the user to move funds into the shielded (private) balance before registering."),
                 isEnabled: canShieldFundsNow,
                 fillsWidth: true,
                 size: .large,
@@ -363,7 +375,8 @@ struct UsernameFundingPrivacyScreen: View {
             // would stick. With Core the only transparent balance, there is
             // nothing to ask.
             DashUIKit.DashButton(
-                text: String(localized: "Continue without privacy", comment: "Usernames"),
+                text: String(localized: "Continue without privacy",
+                    comment: "Join DashPay › Make your username private: button to pay for the username from a non-private balance."),
                 fillsWidth: true,
                 size: .large,
                 style: .tintedBlue,

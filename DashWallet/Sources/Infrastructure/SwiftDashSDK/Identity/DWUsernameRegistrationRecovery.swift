@@ -188,7 +188,8 @@ enum ShieldedChargedFailureExplanation {
     }
 
     static var plain: String {
-        String(localized: "The registration did not go through.", comment: "Usernames")
+        String(localized: "The registration did not go through.",
+            comment: "Home and More › DashPay row: first sentence of the message after a private (Shielded) username registration failed; details about the returned money follow.")
     }
 
     static func text(returnedDuffs: UInt64?, retry: Retry?) -> (block1: String, block2: String?) {

@@ -273,7 +273,8 @@ NS_ASSUME_NONNULL_END
     }
 
     {
-        DWProfileAboutCellModel *cellModel = [[DWProfileAboutCellModel alloc] initWithTitle:NSLocalizedString(@"About me", nil)];
+        DWProfileAboutCellModel *cellModel = [[DWProfileAboutCellModel alloc] initWithTitle:NSLocalizedString(@"About me",
+            @"DashPay › Edit profile: title of the text field where the user writes a short description of themselves.")];
         self.aboutModel = cellModel;
         // Row #17 proper: prefill from SwiftDashSDK profile cache.
         cellModel.text = DWCurrentUserIdentityInfo.shared.publicMessage;

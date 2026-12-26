@@ -36,7 +36,7 @@ extension MNKey {
         case .owner:
             return String(localized: "Owner keys", comment: "Menu › Tools › Masternode Keychain: row title, the keys that prove who owns a masternode.")
         case .voting:
-            return String(localized: "Voting keys", comment: "")
+            return String(localized: "Voting keys", comment: "Tools › Masternode keys: title of the voting keys category. Voting keys = the keys that sign a masternode's votes.")
         case .operator:
             return String(localized: "Operator keys",
                 comment: "Menu › Tools › Masternode Keychain: row title, the keys the operator (the person who runs the server) uses for a masternode.")

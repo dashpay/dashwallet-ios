@@ -78,31 +78,35 @@ enum VoteErrorMessage {
     private static func message(for refusal: PlatformRefusal) -> String {
         switch refusal {
         case .votedTooManyTimes:
-            return String(localized: "No votes left", comment: "Voting")
+            return String(localized: "No votes left",
+                comment: "Username voting: a masternode has used all 5 of its votes on this username. Dialog title, or the reason a vote was not cast.")
         case .votePollNotAvailable, .votePollNotFound:
             return closed
         case .voteAlreadyPresent:
             // A vote this device has no record of (another device, a reinstall):
             // the same refusal comes back on every try.
-            return String(localized: "The vote was not cast. This masternode already holds this vote.", comment: "Voting")
+            return String(localized: "The vote was not cast. This masternode already holds this vote.",
+                comment: "Username voting: error, this masternode already cast the same vote. Also a reason after 'Not cast — '.")
         case .voterNotFound, .incorrectVotingAddress, .incorrectVoterIdentityId:
             return String(
                 localized: "The vote was not cast. This voting key does not belong to an active masternode.",
-                comment: "Voting")
+                comment: "Username voting: error, the voting key is not of an active masternode. Also a reason after 'Not cast — '.")
         default:
             return generic
         }
     }
 
     private static var connection: String {
-        String(localized: "The vote was not cast. Check your connection and try again.", comment: "Voting")
+        String(localized: "The vote was not cast. Check your connection and try again.", comment: "Username voting: error, a network problem. Also a reason after 'Not cast — '.")
     }
 
     private static var closed: String {
-        String(localized: "The vote was not cast. Voting on this name has closed.", comment: "Voting")
+        String(localized: "The vote was not cast. Voting on this name has closed.",
+            comment: "Username voting: error, voting on this username is over. Also a reason after 'Not cast — '.")
     }
 
     private static var generic: String {
-        String(localized: "The vote was not cast. Please try again.", comment: "Voting")
+        String(localized: "The vote was not cast. Please try again.",
+            comment: "Username voting: error that the vote was not sent; the user can try again. Also a reason after 'Not cast — '.")
     }
 }

@@ -39,10 +39,12 @@ struct AcceptInvitationCard: View {
                     .frame(width: 30, height: 30)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(String(localized: "Join DashPay", comment: ""))
+                    Text(String(localized: "Join DashPay",
+                        comment: "DashPay row and invitation card on Home: title inviting the user to join DashPay (create a username). DashPay is the product name."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(isGreyedOut ? Color.dash.secondaryText : Color.dash.primaryText)
-                    Text(String(localized: "Create a username and say goodbye to numerical addresses", comment: "DashPay Invitations"))
+                    Text(String(localized: "Create a username and say goodbye to numerical addresses",
+                        comment: "Home › DashPay invitation card: text under the title 'Join DashPay'."))
                         .dashFont(.footnote)
                         .foregroundColor(isGreyedOut ? Color.dash.tertiaryText : Color.dash.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -54,14 +56,15 @@ struct AcceptInvitationCard: View {
 
             HStack(spacing: 10) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Hide", comment: ""),
+                    text: String(localized: "Hide", comment: "Home › invitation card: button, a verb: hide this card. Keep it short: a small button."),
                     fillsWidth: true,
                     size: .small,
                     style: .tintedGray,
                     action: { viewModel.hide() })
 
                 DashUIKit.DashButton(
-                    text: String(localized: "Create", comment: "DashPay Invitations"),
+                    text: String(localized: "Create",
+                        comment: "Home › DashPay invitation card: button, a verb: start creating a username with the invitation. Keep it short: a small button."),
                     isEnabled: isCreateEnabled,
                     isLoading: viewModel.cardState == .verifying && !isSyncing,
                     fillsWidth: true,
@@ -79,19 +82,25 @@ struct AcceptInvitationCard: View {
     @ViewBuilder
     private var hint: some View {
         if isSyncing || viewModel.cardState == .syncing {
-            hintText(String(localized: "Wait until syncing is finished to create a username", comment: "DashPay Invitations"))
+            hintText(String(localized: "Wait until syncing is finished to create a username",
+                comment: "Home › DashPay invitation card: hint under the buttons while the wallet is still syncing with the Dash network."))
         } else {
             switch viewModel.cardState {
             case .verifying:
-                hintText(String(localized: "Verifying invitation", comment: "DashPay Invitations"))
+                hintText(String(localized: "Verifying invitation",
+                    comment: "Home › DashPay invitation card: hint under the buttons while the app checks the invitation on the Dash network."))
             case .undetermined:
-                hintWithRetry(String(localized: "Couldn't verify the invitation. Check your connection and try again.", comment: "DashPay Invitations"))
+                hintWithRetry(String(localized: "Couldn't verify the invitation. Check your connection and try again.",
+                    comment: "DashPay › Invitation: error when the app could not check the invitation with the Dash network."))
             case .awaitingChainLock:
-                hintWithRetry(String(localized: "The invitation is still confirming on the network. Try again in a few minutes.", comment: "DashPay Invitations"))
+                hintWithRetry(String(localized: "The invitation is still confirming on the network. Try again in a few minutes.",
+                    comment: "DashPay › Invitation: error when the invitation's payment is not confirmed on the Dash network yet."))
             case .pendingPaidRegistration:
                 hintWithAction(
-                    String(localized: "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it.", comment: "DashPay Invitations"),
-                    action: String(localized: "Finish registration", comment: "DashPay registration recovery"),
+                    String(localized: "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it.",
+                        comment: "DashPay › Invitation: error when the user opens an invitation link while an already paid username registration is unfinished."),
+                    action: String(localized: "Finish registration",
+                        comment: "DashPay › Create username and Home invitation card: button, a verb: finish a username registration that was already paid for."),
                     perform: onFinishRegistration)
             case .ownClaimNotLoaded:
                 hintWithRetry(String(localized: """

@@ -160,8 +160,9 @@ final class VotingKeysViewModel: ObservableObject {
         let count = source.votesToCast(choice, from: ticked) ?? ticked.count
         guard count > 0 else { return nil }
         return count == 1
-            ? String(localized: "1 vote will be cast", comment: "Voting")
-            : String(localized: "\(count) votes will be cast", comment: "Voting")
+            ? String(localized: "1 vote will be cast", comment: "Username voting › Add your voting keys: caption under the vote button when one masternode will vote.")
+            : String(localized: "\(count) votes will be cast",
+                comment: "Username voting › Add your voting keys: caption under the vote button. %lld = how many masternodes will vote (2 or more).")
     }
 
     /// The vote button's choice; `nil` in manage mode, which has none.

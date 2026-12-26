@@ -207,7 +207,7 @@ struct ApproveConnectionSheet: View {
                         DashButton(
                             // With the login unresolved there is nothing to approve.
                             text: request.login == .unresolved
-                                ? String(localized: "Try again", comment: "")
+                                ? String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.")
                                 : String(localized: "Approve", comment: "DashConnect"),
                             style: .filledBlue,
                             size: .large,

@@ -93,7 +93,8 @@ final class ProvideAmountViewController: SendAmountViewController {
         stackView.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(stackView)
         
-        let balanceLabel = String(localized: "Dash balance", comment: "")
+        let balanceLabel = String(localized: "Dash balance",
+            comment: "Send › Enter amount: label before the wallet's regular Dash balance. Dash balance = the normal (not Shielded, not Platform) balance.")
 
         let intro = ProvideAmountIntro(
             destination: address,

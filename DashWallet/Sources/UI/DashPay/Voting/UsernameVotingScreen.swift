@@ -110,7 +110,8 @@ struct UsernameVotingScreen: View {
     private var store: VotingStore { viewModel.store }
     private var list: VotingListViewModel { viewModel.list }
 
-    private var screenTitle: String { String(localized: "Username Voting", comment: "Voting") }
+    private var screenTitle: String { String(localized: "Username Voting",
+        comment: "Username voting: screen title of the list where masternode owners vote on requested usernames.") }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -133,8 +134,9 @@ struct UsernameVotingScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             DashUIKit.FilterBar(
                 value: list.filter.sort.title,
-                title: String(localized: "Filtered by", comment: "Voting"),
-                filterAccessibilityLabel: String(localized: "Filter", comment: "Voting")) {
+                title: String(localized: "Filtered by", comment: "Username voting: label of the bottom bar, followed by the current sort order (e.g. Date: Old to new)."),
+                filterAccessibilityLabel: String(localized: "Filter",
+                    comment: "Username voting: button that opens the filters of the contest list (also its VoiceOver label in the bottom bar).")) {
                 showingFilters = true
             }
         }
@@ -236,10 +238,10 @@ struct UsernameVotingScreen: View {
                     title: screenTitle,
                     mainDescription: String(
                         localized: "As a masternode owner you can vote to approve requested usernames before users will be able to create it.",
-                        comment: "Voting"),
+                        comment: "Username voting: text under the screen title. It = the requested username."),
                     secondaryDescription: String(
                         localized: "You can block the creation of the usernames that you feel inappropriate.",
-                        comment: "Voting"),
+                        comment: "Username voting: second text under the screen title. Block = vote so that nobody can register the name."),
                     descriptionColor: Color.dash.secondaryText)
                     .padding(.top, 10)
 
@@ -248,7 +250,8 @@ struct UsernameVotingScreen: View {
 
                 DashUIKit.SearchBar(
                     text: Binding(get: { list.searchQuery }, set: { list.searchQuery = $0 }),
-                    placeholder: String(localized: "Search by username", comment: "Voting"))
+                    placeholder: String(localized: "Search by username",
+                        comment: "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it."))
                     .padding(.top, 20)
 
                 lastingMessage
@@ -277,7 +280,8 @@ struct UsernameVotingScreen: View {
                 // No count while the type reads this wallet's votes and they
                 // are not known for every contest: it would not be a count.
                 if !list.filter.type.readsMyVotes || list.myVotesKnownForList {
-                    Text(String(localized: "\(list.filterMatchCount) usernames", comment: "Voting"))
+                    Text(String(localized: "\(list.filterMatchCount) usernames",
+                        comment: "Username voting: count under the filter name. %lld = the number of usernames the filter shows."))
                         .dashFont(.footnote)
                         .foregroundStyle(Color.dash.tertiaryText)
                 }
@@ -285,7 +289,7 @@ struct UsernameVotingScreen: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             DashUIKit.DashButton(
-                text: String(localized: "Filter", comment: "Voting"),
+                text: String(localized: "Filter", comment: "Username voting: button that opens the filters of the contest list (also its VoiceOver label in the bottom bar)."),
                 leadingIcon: DashUIKit.DashIcon.Common.filterS.source,
                 size: .small,
                 style: .plainBlack,
@@ -298,19 +302,20 @@ struct UsernameVotingScreen: View {
     private var votingMenu: some View {
         DashUIKit.NavigationBarCircleMenu(
             .system("ellipsis"),
-            accessibilityLabel: Text(String(localized: "Voting options", comment: "Voting"))) {
+            accessibilityLabel: Text(String(localized: "Voting options", comment: "Username voting: VoiceOver label of the ••• menu button with Quick voting and Voting keys."))) {
             // Named as on Android; it opens the Quick voting sheet (AC-18).
             Button {
                 Task { await viewModel.quickVoting.start() }
             } label: {
-                Label(String(localized: "Quick voting", comment: "Voting"), systemImage: "checkmark.circle")
+                Label(String(localized: "Quick voting",
+                    comment: "Username voting: name of the feature that votes on all the filtered usernames at once (menu item and sheet title)."), systemImage: "checkmark.circle")
             }
             .disabled(!canVoteForAll)
             Button {
                 viewModel.refreshVotableNodes()
                 showsKeyFlow = true
             } label: {
-                Label(String(localized: "Voting keys", comment: "Voting"), systemImage: "key")
+                Label(String(localized: "Voting keys", comment: "Username voting › ••• menu: item that opens the list of masternode voting keys used to vote."), systemImage: "key")
             }
             // A vote reads the ticked nodes after its history read; a change
             // made meanwhile would slip into it.
@@ -330,7 +335,8 @@ struct UsernameVotingScreen: View {
             DashUIKit.SystemMessageView(
                 title: message.title,
                 subtitle: message.subtitle,
-                buttonName: message.offersTryAgain ? String(localized: "Try again", comment: "Voting") : nil,
+                buttonName: message.offersTryAgain ? String(localized: "Try again",
+                    comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.") : nil,
                 onAction: message.offersTryAgain ? { Task { await list.tryAgain() } } : nil)
                 .disabled(list.isTryingAgain)
                 .padding(.top, 12)
@@ -348,7 +354,7 @@ struct UsernameVotingScreen: View {
                 showsKeyFlow = true
             } label: {
                 HStack(spacing: 8) {
-                    Text(String(localized: "Voting with", comment: "Voting"))
+                    Text(String(localized: "Voting with", comment: "Username voting: label before the names of the masternodes that will vote; tapping opens their selection."))
                         .dashFont(.footnote)
                         .foregroundStyle(Color.dash.tertiaryText)
                     Text(viewModel.votingWithSummary)
@@ -386,65 +392,70 @@ struct UsernameVotingScreen: View {
             // nothing is being contested — that was never checked.
             VotingEmptyState(
                 icon: "exclamationmark.triangle",
-                title: String(localized: "Couldn't load the contests", comment: "Voting"),
-                message: String(localized: "Pull down to try again.", comment: "Voting"),
+                title: String(localized: "Couldn't load the contests",
+                    comment: "Username voting: title of the empty state when the list of username contests could not be loaded. Contests = usernames requested by several people."),
+                message: String(localized: "Pull down to try again.", comment: "Username voting: tells the user to pull the list down to reload it."),
                 action: (
-                    title: String(localized: "Try again", comment: "Voting"),
+                    title: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                     perform: { retryLoad() }))
                 .padding(.vertical, 40)
         case .cannotFilterByMyVotes(let reason):
             VotingEmptyState(
                 icon: "exclamationmark.triangle",
-                title: String(localized: "Can't filter by your votes right now", comment: "Voting"),
+                title: String(localized: "Can't filter by your votes right now",
+                    comment: "Username voting: title of the empty state when the list cannot be filtered by the user's own votes now."),
                 message: reason,
                 action: (
-                    title: String(localized: "Reset filters", comment: "Voting"),
+                    title: String(localized: "Reset filters", comment: "Username voting › Filters: button that clears all filters of the contest list back to the default."),
                     perform: { list.filter = .default }))
                 .padding(.vertical, 40)
         case .noVotingKeys:
             VotingEmptyState(
                 icon: "line.3.horizontal.decrease.circle",
-                title: String(localized: "No votes to filter by", comment: "Voting"),
+                title: String(localized: "No votes to filter by", comment: "Username voting: title of the empty state when the wallet has no votes to filter the list by."),
                 message: String(
                     localized: "This wallet has no masternode voting keys, so it has no votes to filter by.",
-                    comment: "Voting"),
+                    comment: "Username voting: message under 'No votes to filter by'."),
                 action: (
-                    title: String(localized: "Reset filters", comment: "Voting"),
+                    title: String(localized: "Reset filters", comment: "Username voting › Filters: button that clears all filters of the contest list back to the default."),
                     perform: { list.filter = .default }))
                 .padding(.vertical, 40)
         case .cannotFilterByLinks:
             VotingEmptyState(
                 icon: "exclamationmark.triangle",
-                title: String(localized: "Can't filter by links right now", comment: "Voting"),
+                title: String(localized: "Can't filter by links right now",
+                    comment: "Username voting: title of the empty state when the filter by proof links cannot be applied now."),
                 message: String(
                     localized: "Some links couldn't be checked. Apply the filter again to retry, or reset it.",
-                    comment: "Voting"),
+                    comment: "Username voting: message under 'Can't filter by links right now'. Links = proof links published by requesters."),
                 action: (
-                    title: String(localized: "Reset filters", comment: "Voting"),
+                    title: String(localized: "Reset filters", comment: "Username voting › Filters: button that clears all filters of the contest list back to the default."),
                     perform: { list.filter = .default }))
                 .padding(.vertical, 40)
         case .filterMatchesNothing:
             VotingEmptyState(
                 icon: "line.3.horizontal.decrease.circle",
-                title: String(localized: "No usernames match this filter", comment: "Voting"),
-                message: String(localized: "Change the filter or reset it to see every open contest.", comment: "Voting"),
+                title: String(localized: "No usernames match this filter", comment: "Username voting: title of the empty state when the filter leaves no usernames."),
+                message: String(localized: "Change the filter or reset it to see every open contest.",
+                    comment: "Username voting: message under 'No usernames match this filter'. Contest = a username requested by several people."),
                 action: (
-                    title: String(localized: "Reset filters", comment: "Voting"),
+                    title: String(localized: "Reset filters", comment: "Username voting › Filters: button that clears all filters of the contest list back to the default."),
                     perform: { list.filter = .default }))
                 .padding(.vertical, 40)
         case .noContests:
             VotingEmptyState(
                 icon: "checkmark.seal",
-                title: String(localized: "No open contests", comment: "Voting"),
+                title: String(localized: "No open contests",
+                    comment: "Username voting: title of the empty state when no username vote is open now. Contests = usernames requested by several people."),
                 message: String(
                     localized: "No usernames are being contested right now. Contests open when two or more people request the same name.",
-                    comment: "Voting"))
+                    comment: "Username voting: message under 'No open contests'."))
                 .padding(.vertical, 40)
         case .searchMatchesNothing:
             VotingEmptyState(
                 icon: "checkmark.seal",
-                title: String(localized: "No matching contests", comment: "Voting"),
-                message: String(localized: "No open contest matches that search.", comment: "Voting"))
+                title: String(localized: "No matching contests", comment: "Username voting: title of the empty state when the search finds no contest."),
+                message: String(localized: "No open contest matches that search.", comment: "Username voting: message under 'No matching contests'."))
                 .padding(.vertical, 40)
         case nil:
             ForEach(list.sections) { section in
@@ -508,14 +519,14 @@ struct ContestDeadlineLabel: View {
         Group {
             if let endTime {
                 if endTime <= Date() {
-                    Text(String(localized: "Closing", comment: "Voting"))
+                    Text(String(localized: "Closing", comment: "Username voting: deadline label of a contest whose end time has just passed. Closing = ending now, an adjective."))
                         .foregroundColor(.orange)
                 } else {
                     Text(endTime, style: .relative)
                         .foregroundColor(Color.dash.secondaryText)
                 }
             } else {
-                Text(String(localized: "Deadline unknown", comment: "Voting"))
+                Text(String(localized: "Deadline unknown", comment: "Username voting: deadline label when the end time of the vote is not known."))
                     .foregroundColor(Color.dash.tertiaryText)
             }
         }

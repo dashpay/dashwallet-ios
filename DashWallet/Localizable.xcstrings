@@ -843,7 +843,7 @@
       }
     },
     "“%@” has been registered." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text of the alert 'Username registered'. %@ = the new username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1106,7 +1106,7 @@
       }
     },
     "“%@” has been registered. Send a contact request to the person who invited you?" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username: text of the alert 'Username registered' after using an invitation. %@ = the new username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1369,7 +1369,7 @@
       }
     },
     "“%@” has been submitted for voting. It is not registered to you yet. Voting ends around %@ — we will notify you with the result." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text of the alert 'Username submitted'. First %@ = the requested username, second %@ = the date and time voting ends.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1632,7 +1632,7 @@
       }
     },
     "“%@” has been submitted for voting. It is not registered to you yet. We will notify you when voting ends." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text of the alert 'Username submitted'. %@ = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -2419,7 +2419,7 @@
       }
     },
     "“%@” is now your username." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text of the alert after the user bought a listed username. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -6411,7 +6411,7 @@
       }
     },
     "%@ · only duplicates" : {
-      "comment" : "Voting: filter type, then the duplicates switch",
+      "comment" : "Username voting: name of the active filter. %@ = the filter type (e.g. I have not voted); only duplicates = only usernames asked for by several people.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -7505,7 +7505,7 @@
       }
     },
     "%@ accepted your contact request" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -9346,7 +9346,7 @@
       }
     },
     "%@ couldn't be verified on the Dash network. The QR code may be outdated." : {
-      "comment" : "DashPay Contacts: scanned username doesn't resolve to the scanned identity",
+      "comment" : "DashPay › Add contact: error after scanning a user's QR code whose username does not match its account. %@ = the scanned username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11621,7 +11621,7 @@
       }
     },
     "%@ has requested to be your contact" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: text above the Accept button when this user has sent a contact request. %@ = the other user's display name or username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11884,7 +11884,7 @@
       }
     },
     "%@ has sent you a contact request" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -13252,7 +13252,7 @@
       }
     },
     "%@ is now your contact" : {
-      "comment" : "DashPay Notifications: established contact, accepting side unknown",
+      "comment" : "DashPay › Notifications: text of an event when two users became contacts. %@ = the other user's display name or username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15378,7 +15378,7 @@
       }
     },
     "%@ wants to connect. Accept to pay each other directly by username." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -16705,7 +16705,7 @@
       }
     },
     "%1$d of %2$d masternodes cancelled their vote on %3$@." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Vote partly cast: summary of taking a vote back. %1$d = masternodes it worked for, %2$d = masternodes in total, %3$@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -16968,7 +16968,7 @@
       }
     },
     "%1$d of %2$d masternodes voted to approve %3$@." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Vote partly cast: summary. %1$d = votes that went through, %2$d = all masternodes the vote was sent from, %3$@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -17231,7 +17231,7 @@
       }
     },
     "%1$d of %2$d masternodes voted to block %3$@." : {
-      "comment" : "Voting",
+      "comment" : "Vote partly cast: summary. Block = vote against the name. %1$d = votes cast, %2$d = all masternodes the vote was sent from, %3$@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -27111,7 +27111,7 @@
       }
     },
     "%ld/%ld Characters" : {
-      "comment" : "10/20 Characters",
+      "comment" : "DashPay › Edit profile: counter under a text field. First %ld = characters typed, second %ld = the maximum (e.g. 10/25 Characters).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -30348,7 +30348,7 @@
       }
     },
     "%lld masternodes that vote with this key are registered to a wallet in this app and were not added. Their voting key cannot be added separately." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: notice after adding a key. %lld = the number of masternodes skipped (2 or more).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -30898,7 +30898,7 @@
       }
     },
     "%lld requests" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: how many people asked for the same username. Requests = requests to register the name. %lld = the number of requests.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -33800,7 +33800,7 @@
       }
     },
     "%lld usernames" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: count under the filter name. %lld = the number of usernames the filter shows.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -34579,7 +34579,7 @@
       }
     },
     "%lld usernames are skipped" : {
-      "comment" : "Voting: Quick voting sheet",
+      "comment" : "Username voting › Quick voting sheet: sentence after the count of usernames to vote on. %lld = the number of usernames left out.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -35633,7 +35633,7 @@
       }
     },
     "%lld votes" : {
-      "comment" : "Username marketplace: masternode vote tally for one contest row\nVoting",
+      "comment" : "Username voting and marketplace: masternode votes for a choice (VoiceOver value or a row's tally). %lld = the number of votes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -35908,7 +35908,7 @@
       }
     },
     "%lld votes will be cast" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: caption under the vote button. %lld = how many masternodes will vote (2 or more).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -37733,7 +37733,7 @@
       }
     },
     "~%@ DASH (≈ %@)" : {
-      "comment" : "DashPay: estimated network fee — DASH amount, then its local-currency equivalent",
+      "comment" : "DashPay: estimated network fee. First %@ = amount in Dash (e.g. 0.0001), second %@ = the same in local currency. ~ = about.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -37996,7 +37996,7 @@
       }
     },
     "✓ Voted" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › vote result: status of a masternode whose vote went through. Keep the check mark.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -39837,7 +39837,7 @@
       }
     },
     "1 vote will be cast" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: caption under the vote button when one masternode will vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -43781,7 +43781,7 @@
       }
     },
     "A masternode of this wallet blocked this name." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Quick voting result: reason a vote was not cast; one of the wallet's masternodes voted to block this username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -44044,7 +44044,7 @@
       }
     },
     "A masternode vote ended with this username locked, so nobody can register it. Choose a different one." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text of the callout under the username field 'This name is locked'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -44307,7 +44307,7 @@
       }
     },
     "A masternode vote for this name is already in progress — voting ends around %@. Submitting a request joins the vote as a contender." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout 'Vote in progress'. %@ = the date and time voting ends. Contender = a user asking for the same name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -44570,7 +44570,7 @@
       }
     },
     "A masternode vote for this name is already in progress. Submitting a request joins the vote as a contender." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text of the callout under the username field 'Vote in progress'. Contender = one of the users who asked for the same name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -44833,7 +44833,7 @@
       }
     },
     "A masternode vote for this name is in progress — voting ends around %@. New contenders can no longer join this vote." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout 'Vote in progress'. %@ = the date and time voting ends. Contenders = users who asked for the same name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -46414,7 +46414,7 @@
       "comment" : "Error on the DashSpend sign-in screens when CardsRelay is temporarily unavailable, the user can try again"
     },
     "A top-up hasn't finished" : {
-      "comment" : "Usernames: unfinished identity top-up",
+      "comment" : "DashPay › Create username: title of the alert when an earlier payment of credits to the user's identity has not arrived yet. Top-up = adding credits.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -47245,7 +47245,7 @@
       }
     },
     "A voting key on this device couldn't be read." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: subtitle under 'Some masternodes may be missing.', telling the reason.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -47823,7 +47823,7 @@
       }
     },
     "About DashPay" : {
-      "comment" : "DashPay FAQ title",
+      "comment" : "DashPay › Contacts › DashPay intro › Learn More: title of the sheet with questions and answers about DashPay.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -48086,6 +48086,7 @@
       }
     },
     "About me" : {
+      "comment" : "DashPay › Edit profile: title of the text field where the user writes a short description of themselves.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -48874,7 +48875,7 @@
       }
     },
     "Accept" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: button, a verb: accept the other user's contact request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -49663,7 +49664,7 @@
       }
     },
     "Accepting" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts and Notifications: status next to an hourglass while a contact request is being accepted. Verb form: in progress.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -52819,7 +52820,7 @@
       }
     },
     "Activity" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: title of the section with the payments and contact requests between the user and this contact. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -53608,7 +53609,7 @@
       }
     },
     "Add %@ as a contact" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username › Username registered: button; send a contact request to the inviter. %@ = the inviter's username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -53871,7 +53872,7 @@
       }
     },
     "Add %@ as a contact to pay them directly by username and keep a shared history of your payments." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact › user preview sheet: explanation. %@ = the other user's username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -54134,7 +54135,7 @@
       }
     },
     "Add %@ Dash to your Shielded balance to create this username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: requirement in the checklist when the private Shielded balance is too low. %@ = the missing amount in Dash (e.g. 0.05).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -54397,7 +54398,7 @@
       }
     },
     "Add a New Contact" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact and Contacts: title of the empty state that invites the user to search for people to add.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -55449,7 +55450,7 @@
       }
     },
     "Add masternode voting key" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: button that opens the screen to enter another masternode's voting key.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -56501,7 +56502,7 @@
       }
     },
     "Add to your Shielded balance now and register your username privately a few hours later" : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle. Shielded balance = the wallet's private balance; new funds there wait a few hours.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -57027,6 +57028,7 @@
       }
     },
     "Add your friends & family" : {
+      "comment" : "DashPay › Join DashPay sheet: title of a feature in the list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -57552,7 +57554,7 @@
       }
     },
     "Add your voting keys" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: screen title. Voting keys = the masternode keys that sign votes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -57815,7 +57817,7 @@
       }
     },
     "Added %lld of %lld masternodes that vote with this key. Enter the key again to add the rest." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: notice. First %lld = masternodes added, second %lld = masternodes that could be added.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -58100,7 +58102,7 @@
       }
     },
     "Added by you" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: where a masternode's key comes from, after its name: the user entered the key.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -58363,7 +58365,7 @@
       }
     },
     "Added to your identity’s credits, which pay the %@ DASH contest fee." : {
-      "comment" : "Usernames: confirmation of a top-up for an existing identity",
+      "comment" : "DashPay › Create username › Confirm sheet: note. %@ = the contest fee in Dash. Contest = the masternode vote on a name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -60466,7 +60468,7 @@
       }
     },
     "After the voting ends we will notify you about its results" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details: text under the title while the username vote is still running.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -61254,6 +61256,7 @@
       }
     },
     "Agree" : {
+      "comment" : "DashPay › Edit profile › Upload photo › Images Privacy Policy: button, a verb: accept the policy and upload the photo.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -61779,7 +61782,7 @@
       }
     },
     "Alias" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: placeholder of the text field for a private nickname the user gives this contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -62305,7 +62308,7 @@
       }
     },
     "All %lld nodes" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Voting with row: value when all masternodes vote. %lld = the number of masternodes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -64737,7 +64740,7 @@
       }
     },
     "Already a contact" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact: status of a found user who is already the user's contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -66052,7 +66055,7 @@
       }
     },
     "Already voted this way on %@" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: toast when the masternodes already hold the same vote, so nothing was sent. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -68681,7 +68684,7 @@
       }
     },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
-      "comment" : "Usernames: unfinished identity top-up",
+      "comment" : "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -69207,7 +69210,7 @@
       }
     },
     "An Ethereum account is one reusable address: your entire balance and payment history sit publicly under it, and a name (like an ENS domain) typically points straight at that address for anyone to resolve. DashPay is the opposite shape — the name resolves to an identity, not a payment address, and actual payment addresses stay inside encrypted contact exchanges, fresh for each contact." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to the question about Ethereum. ENS = Ethereum Name Service.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -72102,7 +72105,7 @@
       }
     },
     "Any username that has a number 2–9 or 20 or more characters will be automatically approved" : {
-      "comment" : "Usernames",
+      "comment" : "What is username voting? sheet: text of the first point. A number 2–9 = a digit from 2 to 9 in the name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -74993,6 +74996,7 @@
       }
     },
     "Apply" : {
+      "comment" : "Explore Dash › Merchants and ATMs › Filters: button, a verb: apply the chosen filters. Keep it short: a small bar button.\nUsername voting › Filters: button, a verb: apply the chosen filters. Keep it short: a small bar button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -75781,7 +75785,7 @@
       }
     },
     "Approve %@" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: VoiceOver label of the approve button (vote for this request). %@ = the username, or a short identity id.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -77624,7 +77628,7 @@
       }
     },
     "As a masternode owner you can vote to approve requested usernames before users will be able to create it." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: text under the screen title. It = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -83934,7 +83938,7 @@
       }
     },
     "Available after sync finishes" : {
-      "comment" : "DashPay",
+      "comment" : "Home and More › DashPay row: small badge shown while the wallet syncs with the network; the row's actions work only after sync.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -90509,7 +90513,7 @@
       }
     },
     "Between %ld and %ld characters" : {
-      "comment" : "Validation rule: Between 3 and 24 characters",
+      "comment" : "DashPay › Create username: length rule. First %ld = the minimum length (3), second %ld = the maximum (23).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -90772,7 +90776,7 @@
       }
     },
     "Between 3 and 23 characters" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: rule in the checklist under the username field, about the name's length.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -91035,7 +91039,7 @@
       }
     },
     "Between 20 and 23 characters" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username with an invitation: rule in the checklist; a name of this length needs no masternode vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -93460,7 +93464,7 @@
       }
     },
     "Block %@" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: VoiceOver label of the button that votes to block a username. Block = vote so nobody can register it. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -93723,7 +93727,7 @@
       }
     },
     "Block %@?" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the dialog confirming a vote to block a username. Block = vote so nobody can register it. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -94775,7 +94779,7 @@
       }
     },
     "Blocked – %@" : {
-      "comment" : "Usernames — Home row title after the network locked a requested username",
+      "comment" : "Home and More › DashPay row: title after the vote blocked the name, so nobody can have it. %@ = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -100034,6 +100038,7 @@
       }
     },
     "Buy credits" : {
+      "comment" : "DashPay › Edit profile › Save, credits warning: button, a verb: open the screen to buy more Platform credits.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -101348,7 +101353,7 @@
       }
     },
     "Buy for %@ Dash" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: main button, a verb: buy the username its owner has listed for sale. %@ = the price in Dash (e.g. 0.5).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -102663,7 +102668,7 @@
       }
     },
     "Buy username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the alert that asks the user to confirm buying a username another user has listed for sale.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -104769,7 +104774,7 @@
       }
     },
     "Can't filter by links right now" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the empty state when the filter by proof links cannot be applied now.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -105032,7 +105037,7 @@
       }
     },
     "Can't filter by your votes right now" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the empty state when the list cannot be filtered by the user's own votes now.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -105295,7 +105300,7 @@
       }
     },
     "Can't receive contact requests" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact: status of a found user whose account cannot receive contact requests yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -106084,7 +106089,7 @@
       }
     },
     "Cancel approval" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Request details: main button that takes back the user's approve vote on this request. Approval = the earlier vote to approve.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -111198,7 +111203,7 @@
       }
     },
     "Change the filter or reset it to see every open contest." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: message under 'No usernames match this filter'. Contest = a username requested by several people.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -114985,7 +114990,7 @@
       }
     },
     "Checking the contest…" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details: caption while the app reads the username vote. Contest = a vote between people asking for the same name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -115301,7 +115306,7 @@
       }
     },
     "Checking…" : {
-      "comment" : "Usernames\nVoting",
+      "comment" : "Request details: status text next to a spinner while the app checks something (the proof link or the vote).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -119248,7 +119253,7 @@
       }
     },
     "Closing" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: deadline label of a contest whose end time has just passed. Closing = ending now, an adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -123722,7 +123727,7 @@
       }
     },
     "Coming soon" : {
-      "comment" : "DashPay intro: feature title",
+      "comment" : "DashPay › Contacts › DashPay intro: title of the list item about features that are not available yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -126352,7 +126357,7 @@
       }
     },
     "Confirm instant username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Confirm sheet: title when the user confirms an instant username, one registered at once without a vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -126877,7 +126882,7 @@
       }
     },
     "Confirm username request" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Confirm sheet: title when the user confirms a username that will go to a masternode vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -127403,7 +127408,7 @@
       }
     },
     "Confirmation pending" : {
-      "comment" : "Gift card payment result unknown\nIdentity transfer result unknown\nUsername purchase result unknown",
+      "comment" : "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -134293,7 +134298,7 @@
       }
     },
     "Contact request failed" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username: title of the error when the contact request to the person who sent the invitation could not be sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -134819,7 +134824,7 @@
       }
     },
     "Contact Request Pending" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -135082,7 +135087,7 @@
       }
     },
     "Contact request sent to %@" : {
-      "comment" : "DashPay Contacts: success card after sending a request",
+      "comment" : "DashPay › Add contact: success message after a contact request was sent. %@ = the other user's username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -135345,7 +135350,7 @@
       }
     },
     "Contact Requests (%d)" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: header of the section with contact requests the user received. %d = the number of requests.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -135608,7 +135613,7 @@
       }
     },
     "Contact settings" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: title of the section with the alias and note the user keeps about this contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -136397,7 +136402,7 @@
       }
     },
     "Contacts" : {
-      "comment" : "DashPay Contacts\nMain tab bar",
+      "comment" : "Main tab bar label and the Contacts screen title: the user's DashPay contacts, a noun. Keep it short: a tab bar label.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -136923,7 +136928,7 @@
       }
     },
     "Continue anyway" : {
-      "comment" : "Usernames: unfinished identity top-up",
+      "comment" : "DashPay › Create username: button in the alert 'A top-up hasn't finished': go on and pay again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -137491,7 +137496,7 @@
       }
     },
     "Continue without privacy" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: button to pay for the username from a non-private balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -141496,6 +141501,7 @@
       }
     },
     "Copy text" : {
+      "comment" : "Verify your identity screen: small label above the post text, a verb: copy this text and post it. The copy button is next to it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -144126,7 +144132,7 @@
       }
     },
     "Could not check — retry" : {
-      "comment" : "Voting",
+      "comment" : "Request details › Link row: button shown when checking for the proof link failed; tapping it checks again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -148334,7 +148340,7 @@
       }
     },
     "Could not publish the link" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details: alert title when publishing the user's proof link to Dash Platform failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -149135,7 +149141,7 @@
       }
     },
     "Could not remove the voting key. Try again." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: error when the voting key could not be removed from the iPhone's keychain.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -150450,7 +150456,7 @@
       }
     },
     "Could not save a key to the keychain. Nothing was lost — try again." : {
-      "comment" : "Add masternode",
+      "comment" : "Voting key entry and Tools › Add masternode: error when the key could not be saved in the iPhone's keychain (secure storage); nothing changed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -150976,7 +150982,7 @@
       }
     },
     "Couldn't check for a link" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Request details › Link row: the app could not check whether the requester published a proof link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -153605,7 +153611,7 @@
       }
     },
     "Couldn't load the contests" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the empty state when the list of username contests could not be loaded. Contests = usernames requested by several people.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -156289,7 +156295,7 @@
       }
     },
     "Couldn't read your vote history." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error that the wallet's record of its own past votes could not be read; also a reason a vote was not cast.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -156815,7 +156821,7 @@
       }
     },
     "Couldn't refresh the list." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the message when reloading the contest list failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -157341,7 +157347,7 @@
       }
     },
     "Couldn't tell which request came first." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Quick voting result: reason a vote was not cast; the app could not tell which request for the username was made first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -157604,7 +157610,7 @@
       }
     },
     "Couldn't verify the invitation. Check your connection and try again." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation: error when the app could not check the invitation with the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -157867,7 +157873,7 @@
       }
     },
     "Create" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "Home › DashPay invitation card: button, a verb: start creating a username with the invitation. Keep it short: a small button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -158392,7 +158398,7 @@
       }
     },
     "Create a username and say goodbye to numerical addresses" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "Home › DashPay invitation card: text under the title 'Join DashPay'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -159708,7 +159714,7 @@
       }
     },
     "Create an instant username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the instant username offer, a second name registered at once without a masternode vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -159971,7 +159977,7 @@
       }
     },
     "Create instant username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Instant username offer: button, a verb: also register an instant username, one that needs no vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -160760,7 +160766,7 @@
       }
     },
     "Create username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: screen title and button that starts creating a DashPay username. Create is a verb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -161286,7 +161292,7 @@
       }
     },
     "Creating – %@" : {
-      "comment" : "Usernames — Home row title while a username is being registered",
+      "comment" : "Home and More › DashPay row: row title while a username is being registered. %@ = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -166020,7 +166026,7 @@
       }
     },
     "Dash balance" : {
-      "comment" : "Usernames",
+      "comment" : "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance.\nSend › Enter amount: label before the wallet's regular Dash balance. Dash balance = the normal (not Shielded, not Platform) balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -174441,7 +174447,7 @@
       }
     },
     "DashPay is currently processing an invite." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation link: text of the alert 'Invitation Error' when a second invitation arrives while one is in progress.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -174704,7 +174710,7 @@
       }
     },
     "DashPay is Dash's social payments experience, built on Dash Platform. You register a username, add other users as contacts, and pay them by name — no more copying addresses." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to 'What is DashPay?'. Dash Platform is a product name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -175230,7 +175236,7 @@
       }
     },
     "DashPay replaces long cryptic addresses with usernames. Add friends as contacts, send money to a name, and keep every payment organized by person." : {
-      "comment" : "DashPay intro: pitch paragraph",
+      "comment" : "DashPay › Contacts › DashPay intro: text under the headline 'Pay people, not addresses'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -176806,7 +176812,7 @@
       }
     },
     "Date: New to old" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters › Sort by: option, newest requests first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -177069,7 +177075,7 @@
       }
     },
     "Date: Old to new" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters › Sort by: option, oldest requests first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -177332,7 +177338,7 @@
       }
     },
     "Deadline unknown" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: deadline label when the end time of the vote is not known.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -194246,7 +194252,7 @@
       }
     },
     "Earlier" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications: header of the section with older notifications already seen. Adverb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -195561,6 +195567,7 @@
       }
     },
     "Edit profile" : {
+      "comment" : "Home and More › DashPay row: button that opens the user's DashPay profile editor after the username was created. Keep it short: a small button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -198188,7 +198195,7 @@
       }
     },
     "Enabling DashPay costs a small one-time network fee, paid from your identity's credit balance. The exact estimate is shown before you confirm. Sending contact requests and payments costs the usual network fees." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to 'What does it cost?'. Credits pay Dash Platform fees.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -198451,7 +198458,7 @@
       }
     },
     "Ends around %@" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › My profile: text under 'Voting in progress'. %@ = the date and time the vote is expected to end.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -198977,7 +198984,7 @@
       }
     },
     "Enter a link starting with http:// or https://" : {
-      "comment" : "Usernames",
+      "comment" : "Verify your identity: error under the link field when the link does not start with http:// or https://. Keep those two as is.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -199240,7 +199247,7 @@
       }
     },
     "Enter a username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: placeholder of the username text field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -203189,7 +203196,7 @@
       }
     },
     "Enter voting key" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: screen title. Voting key = a masternode's private key that signs its votes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -203715,6 +203722,7 @@
       }
     },
     "Enter your Gravatar Email ID" : {
+      "comment" : "DashPay › Edit profile › Gravatar photo: subtitle asking for the email address of the user's Gravatar account. Do not translate Gravatar.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -215287,6 +215295,7 @@
       }
     },
     "Fetching Image" : {
+      "comment" : "DashPay › Edit profile › Public URL or Gravatar photo: status text under a spinner while the picture is being downloaded.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -216601,7 +216610,7 @@
       }
     },
     "Filter" : {
-      "comment" : "Voting",
+      "comment" : "Home › transaction history header: button, a verb: filter the list of transactions. Keep it short: a small button.\nUsername voting: button that opens the filters of the contest list (also its VoiceOver label in the bottom bar).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -217652,7 +217661,7 @@
       }
     },
     "Filtered by" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: label of the bottom bar, followed by the current sort order (e.g. Date: Old to new).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -218757,7 +218766,7 @@
       }
     },
     "Find a User" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact: subtitle of the empty search screen, under 'Add a New Contact'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -219020,7 +219029,7 @@
       }
     },
     "Find a user and add them to your contacts." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: text of the empty state under 'Add a New Contact', shown when the user has no contacts yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -221650,7 +221659,7 @@
       }
     },
     "Finish registration" : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Create username and Home invitation card: button, a verb: finish a username registration that was already paid for.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -222966,7 +222975,7 @@
       }
     },
     "Finish username registration" : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay row and identity profile: title/button that resumes registering a username for an identity that has none yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -223229,7 +223238,7 @@
       }
     },
     "Finish your registration" : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Create username: title of the box shown when an earlier, already paid registration can be finished.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -225858,6 +225867,7 @@
       }
     },
     "Forget about long crypto addresses, create the username, find friends and add them to your contacts" : {
+      "comment" : "DashPay › Join DashPay sheet: text under the title 'Create username'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -229284,7 +229294,7 @@
       }
     },
     "From this wallet" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: where a masternode's key comes from, after its name: the key belongs to this wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -232440,7 +232450,7 @@
       }
     },
     "Funds are resting" : {
-      "comment" : "Usernames",
+      "comment" : "Make your username private: info box title. Resting = shielded funds wait a few hours until they can pay.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -233282,7 +233292,7 @@
       }
     },
     "Funds will be traceable to your username" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: description under the 'Dash balance' option; paying from it links the funds to the username publicly.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -235384,7 +235394,7 @@
       }
     },
     "Get started by setting up your profile picture and other information." : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle under 'Your username has been successfully created', next to an Edit profile button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -239805,7 +239815,7 @@
       }
     },
     "Has blocked votes" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters › Type: option, usernames with any votes to block them.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -241381,7 +241391,7 @@
       }
     },
     "Hidden" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: header of the section with contacts the user has hidden from the list. Adjective, plural.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -241644,6 +241654,7 @@
       }
     },
     "Hide" : {
+      "comment" : "Home › invitation card: button, a verb: hide this card. Keep it short: a small button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -242169,7 +242180,7 @@
       }
     },
     "Hide Contact" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: button, a verb: remove this contact from the main contact list without deleting it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -242432,7 +242443,7 @@
       }
     },
     "Hide requests for %@" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: VoiceOver label of the button that hides the requests of a username. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -242695,7 +242706,7 @@
       }
     },
     "Hides the requests for this name" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: VoiceOver hint of an opened username with several requests; tapping it hides them.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -245061,7 +245072,7 @@
       }
     },
     "How does this compare to Bitcoin in terms of privacy?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -245324,7 +245335,7 @@
       }
     },
     "How does this compare to Ethereum Accounts in terms of privacy?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list. Ethereum Accounts is a technical term of Ethereum.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -245850,7 +245861,7 @@
       }
     },
     "How private is DashPay?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -247690,7 +247701,7 @@
       }
     },
     "I have approved" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters › Type: option, usernames the user voted to approve.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -247953,7 +247964,7 @@
       }
     },
     "I have not voted" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters › Type: option, usernames the user has not voted on.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -249793,7 +249804,7 @@
       }
     },
     "Identity already found" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation link: alert title when this wallet already has a DashPay identity (account on the Dash network).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -251634,7 +251645,7 @@
       }
     },
     "Identity is still loading" : {
-      "comment" : "Identity recovery",
+      "comment" : "DashPay › Create username: alert title when the wallet's identity (Dash network account) did not load in time.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -253475,7 +253486,7 @@
       }
     },
     "If block wins when voting ends, nobody can ever request this username again." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Block dialog: text when this is the user's last vote. Block = the vote option to lock the name for everyone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -253738,7 +253749,7 @@
       }
     },
     "If block wins when voting ends, nobody can ever request this username again. You can cancel your vote until voting ends." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Block dialog: text. Block = the vote option to lock the name for everyone; cancel your vote = take it back.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -254001,7 +254012,7 @@
       }
     },
     "If enough of the network determines that a username is inappropriate, they can block it" : {
-      "comment" : "Usernames",
+      "comment" : "What is username voting? sheet: text of the second point. The network = masternode owners who vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -254527,7 +254538,7 @@
       }
     },
     "If somebody else requests the same username as you, we will let the network decide whom to give this username" : {
-      "comment" : "Usernames",
+      "comment" : "Create username › Verify identity offer: text under the title. The network = masternode owners, who vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -255372,7 +255383,7 @@
       }
     },
     "Ignore" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay contacts: button, a verb: ignore (decline) a contact request.\nDevice security alert (jailbroken iPhone): button, a verb: dismiss the warning and keep using the app.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -255635,6 +255646,7 @@
       }
     },
     "Image uploaded can be viewed publicly by anyone." : {
+      "comment" : "DashPay › Edit profile › Upload photo › Images Privacy Policy: list item; the uploaded photo is public.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -255897,6 +255909,7 @@
       }
     },
     "Image URL can't be longer than %ld characters." : {
+      "comment" : "DashPay › Edit profile › Public URL photo: error when the pasted web address is too long. %ld = the maximum number of characters (256).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -256159,6 +256172,7 @@
       }
     },
     "Images Privacy Policy" : {
+      "comment" : "DashPay › Edit profile › Upload photo: title of the sheet that explains how an uploaded photo is stored on Imgur, an image hosting service.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -259314,7 +259328,7 @@
       }
     },
     "In case you lose your passphrase you will lose your right to your requested username" : {
-      "comment" : "Usernames",
+      "comment" : "What is username voting? sheet: text of the third point. Passphrase = the wallet's recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -260366,7 +260380,7 @@
       }
     },
     "In the meantime you are reachable at “%@”, which is yours to keep. If the vote awards you “%@”, you will be reachable at both usernames." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Username submitted: second sentence. First %@ = the instant username, second %@ = the requested one.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -267726,7 +267740,7 @@
       }
     },
     "Invalid Invitation" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay invitations: alert title when an opened or scanned invitation link is not valid.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -271143,6 +271157,7 @@
       }
     },
     "Invitation already claimed" : {
+      "comment" : "DashPay › Invitation link: VoiceOver label of the dialog shown when the invitation was already used.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -271405,7 +271420,7 @@
       }
     },
     "Invitation Error" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation link: title of the alert when the invitation could not be processed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -271668,6 +271683,7 @@
       }
     },
     "Invite your family, find your friends by searching their usernames" : {
+      "comment" : "DashPay › Join DashPay sheet: text under the feature title 'Add your friends & family'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -273244,7 +273260,7 @@
       }
     },
     "It has no masternode voting-key account." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: subtitle of a message. It = this wallet; voting-key account = the wallet part that holds voting keys.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -275399,6 +275415,7 @@
       }
     },
     "Join DashPay" : {
+      "comment" : "DashPay row and invitation card on Home: title inviting the user to join DashPay (create a username). DashPay is the product name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -276978,7 +276995,7 @@
       }
     },
     "Keep your passphrase safe" : {
-      "comment" : "Usernames",
+      "comment" : "What is username voting? sheet: title of the third point. Passphrase = the wallet's recovery phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -277241,7 +277258,7 @@
       }
     },
     "Keeps your username private" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: description under the 'Shielded balance' option, the private way to pay.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -285920,7 +285937,7 @@
       }
     },
     "Letter, numbers and hyphens only" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: rule in the checklist under the username field; the name may contain only letters, digits and hyphens.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -286183,7 +286200,7 @@
       }
     },
     "Letters, numbers and hyphens only" : {
-      "comment" : "Validation rule",
+      "comment" : "DashPay › Create username: rule in the checklist under the username field; the name may contain only letters, digits and hyphens.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -286446,7 +286463,7 @@
       }
     },
     "Link" : {
-      "comment" : "Usernames\nVoting",
+      "comment" : "Request details: row title, a noun: the web link the requester published to prove the username is theirs.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -286975,7 +286992,7 @@
       "comment" : "DashSpend › Gift card details: short message after the gift card link was copied because it cannot be opened."
     },
     "Link included" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: note under a request whose requester published a proof link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -291183,7 +291200,7 @@
       }
     },
     "Loading identity…" : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Create username and the username banner on Home: status while the wallet's identity (account) loads.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -292761,6 +292778,7 @@
       }
     },
     "Loading…" : {
+      "comment" : "DashPay › My profile: value shown in a row (identity ID, credit balance) while it is loading.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -294600,7 +294618,7 @@
       }
     },
     "Locked — nobody receives this username" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Results row: the vote ended with the name locked (blocked), so nobody can have it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -300386,7 +300404,7 @@
       }
     },
     "Make a post with the text above on a well known social media or messaging platform to verify that you are the original owner of the requested username and paste the link below" : {
-      "comment" : "Usernames",
+      "comment" : "Verify your identity screen: instruction under 'Prove your identity'. The text above = the post text to copy; the link goes into the field below.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -300912,7 +300930,7 @@
       }
     },
     "Make your username private" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: screen title of the step that chooses which balance pays for the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -304067,7 +304085,7 @@
       }
     },
     "Masternode owners are deciding whether you get this username." : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle while masternode owners vote on whether the user gets the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -305379,7 +305397,7 @@
       }
     },
     "Masternode voting key" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: label of the field for the masternode's private voting key.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -306431,7 +306449,7 @@
       }
     },
     "Masternodes and evonodes vote on usernames. Enter a node's voting private key to vote with it from this wallet. The key is kept in this device's keychain." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: text under the title. Evonodes = a type of masternode; keychain = the iPhone's secure storage.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -309324,7 +309342,7 @@
       }
     },
     "Maximum %lld characters" : {
-      "comment" : "Usernames",
+      "comment" : "Verify your identity screen: error under the link field when the link is too long. %lld = the maximum number of characters (128).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -310652,6 +310670,7 @@
       }
     },
     "Maybe later" : {
+      "comment" : "DashPay › Edit profile › Save, credits warning: button that closes the warning without buying credits.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -315711,6 +315730,7 @@
       }
     },
     "Move and Zoom your photo to find the perfect fit" : {
+      "comment" : "DashPay › Edit profile › Crop photo screen: instruction over the photo; the user drags and pinches to frame the profile photo.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -319652,7 +319672,7 @@
       }
     },
     "Must start and end with a letter or number" : {
-      "comment" : "Validation rule",
+      "comment" : "DashPay › Create username: rule in the checklist under the username field; the name may not start or end with a hyphen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -319915,7 +319935,7 @@
       }
     },
     "My Contacts" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: header of the section with the user's accepted contacts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -321756,7 +321776,7 @@
       }
     },
     "Name services like Unstoppable Domains map a human-readable name to a fixed public address on-chain. Anyone can resolve the name and see every payment ever made to it. A DashPay username never publicly resolves to a payment address — addresses are revealed only inside the encrypted exchange with each contact, so your name and your money stay unlinked to outside observers." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to the question about Unstoppable Domains, a product name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -325233,7 +325253,7 @@
       }
     },
     "New" : {
-      "comment" : "DashPay Notifications\nSync diagnostics",
+      "comment" : "DashPay › Notifications: header of the section with notifications the user has not seen yet. Adjective.\nMore › Sync info › Shielded sync: label of a counter, the number of new private notes found. Adjective. Keep it short: a small badge.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -335226,7 +335246,7 @@
       }
     },
     "No matching contests" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the empty state when the search finds no contest.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -335489,6 +335509,7 @@
       }
     },
     "No more alphanumeric addresses" : {
+      "comment" : "DashPay › Join DashPay sheet: text under the feature title 'Pay to usernames'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -336277,7 +336298,7 @@
       }
     },
     "No notifications match your search" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications: text shown when the search finds no notification.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -336540,7 +336561,7 @@
       }
     },
     "No open contest matches that search." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: message under 'No matching contests'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -336803,7 +336824,7 @@
       }
     },
     "No open contests" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the empty state when no username vote is open now. Contests = usernames requested by several people.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -338118,7 +338139,7 @@
       }
     },
     "No payments with this contact yet" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: text in the Activity section when there are no payments with this contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -341800,7 +341821,7 @@
       }
     },
     "No usernames are being contested right now. Contests open when two or more people request the same name." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: message under 'No open contests'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -342063,7 +342084,7 @@
       }
     },
     "No usernames found" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact, Contacts and Username marketplace: message when a username search returns no results.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -342326,7 +342347,7 @@
       }
     },
     "No usernames match this filter" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the empty state when the filter leaves no usernames.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -343378,7 +343399,7 @@
       }
     },
     "No votes left" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: a masternode has used all 5 of its votes on this username. Dialog title, or the reason a vote was not cast.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -343641,7 +343662,7 @@
       }
     },
     "No votes to filter by" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the empty state when the wallet has no votes to filter the list by.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -344167,7 +344188,7 @@
       }
     },
     "No, thanks" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Instant username offer: button that declines the instant username and continues with the requested one only.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -347323,7 +347344,7 @@
       }
     },
     "None of the filtered usernames can get a vote." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Quick voting sheet: text when no listed username can get a vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -350212,7 +350233,7 @@
       }
     },
     "Not available yet" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details: row value when the identity or the vote end date is not known yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -352316,7 +352337,7 @@
       }
     },
     "Not enough funds in this balance: %@ DASH needed, %@ DASH available." : {
-      "comment" : "Identity top-up sheet — insufficient funding source",
+      "comment" : "DashPay › My profile › Top up credits: error. First %@ = the amount needed, second %@ = the amount available, in Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -353631,7 +353652,7 @@
       }
     },
     "Not enough shielded funds" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: title of the info box when the shielded (private) balance is not enough to pay for the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -355735,7 +355756,7 @@
       }
     },
     "Not provided" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Request details: value of a row when the requester gave no link, or the start date is not known.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -355998,7 +356019,7 @@
       }
     },
     "Not provided – %@" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Request details › Voting period row: the start date is not known. %@ = the date voting ends (e.g. Oct 25, 2026).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -357576,7 +357597,7 @@
       }
     },
     "Note" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: placeholder of the text field for a private note about this contact. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -359157,7 +359178,7 @@
       }
     },
     "Numbers 2-9" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username with an invitation: rule in the checklist; a name that contains a digit from 2 to 9 needs no masternode vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -360472,7 +360493,7 @@
       }
     },
     "On Bitcoin there is no name layer, so people share and reuse addresses out in the open — once an address is known, everything it ever received is linkable to its owner. With DashPay your username is public, but it never points at a payment address: addresses are exchanged privately per contact and rotate, so paying by name doesn't publish where your money goes. Both are transparent chains, so chain analysis still applies to the coins themselves." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to 'How does this compare to Bitcoin in terms of privacy?'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -361524,7 +361545,7 @@
       }
     },
     "One masternode that votes with this key is registered to a wallet in this app and was not added. Its voting key cannot be added separately." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: notice after adding a key; one of its masternodes belongs to a wallet already in this app and was skipped.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -361787,7 +361808,7 @@
       }
     },
     "One vote left" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: dialog title warning that a masternode can cast only one more vote on this username (5 votes at most).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -363103,7 +363124,7 @@
       }
     },
     "Only duplicates" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters: checkbox, only usernames asked for by several people.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -363366,7 +363387,7 @@
       }
     },
     "Only requests with links" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters: checkbox, only requests whose requester published a proof link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -363892,7 +363913,7 @@
       }
     },
     "Only visible to you" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: note under 'Contact settings'; the alias and the note are not shared with anyone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -364953,7 +364974,7 @@
       }
     },
     "Opens the request details" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: VoiceOver hint of a username request; tapping it opens its Request details screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -365216,7 +365237,7 @@
       }
     },
     "Opens the requests for this name" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: VoiceOver hint of a username asked for by several people; tapping it shows the list of their requests.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -372578,7 +372599,7 @@
       }
     },
     "Paste link here" : {
-      "comment" : "Usernames",
+      "comment" : "Verify your identity screen: placeholder of the field for the link to the user's public post.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -372841,7 +372862,7 @@
       }
     },
     "Paste or scan the key" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: placeholder of the key field; the user pastes the key or scans its QR code.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -373104,6 +373125,7 @@
       }
     },
     "Paste your image URL" : {
+      "comment" : "DashPay › Edit profile › Public URL photo: subtitle asking the user to paste the web address (URL) of a picture.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -373366,7 +373388,7 @@
       }
     },
     "Pay" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: button, a verb: send Dash to this contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -374996,7 +375018,7 @@
       }
     },
     "Pay people, not addresses" : {
-      "comment" : "DashPay intro: headline",
+      "comment" : "DashPay › Contacts › DashPay intro: headline of the screen that introduces DashPay.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -375259,6 +375281,7 @@
       }
     },
     "Pay to usernames" : {
+      "comment" : "DashPay › Join DashPay sheet: title of a feature in the list; the user can send Dash to a username instead of an address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -376835,7 +376858,7 @@
       }
     },
     "Paying privately takes at least %@ Dash in your shielded balance. Funds move there in seconds, then rest a few hours before they can pay for a username." : {
-      "comment" : "Usernames",
+      "comment" : "Make your username private: message. %@ = the minimum amount of Dash, no currency sign (e.g. 0.03). Rest = wait until usable.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -379728,7 +379751,7 @@
       }
     },
     "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Shielded DashPay is a feature name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -380254,7 +380277,7 @@
       }
     },
     "Payments made directly to an address aren't retained here." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: note under 'Activity'; only payments sent through the contact appear in this list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -380517,7 +380540,7 @@
       }
     },
     "Payments unavailable" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: title of a warning shown when payments to this contact cannot work.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -381043,7 +381066,7 @@
       }
     },
     "Payments with each contact are grouped in one place, with names and profiles instead of raw transactions." : {
-      "comment" : "DashPay intro: feature body",
+      "comment" : "DashPay › Contacts › DashPay intro: text under the feature title 'Your history, organized'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -382358,7 +382381,7 @@
       }
     },
     "Pays from your %@ Dash already on Platform" : {
-      "comment" : "Usernames",
+      "comment" : "Make your username private: description of the 'Platform balance' option. %@ = an amount of Dash, no currency sign (e.g. 0.05).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -383410,7 +383433,7 @@
       }
     },
     "Pending Requests" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contacts: header of the section with contact requests the user sent that the other person has not accepted yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -384199,6 +384222,7 @@
       }
     },
     "Personalize profile" : {
+      "comment" : "DashPay › Join DashPay sheet: title of a feature in the list. Personalize is a verb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -389194,7 +389218,7 @@
       }
     },
     "Platform credits error" : {
-      "comment" : "Credits",
+      "comment" : "DashPay › Edit profile › Save, credits warning: title when the credit balance could not be read. Credits pay Dash Platform fees.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -394715,6 +394739,7 @@
       }
     },
     "Please enter a valid gravatar email ID." : {
+      "comment" : "DashPay › Edit profile › Gravatar photo: error when the entered text is not a valid email address. Do not translate Gravatar.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -394977,6 +395002,7 @@
       }
     },
     "Please enter a valid image URL." : {
+      "comment" : "DashPay › Edit profile › Public URL photo: error when the field is empty or the text is not a web address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -396291,7 +396317,7 @@
       }
     },
     "Please note that you will not be able to change it in the future" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text under the screen title; it = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -397865,7 +397891,7 @@
       }
     },
     "Please vote to approve my requested Dash username - %@" : {
-      "comment" : "Usernames",
+      "comment" : "Verify your identity: post text the user copies and publishes on social media to back the request. %@ = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -398391,6 +398417,7 @@
       }
     },
     "Please Wait" : {
+      "comment" : "Status title shown with a spinner while an action is in progress (uploading a profile photo, connecting the QR scanner).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -403964,7 +403991,7 @@
       }
     },
     "Privacy pool too small" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: title of the warning when the network's shared privacy pool holds too few funds for a private registration.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -404490,7 +404517,7 @@
       }
     },
     "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -404753,7 +404780,7 @@
       }
     },
     "Private contact requests are in development and expected around September–October 2026. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted. Once private contact requests ship, you will have the choice of having your friendship be public or private." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to 'When will contact requests become private?'. Friendship = being each other's contacts.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -405016,7 +405043,7 @@
       }
     },
     "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet." : {
-      "comment" : "DashPay intro: coming-soon body",
+      "comment" : "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -406067,7 +406094,7 @@
       }
     },
     "Private payment addresses are exchanged between you and your contacts. Only you and your contact know the recipient and sender of payments between yourselves." : {
-      "comment" : "DashPay intro: feature body",
+      "comment" : "DashPay › Contacts › DashPay intro: text under the feature title 'Private payments'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -406330,7 +406357,7 @@
       }
     },
     "Private payments" : {
-      "comment" : "DashPay intro: feature title",
+      "comment" : "DashPay › Contacts › DashPay intro: title of a feature in the list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -408171,7 +408198,7 @@
       }
     },
     "Prove your identity" : {
-      "comment" : "Usernames",
+      "comment" : "Verify your identity screen: section title above the instruction to post the text and paste the link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -410064,6 +410091,7 @@
       }
     },
     "Public URL" : {
+      "comment" : "DashPay › Edit profile › Change photo: option and screen title; use a picture from a public web address (URL).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -410326,7 +410354,7 @@
       }
     },
     "Pull down to try again." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: tells the user to pull the list down to reload it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -412692,7 +412720,7 @@
       }
     },
     "Quick voting" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: name of the feature that votes on all the filtered usernames at once (menu item and sheet title).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -412955,7 +412983,7 @@
       }
     },
     "Quick voting did not start: another vote is still being sent." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error when Quick voting was started while another vote is still being sent.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -413218,7 +413246,7 @@
       }
     },
     "Quick voting done" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: toast after Quick voting cast all its votes. Quick voting = voting on all filtered usernames at once.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -413481,7 +413509,7 @@
       }
     },
     "Quick voting partly done" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the sheet when Quick voting cast only some of its votes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -414007,7 +414035,7 @@
       }
     },
     "Quick voting… %1$d of %2$d done" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: progress toast while Quick voting runs. %1$d = usernames done, %2$d = usernames in total.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -429516,7 +429544,7 @@
       }
     },
     "Registering “%@” first moves %@ DASH from your %@ to your identity’s credits." : {
-      "comment" : "Usernames: plain name on an existing identity",
+      "comment" : "DashPay › Create username › Top up alert: text. First %@ = the username, second %@ = an amount in Dash, third %@ = the source balance's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -431094,7 +431122,7 @@
       }
     },
     "Registration failed" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the error when the username could not be registered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -431883,7 +431911,7 @@
       }
     },
     "Rejected – %@" : {
-      "comment" : "Usernames — Home row title after a username request was refused",
+      "comment" : "Home and More › DashPay row: row title after a username request failed or the name went to someone else in the vote. %@ = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -434776,7 +434804,7 @@
       }
     },
     "Remove voting key" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: title of the confirmation to remove a voting key the user added, and VoiceOver label of the trash button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -438721,7 +438749,7 @@
       }
     },
     "Request details" : {
-      "comment" : "Usernames\nVoting",
+      "comment" : "Request details: screen title, details of a username request (the user's own, or one voted on). Request = asking for a name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -439773,6 +439801,7 @@
       }
     },
     "Request your username" : {
+      "comment" : "Home and More › DashPay row: subtitle under 'Join DashPay', inviting the user to request a username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -441087,7 +441116,7 @@
       }
     },
     "Requesting – %@" : {
-      "comment" : "Usernames — Home row title while a contested username is being submitted",
+      "comment" : "Home and More › DashPay row: row title while a contested username request is being sent to the network. %@ = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -443244,7 +443273,7 @@
       }
     },
     "Reset filters" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters: button that clears all filters of the contest list back to the default.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -447820,7 +447849,7 @@
       }
     },
     "Results on %@" : {
-      "comment" : "Usernames — when a username vote closes",
+      "comment" : "Home and More › DashPay row: second subtitle line. Results = the vote's outcome. %@ = the date voting ends (e.g. Oct 25, 2026).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -450713,7 +450742,7 @@
       }
     },
     "Review the posting below to verify the ownership of this username" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Request details: text under the title. Posting = the public post the requester linked as proof of the name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -452291,6 +452320,7 @@
       }
     },
     "Save Changes" : {
+      "comment" : "DashPay › Edit profile: title of the prompt shown when the user leaves the screen with unsaved changes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -452816,6 +452846,7 @@
       }
     },
     "Saved" : {
+      "comment" : "DashPay › Contact profile: short confirmation shown after the alias, note or hidden setting was saved. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -454393,6 +454424,7 @@
       }
     },
     "Scan invitation QR" : {
+      "comment" : "DashPay › Join DashPay sheet: button, a verb: open the camera to scan the QR code of a DashPay invitation.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -457808,7 +457840,7 @@
       }
     },
     "Search by username" : {
-      "comment" : "DashPay Contacts\nVoting",
+      "comment" : "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -458597,7 +458629,7 @@
       }
     },
     "Search notifications" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications: placeholder of the search field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -461491,7 +461523,7 @@
       }
     },
     "See details" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: button in the callout under the username field that opens the explanation of username voting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -463595,6 +463627,7 @@
       }
     },
     "Select" : {
+      "comment" : "DashPay › Edit profile › Crop photo screen: button, a verb: use the framed photo as the profile photo.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -465435,6 +465468,7 @@
       }
     },
     "Select from Gallery" : {
+      "comment" : "DashPay › Edit profile › Change photo: button that opens the photo library to pick a profile photo.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -466223,7 +466257,7 @@
       }
     },
     "Select nodes" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Voting with row: value when no masternode is chosen to vote; tapping opens the selection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -469381,7 +469415,7 @@
       "comment" : "Button on the DashSpend sign-in code step that asks CardsRelay to email a new code"
     },
     "Send Contact Request" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -470222,7 +470256,7 @@
       }
     },
     "Send to a username you can actually remember and verify." : {
-      "comment" : "DashPay intro: feature body",
+      "comment" : "DashPay › Contacts › DashPay intro: text under the feature title 'Usernames, not addresses'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -474427,7 +474461,7 @@
       }
     },
     "Sending…" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › vote result: status of a masternode's vote while it is being sent again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -476057,7 +476091,7 @@
       }
     },
     "Sent you a request" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact: status under a found user who has sent the user a contact request.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -478949,7 +478983,7 @@
       }
     },
     "Set up voting to filter by your votes." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters: reason the list cannot be filtered by the user's own votes; voting is not set up yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -480843,7 +480877,7 @@
       }
     },
     "Shield your funds first" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: button that takes the user to move funds into the shielded (private) balance before registering.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -485689,7 +485723,7 @@
       }
     },
     "Show all usernames" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Quick voting › One vote left dialog: small button that lists the usernames concerned.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -487267,7 +487301,7 @@
       }
     },
     "Show requests for %@" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: VoiceOver label of the button that shows the requests of a username. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -492273,7 +492307,7 @@
       }
     },
     "Some links couldn't be checked. Apply the filter again to retry, or reset it." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: message under 'Can't filter by links right now'. Links = proof links published by requesters.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -492536,7 +492570,7 @@
       }
     },
     "Some masternodes may be missing." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the message when some of the user's masternodes may not be listed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -493326,7 +493360,7 @@
       }
     },
     "Some of your masternodes may be missing from this list: a voting key on this device couldn't be read. Pull down to try again." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters: reason the list cannot be filtered by the user's own votes; a voting key could not be read.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -493379,7 +493413,7 @@
       }
     },
     "Some of your masternodes may be missing from this list." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error that some of the user's masternodes may not be listed, so the vote did not start or was not cast.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -493905,7 +493939,7 @@
       }
     },
     "Some usernames can be blocked" : {
-      "comment" : "Usernames",
+      "comment" : "What is username voting? sheet: title of the second point. Blocked = voted down so nobody can register it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -494168,7 +494202,7 @@
       }
     },
     "Some votes were not cast or their result is not confirmed:" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Quick voting partly done: text above the list of usernames whose votes failed or are unconfirmed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -494431,7 +494465,7 @@
       }
     },
     "Some votes were not cast. These usernames were not voted for:" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Quick voting partly done: text above the list of usernames whose votes failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -495220,7 +495254,7 @@
       }
     },
     "Sort by" : {
-      "comment" : "Explore Dash/Merchants/Filters\nVoting",
+      "comment" : "Explore Dash › Merchants and ATMs › Filters: title of the section with the list's sort order.\nUsername voting › Filters: title of the section with the list's sort order.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -504952,7 +504986,7 @@
       }
     },
     "Submitting username to the Dash network. It might take a few minutes." : {
-      "comment" : "Usernames",
+      "comment" : "More › DashPay row: subtitle while a username registration is being sent to the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -516259,6 +516293,7 @@
       }
     },
     "Take a Photo from Camera" : {
+      "comment" : "DashPay › Edit profile › Change photo: button that opens the camera to take a new profile photo.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -516521,7 +516556,7 @@
       }
     },
     "Takes your vote back" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: VoiceOver hint of a vote button the user already chose; tapping it takes the vote back.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -518362,7 +518397,7 @@
       }
     },
     "Temporary username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Instant username: label of the text field for the second username, one registered at once without a vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -527409,7 +527444,7 @@
       }
     },
     "The contest fee is spent when you submit and is not returned, even if you do not win the name." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Confirm sheet: note under the amount for a username that goes to a masternode vote (a contest).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -529039,7 +529074,7 @@
       }
     },
     "The Dash network blocked this username. Nobody can register it — please try a different one." : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle after the network voted to block (lock) the requested username for everyone.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -529302,7 +529337,7 @@
       }
     },
     "The Dash network has to vote to approve some usernames before they are created" : {
-      "comment" : "Usernames",
+      "comment" : "What is username voting? sheet: text under the title. The Dash network = masternode owners who vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -529565,7 +529600,7 @@
       }
     },
     "The Dash network will vote on this username." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout under the username field for a sought-after name, when the result date is unknown.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -529828,7 +529863,7 @@
       }
     },
     "The Dash network will vote on this username. Results by %@." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout under the username field for a sought-after name. %@ = the date, or the date and time, the result is expected.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -536253,7 +536288,7 @@
       }
     },
     "The image you select will be uploaded to Imgur anonymously." : {
-      "comment" : "Don't translate 'Imgur'",
+      "comment" : "DashPay › Edit profile › Imgur policy: list item. Keep the word Imgur as written: the app shows the Imgur logo in its place.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -536516,7 +536551,7 @@
       }
     },
     "The instant username “%@” could not be registered, so you have no username to use while the vote runs." : {
-      "comment" : "Usernames: request details, failed instant username",
+      "comment" : "Username request details: error banner. Instant username = a second, uncontested name requested to use during the vote. %@ = that instant username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -536779,7 +536814,7 @@
       }
     },
     "The invitation couldn't be saved on this device. Open the link again to retry." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation link: text of the alert 'Invitation Error' when saving the invitation failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -537042,7 +537077,7 @@
       }
     },
     "The invitation is still confirming on the network. Try again in a few minutes." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation: error when the invitation's payment is not confirmed on the Dash network yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -537305,7 +537340,7 @@
       }
     },
     "The IP address(es) below are associated with this wallet. Tick the ones that should vote." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: text under the title. IP address(es) = network addresses of the masternodes listed below.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -537568,7 +537603,7 @@
       }
     },
     "The link is published on Dash Platform with your identity and the name you requested. Anyone can read it, not only masternode owners." : {
-      "comment" : "Usernames: proof-of-identity link visibility",
+      "comment" : "Verify your identity screen: text under the title saying who can read the published proof link. Identity = the user's Dash Platform identity.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -538883,7 +538918,7 @@
       }
     },
     "The masternode list is still syncing. Try again in a moment." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error that the list of masternodes is still being downloaded, so the key or filter cannot be checked yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -539409,7 +539444,7 @@
       }
     },
     "The masternode vote for this name has ended and the result is being finalized. Check back soon." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: text of the callout under the username field 'Vote ended'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -544565,7 +544600,7 @@
       }
     },
     "The other %lld votes were not cast." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Vote partly cast: sentence after the summary. %lld = the number of votes that failed (2 or more).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -544850,7 +544885,7 @@
       }
     },
     "The other vote was not cast." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Vote partly cast: sentence after the summary when one vote failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -545113,7 +545148,7 @@
       }
     },
     "The owner of this username has listed it for %@ Dash. Purchases over %@ Dash must be made from the Username Marketplace — choose another username for now; you can decide on buying this one later." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout. First %@ = the name's price in Dash, second %@ = the largest price payable here, in Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -545376,7 +545411,7 @@
       }
     },
     "The owner of this username has listed it for %@ Dash. You can buy it right now — the price is paid from your wallet balance." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout for a username that is taken but for sale. %@ = the price in Dash (e.g. 0.5).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -545639,7 +545674,7 @@
       }
     },
     "The owner of this username has listed it in the Username Marketplace for %@ Dash. You can buy it there instead." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout for a taken username for sale. %@ = the price in Dash. Username Marketplace is a screen's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -549744,7 +549779,7 @@
       }
     },
     "The registration did not go through." : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: first sentence of the message after a private (Shielded) username registration failed; details about the returned money follow.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -551115,7 +551150,7 @@
       }
     },
     "The shared privacy pool holds %@ of the %@ notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username, private payment: status. First %@ = notes in the pool now, second %@ = notes needed. Note = a unit of private funds.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -557245,7 +557280,7 @@
       }
     },
     "The vote was not cast. Check your connection and try again." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error, a network problem. Also a reason after 'Not cast — '.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -557508,7 +557543,7 @@
       }
     },
     "The vote was not cast. Please try again." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error that the vote was not sent; the user can try again. Also a reason after 'Not cast — '.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -557771,7 +557806,7 @@
       }
     },
     "The vote was not cast. This masternode already holds this vote." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error, this masternode already cast the same vote. Also a reason after 'Not cast — '.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -558034,7 +558069,7 @@
       }
     },
     "The vote was not cast. This voting key does not belong to an active masternode." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error, the voting key is not of an active masternode. Also a reason after 'Not cast — '.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -558297,7 +558332,7 @@
       }
     },
     "The vote was not cast. Voting on this name has closed." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error, voting on this username is over. Also a reason after 'Not cast — '.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -558560,7 +558595,7 @@
       }
     },
     "The voting gave this username to someone else. Please try again with a different username." : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle after the username vote gave the requested name to another user.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -565503,7 +565538,7 @@
       }
     },
     "There are two types of usernames: contested and non-contested.\n\nNon-contested usernames have at least one number (2-9) or are between 20 and 23 characters long and will be automatically approved.\n\nIf you want to create a contested username which is shorter and without numbers, you need to register with DashPay without an invitation, pay the required fee and wait for approval upon completion of the voting period." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "Create username › username types sheet: text. Contested = a name decided by a vote. Fee = the registration price. Keep the gaps",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -574421,7 +574456,7 @@
       }
     },
     "This contact's payment details couldn't be set up. Ask them to send you a new contact request." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: text of the warning 'Payments unavailable'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -577317,6 +577352,7 @@
       }
     },
     "This is not a valid invitation link" : {
+      "comment" : "DashPay › Invitation link: text of the alert 'Invalid Invitation' when the opened link or scanned code is not an invitation.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -578631,7 +578667,7 @@
       }
     },
     "This is you" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact: status under a found user who is the user themselves.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -578894,7 +578930,7 @@
       }
     },
     "This is your last vote for some of these usernames. After it, you cannot vote on them again." : {
-      "comment" : "Voting: Quick voting",
+      "comment" : "Username voting › Quick voting: text of the 'One vote left' dialog.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -579420,7 +579456,7 @@
       }
     },
     "This is your own identity." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when the found user is the user themselves. Identity = the user's account on the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -581005,7 +581041,7 @@
       }
     },
     "This masternode is registered to a wallet in this app. Its voting key cannot be added separately." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: error when the masternode belongs to a wallet already in this app, so its voting key is used from there.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -583109,7 +583145,7 @@
       }
     },
     "This name is locked" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: callout title; a masternode vote locked the name and nobody can register it. Adjective.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -584161,7 +584197,7 @@
       }
     },
     "This node will no longer vote from this wallet. You can add its voting key again at any time." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys › Remove voting key: confirmation message. Node = masternode.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -591118,7 +591154,7 @@
       }
     },
     "This user hasn't set up the keys needed to receive contact requests yet." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact: explanation, and an error after a tap, for a user whose account cannot receive contact requests yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -591644,7 +591680,7 @@
       }
     },
     "This username is not for sale." : {
-      "comment" : "Username marketplace",
+      "comment" : "DashPay › Username marketplace and Create username: error when the user tries to buy a username that its owner has not listed for sale.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -591907,7 +591943,7 @@
       }
     },
     "This username went to someone else" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Results row: the vote ended and another user got the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -592170,7 +592206,7 @@
       }
     },
     "This username would also require voting — try adding a digit between 2 and 9" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Instant username: rule in the checklist; the typed name is also sought-after and needs a vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -596223,7 +596259,7 @@
       }
     },
     "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation: error when the user opens an invitation link while an already paid username registration is unfinished.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -596539,7 +596575,7 @@
       }
     },
     "This wallet has no masternode voting keys, so it has no votes to filter by." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: message under 'No votes to filter by'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -599694,7 +599730,7 @@
       }
     },
     "This wallet's masternode voting keys aren't available right now, so it has no votes to filter by." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters: reason the list cannot be filtered by the user's own votes; the wallet's voting keys cannot be read now.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -602062,7 +602098,7 @@
       }
     },
     "To help keep your payment activity private, we recommend paying for the username from your shielded balance" : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: description under the title. Shielded balance = the wallet's private balance.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -606013,7 +606049,7 @@
       }
     },
     "Top-up your credits to continue making changes to your profile and adding contacts" : {
-      "comment" : "Credits",
+      "comment" : "DashPay › Edit profile › Save, credits warning: text when few credits are left. Top up = add credits.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -620478,7 +620514,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Retry drain preview\nUsernames\nVoting",
+      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -622850,7 +622886,7 @@
       }
     },
     "Type at least 2 characters to search usernames" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact and Username marketplace: hint under the search field while fewer than 2 characters are typed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -624427,6 +624463,7 @@
       }
     },
     "Unable to fetch image. Please enter a valid image URL or check your connection." : {
+      "comment" : "DashPay › Edit profile › Public URL photo: error when no picture could be downloaded from the entered web address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -624689,6 +624726,7 @@
       }
     },
     "Unable to fetch your Gravatar. Please enter a valid gravatar email ID." : {
+      "comment" : "DashPay › Edit profile › Gravatar photo: error when no Gravatar picture could be loaded for the entered email. Do not translate Gravatar.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -626529,6 +626567,7 @@
       }
     },
     "Unable to upload your picture. Please try again." : {
+      "comment" : "DashPay › Edit profile › Upload photo: error when the photo could not be uploaded and no reason is known.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -630473,7 +630512,7 @@
       }
     },
     "Unhide Contact" : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Contact profile: button, a verb: show this hidden contact in the contact list again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -635101,6 +635140,7 @@
       }
     },
     "Upgrade" : {
+      "comment" : "Home and More › DashPay row: button, a verb: start upgrading the wallet to DashPay (register a username). Keep it short: a small button.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -635363,6 +635403,7 @@
       }
     },
     "Upgrade to DashPay" : {
+      "comment" : "Home and More › DashPay row: row title inviting the user to upgrade the wallet to DashPay by registering a username. DashPay is the product name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -636151,6 +636192,7 @@
       }
     },
     "Upload Error" : {
+      "comment" : "DashPay › Edit profile › Upload photo: title shown when the profile photo could not be uploaded.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -636413,6 +636455,7 @@
       }
     },
     "Upload your picture, personalize your identity" : {
+      "comment" : "DashPay › Join DashPay sheet: text under the feature title 'Personalize profile'. Identity = the user's account on the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -636675,6 +636718,7 @@
       }
     },
     "Uploading your picture to the network" : {
+      "comment" : "DashPay › Edit profile › Upload photo: status text under 'Please Wait' while the profile photo is uploading.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -639041,6 +639085,7 @@
       }
     },
     "Username already found" : {
+      "comment" : "DashPay › Invitation link: title of the alert when the user already has a DashPay username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -639303,7 +639348,7 @@
       }
     },
     "Username already requested" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation link: title of the alert when the user has already asked for a username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -639566,7 +639611,7 @@
       }
     },
     "Username available" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: status in the checklist under the username field; nobody has registered this name yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -639829,7 +639874,7 @@
       }
     },
     "Username is in a network vote — new contenders can no longer join" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: status in the checklist under the username field. Contenders = users who asked for the same name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -640092,7 +640137,7 @@
       }
     },
     "Username is in voting. You will be notified when voting ends." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: status in the checklist under the username field for the name the user already sent to a vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -640355,7 +640400,7 @@
       }
     },
     "Username locked by masternode vote — it cannot be registered" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: status in the checklist under the username field for a name a masternode vote has locked.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -640881,7 +640926,7 @@
       }
     },
     "Username registered" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the alert after a username was registered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -641407,7 +641452,7 @@
       }
     },
     "Username request completed" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the alert after the user bought a listed username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -641670,7 +641715,7 @@
       }
     },
     "Username submitted" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the alert after a username was sent to a masternode vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -641933,7 +641978,7 @@
       }
     },
     "Username taken" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: status in the checklist under the username field; someone else already owns this name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -642196,7 +642241,7 @@
       }
     },
     "Username Voting" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: screen title of the list where masternode owners vote on requested usernames.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -642722,7 +642767,7 @@
       }
     },
     "Usernames" : {
-      "comment" : "Identities",
+      "comment" : "More › Identities › identity details: title of the card listing the identity's usernames; the checked one is the name shown to others.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -642985,7 +643030,7 @@
       }
     },
     "Usernames, not addresses" : {
-      "comment" : "DashPay intro: feature title",
+      "comment" : "DashPay › Contacts › DashPay intro: title of a feature in the list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -643511,7 +643556,7 @@
       }
     },
     "Validating username failed" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: status in the checklist under the username field when the check whether the name is free could not finish.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -643774,7 +643819,7 @@
       }
     },
     "Validating username…" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: status in the checklist under the username field while the app checks whether the name is free.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -644299,7 +644344,7 @@
       }
     },
     "Verify" : {
-      "comment" : "Coinbase\nVoting",
+      "comment" : "Coinbase › Two-factor authentication: button, a verb: check the code the user typed.\nDashPay › Create username › Verify identity offer: button, a verb: go on to prove who you are to the voting masternodes.\nDashPay › Create username › Verify your identity: button, a verb: submit the link to a post proving the user owns the name.\nSetup › Verify recovery phrase: title of the area where the user taps the words of the recovery phrase in order. Verify is a verb: check it.\nVoting › Enter voting key: button, a verb: check the pasted masternode voting key and add it to the wallet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -644562,7 +644607,7 @@
       }
     },
     "Verify Now" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Link row: button that opens the screen to publish a link proving the username is the user's.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -644825,7 +644870,7 @@
       }
     },
     "Verify your identity" : {
-      "comment" : "Usernames",
+      "comment" : "Verify your identity screen: screen title. Verify = prove that the requested username is yours by publishing a link.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -645088,7 +645133,7 @@
       }
     },
     "Verify your identity to enhance your chances of getting your requested username" : {
-      "comment" : "Usernames",
+      "comment" : "Create username › Verify identity offer: sheet title. Verify = publish a link proving the name is yours.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -645613,7 +645658,7 @@
       }
     },
     "Verifying invitation" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "Home › DashPay invitation card: hint under the buttons while the app checks the invitation on the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -649823,7 +649868,7 @@
       "comment" : "QR scanner"
     },
     "Vote" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: dialog button, a verb: cast the vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -650086,7 +650131,7 @@
       }
     },
     "Vote cancelled on %@" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: toast after the user's vote was taken back. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -650349,7 +650394,7 @@
       }
     },
     "Vote ended" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the callout under the username field when the masternode vote on this name has ended.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -650875,7 +650920,7 @@
       }
     },
     "Vote for all" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Quick voting: button that casts approve votes on all the listed usernames at once.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -651138,7 +651183,7 @@
       }
     },
     "Vote for all approves %d usernames" : {
-      "comment" : "Voting: Quick voting sheet",
+      "comment" : "Username voting › Quick voting sheet: text. Vote for all = the button name. %d = the number of usernames.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -651917,7 +651962,7 @@
       }
     },
     "Vote for all approves the linked request for %d usernames" : {
-      "comment" : "Voting: Quick voting sheet",
+      "comment" : "Username voting › Quick voting sheet: text. Linked request = a request with a proof link. Vote for all = the button name. %d = the number of usernames.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -652696,7 +652741,7 @@
       }
     },
     "Vote in progress" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: title of the callout under the username field while masternodes are voting on who gets this name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -652959,7 +653004,7 @@
       }
     },
     "Vote partly cast" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the sheet when a vote went through for some of the user's masternodes but not all.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -653222,7 +653267,7 @@
       }
     },
     "Vote to approve" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Request details: main button that votes to approve this request (that this person gets the username).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -653485,7 +653530,7 @@
       }
     },
     "Voted %@ username" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: toast after a vote was cast. %@ = the username voted on.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -653748,7 +653793,7 @@
       }
     },
     "Votes: High to low" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters › Sort by: option, most votes first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -654011,7 +654056,7 @@
       }
     },
     "Votes: Low to high" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Filters › Sort by: option, fewest votes first.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -654274,7 +654319,7 @@
       }
     },
     "Voting" : {
-      "comment" : "Masternodes\nUsernames",
+      "comment" : "Identities: status badge, a noun: masternode owners are voting on who gets this requested username.\nMasternodes: name of a masternode key type, an adjective: the voting key (the key that signs votes).\nMore menu: row title, a noun: opens Username voting, where masternode owners vote on requested usernames. Keep it short: a menu row.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -654537,7 +654582,7 @@
       }
     },
     "Voting – %@" : {
-      "comment" : "Usernames — Home row title while the network votes on a username",
+      "comment" : "Home and More › DashPay row: row title while masternode owners vote on who gets the requested username. %@ = the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -655325,7 +655370,7 @@
       }
     },
     "Voting end unknown" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: header of the contest group whose voting end date is not known, and the reason a vote was not cast.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -655588,7 +655633,7 @@
       }
     },
     "Voting ended with no winner" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Results row: the vote ended without anyone getting the name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -656114,7 +656159,7 @@
       }
     },
     "Voting ends in %lld days" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: header of a group of usernames. %lld = the number of days until voting ends.",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -656893,7 +656938,7 @@
       }
     },
     "Voting ends today" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: header of the group of usernames whose voting ends today.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -657156,7 +657201,7 @@
       }
     },
     "Voting has ended" : {
-      "comment" : "Usernames\nVoting",
+      "comment" : "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -657419,7 +657464,7 @@
       }
     },
     "Voting in progress" : {
-      "comment" : "Usernames",
+      "comment" : "User's username request: status that masternode owners are still voting on who gets the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -657682,7 +657727,7 @@
       }
     },
     "Voting in progress — lock votes are ahead" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Results row: the vote is running and the votes to lock (block) the name lead. Lock = nobody gets the name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -657945,7 +657990,7 @@
       }
     },
     "Voting in progress — you are ahead" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Results row: the vote is running and the user's request leads.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -658208,7 +658253,7 @@
       }
     },
     "Voting is only required in some cases" : {
-      "comment" : "Usernames",
+      "comment" : "What is username voting? sheet: title of the first point.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -658471,7 +658516,7 @@
       }
     },
     "Voting is paused." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: subtitle under 'Couldn't read your vote history.'; voting is stopped until it can be read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -658997,7 +659042,7 @@
       }
     },
     "Voting keys" : {
-      "comment" : "Voting",
+      "comment" : "Tools › Masternode keys: title of the voting keys category. Voting keys = the keys that sign a masternode's votes.\nUsername voting › ••• menu: item that opens the list of masternode voting keys used to vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -659523,7 +659568,7 @@
       }
     },
     "Voting on %@ has ended" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: error toast when voting on a username closed before the vote. %@ = the username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -659786,7 +659831,7 @@
       }
     },
     "Voting options" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: VoiceOver label of the ••• menu button with Quick voting and Voting keys.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -660049,7 +660094,7 @@
       }
     },
     "Voting period" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Request details: row title, a noun: the dates when voting on this username runs (start – end).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -660312,7 +660357,7 @@
       }
     },
     "Voting with" : {
-      "comment" : "Voting",
+      "comment" : "Username voting: label before the names of the masternodes that will vote; tapping opens their selection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -660575,7 +660620,7 @@
       }
     },
     "Voting with several masternodes at once publicly links them to each other." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Add your voting keys: warning shown when more than one masternode is ticked.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -660838,7 +660883,7 @@
       }
     },
     "Wait for the wallet and network to finish loading, then retry. No registration has been sent." : {
-      "comment" : "Identity recovery",
+      "comment" : "DashPay › Create username: text of the alert 'Identity is still loading'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -661101,7 +661146,7 @@
       }
     },
     "Wait until syncing is finished to create a username" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "Home › DashPay invitation card: hint under the buttons while the wallet is still syncing with the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -662679,7 +662724,7 @@
       }
     },
     "Waiting for Dash Platform" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Results row: Dash Platform has not reported the vote on this username yet.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -673196,7 +673241,7 @@
       }
     },
     "We will notify you when voting ends." : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: sentence after 'Masternode owners are deciding…' when the end date of the username vote is not known.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -674247,7 +674292,7 @@
       }
     },
     "What about Unstoppable Domains and similar name services?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list. Unstoppable Domains is a product name, do not translate.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -674510,7 +674555,7 @@
       }
     },
     "What are contested and non-contested usernames?" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username: link and sheet title. Contested = names that go to a masternode vote; non-contested = the rest.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -675036,7 +675081,7 @@
       }
     },
     "What does it cost?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list; it = enabling DashPay.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -675562,7 +675607,7 @@
       }
     },
     "What is DashPay?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -676351,7 +676396,7 @@
       }
     },
     "What is username voting?" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay row and Request details info button, and its sheet title. Username voting = masternode owners vote on who gets a name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -676614,7 +676659,7 @@
       }
     },
     "What's coming next?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -676877,7 +676922,7 @@
       }
     },
     "When will contact requests become private?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -678192,7 +678237,7 @@
       }
     },
     "While “%@” is out for a vote it does not belong to you yet and other users cannot find you by it. This username works right away and stays yours whatever the vote decides." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Instant username: text under the title. %@ = the requested username that goes to the vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -678455,7 +678500,7 @@
       }
     },
     "Why do I need to enable it?" : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: question in the FAQ list; it = DashPay.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682402,6 +682447,7 @@
       }
     },
     "Would you like to save the changes you made to your profile?" : {
+      "comment" : "DashPay › Edit profile: text of the prompt shown when the user leaves the screen with unsaved changes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -684805,7 +684851,7 @@
       }
     },
     "You added %@ as a contact" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications and Contact profile: event text; the user accepted their request. %@ = the other user's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -686646,6 +686692,7 @@
       }
     },
     "You can always delete the image uploaded, as long as you have access to this wallet." : {
+      "comment" : "DashPay › Edit profile › Upload photo › Images Privacy Policy: list item about deleting the uploaded photo later.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -687697,7 +687744,7 @@
       }
     },
     "You can block the creation of the usernames that you feel inappropriate." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: second text under the screen title. Block = vote so that nobody can register the name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -688749,7 +688796,7 @@
       }
     },
     "You can continue to use DashPay for payments but you cannot update your profile or add more contacts until you top up your credit balance" : {
-      "comment" : "Credits",
+      "comment" : "DashPay › Edit profile › Save, credits warning: text when no credits are left. Top up = add credits.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -689012,7 +689059,7 @@
       }
     },
     "You can only create a non-contested username using this invitation" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username with an invitation: hint and error. Non-contested = a name registered without a masternode vote.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -689538,6 +689585,7 @@
       }
     },
     "You can specify any URL which is publicly available on the internet so other users can see it on the Dash network." : {
+      "comment" : "DashPay › Edit profile › Public URL photo: explanation under the URL field; the picture must be public so other users can see it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -690063,7 +690111,7 @@
       }
     },
     "You cannot claim this invite since this wallet already has a Dash identity" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation: error when this wallet already has a DashPay identity (the user's account on the Dash network).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -690326,6 +690374,7 @@
       }
     },
     "You cannot claim this invite since you already have a Dash username" : {
+      "comment" : "DashPay › Invitation link: text of the alert 'Username already found'. Claim = use.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -690588,7 +690637,7 @@
       }
     },
     "You cannot claim this invite since you have already requested a Dash username" : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Invitation link: text of the alert 'Username already requested'. Claim = use.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -691114,7 +691163,7 @@
       }
     },
     "You chose %@ as an instant username. Please note that the username can NOT be changed once it is registered." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Confirm sheet: text for an instant username (no vote). %@ = the chosen username. NOT is stressed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -692219,7 +692268,7 @@
       }
     },
     "You have %@ Dash available (network fee reserved).\nSome usernames cost up to %@ Dash." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Join DashPay: note. First %@ = the user's spendable Dash, second %@ = the top username price, in Dash. Keep the line break.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -692482,7 +692531,7 @@
       }
     },
     "You have %@ Dash in Shielded (enough for a standard username).\nSome usernames cost up to %@ Dash." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Join DashPay: note. First %@ = the user's Shielded (private) balance, second %@ = the top username price, in Dash. Keep the line break.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -693008,7 +693057,7 @@
       }
     },
     "You have already entered this masternode key" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: error under the field when this masternode's voting key was already added.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -693324,7 +693373,7 @@
       }
     },
     "You have already voted for this username 4 times. You can only cast one more vote for this username." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › One vote left dialog: text. Masternodes may vote on one username 5 times at most.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -693587,7 +693636,7 @@
       }
     },
     "You have already voted for this username 5 times. You cannot vote on it any more." : {
-      "comment" : "Voting",
+      "comment" : "Username voting › No votes left dialog: text. Masternodes may vote on one username 5 times at most.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -694113,7 +694162,7 @@
       }
     },
     "You have chosen “%@” as your username. Please note that the username can NOT be changed once it is registered." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username › Confirm sheet: text for a username that goes to a vote. %@ = the chosen username. NOT is stressed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -694376,7 +694425,7 @@
       }
     },
     "You have entered a key that is not associated to an active Masternode" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: error under the field when the key is valid but no active masternode votes with it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -694639,7 +694688,7 @@
       }
     },
     "You have entered an invalid key" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › Enter voting key: error under the field when the entered text is not a valid voting key.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -695165,7 +695214,7 @@
       }
     },
     "You have no notifications" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications: text of the empty screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -696216,7 +696265,7 @@
       }
     },
     "You need at least %@ Dash to create this username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: requirement in the checklist under the username field. %@ = the username's price in Dash (e.g. 0.25).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -697795,7 +697844,7 @@
       }
     },
     "You sent a contact request to %@" : {
-      "comment" : "DashPay Notifications",
+      "comment" : "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -698058,7 +698107,7 @@
       }
     },
     "You should have at least %@ Dash to create a username" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Join DashPay sheet: note under the buttons when the balance is too low. %@ = the minimum amount in Dash (e.g. 0.01).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -698584,7 +698633,7 @@
       }
     },
     "You voted" : {
-      "comment" : "Voting",
+      "comment" : "Username voting › contest list: label on a username the user already voted on.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -700424,7 +700473,7 @@
       }
     },
     "You won this username" : {
-      "comment" : "Usernames",
+      "comment" : "Username request details › Results row: the vote ended and the user got the requested username.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -700950,7 +700999,7 @@
       }
     },
     "You're already connected — you can pay each other directly by username." : {
-      "comment" : "DashPay Contacts",
+      "comment" : "DashPay › Add contact › user preview sheet: explanation when the user is already a contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -705265,7 +705314,7 @@
       }
     },
     "Your credit balance could not be read. Check your connection and try again." : {
-      "comment" : "Credits",
+      "comment" : "DashPay › Edit profile › Save, credits warning: text of the error 'Platform credits error'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -705528,7 +705577,7 @@
       }
     },
     "Your credit balance has been fully depleted" : {
-      "comment" : "Credits",
+      "comment" : "DashPay › Edit profile › Save, credits warning: title when no credits are left. Credits pay Dash Platform fees.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -705791,7 +705840,7 @@
       }
     },
     "Your credit balance is low" : {
-      "comment" : "Credits",
+      "comment" : "DashPay › Edit profile › Save, credits warning: title when few credits are left. Credits pay Dash Platform fees.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -708980,6 +709029,7 @@
       }
     },
     "Your Email is not stored in the DashPay wallet nor on any servers. It is used once to get your Gravatar account details and then discarded." : {
+      "comment" : "DashPay › Edit profile › Gravatar photo: privacy note under the email field. DashPay is the app's name; do not translate Gravatar.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -709505,7 +709555,7 @@
       }
     },
     "Your history, organized" : {
-      "comment" : "DashPay intro: feature title",
+      "comment" : "DashPay › Contacts › DashPay intro: title of a feature in the list; the payment history grouped by contact.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -710820,7 +710870,7 @@
       }
     },
     "Your identity is ready. Finish registering a username using its existing credits." : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Create username: text of the box 'Finish your registration'. Credits = the identity's Dash Platform credits.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -711083,7 +711133,7 @@
       }
     },
     "Your identity is ready. Use its existing credits to register a username." : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "Home and More › DashPay row: subtitle. Identity = the user's Dash Platform identity; credits = its balance, already paid.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -711872,7 +711922,7 @@
       }
     },
     "Your identity needs an encryption and a decryption key so contact requests can be encrypted between you and other users. Enabling adds whichever of them are missing with a single network transaction. This is a one time event." : {
-      "comment" : "DashPay FAQ",
+      "comment" : "DashPay › About DashPay: answer to 'Why do I need to enable it?'. Identity = the user's account on the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -712398,6 +712448,7 @@
       }
     },
     "Your invitation from %@ has been already claimed" : {
+      "comment" : "DashPay › Invitation link: text of the dialog when the invitation was already used. %@ = the inviter's name, or DashPay when unknown.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -712660,6 +712711,7 @@
       }
     },
     "Your invitation from %@ is not valid" : {
+      "comment" : "DashPay › Invitation link: text of the alert 'Invalid Invitation'. %@ = the inviter's name, or DashPay when unknown.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -712922,7 +712974,7 @@
       }
     },
     "Your invitation pays the registration fee for this username." : {
-      "comment" : "DashPay Invitations",
+      "comment" : "DashPay › Create username with an invitation: note under the username field.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -713974,7 +714026,7 @@
       }
     },
     "Your masternodes can't vote from this wallet." : {
-      "comment" : "Voting",
+      "comment" : "Username voting: title of the message when the wallet's masternodes cannot vote from this wallet.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -716503,7 +716555,7 @@
       }
     },
     "Your previous payment was found. Continue to finish creating the identity and username without paying again." : {
-      "comment" : "DashPay registration recovery",
+      "comment" : "DashPay › Create username: text of the box 'Finish your registration'. Identity = the user's account on the Dash network.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -717292,7 +717344,7 @@
       }
     },
     "Your recently shielded Dash can be used for this username at %@" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: requirement; recently shielded (private) Dash is not usable yet. %@ = a time today (e.g. 14:30).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -717555,7 +717607,7 @@
       }
     },
     "Your recently shielded Dash can be used for this username tomorrow at %@" : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: requirement; recently shielded (private) Dash is not usable yet. %@ = a time tomorrow (e.g. 09:15).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -719976,7 +720028,7 @@
       }
     },
     "Your shielded balance holds %@ of the %@ Dash a private registration needs. Add %@ Dash more, then let it rest a few hours." : {
-      "comment" : "Usernames",
+      "comment" : "Make your username private: message. Amounts in Dash: first %@ = shielded now, second %@ = needed, third %@ = still to add.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -720502,7 +720554,7 @@
       }
     },
     "Your Shielded balance is ready — register your username privately now" : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle. Shielded balance = the wallet's private balance; it can pay for a username now.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -720765,7 +720817,7 @@
       }
     },
     "Your Shielded balance is resting — you can register privately around %@" : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle. Resting = shielded funds wait until usable. %@ = a time of day (e.g. 3:45 PM).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -721817,7 +721869,7 @@
       }
     },
     "Your shielded funds are resting. They will be ready around %@ — creating your username before then links it to where the funds came from." : {
-      "comment" : "Usernames",
+      "comment" : "Join DashPay › Make your username private: message while shielded funds rest (wait until usable). %@ = a time of day (e.g. 3:45 PM).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -722606,7 +722658,7 @@
       }
     },
     "Your temporary username “%@” could not be registered. You can register another username later." : {
-      "comment" : "Usernames",
+      "comment" : "DashPay › Create username: second sentence of the alert 'Username submitted'. %@ = the instant username that failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -724975,7 +725027,7 @@
       }
     },
     "Your username has been successfully created" : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: row title shown once the user's requested username has been registered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -725238,7 +725290,7 @@
       }
     },
     "Your username request did not go through. Try again." : {
-      "comment" : "Usernames",
+      "comment" : "Home and More › DashPay row: subtitle after a username request failed to complete; the user can try again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

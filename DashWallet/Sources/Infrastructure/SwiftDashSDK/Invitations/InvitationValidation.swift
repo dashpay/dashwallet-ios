@@ -368,7 +368,7 @@ enum InvitationClaimFailure: Equatable {
         case .stillConfirming:
             return String(
                 localized: "The invitation is still confirming on the network. Try again in a few minutes.",
-                comment: "DashPay Invitations")
+                comment: "DashPay › Invitation: error when the invitation's payment is not confirmed on the Dash network yet.")
         }
     }
 

@@ -263,13 +263,15 @@ struct UsernameRequestStatusScreen: View {
                             .frame(width: 30, height: 30)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel(String(localized: "What is username voting?", comment: "Usernames"))
+                    .accessibilityLabel(String(localized: "What is username voting?",
+                        comment: "DashPay row and Request details info button, and its sheet title. Username voting = masternode owners vote on who gets a name."))
                 })
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     DashUIKit.TopIntroView(
-                        title: String(localized: "Request details", comment: "Usernames"),
+                        title: String(localized: "Request details",
+                            comment: "Request details: screen title, details of a username request (the user's own, or one voted on). Request = asking for a name."),
                         mainDescription: votingPeriodStatus)
                         .padding(.horizontal, 20)
 
@@ -291,7 +293,8 @@ struct UsernameRequestStatusScreen: View {
                     // and the tallies answer a question this screen does not
                     // ask.
                     if !viewModel.hasLoadedOnce, viewModel.loadError == nil {
-                        caption(String(localized: "Checking the contest…", comment: "Usernames"))
+                        caption(String(localized: "Checking the contest…",
+                            comment: "Username request details: caption while the app reads the username vote. Contest = a vote between people asking for the same name."))
                     }
                 }
                 .padding(.vertical, 20)
@@ -343,7 +346,7 @@ struct UsernameRequestStatusScreen: View {
             }
         }
         .alert(
-            String(localized: "Could not publish the link", comment: "Usernames"),
+            String(localized: "Could not publish the link", comment: "Username request details: alert title when publishing the user's proof link to Dash Platform failed."),
             isPresented: Binding(
                 get: { viewModel.verificationError != nil },
                 set: { if !$0 { viewModel.verificationError = nil } })
@@ -362,7 +365,8 @@ struct UsernameRequestStatusScreen: View {
         // individually rather than from the stack.
         VStack(alignment: .leading, spacing: 12) {
             VotingBanner(
-                text: String(localized: "The instant username “\(failed.username)” could not be registered, so you have no username to use while the vote runs.", comment: "Usernames: request details, failed instant username"),
+                text: String(localized: "The instant username “\(failed.username)” could not be registered, so you have no username to use while the vote runs.",
+                    comment: "Username request details: error banner. Instant username = a second, uncontested name requested to use during the vote. %@ = that instant username."),
                 tone: .error)
                 .padding(.horizontal, 20)
             // Only a recognised cause is worth a line; an unrecognised one
@@ -373,7 +377,7 @@ struct UsernameRequestStatusScreen: View {
             }
             if let onRetryCompanion {
                 DashUIKit.DashButton(
-                    text: String(localized: "Try again", comment: ""),
+                    text: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                     fillsWidth: true,
                     size: .medium,
                     style: .tintedBlue,
@@ -404,7 +408,7 @@ struct UsernameRequestStatusScreen: View {
                 Text(viewModel.label)
             }
 
-            detailRow(String(localized: "Link", comment: "Usernames")) {
+            detailRow(String(localized: "Link", comment: "Request details: row title, a noun: the web link the requester published to prove the username is theirs.")) {
                 linkValue
             }
 
@@ -440,7 +444,7 @@ struct UsernameRequestStatusScreen: View {
             // offering work the user may have already done.
             HStack(spacing: 6) {
                 SwiftUI.ProgressView()
-                Text(String(localized: "Checking…", comment: "Usernames"))
+                Text(String(localized: "Checking…", comment: "Request details: status text next to a spinner while the app checks something (the proof link or the vote)."))
             }
             .foregroundStyle(Color.dash.secondaryText)
         } else if viewModel.didVerificationLookupFail {
@@ -450,7 +454,8 @@ struct UsernameRequestStatusScreen: View {
                 Task { await viewModel.refreshVerificationURL() }
             } label: {
                 HStack(spacing: 6) {
-                    Text(String(localized: "Could not check — retry", comment: "Voting"))
+                    Text(String(localized: "Could not check — retry",
+                        comment: "Request details › Link row: button shown when checking for the proof link failed; tapping it checks again."))
                     Image(systemName: "arrow.clockwise")
                 }
                 .foregroundStyle(Color.dash.blue)
@@ -466,7 +471,8 @@ struct UsernameRequestStatusScreen: View {
                         // resolves to it.
                         SwiftUI.ProgressView()
                     }
-                    Text(String(localized: "Verify Now", comment: "Usernames"))
+                    Text(String(localized: "Verify Now",
+                        comment: "Username request details › Link row: button that opens the screen to publish a link proving the username is the user's."))
                 }
                 .foregroundStyle(Color.dash.blue)
             }
@@ -482,7 +488,8 @@ struct UsernameRequestStatusScreen: View {
     /// contenders in. Truncated in the middle by the row, never shortened here
     /// — a partial id that looks complete is worse than an elided one.
     private var identityText: String {
-        viewModel.identityIdBase58 ?? String(localized: "Not available yet", comment: "Usernames")
+        viewModel.identityIdBase58 ?? String(localized: "Not available yet",
+            comment: "Username request details: row value when the identity or the vote end date is not known yet.")
     }
 
     /// When the result is due, or what it was once the vote is over. Android
@@ -500,7 +507,7 @@ struct UsernameRequestStatusScreen: View {
 
     private var votingEndText: String {
         guard let endTime = viewModel.votingEndTime else {
-            return String(localized: "Not available yet", comment: "Usernames")
+            return String(localized: "Not available yet", comment: "Username request details: row value when the identity or the vote end date is not known yet.")
         }
         return DWDateFormatter.sharedInstance.dateAndTime(from: endTime)
     }
@@ -509,12 +516,15 @@ struct UsernameRequestStatusScreen: View {
     /// past-tense twin once voting is over.
     private var votingPeriodStatus: String {
         if let voteState = viewModel.voteState, case .ongoing = voteState.outcome {
-            return String(localized: "After the voting ends we will notify you about its results", comment: "Usernames")
+            return String(localized: "After the voting ends we will notify you about its results",
+                comment: "Username request details: text under the title while the username vote is still running.")
         }
         if viewModel.voteState != nil {
-            return String(localized: "Voting has ended", comment: "Usernames")
+            return String(localized: "Voting has ended",
+                comment: "Username voting: the vote on this username is over. Shown on the user's request details, and as the reason a vote was not cast.")
         }
-        return String(localized: "After the voting ends we will notify you about its results", comment: "Usernames")
+        return String(localized: "After the voting ends we will notify you about its results",
+            comment: "Username request details: text under the title while the username vote is still running.")
     }
 
     /// One labelled row, with the metrics of `OrderPreviewTableRow`. A
@@ -576,26 +586,29 @@ struct UsernameRequestStatusScreen: View {
     private var statusText: String {
         guard let voteState = viewModel.voteState else {
             return viewModel.hasLoadedOnce
-                ? String(localized: "Waiting for Dash Platform", comment: "Usernames")
-                : String(localized: "Checking…", comment: "Usernames")
+                ? String(localized: "Waiting for Dash Platform", comment: "Username request details › Results row: Dash Platform has not reported the vote on this username yet.")
+                : String(localized: "Checking…", comment: "Request details: status text next to a spinner while the app checks something (the proof link or the vote).")
         }
         switch voteState.outcome {
         case .ongoing:
             if viewModel.lockIsLeading {
-                return String(localized: "Voting in progress — lock votes are ahead", comment: "Usernames")
+                return String(localized: "Voting in progress — lock votes are ahead",
+                    comment: "Username request details › Results row: the vote is running and the votes to lock (block) the name lead. Lock = nobody gets the name.")
             }
             if let mine = viewModel.myContender, mine.id == viewModel.leadingContender?.id {
-                return String(localized: "Voting in progress — you are ahead", comment: "Usernames")
+                return String(localized: "Voting in progress — you are ahead", comment: "Username request details › Results row: the vote is running and the user's request leads.")
             }
-            return String(localized: "Voting in progress", comment: "Usernames")
+            return String(localized: "Voting in progress", comment: "User's username request: status that masternode owners are still voting on who gets the requested username.")
         case .wonBy(let identityId):
             return identityId == viewModel.myContender?.identityId
-                ? String(localized: "You won this username", comment: "Usernames")
-                : String(localized: "This username went to someone else", comment: "Usernames")
+                ? String(localized: "You won this username", comment: "Username request details › Results row: the vote ended and the user got the requested username.")
+                : String(localized: "This username went to someone else",
+                    comment: "Username request details › Results row: the vote ended and another user got the requested username.")
         case .locked:
-            return String(localized: "Locked — nobody receives this username", comment: "Usernames")
+            return String(localized: "Locked — nobody receives this username",
+                comment: "Username request details › Results row: the vote ended with the name locked (blocked), so nobody can have it.")
         case .noWinner:
-            return String(localized: "Voting ended with no winner", comment: "Usernames")
+            return String(localized: "Voting ended with no winner", comment: "Username request details › Results row: the vote ended without anyone getting the name.")
         }
     }
 

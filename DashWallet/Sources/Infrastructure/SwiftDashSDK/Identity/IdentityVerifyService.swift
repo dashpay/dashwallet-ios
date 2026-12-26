@@ -58,7 +58,8 @@ final class IdentityVerifyService {
             case .unsupportedNetwork:
                 return String(localized: "Identity verification is not available on this network.", comment: "Usernames")
             case .invalidURL:
-                return String(localized: "Enter a link starting with http:// or https://", comment: "Usernames")
+                return String(localized: "Enter a link starting with http:// or https://",
+                    comment: "Verify your identity: error under the link field when the link does not start with http:// or https://. Keep those two as is.")
             case .lookupFailed:
                 return String(localized: "Could not check whether a link was already published. Try again.", comment: "Usernames")
             case .authCancelled:
