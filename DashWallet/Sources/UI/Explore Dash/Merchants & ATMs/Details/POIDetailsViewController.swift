@@ -499,12 +499,9 @@ extension POIDetailsViewController {
                 rootView: DashSpendTermsScreen(
                     provider: provider,
                     onClose: { [weak self] in
-                        self?.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                        animated: true)
+                        self?.closeSignIn(animated: true)
                     },
                     onAuthSuccess: {
-                        self.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                        animated: false)
                         self.continueAfterSignIn(provider: provider)
                     }
                 )
@@ -523,18 +520,10 @@ extension POIDetailsViewController {
                     authType: authType,
                     provider: provider,
                     onClose: { [weak self] in
-                        self?.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                        animated: true)
+                        self?.closeSignIn(animated: true)
                     },
                     onAuthSuccess: {
-                        switch self.detailsViewModel.destinationAfterSignIn(provider: provider) {
-                        case .merchantDetails:
-                            self.navigationController?.popToViewController(ofType: POIDetailsViewController.self,
-                                                                            animated: true)
-                        case .payment:
-                            self.navigationController?.popViewController(animated: false)
-                            self.showDashSpendPayScreen(provider: provider, justAuthenticated: true)
-                        }
+                        self.continueAfterSignIn(provider: provider)
                     }
                 )
             )
@@ -543,12 +532,19 @@ extension POIDetailsViewController {
         }
     }
     
-    /// After the terms screen's sign-in: the merchant details stay for CardsRelay, the payment screen opens for the others.
-    private func continueAfterSignIn(provider: GiftCardProvider) {
+    /// Leaves the sign-in screens for this details screen. By instance: the stack can hold another merchant's details.
+    func closeSignIn(animated: Bool) {
+        navigationController?.popToViewController(self, animated: animated)
+    }
+
+    /// After a sign-in on either route: the payment screen opens over these details, or they stay when the view model
+    /// says so.
+    func continueAfterSignIn(provider: GiftCardProvider) {
         switch detailsViewModel.destinationAfterSignIn(provider: provider) {
         case .merchantDetails:
-            break
+            closeSignIn(animated: true)
         case .payment:
+            closeSignIn(animated: false)
             showDashSpendPayScreen(provider: provider, justAuthenticated: true)
         }
     }

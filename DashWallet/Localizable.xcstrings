@@ -359575,6 +359575,9 @@
         }
       }
     },
+    "One card per order" : {
+      "comment" : "DashSpend"
+    },
     "One masternode that votes with this key is registered to a wallet in this app and was not added. Its voting key cannot be added separately." : {
       "comment" : "Voting",
       "localizations" : {
@@ -398741,6 +398744,9 @@
           }
         }
       }
+    },
+    "Premium" : {
+      "comment" : "DashSpend"
     },
     "Preparing logs…" : {
       "comment" : "Log export progress",
@@ -572441,6 +572447,9 @@
         }
       }
     },
+    "This gift card is sold out. Please try again later or choose a different merchant." : {
+      "comment" : "DashSpend"
+    },
     "This identity cannot take another key." : {
       "comment" : "DashConnect",
       "localizations" : {
@@ -681841,6 +681850,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You are buying a %1$@ gift card for %2$@ (%3$@%% discount)"
+          }
+        }
+      }
+    },
+    "You are buying a %@ gift card for %@ (%@%% premium)" : {
+      "comment" : "DashSpend",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You are buying a %1$@ gift card for %2$@ (%3$@%% premium)"
           }
         }
       }

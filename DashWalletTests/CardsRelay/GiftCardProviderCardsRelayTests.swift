@@ -15,6 +15,14 @@ import XCTest
 
 // MARK: - Stubs
 
+/// A CardsRelay catalogue that fails the test when it is read.
+private final class UnreadCardsRelayCatalogue: CardsRelayCatalogueReading {
+    func merchant(id: String) async throws -> CardsRelayMerchant {
+        XCTFail("the CardsRelay catalogue was read")
+        throw CancellationError()
+    }
+}
+
 @MainActor
 private final class UnusedCTXRepository: CTXGiftCardOrdering {
     var isUserSignedIn = true
@@ -212,6 +220,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: UnusedCTXRepository(),
+            cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
             payments: payments, purchases: purchases)
         let viewModel = DashSpendPayViewModel(
             merchant: testnetCardsRelayMerchant, provider: .cardsRelay, exchangeRate: { rate }, dependencies: dependencies)
@@ -236,6 +245,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: cardsRelay,
+            cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
             payments: RecordingPayments(), purchases: RecordingPurchases())
         return DashSpendPayViewModel(merchant: testnetCardsRelayMerchant, provider: provider, exchangeRate: { rate },
                                      dependencies: dependencies)
@@ -259,5 +269,22 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         use(.testnet)
         XCTAssertNil(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
         XCTAssertNotNil(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
+    }
+
+    /// Every provider's denomination rows carry that provider's own icon, never another's.
+    func testDenominationRowIconComesFromTheProvider() {
+        use(.testnet)
+        XCTAssertEqual(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).denominationIconName,
+                       "cardsrelay.logo.small")
+        XCTAssertEqual(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).denominationIconName, "ctx.logo")
+    }
+
+    /// Each provider's denomination icon is an asset of the app, so a row never draws an empty image.
+    func testEveryProviderDenominationIconIsInTheApp() {
+        let bundle = Bundle(for: CardsRelayRepository.self)
+        for provider in GiftCardProvider.allCases {
+            XCTAssertNotNil(UIImage(named: provider.denominationIconName, in: bundle, compatibleWith: nil),
+                            "\(provider.displayName): \(provider.denominationIconName)")
+        }
     }
 }
