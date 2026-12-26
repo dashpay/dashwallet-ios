@@ -61,7 +61,7 @@ possibly spent.
 - **A renewal that is superseded** (its wallet's session is ended or replaced while it runs, for example
   by a sign-out) ends nothing itself. A wallet or network switch does not supersede it: the renewal runs
   on for its own wallet and network, and only a not-yet-sent check is cancelled by the repository's
-  context check. When a sign-out ran during the check, the merchant details do not show
+  context check. When the user taps Log Out on the merchant details during the check, the details do not show
   **Your session expired** even for an ended session.
 
 ## Consequences
