@@ -7,8 +7,7 @@ struct BlockExplorerSelectionView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            Text(String(localized: "Select block explorer",
-                comment: "Transaction details › block explorer list: title of the sheet where the user picks a website to view the transaction."))
+            Text(String(localized: "Select block explorer", comment: "Block explorer selection title"))
                 .font(.calloutMedium)
                 .foregroundColor(.dash.primaryText)
                 .padding(.vertical, 16)

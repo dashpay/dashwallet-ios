@@ -200879,7 +200879,7 @@
       }
     },
     "Enter at least %@ DASH" : {
-      "comment" : "Internal transfer › Identity top-up: error under the amount when it is below the smallest top-up. %@ = the minimum, a number of Dash.\nWithdraw to Core: error under the amount when it is below the smallest withdrawal the network allows. %@ = the minimum, a number of Dash.",
+      "comment" : "DashPay › Identity profile › Top up: error, custom amount below the minimum. %@ = the minimum Dash amount, no sign (e.g. 0.001).\nInternal transfer › Identity top-up: error under the amount when it is below the smallest top-up. %@ = the minimum, a number of Dash.\nWithdraw to Core: error under the amount when it is below the smallest withdrawal the network allows. %@ = the minimum, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -465072,7 +465072,7 @@
       }
     },
     "Select block explorer" : {
-      "comment" : "Transaction details › View in Block Explorer: title of the sheet where the user picks which block explorer website to open.\nTransaction details › block explorer list: title of the sheet where the user picks a website to view the transaction.",
+      "comment" : "Transaction details › View in Block Explorer: title of the sheet where the user picks which block explorer website to open.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
