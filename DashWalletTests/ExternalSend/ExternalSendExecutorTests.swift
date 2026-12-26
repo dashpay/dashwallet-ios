@@ -4525,6 +4525,56 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
     }
 
+    /// Every route that is priced again refuses a fee above the confirmed one before the prompt, and lets a lower one
+    /// through with the confirmed figures.
+    func testAFeeAboveTheConfirmedOneRefusesBeforeThePromptOnEveryPricedRoute() async throws {
+        let executor = makeExecutor()
+        let priced: [SendRoute] = [.coreToShielded, .coreToIdentity, .platformToShielded, .platformToPlatform,
+                                   .platformToIdentity] + identityRoutes
+        for route in priced {
+            let fee = route.source == .identity ? Self.identityFee : Self.twoStepFee
+            let amount = route.source == .identity ? Self.identityAmount : Self.amount
+            for (change, rose) in [(fee + 1, true), (fee - 1, false)] {
+                if route.source == .identity { scriptIdentity(fee: fee) } else {
+                    balances.spendable = Self.amount * 10
+                    fees.estimate = .fee(fee)
+                }
+                let prepared = try await prepare(executor, route, amount: amount)
+                fees.estimate = .fee(change)
+                if rose {
+                    let asked = prompt.spendAmounts.count
+                    await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+                    XCTAssertEqual(prompt.spendAmounts.count, asked, "\(route)")
+                    XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(route): \(loggedLines)")
+                } else {
+                    await assertAuthorized(executor, prepared)
+                    XCTAssertEqual(prepared.fee, fee, "\(route): the confirmed fee stays")
+                }
+            }
+        }
+    }
+
+    func testALockMinerFeeAboveTheConfirmedCeilingRefusesBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        lockFeeQuote = 500
+        let prepared = try await prepare(executor, .coreToShielded)
+        lockFeeQuote = 501
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
+    func testAPlatformMaxWhoseFeeRoseRefusesBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        platformFunding.withdrawableMax = Self.amount
+        let prepared = try await prepare(executor, .platformToCore, isMax: true)
+        platformFunding.withdrawal = .withdrawal(.answer(
+            Self.amount * 1000, canWithdraw: true, feeCredits: (prepared.fee + 1) * 1000))
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
     /// The minimum refusal's line, written before the prompt, names the refusal.
     func testTheOutcomeLineOfAMinimumRefusalIsWrittenBeforeThePrompt() async throws {
         let line = try await sendLine(makeExecutor(), .coreToIdentity, amount: 1)

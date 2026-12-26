@@ -931,7 +931,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         // The checks of Confirm's Send again: each can change while the prompt is up. The last of them runs in this
         // main-actor turn, with no await before the plan is taken and its seam called.
-        if let refusal = await preflight(prepared) {
+        let refusal = await preflight(prepared)
+        // Another `send` of this plan took it while the reads ran.
+        if prepared.sendTookPlan {
+            return .inFlight
+        }
+        if let refusal {
             discard(prepared)
             return report(refusal, of: prepared)
         }
@@ -970,7 +975,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// Confirm's Send: the refusals that need no PIN first (`preflight`), then the PIN (or biometrics) for what the
     /// send takes from the source: the amount plus the fee, an identity's credits counted in DASH, so the biometric
     /// spending limit counts the fee too (ADR-0093). A refusal discards the prepared send and writes its outcome line.
-    /// The last check and the prompt's start share one main-actor turn.
+    /// The prompt is requested right after the last check (`AuthenticationGate` starts it in its own task).
     func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
         -> ConfirmAuthorization {
         let (shownDebit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
@@ -1071,30 +1076,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return await fundingRefusal(prepared)
     }
 
-    /// Continue's balance and funding checks of a routed send, made again by the same readers: the funds may have
-    /// gone while Confirm was open. A Max now short is a Max not confirmed (`.balanceChanged`, planned again behind
-    /// Send failed); a typed amount now short, or funds that cannot be read, fail with nothing sent. Left out, as Continue leaves them: a Shielded
-    /// source (the SDK's plan of its notes) and the two Maxes their own reads confirm (the drain's preview, the
-    /// Platform maximum).
+    /// Continue's pricing of a routed send (`routedQuote`) made again: the funds or a fee may have moved while
+    /// Confirm was open. A Max now short is a Max not confirmed (`.balanceChanged`, planned again behind Send failed);
+    /// a typed amount now short, or a quote that cannot be read, fail with nothing sent. A fee or lock miner fee above
+    /// the confirmed one refuses too: the prompt would not count it. A lower one passes.
     private func fundingRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
-        let route = prepared.route
-        guard route != .coreToCore, route.source != .shielded,
-              !(prepared.isMax && (route == .coreToShielded || route == .platformToCore)) else { return nil }
+        guard isQuotedAgain(prepared) else { return nil }
         do {
-            if route.isDecidedBySDKPreflight {
-                // A fee above the one Confirm shows would be a debit the prompt does not count.
-                guard try await withdrawalPreflightFee(amountDuffs: prepared.amount) <= prepared.fee else {
-                    return SendDecision(.notSent(.failed), cause: "feeRose")
-                }
-            } else {
-                // A typed Core to Shielded lock also needs coins that cover it with its own miner fee.
-                if route == .coreToShielded,
-                   lockMinerFee(prepared.amount + (prepared.fee - prepared.assetLockMinerFee)) == nil {
-                    throw ExternalSendError.balanceNotEnough
-                }
-                try await requireFits(route: route, amount: prepared.amount, fee: prepared.fee, isMax: prepared.isMax)
-                try await requireFundable(
-                    route: route, amount: prepared.amount, fee: prepared.fee, isMax: prepared.isMax)
+            let fresh = try await routedQuote(route: prepared.route, amount: prepared.amount, isMax: prepared.isMax)
+            guard fresh.fee <= prepared.fee, fresh.assetLockMinerFee <= prepared.assetLockMinerFee else {
+                return SendDecision(.notSent(.failed), cause: "feeRose")
             }
             return nil
         } catch ExternalSendError.balanceNotEnough {
@@ -1102,6 +1093,21 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return SendDecision(.notSent(prepared.isMax ? .balanceChanged : .failed), cause: "fundsNotEnough")
         } catch {
             return SendDecision(.notSent(.failed), cause: "fundsUnread")
+        }
+    }
+
+    /// Whether Confirm's Send prices the send again: not a Core to Core send (its built transaction holds its inputs
+    /// and fee), not a Shielded source (the SDK's plan of its notes), and not a Core to Shielded Max (the seam matches
+    /// the drain's preview exactly).
+    private func isQuotedAgain(_ prepared: PreparedExternalSend) -> Bool {
+        switch prepared.route {
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
+            return false
+        case .coreToShielded:
+            return !prepared.isMax
+        case .coreToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return true
         }
     }
 
@@ -1265,6 +1271,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
         }
 
+        let quote = try await routedQuote(route: route, amount: amount, isMax: isMax)
+        return PreparedExternalSend(
+            route: route, amount: amount, fee: quote.fee, assetLockMinerFee: quote.assetLockMinerFee, isMax: isMax,
+            plan: .routed(destination: destination))
+    }
+
+    /// The fee of a routed amount from a Core, Platform or Identity source and the checks that it fits: the one
+    /// pricing of Continue (`prepareRouted`) and of Confirm's Send (`fundingRefusal`).
+    private func routedQuote(route: SendRoute, amount: UInt64, isMax: Bool) async throws
+        -> (fee: UInt64, assetLockMinerFee: UInt64) {
         let estimate: SendFeeEstimate
         if route.isDecidedBySDKPreflight {
             estimate = .fee(try await withdrawalPreflightFee(amountDuffs: amount))
@@ -1304,9 +1320,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)
             }
         }
-        return PreparedExternalSend(
-            route: route, amount: amount, fee: fee, assetLockMinerFee: minerFee, isMax: isMax,
-            plan: .routed(destination: destination))
+        return (fee, minerFee)
     }
 
     /// The SDK plans the Shielded spend; its fee for the notes it selects is the one the spend pays, and its note
