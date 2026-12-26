@@ -98,7 +98,7 @@ final class ConfirmViewModelTests: XCTestCase {
             return shieldedDestination
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")
-        case .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
+        case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
             return Destination(type: .platformAddress, text: "dash1platformaddressabcdefghijklmnop")
         case .coreToCore, .shieldedToCore, .platformToCore, .identityToCore:
             return coreDestination
@@ -194,7 +194,7 @@ final class ConfirmViewModelTests: XCTestCase {
     // MARK: - Exact or estimated fee (ADR-0043)
 
     private let estimateRoutes: [SendRoute] = [
-        .coreToShielded, .coreToIdentity,
+        .coreToShielded, .coreToIdentity, .coreToPlatform,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -833,7 +833,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     func testNoOtherRouteMentionsTheUnusedPlatformFee() async {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
             .identityToCore, .identityToPlatform, .identityToIdentity
         ]

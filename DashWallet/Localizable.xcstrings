@@ -142582,10 +142582,7 @@
         }
       }
     },
-    "Core can't pay a Platform address yet" : {
-      "comment" : "External send"
-    },
-    "Core can't pay someone else's identity" : {
+    "Core can't pay this kind of Platform address" : {
       "comment" : "External send"
     },
     "Core chain-locked height" : {

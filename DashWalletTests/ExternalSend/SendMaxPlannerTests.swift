@@ -176,6 +176,7 @@ final class SendMaxPlannerTests: XCTestCase {
             func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64 {
                 throw CancellationError()
             }
+            func addressFundingFeeCredits() async throws -> UInt64 { throw CancellationError() }
         }
         balances.table = [.core: 5_000_000]
         let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), coreRead: coreRead,

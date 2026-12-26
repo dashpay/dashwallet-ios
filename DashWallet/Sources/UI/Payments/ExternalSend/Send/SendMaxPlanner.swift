@@ -118,7 +118,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             // One read of the wallet state gives the Max and why it is 0.
             let core = await MainActor.run { coreRead() }
             return Self.plan(core.feeAwareMax, zeroReason: core.zeroReason)
-        case .coreToIdentity:
+        case .coreToIdentity, .coreToPlatform:
             return await balanceLessFee(route)
         case .platformToPlatform:
             let duffs = await platformFunding.transferAccountCredits().map {

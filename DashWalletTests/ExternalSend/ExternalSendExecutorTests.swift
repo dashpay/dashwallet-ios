@@ -41,7 +41,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     private static let coreFee: UInt64 = 226
     private static let twoStepFee: UInt64 = 4_100
 
-    private let twoStepRoutes: [SendRoute] = [.coreToShielded, .coreToIdentity]
+    private let twoStepRoutes: [SendRoute] = [.coreToShielded, .coreToIdentity, .coreToPlatform]
 
     /// Routes the coordinator's `perform*` calls carry. A Platform-source Identity destination goes through the
     /// identity top-up.
@@ -486,7 +486,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         switch route {
         case .coreToShielded, .shieldedToShielded, .platformToShielded:
             return Destination(type: .shieldedAddress, text: "dash1-shielded-recipient")
-        case .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
+        case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
             return Destination(type: .platformAddress, text: "dash1-platform-recipient")
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "identity-id-recipient")
@@ -904,6 +904,34 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(isNotSent(SendOutcome(error: pending), "earlierPaymentPending"), "\(SendOutcome(error: pending))")
     }
 
+    /// A Core payment to someone else's identity or Platform address holds its money in the lock only when the wallet
+    /// classes the failure lock held at the outpoint the SDK reported as built; the held lock resumes as the route's
+    /// own type. Any other failure reads as the route's other failures do.
+    func testACorePaymentToSomeoneElseIsLockHeldOnlyAtTheLockItBuilt() throws {
+        let built = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0x31, count: 32) + Data([1, 0, 0, 0])))
+        let other = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0x32, count: 32) + Data([1, 0, 0, 0])))
+        func held(at outPoint: AssetLockBuiltOutPoint) -> Error {
+            PlatformWalletError.walletOperation(
+                "held", payment: PlatformPaymentClass(delivery: .lockHeld(outPoint), isRetryable: false))
+        }
+        for type in [LiveCoreTwoStepSend.unboundIdentityTopUpFundingType, LiveCoreTwoStepSend.platformAddressFundingType] {
+            guard case let .lockHeld(lock, _)? = LiveCoreTwoStepSend.externalLockHeld(
+                after: held(at: built), built: built, fundingTypeRaw: type) else {
+                return XCTFail("type \(type): the lock it built is held")
+            }
+            XCTAssertEqual(lock, HeldAssetLock(fundingTypeRaw: type, txidWire: built.txid, vout: built.vout))
+            XCTAssertNil(LiveCoreTwoStepSend.externalLockHeld(after: held(at: other), built: built, fundingTypeRaw: type),
+                         "a lock this send did not build is not its own")
+            XCTAssertNil(LiveCoreTwoStepSend.externalLockHeld(after: held(at: built), built: nil, fundingTypeRaw: type),
+                         "no lock reported as built")
+            XCTAssertNil(LiveCoreTwoStepSend.externalLockHeld(
+                after: PlatformWalletError.walletOperation("maybe", payment: .maybeSent), built: built,
+                fundingTypeRaw: type), "a maybe-sent failure is not a held lock")
+        }
+        XCTAssertEqual(LiveCoreTwoStepSend.unboundIdentityTopUpFundingType, 2)
+        XCTAssertEqual(LiveCoreTwoStepSend.platformAddressFundingType, 4)
+    }
+
     /// The identity top-up from credits: the wallet that changed and the missing Platform address are raised before
     /// any SDK call (not sent); the shielded route's second leg is in progress whatever follows.
     func testAnIdentityTopUpFromCreditsReadsItsOwnErrors() {
@@ -979,9 +1007,9 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// notes. Pinned per route.
     func testPreparationChecksAsSendDoesOnEveryRouteButCoreToCoreAndAShieldedSource() {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-            .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-            .identityToCore, .identityToPlatform, .identityToIdentity,
+            .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
+            .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+            .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity,
         ]
         for route in routes {
             XCTAssertEqual(ExternalSendExecutor.preparationChecksAsSendDoes(route),
