@@ -30,9 +30,17 @@ final class MerchantFiltersRowsTests: XCTestCase {
     func testTestnetRowsAreCtxPiggyCardsThenCardsRelayAllChecked() {
         let rows = makeViewModel().providerRows
         XCTAssertEqual(rows.map(\.option), [.ctx, .piggyCards, .cardsRelay])
-        XCTAssertEqual(rows.map(\.title), ["CTX gift cards", "Piggy Cards gift cards", "CardsRelay gift cards"])
-        // The filter row's 30x30 icon slot gets the small icon, as PiggyCards', not the wide wordmark.
-        XCTAssertEqual(rows.map(\.iconName), ["ctx.logo", "piggycards.logo.small", "cardsrelay.logo.small"])
+        XCTAssertEqual(rows.map(\.title), ["CTX", "Piggy Cards", "CardsRelay"])
+        // Every provider row says what it sells under its name (MO-1183 design).
+        let giftCard = String(localized: "Gift card", comment: "DashSpend")
+        XCTAssertEqual(rows.map(\.subtitle), [giftCard, giftCard, giftCard])
+        // The filter row's 30x30 icon slot gets the provider's card icon from the design.
+        XCTAssertEqual(rows.map(\.iconName), ["filters.card.ctx", "filters.card.piggycards", "filters.card.cardsrelay"])
+        // Each icon name is an imageset of the app: a missing one leaves an empty icon slot.
+        let bundle = Bundle(for: MerchantFiltersViewModel.self)
+        for name in rows.map(\.iconName) {
+            XCTAssertNotNil(UIImage(named: name, in: bundle, compatibleWith: nil), name)
+        }
         XCTAssertEqual(rows.map(\.isChecked), [true, true, true])
     }
 

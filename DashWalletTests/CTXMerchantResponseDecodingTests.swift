@@ -64,6 +64,26 @@ final class CTXMerchantResponseDecodingTests: XCTestCase {
         XCTAssertEqual(info.intro, "Send a basket today.")
     }
 
+    /// Android reads `min-max-major` as a range whose limits are the first two denominations.
+    func testRangeLimitsAreNeverShiftedByAnUnreadableValue() {
+        XCTAssertEqual(DenominationType.wholeDollarValues(["5", "500.00", "1"], type: "min-max-major"), [])
+        XCTAssertEqual(DenominationType.wholeDollarValues(["5", "500", "1"], type: "min-max-major"), [5, 500, 1])
+        XCTAssertEqual(DenominationType.wholeDollarValues(["5", "7.5", "10"], type: "fixed"), [5, 10])
+    }
+
+    func testMajorRangeMerchantIsARange() throws {
+        let json = """
+        {"id": "1", "name": "Example", "enabled": true, "denominationsType": "min-max-major",
+         "denominations": ["5", "500", "1"], "type": "online"}
+        """
+
+        let merchant = try decodeMerchant(json)
+
+        XCTAssertEqual(merchant.denominationType, .Range)
+        XCTAssertEqual(merchant.minimumCardPurchase, 5)
+        XCTAssertEqual(merchant.maximumCardPurchase, 500)
+    }
+
     /// Production shape: `savingsPercentage` / `cachedLocationCount`, image URLs, and an
     /// `info` with all four texts.
     func testMerchantDecodesEveryInfoText() throws {

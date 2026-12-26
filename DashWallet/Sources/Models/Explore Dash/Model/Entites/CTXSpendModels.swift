@@ -231,12 +231,7 @@ struct MerchantResponse: Decodable {
     }
 
     var denominationType: DenominationType {
-        switch denominationsType {
-        case "min-max":
-            return .Range
-        default:
-            return .Fixed
-        }
+        DenominationType.isRange(denominationsType) ? .Range : .Fixed
     }
 }
 
@@ -252,4 +247,19 @@ struct MerchantInfo: Codable {
 enum DenominationType: String, Codable {
     case Range = "min-max"
     case Fixed = "fixed"
+
+    /// The values that mean a range: an amount between a minimum and a maximum. The list filter, the
+    /// CardsRelay picker, the CTX response and the pay screen's local limits read this list.
+    static let rangeValues = [Range.rawValue, "min-max-major"]
+
+    static func isRange(_ value: String?) -> Bool {
+        value.map(rangeValues.contains) ?? false
+    }
+
+    /// The whole-dollar values the merchant details screen hands to the pay screen. A range reads its limits
+    /// by position, so one unreadable value leaves none; a fixed list keeps the values it can read.
+    static func wholeDollarValues(_ raw: [String], type: String?) -> [Int] {
+        let values = raw.compactMap { Int($0) }
+        return isRange(type) && values.count != raw.count ? [] : values
+    }
 } 

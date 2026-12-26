@@ -32,6 +32,9 @@ final class MerchantQueryGoldenTests: XCTestCase {
     /// not shown either. Develop applied no provider restriction for that pair.
     static let adr0109HiddenWhenNoCheckedProviderListed: Set<String> = ["no-provider", "unknown-provider"]
 
+    /// MO-1183: a gift card merchant with no active entry is not listed under any filter. Develop listed it.
+    static let mo1183HiddenWithoutAnActiveEntry: Set<String> = ["ctx-disabled"]
+
     /// ADR-0109 «Filter» (owner, 2026-12-19): where PiggyCards is restricted it has no filter option, so a filter
     /// naming it reads as the same filter without it. Develop kept a hidden, always-checked PiggyCards option, so the
     /// recorded restricted lists are develop's for that state; where the new rule gives another list, the list is
@@ -58,7 +61,8 @@ final class MerchantQueryGoldenTests: XCTestCase {
     ]
 
     /// AC-10 (ADR-0109 «Visibility»): mainnet hides a gift card merchant whose provider rows all name a known
-    /// provider that is not offered. No provider row, an unknown provider text and a disabled entry stay as today.
+    /// provider that is not offered. No provider row and an unknown provider text stay as today; a disabled entry is
+    /// `mo1183HiddenWithoutAnActiveEntry`.
     static let ac10HiddenOnMainnet: Set<String> = ["cr-only"]
 
     /// AC-10 with PiggyCards restricted: PiggyCards is not offered either, so PiggyCards + CardsRelay is hidden too
@@ -266,6 +270,14 @@ final class MerchantQueryGoldenTests: XCTestCase {
                 } else {
                     expectedHere[name] = recorded.filter { !hiddenHere.contains($0) }
                 }
+                expectedHere[name]?.removeAll { Self.mo1183HiddenWithoutAnActiveEntry.contains($0) }
+            }
+            // MO-1183: «Pay with Dash» and providers list the union of the two, in the «nil» order. Develop listed
+            // every gift card merchant for any provider subset, so its recorded «dash+…» lists no longer apply.
+            for (name, _) in Self.filterCombinations where name.hasPrefix("dash+") {
+                guard let all = expectedHere["nil"], let dash = expectedHere["dash"],
+                      let providers = expectedHere[String(name.dropFirst("dash+".count))] else { continue }
+                expectedHere[name] = all.filter { dash.contains($0) || providers.contains($0) }
             }
             for (name, filter) in Self.filterCombinations {
                 let key = "\(restricted ? "restricted" : "allowed")/\(segment.rawValue)/\(name)"
@@ -286,7 +298,10 @@ final class MerchantQueryGoldenTests: XCTestCase {
             let readsAs = restricted ? Self.readsAsWhenRestricted[name] ?? name : name
             let ids = try XCTUnwrap(idsByName[readsAs], "testnet/\(key) reads as \(readsAs)")
             // Restricted: CTX + CardsRelay is every option on testnet, so every gift card merchant (ADR-0109).
-            let matching = restricted && readsAs == "ctx+cr" ? Self.everyGiftCardMerchant : ids
+            var matching = ids
+            if restricted && readsAs == "ctx+cr" { matching = Self.everyGiftCardMerchant }
+            if restricted && readsAs == "dash+ctx+cr" { matching = Self.everyGiftCardMerchant.union(["dash-only"]) }
+            matching.subtract(Self.mo1183HiddenWithoutAnActiveEntry)
             XCTAssertEqual(try merchantIds(segment: segment, filter: filter), everything.filter { matching.contains($0) },
                            "testnet/\(key) (reads as \(readsAs))")
         }
@@ -304,11 +319,12 @@ final class MerchantQueryGoldenTests: XCTestCase {
         let everything = everyGiftCard.union(["dash-only"])
         return [
             ("cr", [.cardsRelay], ["cr-only", "ctx-cr", "piggy-cr"]),
-            ("ctx+cr", [.ctx, .cardsRelay], ["ctx-only", "ctx-piggy", "cr-only", "ctx-cr", "piggy-cr", "ctx-disabled"]),
+            ("ctx+cr", [.ctx, .cardsRelay], ["ctx-only", "ctx-piggy", "cr-only", "ctx-cr", "piggy-cr"]),
             ("piggy+cr", [.piggyCards, .cardsRelay], ["piggy-only", "ctx-piggy", "cr-only", "ctx-cr", "piggy-cr"]),
             ("ctx+piggy+cr", [.ctx, .piggyCards, .cardsRelay], everyGiftCard),
-            ("dash+cr", [.dash, .cardsRelay], everything),
-            ("dash+ctx+cr", [.dash, .ctx, .cardsRelay], everything),
+            ("dash+cr", [.dash, .cardsRelay], ["cr-only", "ctx-cr", "piggy-cr", "dash-only"]),
+            ("dash+ctx+cr", [.dash, .ctx, .cardsRelay],
+             ["ctx-only", "ctx-piggy", "cr-only", "ctx-cr", "piggy-cr", "dash-only"]),
             ("dash+ctx+piggy+cr", [.dash, .ctx, .piggyCards, .cardsRelay], everything),
         ]
     }()

@@ -138,7 +138,14 @@ class MerchantDAO: PointOfUseDAO {
             // Closest locations first; merchants without coordinates (online) go last.
             let distanceOrdering = Expression<Bool>(literal: "minDistanceSq IS NULL, minDistanceSq ASC")
             let nameOrdering = name.collate(.nocase).asc
-            let discountOrdering = ExplorePointOfUse.savingPercentage.desc
+            // The best discount among the shown entries of the providers in the filter; a merchant with none of
+            // those (a Dash merchant, no provider row) keeps its merchant-level one. The inner MAX belongs to the
+            // subquery, so the outer query still has its single MIN.
+            // With one card type checked, only the shown entries of that type count.
+            let filterProviders = Self.providersInFilter(paymentMethods, offered: offered)
+            let filterCardTypes = Self.cardTypesInFilter(denominationType)
+            let ofCheckedType = filterCardTypes.map { " AND shown.denominationsType IN (\(Self.sqlList($0)))" } ?? ""
+            let discountOrdering = Expression<Int?>(literal: "COALESCE((SELECT MAX(shown.savingsPercentage) FROM gift_card_providers shown WHERE shown.merchantId = merchant.merchantId AND shown.rowid IN (\(Self.shownEntryRowIds(of: filterProviders)))\(ofCheckedType)), merchant.savingsPercentage)").desc
 
             if let sortBy {
                 switch sortBy {
@@ -177,7 +184,8 @@ class MerchantDAO: PointOfUseDAO {
             do {
                 var items: [ExplorePointOfUse] = try wSelf.connection.execute(query: query, operation: "merchant items")
 
-                items = wSelf.enrichedWithGiftCardProviders(items, offered: offered)
+                items = wSelf.enrichedWithGiftCardProviders(items, offered: offered, filterProviders: filterProviders,
+                                                            filterCardTypes: filterCardTypes)
 
                 completion(.success(PaginationResult(items: items, offset: offset)))
             } catch {
@@ -187,8 +195,67 @@ class MerchantDAO: PointOfUseDAO {
         }
     }
 
+    /// Explore provider ids as a quoted SQL list.
+    private static func sqlList<Ids: Sequence>(_ ids: Ids) -> String where Ids.Element == String {
+        ids.sorted().map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }.joined(separator: ", ")
+    }
+
+    /// The providers whose entries answer the discount and card type questions: those checked in the filter, or every
+    /// offered one when none is checked or there is no payment filter.
+    private static func providersInFilter(_ paymentMethods: [PointOfUseListFilters.SpendingOptions]?,
+                                          offered: OfferedGiftCardProviders) -> Set<GiftCardProvider> {
+        let checked = Set((paymentMethods.map(offered.offeredPaymentTypes) ?? []).compactMap { $0.giftCardProvider })
+        return checked.isEmpty ? offered.providers : checked
+    }
+
+    /// A provider row an entry can be shown from: a merchant's, enabled, with the savings and card type the
+    /// enrichment needs. The merchant check keeps a NULL out of the lists read by `NOT IN`, where it would match
+    /// no merchant at all.
+    private static let usableEntry = "merchantId IS NOT NULL AND active = 1 AND savingsPercentage IS NOT NULL AND denominationsType IS NOT NULL"
+
+    /// The row ids of the entries the merchants are shown with: one usable row per merchant and provider of
+    /// `providers`, the one `CardsRelayEntryPicker` keeps for CardsRelay and `Merchant.entry(for:)` returns for
+    /// the others. The bare `rowid` beside `MIN` is the one of the row with the smallest key. No window function:
+    /// it made the discount sort and the card type filter half as slow again.
+    private static func shownEntryRowIds(of providers: Set<GiftCardProvider>) -> String {
+        providers.map { provider -> String in
+            let bestSavings = "-savingsPercentage * 1000000"
+            let key: String
+            switch provider {
+            case .cardsRelay:
+                key = "(denominationsType NOT IN (\(sqlList(DenominationType.rangeValues)))) * 100000000000 + savingsPercentage * 1000000"
+            case .ctx:
+                key = bestSavings
+            #if PIGGYCARDS_ENABLED
+            case .piggyCards:
+                key = bestSavings
+            #endif
+            }
+            return "SELECT id FROM (SELECT rowid AS id, MIN(\(key) + rowid) FROM gift_card_providers WHERE lower(provider) IN (\(sqlList(provider.exploreIds))) AND \(usableEntry) GROUP BY merchantId)"
+        }
+        .sorted()
+        .joined(separator: " UNION ALL ")
+    }
+
+    /// The card types the filter narrows to; nil when it does not narrow by type.
+    private static func cardTypesInFilter(_ type: PointOfUseListFilters.DenominationType?) -> [String]? {
+        switch type {
+        case .fixed: return [DenominationType.Fixed.rawValue]
+        case .flexible: return DenominationType.rangeValues
+        case .both, nil: return nil
+        }
+    }
+
+    /// Dash merchants, and gift card merchants with a shown entry of `providers` of this card type. A merchant
+    /// with no such entry at all (no provider row, unknown provider text) is read by its merchant-level type.
+    private static func denominationFilter(_ types: [String], providers: Set<GiftCardProvider>) -> Expression<Bool> {
+        let list = sqlList(types)
+        let shown = "SELECT merchantId FROM gift_card_providers WHERE rowid IN (\(shownEntryRowIds(of: providers)))"
+        return Expression<Bool>(literal: "(paymentMethod = 'dash' OR merchantId IN (\(shown) AND denominationsType IN (\(list))) OR (merchantId NOT IN (\(shown)) AND denominationsType IN (\(list))))")
+    }
+
     /// Builds the shared WHERE clause for merchant queries: name search, merchant types,
-    /// payment/provider filters, redeemType/not-offered-provider exclusions, denomination type and
+    /// payment/provider filters, redeemType/nothing-to-buy exclusions, denomination type and
     /// the territory-or-bounds region filter.
     private func merchantQueryFilter(query: String?,
                                      bounds: ExploreMapBounds?,
@@ -230,16 +297,16 @@ class MerchantDAO: PointOfUseDAO {
 
             queryFilter = queryFilter && tempMethods.map { $0.rawValue }.contains(paymentMethodColumn)
 
-            // If only some of the gift card providers are selected, add merchantId filter
+            // With only some of the gift card providers selected, a gift card merchant needs an active entry of one
+            // of them; «Pay with Dash» adds its own merchants and does not widen the gift card ones (MO-1183).
             let isSubset = checkedOptions.count < providerOptions.count
-            if !methods.contains(PointOfUseListFilters.SpendingOptions.dash) && isSubset {
-                let providerString = checkedOptions
-                    .compactMap { $0.giftCardProvider }
-                    .flatMap { $0.exploreIds }
-                    .sorted()
-                    .map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }
-                    .joined(separator: ", ")
-                queryFilter = queryFilter && Expression<Bool>(literal: "merchantId IN (SELECT DISTINCT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(providerString)))")
+            if isSubset && !checkedOptions.isEmpty {
+                let providerList = Self.sqlList(checkedOptions.compactMap { $0.giftCardProvider }.flatMap { $0.exploreIds })
+                var providerFilter = Expression<Bool>(literal: "merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(providerList)) AND \(Self.usableEntry))")
+                if methods.contains(PointOfUseListFilters.SpendingOptions.dash) {
+                    providerFilter = paymentMethodColumn == "dash" || providerFilter
+                }
+                queryFilter = queryFilter && providerFilter
             }
         }
 
@@ -247,29 +314,18 @@ class MerchantDAO: PointOfUseDAO {
         // Using literal expression to handle cases where redeemType column might not exist
         queryFilter = queryFilter && Expression<Bool>(literal: "(redeemType IS NULL OR redeemType != 'url')")
 
-        // Hide a gift card merchant whose provider rows all name a known provider that is not offered here
-        // (CardsRelay on mainnet, PiggyCards in a restricted region or in a build without it). A merchant with
-        // no provider row, or with a row of unknown text, stays. The ids are app constants, quoted as literals.
-        let notOffered = offered.notOfferedExploreIds.sorted()
-            .map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }
-            .joined(separator: ", ")
-        if !notOffered.isEmpty {
-            queryFilter = queryFilter && Expression<Bool>(literal: "merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) IN (\(notOffered)) AND merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) NOT IN (\(notOffered))))")
-        }
+        // Hide a gift card merchant that nothing can be bought from here: its rows name known providers, and none
+        // of them is an active entry of an offered one (CardsRelay on mainnet, PiggyCards in a restricted region or
+        // in a build without it, a disabled entry). A merchant with no provider row, or with a row of unknown text,
+        // stays. The ids are app constants, quoted as literals.
+        let offeredList = Self.sqlList(offered.offeredExploreIds)
+        let knownList = Self.sqlList(offered.offeredExploreIds.union(offered.notOfferedExploreIds))
+        queryFilter = queryFilter && Expression<Bool>(literal: "(paymentMethod = 'dash' OR merchantId NOT IN (SELECT merchantId FROM gift_card_providers WHERE merchantId IS NOT NULL AND lower(provider) IN (\(knownList))) OR merchantId IN (SELECT merchantId FROM gift_card_providers WHERE lower(provider) NOT IN (\(knownList)) OR (lower(provider) IN (\(offeredList)) AND \(Self.usableEntry))))")
 
         // Add denomination type filter (only applies to gift card merchants)
-        if let denominationType = denominationType {
-            switch denominationType {
-            case .fixed:
-                // Include all dash merchants OR gift card merchants with "fixed" denomination
-                queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType = 'fixed'"))
-            case .flexible:
-                // Include all dash merchants OR gift card merchants with "min-max" denomination
-                queryFilter = queryFilter && (paymentMethodColumn == "dash" || Expression<Bool>(literal: "denominationsType = 'min-max'"))
-            case .both:
-                // No additional filter needed - include all
-                break
-            }
+        if let cardTypes = Self.cardTypesInFilter(denominationType) {
+            let filterProviders = Self.providersInFilter(paymentMethods, offered: offered)
+            queryFilter = queryFilter && Self.denominationFilter(cardTypes, providers: filterProviders)
         }
 
         if let territory {
@@ -313,7 +369,9 @@ class MerchantDAO: PointOfUseDAO {
     /// Attaches the entries of the offered providers to every gift-card merchant in `items`, in explore row
     /// order, with one CardsRelay entry per merchant.
     func enrichedWithGiftCardProviders(_ items: [ExplorePointOfUse],
-                                       offered: OfferedGiftCardProviders) -> [ExplorePointOfUse] {
+                                       offered: OfferedGiftCardProviders,
+                                       filterProviders: Set<GiftCardProvider>? = nil,
+                                       filterCardTypes: [String]? = nil) -> [ExplorePointOfUse] {
         var items = items
 
         let offeredIds = offered.offeredExploreIds.sorted()
@@ -382,6 +440,8 @@ class MerchantDAO: PointOfUseDAO {
                             giftCardProviders: providers
                         )
                         updatedMerchant.duplicateNote = duplicateNote
+                        updatedMerchant.filterProviders = filterProviders
+                        updatedMerchant.filterCardTypes = filterCardTypes
 
                         // Create updated ExplorePointOfUse
                         let updatedItem = ExplorePointOfUse(

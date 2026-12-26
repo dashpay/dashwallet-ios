@@ -82,14 +82,16 @@ extension PointOfUseListConfiguration {
 // MARK: - Default filters
 
 extension PointOfUseListFilters {
-    /// Every payment type, both denomination types, a 20-mile radius.
+    /// Every payment type and both denomination types for a screen with those groups, neither for one without
+    /// them; a 20-mile radius.
     static func defaults(sortBy: SortBy,
+                         groups: [PointOfUseListFiltersGroup] = [.paymentType, .denominationType],
                          offeredProviders: OfferedGiftCardProviders = .current()) -> PointOfUseListFilters {
         PointOfUseListFilters(
             sortBy: sortBy,
-            merchantPaymentTypes: [.dash] + offeredProviders.filterProviderOptions,
+            merchantPaymentTypes: groups.contains(.paymentType) ? [.dash] + offeredProviders.filterProviderOptions : nil,
             radius: .twenty,
             territory: nil,
-            denominationType: .both)
+            denominationType: groups.contains(.denominationType) ? .both : nil)
     }
 }

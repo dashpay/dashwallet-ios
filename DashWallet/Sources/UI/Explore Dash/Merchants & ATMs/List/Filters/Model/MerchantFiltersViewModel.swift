@@ -61,6 +61,7 @@ class MerchantFiltersViewModel: ObservableObject {
     struct ProviderRow: Equatable {
         let option: PointOfUseListFilters.SpendingOptions
         let title: String
+        let subtitle: String
         let iconName: String
         let isChecked: Bool
     }
@@ -72,23 +73,24 @@ class MerchantFiltersViewModel: ObservableObject {
         return providerOptions.compactMap { option in
             let title: String
             let iconName: String
+            let subtitle = String(localized: "Gift card", comment: "DashSpend")
             switch option {
             case .dash:
                 return nil
             case .ctx:
-                title = String(localized: "CTX gift cards", comment: "Explore Dash: Filters")
-                iconName = "ctx.logo"
+                title = String(localized: "CTX", comment: "Explore Dash: Filters")
+                iconName = "filters.card.ctx"
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
                 guard isPiggyCardsAvailable else { return nil }
-                title = String(localized: "Piggy Cards gift cards", comment: "Explore Dash: Filters")
-                iconName = "piggycards.logo.small"
+                title = String(localized: "Piggy Cards", comment: "Explore Dash: Filters")
+                iconName = "filters.card.piggycards"
             #endif
             case .cardsRelay:
-                title = String(localized: "CardsRelay gift cards", comment: "Explore Dash: Filters")
-                iconName = "cardsrelay.logo.small"
+                title = String(localized: "CardsRelay", comment: "Explore Dash: Filters")
+                iconName = "filters.card.cardsrelay"
             }
-            return ProviderRow(option: option, title: title, iconName: iconName,
+            return ProviderRow(option: option, title: title, subtitle: subtitle, iconName: iconName,
                                isChecked: checkedProviders.contains(option))
         }
     }
@@ -209,13 +211,16 @@ class MerchantFiltersViewModel: ObservableObject {
             self.initialSortByDiscount = filters.sortBy == .discount
             
             let paymentTypes = filters.merchantPaymentTypes.map(offeredProviders.offeredPaymentTypes)
-            self.initialPayWithDash = paymentTypes?.contains(.dash) ?? false
-            self.initialCheckedProviders = Set(providerOptions).intersection(paymentTypes ?? [])
+            // A filter that names no payment option or card type narrows nothing: every one of them reads as checked.
+            self.initialPayWithDash = paymentTypes?.contains(.dash) ?? true
+            let allProviders = Set(providerOptions)
+            self.initialCheckedProviders = paymentTypes.map(allProviders.intersection) ?? allProviders
             
             // With no provider checked the gift card types read as both, the same as unchecking the last provider.
             let noProvider = initialCheckedProviders.isEmpty
-            self.initialDenominationFixed = noProvider || filters.denominationType == .fixed || filters.denominationType == .both
-            self.initialDenominationFlexible = noProvider || filters.denominationType == .flexible || filters.denominationType == .both
+            let denominationType = filters.denominationType ?? .both
+            self.initialDenominationFixed = noProvider || denominationType == .fixed || denominationType == .both
+            self.initialDenominationFlexible = noProvider || denominationType == .flexible || denominationType == .both
             
             // Convert PointOfUseListFilters.Radius to RadiusOption
             if let filtersRadius = filters.radius {
@@ -376,13 +381,15 @@ class MerchantFiltersViewModel: ObservableObject {
             paymentMethods.append(.dash)
         }
         paymentMethods += providerOptions.filter { checkedProviders.contains($0) }
-        if !paymentMethods.isEmpty {
+        if showPaymentTypes && !paymentMethods.isEmpty {
             filters.merchantPaymentTypes = paymentMethods
             hasAnyFilters = true
         }
         
         // Denomination Type
-        if denominationFixed && denominationFlexible {
+        if !showGiftCardTypes {
+            // The screen has no card type group.
+        } else if denominationFixed && denominationFlexible {
             filters.denominationType = .both
             hasAnyFilters = true
         } else if denominationFixed {
