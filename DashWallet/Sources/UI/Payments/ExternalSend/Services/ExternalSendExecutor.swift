@@ -1061,12 +1061,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         } catch {
             return Self.refusalBeforeAnythingRan(error)
         }
-        // Platform's minimum output could not be read, so the amount cannot be checked: no lock is built.
+        // Platform's minimum output could not be read, so the amount cannot be checked: no lock is built. A Max is a Max
+        // not confirmed (`notConfirmed`), so Send plans it again.
         if prepared.route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil {
             DWLogger.log("External send refused: Platform's minimum output could not be read")
-            return SendDecision(.notSent(.failed), cause: "minimumOutputUnreadable")
+            return Self.notConfirmed(prepared, cause: "minimumOutputUnreadable")
         }
-        if let refusal = Self.minimumAmountRefusal(prepared) { return .decided(by: refusal) }
+        if let refusal = Self.minimumAmountRefusal(prepared) {
+            // A Max below the minimum now is a Max not confirmed: Send plans it again, against the minimum.
+            return prepared.isMax ? Self.notConfirmed(prepared, cause: "maxBelowMinimum") : .decided(by: refusal)
+        }
         switch prepared.route {
         case .coreToShielded, .coreToIdentity, .coreToPlatform:
             if let refusal = assetLockRefusal(
@@ -1150,6 +1154,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         guard platformFee <= confirmedPlatformFee else { return false }
         switch prepared.route {
         case .coreToIdentity:
+            // Someone else's identity is held to the confirmed miner fee (`toOtherIdentity`); the Current identity's
+            // top-up takes no ceiling, and its miner fee is the wallet-wide estimate any new coin raises
+            // (dashwallet-ios#1856). Told apart as the send tells them (`paysCurrentIdentity`).
+            guard let destination = prepared.routedDestination,
+                  let identityId = LiveCoreTwoStepSend.identityId(of: destination),
+                  LiveCoreTwoStepSend.paysCurrentIdentity(identityId, current: currentIdentityId())
+            else { return fresh.assetLockMinerFee <= prepared.assetLockMinerFee }
             return true
         case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
@@ -1394,7 +1405,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 let platformFee = fee - min(fee, minerFee)
                 switch maxLock(platformFee) {
                 case let .max(maxAmount, lockFee):
-                    guard amount <= maxAmount else { throw ExternalSendError.balanceNotEnough }
+                    // Only the very Max Send planned goes: a larger or smaller one now is planned again.
+                    guard amount == maxAmount else { throw ExternalSendError.balanceNotEnough }
                     minerFee = lockFee
                     fee = platformFee + lockFee
                 case .coversOnceFinal, .unreadable:
@@ -2291,6 +2303,13 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         AssetLockInputLimit.Check(amountDuffs: lockDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
     }
 
+    /// Whether a Core top-up of `identityId` is the Current identity's own (`topUpIdentityWithFunding`, no miner fee
+    /// ceiling) rather than someone else's (`toOtherIdentity`, held to the confirmed miner fee). The one predicate of
+    /// the send and of Confirm's Send's fee check (`heldFeesAreWithin`).
+    static func paysCurrentIdentity(_ identityId: Data, current: Data?) -> Bool {
+        current == identityId
+    }
+
     /// The 32-byte identity ID a Core top-up pays; nil when the destination is not one.
     static func identityId(of destination: Destination) -> Data? {
         guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else {
@@ -2507,7 +2526,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return .failed(PlatformAddressSyncCoordinator.SendError.invalidAmount, assetLockRecorded: false)
         }
         let check = Self.identityTopUpInputCheck(lockDuffs: lockDuffs)
-        guard DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId == identityId else {
+        guard Self.paysCurrentIdentity(
+            identityId, current: DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId) else {
             return await toOtherIdentity(
                 wallet: wallet, identityId: identityId, lockDuffs: lockDuffs, lockMinerFeeDuffs: lockMinerFeeDuffs,
                 check: check)

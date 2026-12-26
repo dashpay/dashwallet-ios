@@ -562,10 +562,22 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// The Max Send plans for a Core lock to an identity or a Platform address on the fakes as they are (`maxLock`):
+    /// only that very Max is prepared.
+    private func plannedLockMax() -> UInt64 {
+        if case let .max(amount, _)? = maxLockAnswer { return amount }
+        guard case let .fee(fee, minerFee) = fees.estimate, let spendable = balances.spendable,
+              spendable > fee - min(fee, minerFee) + maxLockFee else { return Self.amount }
+        return spendable - (fee - min(fee, minerFee)) - maxLockFee
+    }
+
+    /// `amount`: nil is the test amount, and on a Core lock's Max the Max Send plans (`plannedLockMax`).
     private func prepare(
-        _ executor: ExternalSendExecutor, _ route: SendRoute, amount: UInt64 = amount, isMax: Bool = false,
+        _ executor: ExternalSendExecutor, _ route: SendRoute, amount: UInt64? = nil, isMax: Bool = false,
         sweepCredits: UInt64? = nil
     ) async throws -> PreparedExternalSend {
+        let isLockMax = isMax && (route == .coreToIdentity || route == .coreToPlatform)
+        let amount = amount ?? (isLockMax ? plannedLockMax() : Self.amount)
         // A Shielded Max carries its plan's credits, as Send hands them on.
         let isSweep = isMax && ExternalSendExecutor.shieldedFeeKind(route) != nil
         let credits = sweepCredits ?? (isSweep ? amount * 1000 : nil)
@@ -4934,15 +4946,91 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
     }
 
-    /// The wallet-wide miner estimate of a Core to Identity send rises with any new coin, so it refuses nothing.
-    func testARisenMinerEstimateDoesNotRefuseACoreToIdentitySend() async throws {
+    /// The wallet-wide miner estimate of the Current identity's own Core top-up rises with any new coin, and the SDK
+    /// holds that top-up to no ceiling, so it refuses nothing.
+    func testARisenMinerEstimateDoesNotRefuseACoreTopUpOfTheCurrentIdentity() async throws {
         let executor = makeExecutor()
         balances.spendable = Self.amount * 10
         fees.estimate = .fee(Self.twoStepFee, assetLockMinerFee: 500)
-        let prepared = try await prepare(executor, .coreToIdentity)
+        let prepared = try await prepareTopUp(executor, of: Self.identityA)
         fees.estimate = .fee(Self.twoStepFee + 100, assetLockMinerFee: 600)
         await assertAuthorized(executor, prepared)
         XCTAssertEqual(prompt.spendAmounts, [Self.amount + Self.twoStepFee])
+    }
+
+    /// Someone else's identity is topped up through a lock the SDK holds to the confirmed miner fee
+    /// (`toOtherIdentity`): a fee that rose since Continue refuses before the prompt, as on the other held routes. The
+    /// executor tells the two apart by the predicate the send uses (`paysCurrentIdentity`).
+    func testACoreTopUpOfSomeoneElsesIdentityWhoseMinerFeeRoseRefusesBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        balances.spendable = Self.amount * 10
+        lockFeeQuote = 500
+        let prepared = try await prepareTopUp(executor, of: Data(repeating: 0xB2, count: 32))
+        lockFeeQuote = 501
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+        XCTAssertTrue(twoStep.runs.isEmpty)
+
+        XCTAssertTrue(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: Self.identityA))
+        XCTAssertFalse(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: Data(repeating: 0xB2, count: 32)))
+        XCTAssertFalse(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: nil))
+    }
+
+    private func prepareTopUp(_ executor: ExternalSendExecutor, of identityId: Data) async throws -> PreparedExternalSend {
+        try await executor.prepare(
+            route: .coreToIdentity,
+            destination: Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId)),
+            amount: Self.amount, isMax: false, sweepCredits: nil)
+    }
+
+    /// A Core lock's Max goes only while it is still the very Max Send planned: one that grew (a new coin) or shrank
+    /// since is a Max not confirmed, so Send plans it again, never sending the old amount.
+    func testACoreLockMaxThatChangedSinceContinueIsAMaxNotConfirmed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            for change in [Int64(1_000), -1_000] {
+                balances.spendable = Self.amount * 10
+                let executor = makeExecutor()
+                let planned = Self.amount * 10 - Self.twoStepFee - maxLockFee
+                let max = try await prepare(executor, route, amount: planned, isMax: true)
+                balances.spendable = UInt64(Int64(Self.amount * 10) + change)
+                await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+                XCTAssertTrue(prompt.spendAmounts.isEmpty, "\(route) \(change)")
+                XCTAssertTrue(twoStep.runs.isEmpty, "\(route) \(change)")
+            }
+        }
+    }
+
+    /// A minimum that stops Confirm's Send from passing a Max ends it as a Max not confirmed, so Send plans it again;
+    /// a typed amount keeps its own refusal.
+    func testAMaxThatTheMinimumStopsIsAMaxNotConfirmed() async throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        balances.spendable = Self.amount * 10
+        let planned = Self.amount * 10 - Self.twoStepFee - maxLockFee
+        let executor = makeExecutor()
+
+        var max = try await prepare(executor, .coreToPlatform, amount: planned, isMax: true)
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=minimumOutputUnreadable") == true, "\(loggedLines)")
+
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        max = try await prepare(executor, .coreToPlatform, amount: planned, isMax: true)
+        ExternalSendFeeEstimator.minOutputCredits = { (planned + 1) * 1_000 }
+        await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=maxBelowMinimum") == true, "\(loggedLines)")
+
+        maxLockAnswer = .max(amountDuffs: 1, feeDuffs: maxLockFee)
+        defer { maxLockAnswer = nil }
+        max = try await prepare(executor, .coreToIdentity, amount: 1, isMax: true)
+        await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=maxBelowMinimum") == true, "\(loggedLines)")
+
+        let typed = try await prepare(executor, .coreToIdentity, amount: 1)
+        await assertRefusedBeforeThePrompt(executor, typed, "belowMinimum")
+        XCTAssertTrue(twoStep.runs.isEmpty)
     }
 
     /// A lower miner fee does not hide a higher pool fee: the SDK builds up to the confirmed ceiling.
