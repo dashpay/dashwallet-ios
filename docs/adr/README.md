@@ -85,6 +85,7 @@ where they disagree, ADR-0001 wins.
 | [0093](0093-ask-for-the-pin-on-the-confirmations-send-for-the-whole-debit.md) | Ask for the PIN on the confirmation's Send, for the whole debit | payments | Accepted | |
 | [0094](0094-own-cardsrelay-session-renewal-in-one-actor-per-network.md) | Own CardsRelay session renewal in one actor per network | payments | Proposed | |
 | [0095](0095-report-cardsrelay-refusals-as-a-dedicated-error.md) | Report CardsRelay refusals as a dedicated error | payments | Proposed | |
+| [0101](0101-redeem-ctx-link-gift-cards-in-a-restricted-in-app-web-view.md) | Redeem CTX link gift cards in a restricted in-app web view, with the system browser as the fallback | ui | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.
