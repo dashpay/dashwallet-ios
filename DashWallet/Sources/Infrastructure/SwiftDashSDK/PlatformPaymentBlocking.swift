@@ -38,7 +38,10 @@ extension PlatformWalletError {
     private var blockReading: BlockReading {
         switch self {
         case .shieldedTipPending, .shieldedIdentityDebitPending, .privateContactRequestPending,
-             .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired:
+             .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired,
+             // An earlier operation of the wallet, unsettled or found executed, or an earlier key exchange payment
+             // (dashpay/platform#6974, #7531): the same payment may still pay, or has paid, the recipient.
+             .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending:
             return .named
         case .walletOperation, .unknown:
             return .fold
@@ -52,7 +55,7 @@ extension PlatformWalletError {
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
              .shieldedPlanChanged, .shieldedSpendTooManyNotes,
              .shieldedWithdrawalAmountOutOfRange, .networkProtocolVersionUnsupported, .identityLookupFailed,
-             .balanceHistoryInconsistentHeights, .shieldedOperationInProgress, .shieldedTipRecipientMismatch,
+             .balanceHistoryInconsistentHeights, .shieldedTipRecipientMismatch,
              .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
              .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
              .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,
@@ -62,7 +65,17 @@ extension PlatformWalletError {
              .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore, .notFound,
-             .consensusRejection, .assetLockFeeAboveCeiling:
+             .consensusRejection, .assetLockFeeAboveCeiling,
+             .identityFundingBelowMinimum, .pendingOperationStore, .pendingOperationNotAbandoned,
+             .newIdentityClassicalDashPayKeys, .identityUpdateKeysAlreadyHeld, .p2pqkhAddressStorageUnsupported,
+             .pendingBatchStoreUnavailable, .pendingBatchNotFound, .pendingBatchLookup, .pendingBatchResolution,
+             .assetLockRegistrationSlotMismatch, .identityKeysNotDerivedAtSlot, .addressFeeAboveLimit,
+             .newIdentityKeysRefused, .documentTypeClosedToNewDocuments, .identityKeysUpdateRefused,
+             .keyExchangeNoShieldedFunds, .keyExchangeShieldedBalanceNotKnown, .keyExchangeSigningKeyMissing,
+             .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
+             .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
+             .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
             return .other
         }
     }

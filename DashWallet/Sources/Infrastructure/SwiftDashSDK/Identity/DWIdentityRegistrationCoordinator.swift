@@ -391,7 +391,23 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
     /// AUTHENTICATION/CRITICAL, AUTHENTICATION/HIGH, and
     /// TRANSFER/CRITICAL. The DashPay ENCRYPTION/DECRYPTION pair is
     /// appended separately at ids 4 and 5 below.
-    private static let defaultKeyCount: UInt32 = 4
+    /// The keys a new identity registers at `pinnedIdentityIndex`: the set the SDK derives and stores for the network's
+    /// protocol version (dashpay/platform#6844: the SDK, not the app, decides how many keys and which), then the
+    /// DashPay contact pair after them where the network still takes it (`takesClassicalDashPayKeys`; from protocol 16
+    /// the SDK's own set holds the key-exchange keys and a registration refuses the pair).
+    private static func registrationKeys(
+        wallet: ManagedPlatformWallet, network: Network
+    ) async throws -> [ManagedPlatformWallet.IdentityPubkey] {
+        let keySet = try await wallet.prePersistIdentityKeysForRegistration(identityIndex: pinnedIdentityIndex)
+        guard keySet.takesClassicalDashPayKeys else { return keySet.keys }
+        let firstDashPayKeyId = (keySet.keys.map(\.keyId).max() ?? 0) + 1
+        return keySet.keys + (try DWDashPayIdentityKeys.deriveAndPersist(
+            wallet: wallet,
+            identityIdString: "",
+            identityIndex: pinnedIdentityIndex,
+            specifications: DWDashPayIdentityKeys.registrationSpecifications(firstKeyId: firstDashPayKeyId),
+            network: network))
+    }
 
     /// BIP44 account index used for asset-lock funding. dashwallet
     /// uses the default account only.
@@ -1223,21 +1239,10 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
         // to Keychain. Synchronous on the FFI side; the resolver
         // callback reads the mnemonic via WalletStorage.
         newController.enterPreparingKeys()
-        var pubkeys: [ManagedPlatformWallet.IdentityPubkey]
+        let pubkeys: [ManagedPlatformWallet.IdentityPubkey]
         do {
-            pubkeys = try wallet.prePersistIdentityKeysForRegistration(
-                identityIndex: Self.pinnedIdentityIndex,
-                keyCount: Self.defaultKeyCount,
-                network: network)
-            let dashPaySpecifications = DWDashPayIdentityKeys.registrationSpecifications(
-                firstKeyId: Self.defaultKeyCount)
-            pubkeys.append(contentsOf: try DWDashPayIdentityKeys.deriveAndPersist(
-                wallet: wallet,
-                identityIdString: "",
-                identityIndex: Self.pinnedIdentityIndex,
-                specifications: dashPaySpecifications,
-                network: network))
-            Self.logger.info("🪪 IDENT-COORD :: pre-derived \(pubkeys.count, privacy: .public) keys including DashPay contact pair")
+            pubkeys = try await Self.registrationKeys(wallet: wallet, network: network)
+            Self.logger.info("🪪 IDENT-COORD :: pre-derived \(pubkeys.count, privacy: .public) registration keys")
         } catch {
             Self.logger.error("🪪 IDENT-COORD :: key derivation failed: \(error)")
             failedAtPhase = .processingPayment
@@ -1679,8 +1684,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             guard let index = try wallet.managedIdentity(identityId: identityId).getIdentityIndex() else {
                 throw CoordinatorError.contextChanged
             }
-            try wallet.prePersistIdentityKeysForRegistration(
-                identityIndex: index, keyCount: Self.defaultKeyCount, network: network)
+            try await wallet.prePersistIdentityKeysForRegistration(identityIndex: index)
         } catch {
             lastError = CoordinatorError.keyDerivation(error)
             newController.enterFailed(error.localizedDescription)
@@ -2445,17 +2449,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                 // Fresh identity, funded with the full purchase amount.
                 // Key prep is identical to the registration path.
                 newController.enterPreparingKeys()
-                var pubkeys = try wallet.prePersistIdentityKeysForRegistration(
-                    identityIndex: Self.pinnedIdentityIndex,
-                    keyCount: Self.defaultKeyCount,
-                    network: network)
-                pubkeys.append(contentsOf: try DWDashPayIdentityKeys.deriveAndPersist(
-                    wallet: wallet,
-                    identityIdString: "",
-                    identityIndex: Self.pinnedIdentityIndex,
-                    specifications: DWDashPayIdentityKeys.registrationSpecifications(
-                        firstKeyId: Self.defaultKeyCount),
-                    network: network))
+                let pubkeys = try await Self.registrationKeys(wallet: wallet, network: network)
                 newController.enterInFlight()
                 let fundingDuffs = Self.purchaseIdentityFundingDuffs(requiredCredits: requiredCredits)
                 let result = try await AssetLockInputLimit.mappingRefusal(Self.coreInputCheck(amountDuffs: fundingDuffs)) {
