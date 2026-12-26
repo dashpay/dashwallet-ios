@@ -804,7 +804,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             maxFeeCredits: maxFeeCredits,
             signer: signer)
 
-        applyUpdatedBalances(updated, context: context)
+        applyUpdatedBalances(updated, walletId: walletId, context: context)
 
         Task { await self.syncNow() }
     }
@@ -881,17 +881,19 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         return account
     }
 
-    /// Apply the FFI-reported per-address balances to SwiftData — idempotent
+    /// Apply the FFI-reported per-address balances to the rows of the wallet
+    /// that spent (two wallets can hold the same address) — idempotent
     /// with the Rust persister callback; keeps @Query-bound rows fresh even
     /// if the callback ordering ever changes.
     private func applyUpdatedBalances(
         _ updated: [ManagedPlatformAddressWallet.UpdatedBalance],
+        walletId: Data,
         context: ModelContext
     ) {
         for entry in updated {
             let entryHash = entry.hash
             let descriptor = FetchDescriptor<PersistentPlatformAddress>(
-                predicate: #Predicate { $0.addressHash == entryHash })
+                predicate: #Predicate { $0.addressHash == entryHash && $0.walletId == walletId })
             guard let row = try? context.fetch(descriptor).first else { continue }
             row.balance = entry.balance
             row.nonce = entry.nonce
@@ -990,7 +992,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             maxFeeCredits: maxFeeCredits,
             signer: signer)
 
-        applyUpdatedBalances(updated, context: context)
+        applyUpdatedBalances(updated, walletId: walletId, context: context)
         Task { await self.syncNow() }
     }
 
@@ -1036,7 +1038,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
         }
 
-        applyUpdatedBalances(updated, context: env.container.mainContext)
+        applyUpdatedBalances(updated, walletId: env.walletId, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-completed")
         Task { await self.syncNow() }
     }
@@ -1083,7 +1085,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             }
         }
 
-        applyUpdatedBalances(updated, context: env.container.mainContext)
+        applyUpdatedBalances(updated, walletId: env.walletId, context: env.container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-completed")
         Task { await self.syncNow() }
     }

@@ -38,6 +38,9 @@ final class MasternodesViewModel: ObservableObject {
     /// registry; `source == .tracked`). A node that is also one of the
     /// wallet's own is shown only in the wallet list.
     @Published private(set) var trackedMasternodes: [PlatformMasternode] = []
+    /// The tracked masternodes could not be read, so `trackedMasternodes` is
+    /// empty without meaning that nothing is tracked.
+    @Published private(set) var trackedUnreadable = false
     @Published private(set) var loaded = false
     /// Current-epoch proposal tallies for the wallet's evonodes, mirrored
     /// from the shared `EvonodeEpochBlocksMonitor` (privacy-preserving range
@@ -93,13 +96,21 @@ final class MasternodesViewModel: ObservableObject {
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
             masternodes = []
             trackedMasternodes = []
+            trackedUnreadable = false
             return
         }
         masternodes = manager.masternodes(for: walletId)
             .sorted { $0.orderIndex < $1.orderIndex }
         let walletHashes = Set(masternodes.map(\.proTxHash))
-        trackedMasternodes = manager.trackedMasternodes()
-            .filter { !walletHashes.contains($0.proTxHash) }
+        do {
+            trackedMasternodes = try manager.trackedMasternodes()
+                .filter { !walletHashes.contains($0.proTxHash) }
+            trackedUnreadable = false
+        } catch {
+            logger.error("🧱 MASTERNODE :: could not read the tracked masternodes: \(error)")
+            trackedMasternodes = []
+            trackedUnreadable = true
+        }
         guard !masternodes.isEmpty else { return }
 
         ownerIndexByAddress = MasternodeKeyUsage.indexByAddress(
@@ -266,7 +277,8 @@ struct MasternodesScreen: View {
 
     private var list: some View {
         List {
-            if viewModel.loaded && viewModel.masternodes.isEmpty && viewModel.trackedMasternodes.isEmpty {
+            if viewModel.loaded && viewModel.masternodes.isEmpty && viewModel.trackedMasternodes.isEmpty
+                && !viewModel.trackedUnreadable {
                 Section {
                     VStack(spacing: 12) {
                         Image(systemName: "server.rack")
@@ -298,7 +310,18 @@ struct MasternodesScreen: View {
                     }
                 }
 
-                if !viewModel.trackedMasternodes.isEmpty {
+                if viewModel.trackedUnreadable {
+                    Section(String(localized: "Tracked", comment: "Tracked masternodes")) {
+                        Text(String(localized: "Couldn't read your tracked masternodes.", comment: "Tracked masternodes"))
+                            .font(.subheadline)
+                            .foregroundColor(Color.dash.secondaryText)
+
+                        Button(String(localized: "Try again", comment: "Tracked masternodes")) {
+                            viewModel.load()
+                        }
+                        .font(.subheadline)
+                    }
+                } else if !viewModel.trackedMasternodes.isEmpty {
                     Section(String(localized: "Tracked", comment: "Tracked masternodes")) {
                         ForEach(viewModel.trackedMasternodes, id: \.proTxHash) { masternode in
                             trackedRow(for: masternode)

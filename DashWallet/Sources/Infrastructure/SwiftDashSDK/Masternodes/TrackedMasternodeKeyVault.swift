@@ -162,8 +162,12 @@ extension TrackedMasternodeKeyVault {
     @MainActor
     static func wipeAllTrackedState() {
         if let manager = SwiftDashSDKHost.shared.manager {
-            for node in manager.trackedMasternodes() {
-                _ = try? manager.untrackMasternode(proTxHash: node.proTxHash)
+            do {
+                for node in try manager.trackedMasternodes() {
+                    _ = try? manager.untrackMasternode(proTxHash: node.proTxHash)
+                }
+            } catch {
+                DWLogger.log("🧱 MASTERNODE :: wipe: tracked list unreadable (\(AppLogMessage.errorSummary(error))), deleting its rows")
             }
         }
         if let container = SwiftDashSDKHost.shared.modelContainer {

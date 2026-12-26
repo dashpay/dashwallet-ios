@@ -156287,6 +156287,9 @@
         }
       }
     },
+    "Couldn't read your tracked masternodes." : {
+      "comment" : "Tracked masternodes"
+    },
     "Couldn't read your vote history." : {
       "comment" : "Voting",
       "localizations" : {
@@ -620532,7 +620535,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Retry drain preview\nUsernames\nVoting",
+      "comment" : "Retry drain preview\nTracked masternodes\nUsernames\nVoting",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
