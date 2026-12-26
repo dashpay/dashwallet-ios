@@ -443,7 +443,8 @@ final class PointOfUseListViewModel: ObservableObject {
     }
 
     private func databaseDidUpdate() {
-        isSyncBannerVisible = false
+        // From the file on disk: an install that failed announces the update too, to reopen the connection.
+        refreshSyncBanner()
 
         // The database connection is reopened after an update; refetch once
         // it has been.

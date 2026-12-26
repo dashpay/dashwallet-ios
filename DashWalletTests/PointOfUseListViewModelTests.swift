@@ -11,6 +11,7 @@
 import Combine
 import CoreLocation
 import MapKit
+import class SQLite.Connection
 import XCTest
 @testable import dashpay
 
@@ -351,10 +352,16 @@ final class PointOfUseListViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.isSyncBannerVisible)
     }
 
-    func testSyncBannerHidesWhenTheDatabaseUpdates() {
+    func testSyncBannerHidesWhenTheDatabaseUpdatesToAReadableFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("explore-\(UUID().uuidString).db")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         let notificationCenter = NotificationCenter()
-        let viewModel = makeViewModel(segments: [segment(tag: 0)], notificationCenter: notificationCenter)
+        let viewModel = makeViewModel(segments: [segment(tag: 0)], databaseURL: url, notificationCenter: notificationCenter)
         viewModel.refreshSyncBanner()
+        XCTAssertTrue(viewModel.isSyncBannerVisible)
+        let db = try Connection(url.path)
+        try db.execute("CREATE TABLE merchant (merchantId TEXT NOT NULL)")
+        try db.execute("CREATE TABLE gift_card_providers (merchantId TEXT, provider TEXT, active INTEGER)")
         let hidden = expectation(description: "banner hidden")
         viewModel.$isSyncBannerVisible
             .dropFirst()
@@ -364,6 +371,17 @@ final class PointOfUseListViewModelTests: XCTestCase {
         notificationCenter.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
 
         wait(for: [hidden], timeout: 1)
+    }
+
+    /// A failed install announces the update too, to reopen the connection; with no file the banner stays.
+    func testSyncBannerStaysWhenTheUpdateLeavesNoFile() {
+        let notificationCenter = NotificationCenter()
+        let viewModel = makeViewModel(segments: [segment(tag: 0)], notificationCenter: notificationCenter)
+        viewModel.refreshSyncBanner()
+
+        notificationCenter.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+
+        XCTAssertTrue(viewModel.isSyncBannerVisible)
     }
 
     func testADatabaseUpdateClearsEverySegment() async {
@@ -669,6 +687,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
                                segments: [PointOfUseListSegment],
                                initialIndex: Int = 0,
                                initialFilters: PointOfUseListFilters? = nil,
+                               databaseURL: URL? = nil,
                                notificationCenter: NotificationCenter = NotificationCenter()) -> PointOfUseListViewModel {
         let configuration = PointOfUseListConfiguration(kind: kind,
                                                         segments: segments,
@@ -680,7 +699,7 @@ final class PointOfUseListViewModelTests: XCTestCase {
             .appendingPathComponent("no-explore-\(UUID().uuidString).db")
         return PointOfUseListViewModel(configuration: configuration,
                                        location: location,
-                                       databaseURL: missingDatabase,
+                                       databaseURL: databaseURL ?? missingDatabase,
                                        notificationCenter: notificationCenter)
     }
 

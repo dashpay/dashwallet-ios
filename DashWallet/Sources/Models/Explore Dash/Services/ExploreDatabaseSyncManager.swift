@@ -262,63 +262,41 @@ extension ExploreDatabaseSyncManager {
                 try? data?.write(to: urlToSave)
                 
                 Task {
+                    // The zip and the staging folder go on every exit.
+                    var staging: URL?
+                    defer {
+                        try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
+                        if let staging { try? FileManager.default.removeItem(at: staging) }
+                    }
+
                     do {
-                        // The chain may have switched while the archive downloaded. Unzipping now
-                        // would overwrite explore.db with the wrong network's data and save a
-                        // marker that hides the mismatch; the switch already scheduled a fresh
-                        // sync, so drop this one instead.
-                        guard network == self?.currentNetworkName else {
-                            try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
-                            return
-                        }
+                        // The chain may have switched while the archive downloaded. Installing now
+                        // would put the wrong network's data in explore.db and save a marker that
+                        // hides the mismatch; the switch already scheduled a fresh sync.
+                        guard let wSelf = self, network == wSelf.currentNetworkName else { return }
 
-                        // From here the archive unzips over the live `explore.db`, and however this
-                        // ends the zip goes, the marker is forgotten (so a sync that follows reads the
-                        // file as of an unknown archive and downloads), and the connection, which the
-                        // notification below lets go, is opened again on what is on disk.
-                        var installed = false
-                        defer {
-                            try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
-                            if !installed {
-                                NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
-                            }
-                        }
-                        self?.installedDatabaseArchive = nil
+                        // The archive unzips beside the live `explore.db`, never over it, so a failure
+                        // anywhere before `commitInstall` leaves the live file, the marker and the
+                        // connection as they were.
+                        let stagingURL = try FileManager.default.url(
+                            for: .itemReplacementDirectory, in: .userDomainMask,
+                            appropriateFor: wSelf.getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName),
+                            create: true)
+                        staging = stagingURL
+                        try await wSelf.unzipFile(at: urlToSave.path, to: stagingURL, password: checksum)
 
-                        // The archive unzips straight over the live `explore.db`. Let the open
-                        // connection go first, and drop the -wal/-shm sidecars: they describe the
-                        // *old* file, and SQLite replaying that WAL against the new one is what
-                        // produces "database disk image is malformed".
-                        await MainActor.run {
-                            NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
-                        }
-                        self?.removeDatabaseSidecars()
-
-                        try await self?.unzipFile(at: urlToSave.path, password: checksum)
-
-                        // The chain may have switched while the archive unzipped: the version keys
-                        // and the marker below are per live network, so writing them now would file
-                        // this archive's timestamp under the other network. The switch already
-                        // scheduled its own sync, which finds no marker and downloads.
-                        guard network == self?.currentNetworkName else { return }
-
-                        // What came out must be a file the app can read. Otherwise it is removed
-                        // (the connection then uses the empty stand-in, the sync banner shows, and
-                        // the next sync downloads the missing file) and no version or marker is saved.
-                        let installedURL = self?.getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
-                        guard let installedURL, FileManager.default.fileExists(atPath: installedURL.path),
-                              !ExploreDatabaseConnection.hasOutdatedSchema(at: installedURL) else {
-                            self?.removeExploreDatabaseFiles()
+                        // What came out must be a file the app can read.
+                        let stagedURL = stagingURL.appendingPathComponent(kExploreDashDatabaseName)
+                        guard FileManager.default.fileExists(atPath: stagedURL.path),
+                              !ExploreDatabaseConnection.hasOutdatedSchema(at: stagedURL) else {
                             throw ExploreDatabaseSyncError.unusableArchive(archive)
                         }
 
-                        self?.exploreDatabaseLastSyncTimestamp = now
-                        self?.exploreDatabaseLastVersion = timeIntervalMillesecond / 1000
-                        self?.installedDatabaseArchive = archive
-                        self?.syncState = .synced(date)
-                        installed = true
-
-                        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+                        let committed = await MainActor.run {
+                            wSelf.commitInstall(staged: stagedURL, network: network, archive: archive,
+                                                version: timeIntervalMillesecond / 1000, syncTimestamp: now)
+                        }
+                        if committed { wSelf.syncState = .synced(date) }
                     } catch {
                         logger.warning("ExploreDash: failed to open DB archive: \(error)")
                         self?.syncState = .error(Date(), error)
@@ -328,13 +306,51 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
+    /// Puts the staged file in place of `explore.db` and records it, in one step on the main thread, so
+    /// that two installs never interleave. Order: the marker is dropped first (a kill from here on leaves
+    /// "unknown archive", which downloads again), the connection lets go, the file is swapped atomically,
+    /// then the version keys and the marker are written for the snapshotted network and the connection
+    /// opens again. Returns false when the chain switched meanwhile (nothing touched) or the swap failed.
+    @MainActor
+    private func commitInstall(staged: URL, network: String, archive: String, version: TimeInterval,
+                               syncTimestamp: TimeInterval) -> Bool {
+        guard network == currentNetworkName else { return false }
+
+        let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
+        installedDatabaseArchive = nil
+        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
+        // The -wal/-shm sidecars describe the *old* file, and SQLite replaying that WAL against the new
+        // one is what produces "database disk image is malformed".
+        removeDatabaseSidecars()
+
+        do {
+            if FileManager.default.fileExists(atPath: live.path) {
+                _ = try FileManager.default.replaceItemAt(live, withItemAt: staged)
+            } else {
+                try FileManager.default.moveItem(at: staged, to: live)
+            }
+        } catch {
+            logger.warning("ExploreDash: failed to replace explore.db: \(error)")
+            syncState = .error(Date(), error)
+            // Opens the connection on whatever is on disk again.
+            NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+            return false
+        }
+
+        exploreDatabaseLastSyncTimestamp = syncTimestamp
+        exploreDatabaseLastVersion = version
+        installedDatabaseArchive = archive
+        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+        return true
+    }
+
     enum ExploreDatabaseSyncError: Error {
-        /// The archive unzipped, but its `explore.db` is missing or has an outdated schema.
+        /// The archive unzipped, but its `explore.db` is missing or has an outdated schema. The live file
+        /// is untouched.
         case unusableArchive(String)
     }
 
-    private func unzipFile(at path: String, password: String) async throws {
-        let urlToUnzip = self.getDocumentsDirectory()
+    private func unzipFile(at path: String, to urlToUnzip: URL, password: String) async throws {
         
         return try await withCheckedThrowingContinuation { continuation in
             SSZipArchive.unzipFile(atPath: path, toDestination: urlToUnzip.path, preserveAttributes: true, overwrite: true,
@@ -364,15 +380,6 @@ extension ExploreDatabaseSyncManager {
 
     /// Deletes the write-ahead log and shared-memory files left behind by the database we are about
     /// to replace. They are only valid for the file they were written against.
-    /// Deletes `explore.db` and its sidecars.
-    private func removeExploreDatabaseFiles() {
-        let dbPath = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName).path
-
-        for suffix in ["", "-wal", "-shm"] {
-            try? FileManager.default.removeItem(atPath: dbPath + suffix)
-        }
-    }
-
     private func removeDatabaseSidecars() {
         let dbPath = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName).path
 
