@@ -94,7 +94,7 @@ NS_ASSUME_NONNULL_BEGIN
                                                                              queue:queue
                                                           invalidateAfterFirstRead:NO];
     session.alertMessage = NSLocalizedString(@"Please place your phone near NFC device.",
-        @"Send › Pay with NFC: message in the system NFC scan sheet, telling the user to hold the phone near the NFC device.");
+                                             @"Send › Pay with NFC: message in the system NFC scan sheet, telling the user to hold the phone near the NFC device.");
     [session beginSession];
 }
 
@@ -179,7 +179,7 @@ NS_ASSUME_NONNULL_BEGIN
     if (FALSE) {
         // this is kept here on purpose to keep the string in our localization script
         __unused NSString *s = NSLocalizedString(@"NFC device didn't transmit a valid Dash address",
-            @"Send › Pay with NFC: error when the NFC device did not send a valid Dash address.");
+                                                 @"Send › Pay with NFC: error when the NFC device did not send a valid Dash address.");
     }
 #endif
 

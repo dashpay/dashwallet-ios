@@ -116,7 +116,8 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
             // This row shows the request's first address only. Its title says so, because the
             // row stays in place while the list of all the addresses scrolls above it.
             title = [NSString localizedStringWithFormat:NSLocalizedString(@"Send to (1 of %ld)",
-                @"Send › Confirm payment: address row title when a request pays several addresses. %ld = how many addresses the request pays."), (long)recipientCount];
+                                                                          @"Send › Confirm payment: address row title when a request pays several addresses. %ld = how many addresses the request pays."),
+                                                        (long)recipientCount];
         }
         {
             NSString *address = self.address;
@@ -159,7 +160,7 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
     DWTitleDetailCellModel *total =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
                                                 title:NSLocalizedString(@"Total",
-                                                    @"Send › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.")
+                                                                        @"Send › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.")
                                      attributedDetail:detail];
     return total;
 }
@@ -194,7 +195,7 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
         // is labelled as unverified — and the label shows even when no name was sent.
         if (self.name.length > 0) {
             return [NSString stringWithFormat:NSLocalizedString(@"Unverified recipient: %@",
-                @"Send › Confirm payment: name given by an unsigned (unverified) payment request. %@ = the name, as the request states it."),
+                                                                @"Send › Confirm payment: name given by an unsigned (unverified) payment request. %@ = the name, as the request states it."),
                                               sanitizeString(self.name)];
         }
         return NSLocalizedString(@"Unverified recipient", @"Payment confirmation: unsigned payment request without a name");
@@ -239,7 +240,8 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
             // capped, and labelled, so it cannot pass for the app's wording.
             NSString *note = singleLineString(self.memo, kUnverifiedNoteMaxLength);
             info = [info stringByAppendingFormat:NSLocalizedString(@"Unverified note: %@",
-                @"Send › Confirm payment: note given by an unsigned (unverified) payment request. %@ = the note text, as the request states it."), note];
+                                                                   @"Send › Confirm payment: note given by an unsigned (unverified) payment request. %@ = the note text, as the request states it."),
+                                                 note];
         }
         else {
             info = [info stringByAppendingString:sanitizeString(self.memo)];
@@ -254,7 +256,8 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
             info = [info stringByAppendingString:@"\n"];
         }
         info = [info stringByAppendingString:[NSString localizedStringWithFormat:NSLocalizedString(@"This payment goes to %ld addresses.",
-            @"Send › Confirm payment: line saying a payment request pays several addresses. %ld = how many addresses."), (long)recipientCount]];
+                                                                                                   @"Send › Confirm payment: line saying a payment request pays several addresses. %ld = how many addresses."),
+                                                                                 (long)recipientCount]];
         if (!self.isSecure) {
             // No signer answers for an unsigned request's outputs, so each address is listed
             // with the amount it receives.
@@ -271,7 +274,8 @@ static NSString *singleLineString(NSString *s, NSUInteger maxLength) {
             info = [info stringByAppendingString:@"\n"];
         }
         info = [info stringByAppendingFormat:NSLocalizedString(@"Local requested amount: %@",
-            @"Send › Confirm payment: the requested amount in the currency the payment request used. %@ = a money amount with its currency sign (e.g. €10.00)."), requestedAmount];
+                                                               @"Send › Confirm payment: the requested amount in the currency the payment request used. %@ = a money amount with its currency sign (e.g. €10.00)."),
+                                             requestedAmount];
         hasInfo = YES;
     }
 

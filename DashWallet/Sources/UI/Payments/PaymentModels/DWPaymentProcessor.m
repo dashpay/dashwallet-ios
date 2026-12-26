@@ -161,7 +161,7 @@ static NSString *DWReversedHexString(NSData *data) {
         NSError *error = [NSError errorWithDomain:@"DashWallet.PaymentProcessor"
                                              code:-1
                                          userInfo:@{NSLocalizedDescriptionKey : NSLocalizedString(@"Missing prepared transaction",
-                                             @"Send: error message when the payment's transaction was not built before sending; an internal error.")}];
+                                                                                                  @"Send: error message when the payment's transaction was not built before sending; an internal error.")}];
         [self failedWithError:error
                         title:NSLocalizedString(@"Couldn't make payment", @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                       message:error.localizedDescription];
@@ -206,8 +206,10 @@ static NSString *DWReversedHexString(NSData *data) {
     if (parsed == nil) {
         // Defensive: every live input carries a parsed URI (`attachParsedURI:` is the only
         // `paymentIntent` producer). Fail visibly rather than guess a route.
-        [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address",
-            @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.") message:nil];
+        [self failedWithError:nil
+                        title:NSLocalizedString(@"Not a valid Dash address",
+                                                @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.")
+                      message:nil];
         return;
     }
 
@@ -231,8 +233,10 @@ static NSString *DWReversedHexString(NSData *data) {
     else if (!parsed.isValidDashPaymentIntent) {
         // Not a payable dash: intent and no BIP70 request URL → reject. (Paper-wallet sweep — the old
         // WIF/BIP38 arm here — was dropped in C8 step 5; it needs an arbitrary-address UTXO FFI to return.)
-        [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address",
-            @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.") message:nil];
+        [self failedWithError:nil
+                        title:NSLocalizedString(@"Not a valid Dash address",
+                                                @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.")
+                      message:nil];
     }
     else if (parsed.rURL != nil) { // payment protocol over HTTP (app-side BIP70)
         __weak typeof(self) weakSelf = self;
@@ -261,7 +265,7 @@ static NSString *DWReversedHexString(NSData *data) {
                                            else {
                                                [strongSelf failedWithError:error
                                                                      title:NSLocalizedString(@"Couldn't make payment",
-                                                                         @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
+                                                                                             @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                                                                    message:error.localizedDescription];
                                            }
                                        }];
@@ -342,7 +346,7 @@ static NSString *DWReversedHexString(NSData *data) {
                          if (error || result == nil) {
                              [self failedWithError:error
                                              title:NSLocalizedString(@"Couldn't make payment",
-                                                 @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
+                                                                     @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                                            message:error.localizedDescription];
                              return;
                          }
@@ -381,8 +385,10 @@ static NSString *DWReversedHexString(NSData *data) {
 
     NSString *address = intent.address;
     if (address.length == 0) {
-        [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address",
-            @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.") message:nil];
+        [self failedWithError:nil
+                        title:NSLocalizedString(@"Not a valid Dash address",
+                                                @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.")
+                      message:nil];
         return;
     }
 
@@ -426,7 +432,7 @@ static NSString *DWReversedHexString(NSData *data) {
                                                                            : error.localizedDescription;
                                                    [self failedWithError:error
                                                                    title:NSLocalizedString(@"Couldn't make payment",
-                                                                       @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
+                                                                                           @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                                                                  message:message];
                                                    return;
                                                }
