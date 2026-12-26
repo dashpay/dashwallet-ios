@@ -280,7 +280,7 @@ struct AddMasternodeScreen: View {
                         vc?.popViewController(animated: true)
                     }
                 } label: {
-                    Text(String(localized: "Done", comment: ""))
+                    Text(String(localized: "Done", comment: "Tools › Masternodes › Add masternode: button that saves the entered keys and closes the screen."))
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                 }

@@ -278,42 +278,45 @@ final class CoreCoinConsolidationViewModel: ObservableObject {
     // MARK: Strings
 
     static var combineButtonTitle: String {
-        String(localized: "Combine coins", comment: "Asset-lock input limit")
+        String(localized: "Combine coins",
+            comment: "Combine coins sheet (the transfer uses too many small coins): button, a verb: merges the wallet's small coins into one so the transfer fits.")
     }
 
     static var combiningLabel: String {
-        String(localized: "Combining coins…", comment: "Asset-lock input limit")
+        String(localized: "Combining coins…", comment: "Combine coins sheet: progress label while the wallet's small coins are being merged into one.")
     }
 
     static var doneMessage: String {
-        String(localized: "Your coins are combined. You can try again now.", comment: "Asset-lock input limit")
+        String(localized: "Your coins are combined. You can try again now.",
+            comment: "Combine coins sheet: message after the small coins were merged; the user can now retry the transfer.")
     }
 
     static var doneShortMessage: String {
         String(
             localized: "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount.",
-            comment: "Asset-lock input limit")
+            comment: "Combine coins sheet: message after merging; the fee of merging left too little for the amount the user entered.")
     }
 
     /// The estimated fee of combining, shown before the PIN prompt.
     static func feeLine(duffs: UInt64) -> String {
-        String(localized: "Network fee: \(duffs.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "")
+        String(localized: "Network fee: \(duffs.formattedDashAmountWithoutCurrencySymbol) DASH",
+            comment: "Combine coins sheet: line with the estimated fee of merging the coins, before the PIN prompt. %@ = the fee, a number without sign.")
     }
 
     static var cannotCombineMessage: String {
         String(
             localized: "Combining the coins in this wallet won't make this transfer fit. Try a smaller amount.",
-            comment: "Asset-lock input limit")
+            comment: "Combine coins sheet: message when merging the wallet's coins still would not let this transfer go through.")
     }
 
     private static var stillCombiningMessage: String {
         String(
             localized: "Your coins are still being combined. Please try again in a few minutes.",
-            comment: "Asset-lock input limit")
+            comment: "Combine coins sheet: error when an earlier merge of the coins is still waiting for the network.")
     }
 
     private static var genericFailureMessage: String {
-        String(localized: "Couldn't combine your coins. Please try again.", comment: "Asset-lock input limit")
+        String(localized: "Couldn't combine your coins. Please try again.", comment: "Combine coins sheet: error when merging the wallet's small coins failed.")
     }
 
     /// Exported-log line.

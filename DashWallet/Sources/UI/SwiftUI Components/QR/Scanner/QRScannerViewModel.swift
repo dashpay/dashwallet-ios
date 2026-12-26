@@ -460,7 +460,7 @@ final class QRScannerViewModel: ObservableObject {
     /// "not a Dash QR code".
     private func invalidQRMessage(for parsed: ParsedPaymentURI) -> String {
         if parsed.scheme == "dash", parsed.hasInvalidAmount {
-            return String(localized: "Invalid payment amount", comment: "")
+            return String(localized: "Invalid payment amount", comment: "QR scanner: error when the scanned Dash payment QR code has an invalid amount.")
         }
         if parsed.scheme == "dash", parsed.hasUnsupportedRequirement || (parsed.requiresRequest && parsed.rURL == nil) {
             return String(localized: "Invalid Payment Request", comment: "QR scanner and Send: alert title when a scanned or opened payment request cannot be used.")
@@ -487,13 +487,15 @@ final class QRScannerViewModel: ObservableObject {
                         message: String(localized: "This invitation link is not valid.",
                             comment: "DashPay invitation: error message when the invitation link is damaged or missing."))
         case .unavailable:
-            showInvalid(title: String(localized: "Wallet is not ready", comment: "DashPay"), message: nil)
+            showInvalid(title: String(localized: "Wallet is not ready",
+                comment: "QR scanner: alert title when an invitation QR code is scanned but the wallet is not loaded yet."), message: nil)
         }
         return true
     }
 
     private var noIdentityMessage: String {
-        String(localized: "No DashPay identity is registered", comment: "DashPay")
+        String(localized: "No DashPay identity is registered",
+            comment: "QR scanner: error when an invitation is scanned but this wallet has no DashPay identity (username account).")
     }
 
     private var notAnInvitationQRMessage: String {

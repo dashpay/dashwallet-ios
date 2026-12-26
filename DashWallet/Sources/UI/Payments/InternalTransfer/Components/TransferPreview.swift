@@ -27,7 +27,8 @@ struct TransferPreview: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(String(localized: "You will transfer", comment: ""))
+            Text(String(localized: "You will transfer",
+                comment: "Payments › Internal transfer: label above the approximate amount that will be moved between the user's own balances."))
                 .scaledSystemFont(size: 12, relativeTo: .caption)
                 .foregroundColor(Color.dash.secondaryText)
             HStack(spacing: 4) {

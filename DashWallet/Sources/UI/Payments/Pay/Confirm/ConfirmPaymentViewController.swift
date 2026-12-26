@@ -67,7 +67,7 @@ class ConfirmPaymentViewController: SheetViewController {
         // exchange-rate observer and its "Sending…" timer.
         let state = self.state
         let sheet = DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Confirm", comment: "Payment confirmation"),
+            title: String(localized: "Confirm", comment: "Send › Confirm payment sheet: sheet title, a verb: check and confirm the payment."),
             showBackButton: .constant(false)
         ) { [weak self] in
             ConfirmPaymentSheet(

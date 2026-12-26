@@ -22,7 +22,7 @@ struct SendIntro<Content: View>: View {
     @State private var balanceHidden: Bool = true
     
     var title: String
-    var preposition: String = String(localized: "to", comment: "Send Screen")
+    var preposition: String = String(localized: "to", comment: "Send › Enter amount: preposition between the title Send and the recipient (Send to address). Keep it short.")
     var destination: String? = nil
     var dashBalance: UInt64? = nil
     var balanceLabel: String? = nil

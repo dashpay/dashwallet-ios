@@ -927,7 +927,8 @@ private extension SwapConvertViewModel {
                 // Without a balance snapshot none of them is known.
                 let state = SwiftDashSDKWalletState.shared
                 guard let balance = state.balance else {
-                    return String(localized: "Balance unavailable", comment: "Dash DEX")
+                    return String(localized: "Balance unavailable",
+                        comment: "Dash DEX › Sell Dash › Enter amount: shown when Max cannot fill in an amount because the wallet balance is not known yet.")
                 }
                 return InternalTransferViewModel.coreZeroMaxMessage(
                     totalDuffs: balance.total,

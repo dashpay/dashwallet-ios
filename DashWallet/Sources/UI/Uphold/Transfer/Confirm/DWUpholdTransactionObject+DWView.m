@@ -81,7 +81,7 @@
                                                                                  font:font];
     DWTitleDetailCellModel *total =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Total", nil)
+                                                title:NSLocalizedString(@"Total", @"Uphold › Transfer › Confirm: row title, the total amount, fees included.")
                                      attributedDetail:detail];
     return total;
 }

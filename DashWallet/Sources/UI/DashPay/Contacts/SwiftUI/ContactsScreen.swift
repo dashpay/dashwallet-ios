@@ -339,7 +339,7 @@ struct ContactsScreen: View {
             // requests can actually be exchanged.
             VStack(spacing: 0) {
                 DashUIKit.NavigationBar(central: {
-                    Text(String(localized: "DashPay", comment: "DashPay"))
+                    Text(String(localized: "DashPay", comment: "DashPay tab: title in the navigation bar before DashPay is set up. Product name."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 })
@@ -450,7 +450,7 @@ struct ContactsScreen: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ContactsSearchField(
-                    placeholder: String(localized: "Search Contacts", comment: "DashPay Contacts"),
+                    placeholder: String(localized: "Search Contacts", comment: "DashPay › Contacts: placeholder of the search field above the contact list."),
                     text: $filterText)
                     .padding(.horizontal, 15)
                     .padding(.top, 12)
@@ -628,7 +628,7 @@ struct ContactsScreen: View {
                 showingAddContact = true
             } label: {
                 Label(
-                    String(localized: "Search for a User", comment: "DashPay Contacts"),
+                    String(localized: "Search for a User", comment: "DashPay › Contacts: button that opens the search for a DashPay user to add as a contact."),
                     systemImage: "magnifyingglass")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color.dash.whiteText)

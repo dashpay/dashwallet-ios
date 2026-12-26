@@ -189,7 +189,7 @@ final class InactivityReminderScheduler {
         // user can also have "Autohide Balance" on, which every in-app
         // surface honours and a scheduled notification cannot.
         content.body = String(localized: "It's been a while since you opened Dash Wallet.",
-                                         comment: "Inactivity reminder")
+                                         comment: "Inactivity reminder: text of the notification sent when the app has not been opened for a long time. Dash Wallet = the app.")
         content.sound = .default
         content.threadIdentifier = NotificationTopic.system.rawValue
         content.categoryIdentifier = NotificationTopic.system.rawValue

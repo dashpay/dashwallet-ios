@@ -190,7 +190,7 @@ struct ProvideAmountIntro<Content: View>: View {
     
     var body: some View {
         SendIntro(
-            title: String(localized: "Send", comment: "Send Screen"),
+            title: String(localized: "Send", comment: "Send › Enter amount: screen title, a verb: send Dash to the destination shown below it."),
             destination: destination,
             dashBalance: model.walletBalance,
             balanceLabel: balanceLabel + ":",

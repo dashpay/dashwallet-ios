@@ -95,8 +95,9 @@ struct PointOfUseRow: View {
                                              : "image.explore.dash.wts.payment.dash")
                 .frame(width: 24, height: 24)
                 .accessibilityLabel(paymentMethod == .giftCard
-                    ? String(localized: "Gift card", comment: "DashSpend")
-                    : String(localized: "Pay with Dash", comment: "Explore › Where to Spend: VoiceOver label of the icon on a merchant row, the merchant accepts Dash directly."))
+                    ? String(localized: "Gift card", comment: "Explore › Merchants list: VoiceOver label of the icon showing that the merchant is paid with a gift card.")
+                    : String(localized: "Pay with Dash",
+                        comment: "Explore › Where to Spend: VoiceOver label of the icon on a merchant row, the merchant accepts Dash directly."))
         case .atm(let buy, let sell):
             HStack(spacing: 5) {
                 if buy { AtmOperationTag(operation: .buy) }

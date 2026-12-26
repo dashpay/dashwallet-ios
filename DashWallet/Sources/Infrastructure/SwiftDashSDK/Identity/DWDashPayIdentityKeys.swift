@@ -44,11 +44,14 @@ enum DWDashPayIdentityKeys {
         var errorDescription: String? {
             switch self {
             case .noIdentityRow:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
+                return String(localized: "No DashPay identity is registered",
+                    comment: "DashPay: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.")
             case .derivationMismatch:
-                return String(localized: "Derived key didn't match its public key — refusing to broadcast.", comment: "DashPay identity key error")
+                return String(localized: "Derived key didn't match its public key — refusing to broadcast.",
+                    comment: "DashPay: technical error when a new key did not match its public key, so nothing was sent. Broadcast = send to the network.")
             case .keychainWriteFailed:
-                return String(localized: "Could not persist new key to the iOS Keychain — aborted before broadcast.", comment: "DashPay identity key error")
+                return String(localized: "Could not persist new key to the iOS Keychain — aborted before broadcast.",
+                    comment: "DashPay: technical error when a new key could not be saved to the iOS Keychain, so nothing was sent.")
             }
         }
     }

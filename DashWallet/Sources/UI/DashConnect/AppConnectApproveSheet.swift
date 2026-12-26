@@ -195,7 +195,8 @@ struct AppConnectApproveSheet: View {
             }
             if let identityId = request.walletIdentityId {
                 DashConnectDetailLine(
-                    title: String(localized: "Identity", comment: "DashConnect"),
+                    title: String(localized: "Identity",
+                        comment: "DashConnect › approve app connection sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform."),
                     value: DashConnectIdentifierFormatting.truncateMiddle(identityId))
             }
         }

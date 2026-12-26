@@ -21,7 +21,7 @@ enum PaymentsLandingTab: String, CaseIterable, Identifiable {
             comment: "Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.")
         case .internalTransfer: return String(localized: "Internal",
             comment: "Payments screen: tab label, moving Dash between the user's own balances (an internal transfer). Adjective. Keep it short: a tab label.")
-        case .send: return String(localized: "Send", comment: "")
+        case .send: return String(localized: "Send", comment: "Payments: tab of the segmented control at the top that opens the send options. Verb. Keep it short.")
         }
     }
 }
@@ -39,13 +39,16 @@ enum CoreReceiptSettlementStatus: Int, Comparable {
     var title: String {
         switch self {
         case .mempool:
-            return String(localized: "Detected in mempool", comment: "Receive payment status")
+            return String(localized: "Detected in mempool",
+                comment: "Payments › Receive: status of a payment seen by the network but not confirmed. Mempool = the list of unconfirmed transactions.")
         case .instantSend:
-            return String(localized: "InstantSend confirmed", comment: "Receive payment status")
+            return String(localized: "InstantSend confirmed",
+                comment: "Payments › Receive: status of a payment just received, confirmed instantly by the network. InstantSend is a Dash feature name.")
         case .inBlock:
-            return String(localized: "Confirmed in block", comment: "Receive payment status")
+            return String(localized: "Confirmed in block", comment: "Payments › Receive: status of a payment just received, included in a block of the blockchain.")
         case .chainLocked:
-            return String(localized: "ChainLocked", comment: "Receive payment status")
+            return String(localized: "ChainLocked",
+                comment: "Payments › Receive: status of a payment just received, final and cannot be reversed. ChainLocked is a Dash feature name (ChainLock).")
         }
     }
 }
@@ -60,7 +63,8 @@ struct ReceiveReceipt: Identifiable, Equatable {
     var coreStatus: CoreReceiptSettlementStatus?
 
     var statusTitle: String {
-        coreStatus?.title ?? String(localized: "Received", comment: "Receive payment status")
+        coreStatus?.title ?? String(localized: "Received",
+            comment: "Payments › Receive: status of a payment just received when no closer status is known. Adjective, the payment was received.")
     }
 }
 

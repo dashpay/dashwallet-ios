@@ -101,26 +101,26 @@ struct WalletPreparationFailure: Equatable, Identifiable {
     var title: String {
         if kind == .legacyMigration {
             return String(localized: "Couldn't move your wallet",
-                                     comment: "Wallet preparation failure")
+                                     comment: "Wallet start screen, when the wallet could not be prepared: title; the old version's wallet could not be moved to new storage.")
         }
         if kind == .keychain {
             return String(localized: "Couldn't read your wallet keys",
-                                     comment: "Wallet preparation failure")
+                                     comment: "Wallet start screen, when the wallet could not be prepared: title; the wallet keys could not be read from secure storage.")
         }
         return String(localized: "Couldn't open your wallet data",
-                                 comment: "Wallet preparation failure")
+                                 comment: "Wallet start screen, shown when the wallet could not be prepared at launch: title when the wallet's data could not be opened.")
     }
 
     var message: String {
         if kind == .legacyMigration {
             return String(
                 localized: "The wallet from the previous version of this app is still on this device but could not be prepared. Do not delete this app. Try again or contact support for help.",
-                comment: "Wallet preparation failure")
+                comment: "Wallet start screen: message under 'Couldn't move your wallet'. The previous version means an older release of this same app.")
         }
         if kind == .storage {
             return String(
                 localized: "There isn't enough free space to prepare your wallet. Free up storage in iPhone Settings, then try again. Your wallet keys are still stored safely on this device.",
-                comment: "Wallet preparation failure")
+                comment: "Wallet start screen, shown when the wallet could not be prepared at launch: message when the device has too little free storage to prepare the wallet.")
         }
         if kind == .keychain {
             // Neither "your keys are safe" nor "your keys are lost": a read
@@ -128,11 +128,11 @@ struct WalletPreparationFailure: Equatable, Identifiable {
             // follow a reset that removed them.
             return String(
                 localized: "Your wallet keys could not be read from this device's secure storage. Do not delete this app. Try again or contact support for help.",
-                comment: "Wallet preparation failure")
+                comment: "Wallet start screen: message under 'Couldn't read your wallet keys', shown at launch. Secure storage = the iPhone keychain.")
         }
         return String(
             localized: "Your wallet could not be opened. Your wallet keys are still stored safely on this device. Try again or contact support for help.",
-            comment: "Wallet preparation failure")
+            comment: "Wallet start screen, shown when the wallet could not be prepared at launch: message under 'Couldn't open your wallet data'.")
     }
 
     /// A small, opt-in diagnostic attachment. No general app/SDK logs, database

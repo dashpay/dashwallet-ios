@@ -28,7 +28,7 @@ struct ScanQRButton: View {
 
     var body: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Scan QR", comment: "DashConnect"),
+            text: String(localized: "Scan QR", comment: "DashConnect: button, a verb: open the camera to scan a QR code from a website or app."),
             size: size,
             style: .filledBlue,
             action: onScanQR

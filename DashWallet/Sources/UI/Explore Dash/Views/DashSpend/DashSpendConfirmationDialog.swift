@@ -81,7 +81,7 @@ struct DashSpendConfirmationDialog: View {
         } buttons: {
             VStack(spacing: 10) {
                 DashButton(
-                    text: String(localized: "Confirm", comment: "DashSpend"),
+                    text: String(localized: "Confirm", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb."),
                     isLoading: isWaiting,
                     action: onConfirm
                 )
@@ -99,7 +99,8 @@ struct DashSpendConfirmationDialog: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
-            detailsRow(title: String(localized: "From", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "From",
+                comment: "DashSpend › Confirm gift card purchase sheet: label of the row with the paying wallet. Preposition, from where the money comes.")) {
                 HStack(spacing: 8) {
                     Image("image.explore.dash.wts.dash")
                         .resizable()
@@ -112,7 +113,8 @@ struct DashSpendConfirmationDialog: View {
                 }
             }
 
-            detailsRow(title: String(localized: "To", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "To",
+                comment: "DashSpend › Confirm gift card purchase sheet: label of the row with the merchant. Preposition, where the money goes.")) {
                 HStack(spacing: 8) {
                     // The placeholder stands in while loading and on failure, so a
                     // missing or broken icon URL still shows the merchant's initials.
@@ -311,7 +313,7 @@ private struct DashSpendConfirmationDialogPreview: View {
         }
         .sheet(isPresented: $isPresented) {
             DashUIKit.BottomSheet.selfSizing(
-                title: String(localized: "Confirm", comment: "DashSpend"),
+                title: String(localized: "Confirm", comment: "DashSpend: title of the sheet where the user confirms a gift card purchase. Verb."),
                 showBackButton: .constant(false),
                 fallback: DashSpendConfirmationDialog.sheetFallbackHeight,
                 cornerRadius: 32

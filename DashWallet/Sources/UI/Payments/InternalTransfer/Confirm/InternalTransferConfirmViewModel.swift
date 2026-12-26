@@ -133,7 +133,8 @@ final class InternalTransferConfirmViewModel: ObservableObject {
     /// than taking a symbol inside the string.
     var dashAmountText: String {
         if let drain = request?.coreShieldedDrain {
-            guard let credits = drain.estimatedRecipientCredits else { return String(localized: "Max", comment: "Whole wallet intent") }
+            guard let credits = drain.estimatedRecipientCredits else { return String(localized: "Max",
+                comment: "Internal transfer › Confirm sheet: shown instead of the amount when the whole Core balance moves, amount not known yet. Max = maximum.") }
             return credits < 1000 ? "<0.00000001" : "≈ " + (credits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol
         }
         return (request?.amountDuffsUnsigned ?? 0).dashAmount.formattedDashAmountWithoutCurrencySymbol
@@ -147,7 +148,7 @@ final class InternalTransferConfirmViewModel: ObservableObject {
         guard request?.coreShieldedDrain != nil else { return nil }
         return String(
             localized: "All eligible Core funds available when you confirm will be moved to Shielded. The amount, total and fees shown are estimates. CoinJoin funds are excluded.",
-            comment: "Core drain confirmation")
+            comment: "Internal transfer › Confirm sheet: note when the whole Core balance moves to Shielded (private balance). Core = main balance; CoinJoin = mixed coins.")
     }
 
     var summary: TransferConfirmSummary {

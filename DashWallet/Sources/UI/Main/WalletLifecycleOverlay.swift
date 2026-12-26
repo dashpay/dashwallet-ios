@@ -370,7 +370,8 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
                     self.isExportingLogs = false
                     if outcome != .cancelled {
                         self.actionFailure = ActionFailure(
-                            title: title, message: String(localized: "Authentication failed", comment: ""))
+                            title: title, message: String(localized: "Authentication failed",
+                                comment: "Wallet preparation screen › Export Logs: error when the PIN or biometric check before the export failed."))
                     }
                     return
                 }
@@ -443,7 +444,8 @@ final class WalletLifecycleOverlayViewModel: ObservableObject {
             guard outcome == .ok else {
                 if outcome != .cancelled {
                     self.actionFailure = ActionFailure(
-                        title: title, message: String(localized: "Authentication failed", comment: ""))
+                        title: title, message: String(localized: "Authentication failed",
+                            comment: "Wallet preparation screen › Reset wallet data and rescan: error when the PIN check before the reset failed."))
                 }
                 return
             }

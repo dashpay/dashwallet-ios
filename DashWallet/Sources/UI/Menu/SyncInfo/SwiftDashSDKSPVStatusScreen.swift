@@ -173,7 +173,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
             isPresented: $showHeightEntry
         ) {
             TextField(
-                String(localized: "Block height", comment: "SPV diagnostics"),
+                String(localized: "Block height",
+                    comment: "Sync status › Rescan from height alert: placeholder of the field for a block number (the blockchain height to rescan from)."),
                 text: $heightEntryText)
                 .keyboardType(.numberPad)
             Button(String(localized: "Rescan", comment: "Sync Info › Core Sync Status › Rescan from height dialog: button that starts the rescan. A verb.")) {
@@ -191,7 +192,8 @@ struct SwiftDashSDKSPVStatusScreen: View {
             isPresented: $showBirthHeightEntry
         ) {
             TextField(
-                String(localized: "Block height", comment: "SPV diagnostics"),
+                String(localized: "Block height",
+                    comment: "Sync status › Edit birth height alert: placeholder of the field for a block number (the height the wallet was created at)."),
                 text: $birthHeightEntryText)
                 .keyboardType(.numberPad)
             Button(String(localized: "Save", comment: "Sync Info › Core Sync Status › Edit birth height dialog: button, a verb: save the entered block height.")) {

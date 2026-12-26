@@ -1414,11 +1414,13 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         var errorDescription: String? {
             switch self {
             case .unsupportedCurrentNetwork(let name):
-                return String(localized: "SwiftDashSDK runtime does not support \(name)", comment: "Wallet runtime error")
+                return String(localized: "SwiftDashSDK runtime does not support \(name)",
+                    comment: "Wallet runtime error: the wallet engine (SwiftDashSDK, technical name) cannot work on this network. %@ = network name (e.g. Mainnet).")
             case .keyMigrationIncomplete:
-                return String(localized: "Key migration has not completed.", comment: "Wallet runtime error")
+                return String(localized: "Key migration has not completed.",
+                    comment: "Wallet runtime error: the wallet cannot start because moving the keys from the previous app version has not finished.")
             case .walletUnavailable:
-                return String(localized: "The stored wallet could not be read.", comment: "Wallet runtime error")
+                return String(localized: "The stored wallet could not be read.", comment: "Wallet runtime error: the wallet saved on this device could not be read.")
             }
         }
     }
@@ -1450,21 +1452,25 @@ final class SwiftDashSDKWalletRuntime: NSObject {
         var errorDescription: String? {
             switch self {
             case .unsupportedNetwork:
-                return String(localized: "Cannot switch wallet: the current network is not supported.", comment: "Wallet runtime error")
+                return String(localized: "Cannot switch wallet: the current network is not supported.",
+                    comment: "Settings › Wallets: error when switching to another wallet; the network currently selected is not supported.")
             case .devnetNotConfigured:
                 return String(
                     localized: "Devnet is not configured. Enter a Quorum URL and Devnet Name in Settings → Devnet Settings first.",
-                    comment: "Devnet")
+                    comment: "Settings › Wallets: error, devnet (developer network) not set up. Quorum URL, Devnet Name = field names; Settings → Devnet Settings = menu.")
             case .unknownWallet:
-                return String(localized: "Cannot switch wallet: no wallet with that id is stored on this network.", comment: "Wallet runtime error")
+                return String(localized: "Cannot switch wallet: no wallet with that id is stored on this network.",
+                    comment: "Settings › Wallets: error when switching to another wallet that is not stored on the current network. ID = the wallet's identifier.")
             case .bindFailed:
-                return String(localized: "Switching wallet failed: the new wallet could not be loaded.", comment: "Wallet runtime error")
+                return String(localized: "Switching wallet failed: the new wallet could not be loaded.",
+                    comment: "Settings › Wallets: error when switching to another wallet and the chosen wallet could not be loaded.")
             case .switchInProgress:
                 return String(localized: "Another wallet operation is already in progress.",
                     comment: "Wallet switch, delete or wipe: error when another wallet operation is still running.")
             case .startFailed(let detail, _):
                 let base = String(
-                    localized: "Switching networks failed: the runtime did not start.", comment: "Wallet runtime error")
+                    localized: "Switching networks failed: the runtime did not start.",
+                        comment: "Settings › Network: error when switching networks and the wallet did not start on the new network.")
                 guard let detail, !detail.isEmpty else { return base }
                 return base + " (\(detail))"
             }

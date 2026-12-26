@@ -103,7 +103,7 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
     self.receiveLabel.textColor = textColor;
     self.scanLabel.textColor = textColor;
 
-    self.sendLabel.text = NSLocalizedString(@"Send", nil);
+    self.sendLabel.text = NSLocalizedString(@"Send", @"Today widget: button, a verb: open the app to send Dash. Keep it short: a small widget label.");
     self.receiveLabel.text = NSLocalizedString(@"Receive",
         @"Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.");
     self.scanLabel.text = NSLocalizedString(@"Scan QR Code", @"Today widget: label of the button that opens the wallet's QR code scanner. Keep it short.");

@@ -593,8 +593,8 @@ extension TxDetailModel {
     /// it replaces would have used.
     var contactRowTitle: String {
         contactParty?.isOutgoing == true
-            ? String(localized: "Sent to", comment: "")
-            : String(localized: "Received from", comment: "")
+            ? String(localized: "Sent to", comment: "Transaction details: row title before the DashPay contact who got this payment.")
+            : String(localized: "Received from", comment: "Transaction details: row title before the DashPay contact or addresses the received payment came from.")
     }
 
     func inputAddresses(with font: UIFont) -> [DWTitleDetailItem] {
@@ -605,13 +605,14 @@ extension TxDetailModel {
         let title: String
         switch transaction.direction {
         case .sent:
-            title = String(localized: "Sent from", comment: "");
+            title = String(localized: "Sent from", comment: "Transaction details: row title before the wallet's addresses this payment was sent from.");
         case .received:
-            title = String(localized: "Received from", comment: "");
+            title = String(localized: "Received from", comment: "Transaction details: row title before the DashPay contact or addresses the received payment came from.");
         case .moved:
-            title = String(localized: "Moved from", comment: "");
+            title = String(localized: "Moved from", comment: "Transaction details: row title before the addresses a transfer between the wallet's own addresses came from.");
         case .notAccountFunds:
-            title = String(localized: "Registered from", comment: "");
+            title = String(localized: "Registered from",
+                comment: "Transaction details: row title before the addresses that paid for a masternode registration, a verb in the past: registered.");
         }
 
         if hasSourceUser {
@@ -629,7 +630,8 @@ extension TxDetailModel {
             guard !address.isEmpty else { return [] }
             let detail = NSAttributedString.dashAddressAttributedString(address, with: font, showingLogo: false)
             return [DWTitleDetailCellModel(style: .truncatedSingleLine,
-                                           title: String(localized: "Received at", comment: ""),
+                                           title: String(localized: "Received at",
+                                               comment: "Transaction details: row title before the wallet's address where the Dash arrived or will arrive."),
                                            attributedDetail: detail, copyableData: address)]
         }
         if !shouldDisplayOutputAddresses {
@@ -639,11 +641,11 @@ extension TxDetailModel {
         let title: String
         switch transaction.direction {
         case .sent:
-            title = String(localized: "Sent to", comment: "")
+            title = String(localized: "Sent to", comment: "Transaction details: row title before the addresses this payment was sent to.")
         case .received:
-            title = String(localized: "Received at", comment: "")
+            title = String(localized: "Received at", comment: "Transaction details: row title before the wallet's address where the Dash arrived or will arrive.")
         case .moved:
-            title = String(localized: "Internally moved to", comment: "")
+            title = String(localized: "Internally moved to", comment: "Transaction details: row title before the wallet's own address the funds were moved to.")
         case .notAccountFunds: // this should not be possible
             title = ""
         }
@@ -666,11 +668,11 @@ extension TxDetailModel {
             var title: String;
             switch type {
             case 0:
-                title = String(localized: "Owner Address", comment: "")
+                title = String(localized: "Owner Address", comment: "Transaction details › Masternode registration: row title of the masternode's owner address.")
             case 1:
-                title = String(localized: "Provider Address", comment: "")
+                title = String(localized: "Provider Address", comment: "Transaction details › Masternode registration: row title of the masternode's provider (payout) address.")
             case 2:
-                title = String(localized: "Voting Address", comment: "")
+                title = String(localized: "Voting Address", comment: "Transaction details › Masternode registration: row title of the address that casts the masternode's votes.")
             default:
                 title = ""
             }
@@ -689,63 +691,71 @@ extension TxDetailModel {
         if let swapOrderPlaceholder {
             return [DWTitleDetailCellModel(
                 style: .default,
-                title: String(localized: "Status", comment: "Transaction details"),
+                title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                 plainDetail: swapOrderPlaceholder.statusText)]
         }
         let transparent = String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
-        let shielded = String(localized: "Shielded balance", comment: "")
+        let shielded = String(localized: "Shielded balance",
+            comment: "Transaction details: name of the private (shielded) balance, shown as the source or destination of a transfer.")
         if transaction.isShieldedTransfer {
             let source = transaction.isCoinJoinFundedTransfer
                 ? String(localized: "CoinJoin balance", comment: "The wallet's mixed (CoinJoin) funds as the source of an internal transfer")
                 : transparent
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: source),
-                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: shielded),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: source),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To",
+                    comment: "Transaction details: row title before the balance the transfer went to, a preposition."), plainDetail: shielded),
             ]
             if let status = shieldedStatusText {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                     plainDetail: status))
             }
             return rows
         }
         if transaction.isShieldedWithdrawalReceipt {
             return [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: shielded),
-                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: shielded),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To",
+                    comment: "Transaction details: row title before the balance the transfer went to, a preposition."), plainDetail: transparent),
             ]
         }
         if transaction.isPlatformFundingTransfer {
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: transparent),
                 DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "To", comment: ""),
-                    plainDetail: String(localized: "Platform balance", comment: "The Dash Platform credits balance")),
+                    title: String(localized: "To", comment: "Transaction details: row title before the balance the transfer went to, a preposition."),
+                    plainDetail: String(localized: "Platform balance",
+                        comment: "Transaction details: name of the Dash Platform balance (Platform credits), shown as the destination of a transfer.")),
             ]
             if let statusRaw = transaction.platformFundingLockInfo?.statusRaw,
                let status = Self.lockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                     plainDetail: status))
             }
             return rows
         }
         if transaction.isIdentityFundingTransfer {
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: transparent),
                 DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "To", comment: ""),
+                    title: String(localized: "To", comment: "Transaction details: row title before the balance the transfer went to, a preposition."),
                     plainDetail: String(localized: "Identity credits", comment: "Destination of an identity funding asset lock")),
             ]
             if let statusRaw = transaction.identityFundingLockInfo?.statusRaw,
                let status = Self.lockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                     plainDetail: status))
             }
             return rows
@@ -796,9 +806,10 @@ extension TxDetailModel {
     static func lockStatusText(_ statusRaw: Int) -> String? {
         switch statusRaw {
         case 0, 1:
-            return String(localized: "Broadcasting", comment: "")
+            return String(localized: "Broadcasting", comment: "Transaction details: status of an internal transfer while its transaction is being sent to the Dash network.")
         case 2, 3:
-            return String(localized: "Funds locked — finishing transfer", comment: "Shielded transfer status")
+            return String(localized: "Funds locked — finishing transfer",
+                comment: "Transaction details: status of an internal transfer whose funds are locked on the Core chain while the transfer finishes.")
         case 4, 6: // Consumed, or a Max drain recorded as completed
             return String(localized: "Completed",
                 comment: "Transaction details: status of a finished transfer to the Shielded or Platform balance or to identity credits. Adjective (past participle).")
@@ -1008,7 +1019,7 @@ extension TxDetailModel {
     }
 
     func fee(with font: UIFont, tintColor: UIColor) -> DWTitleDetailItem {
-        let title = String(localized: "Network fee", comment: "")
+        let title = String(localized: "Network fee", comment: "Transaction details: row title of the fee paid to the Dash network for this transaction.")
         if swapOrderPlaceholder != nil {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
         }
@@ -1093,7 +1104,7 @@ extension TxDetailModel {
     }
 
     var taxCategory: DWTitleDetailCellModel {
-        let title = String(localized: "Tax Category", comment: "")
+        let title = String(localized: "Tax Category", comment: "Transaction details: row title of the category this transaction is counted as for taxes (e.g. income, expense).")
         let detail = txTaxCategory.stringValue
         let model = DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         return model

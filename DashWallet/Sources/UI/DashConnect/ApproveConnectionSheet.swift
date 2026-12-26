@@ -176,7 +176,8 @@ struct ApproveConnectionSheet: View {
                                 }
                                 if let walletIdentityId = request.walletIdentityId {
                                     DashConnectDetailRow(
-                                        label: String(localized: "Identity", comment: "DashConnect"),
+                                        label: String(localized: "Identity",
+                                            comment: "DashConnect › approve connection: row title above the user's identity ID. Identity = an account on Dash Platform."),
                                         value: DashConnectIdentifierFormatting.truncateMiddle(walletIdentityId)
                                     )
                                 }

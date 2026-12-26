@@ -24,19 +24,24 @@ struct TransactionFilterDialog: View {
         var options = [
             FilterOption(category: .sent, title: String(localized: "Sent",
                 comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle."), icon: .custom("tx.item.sent.icon")),
-            FilterOption(category: .received, title: String(localized: "Received", comment: ""), icon: .custom("tx.item.received.icon"))
+            FilterOption(category: .received, title: String(localized: "Received",
+                comment: "Home › Filter transactions sheet: option that shows received payments. Adjective, a payment that was received."), icon: .custom("tx.item.received.icon"))
         ]
         if showRewards {
-            options.append(FilterOption(category: .rewards, title: String(localized: "Rewards", comment: "Transaction filter"), icon: .system("trophy")))
+            options.append(FilterOption(category: .rewards, title: String(localized: "Rewards",
+                comment: "Home › Filter transactions sheet: option that shows masternode reward payments. Noun, plural."), icon: .system("trophy")))
         }
         if showMasternode {
             options.append(FilterOption(category: .masternode, title: String(localized: "Masternode",
                 comment: "Home › transaction filter: option that shows only masternode transactions. A noun used as a category."), icon: .system("server.rack")))
         }
         options.append(contentsOf: [
-            FilterOption(category: .giftCard, title: String(localized: "Gift card", comment: ""), icon: .custom("image.dashspend.giftcard")),
-            FilterOption(category: .shieldedSent, title: String(localized: "Shielded sent", comment: "Transaction filter"), icon: .system("shield.fill")),
-            FilterOption(category: .shieldedReceived, title: String(localized: "Shielded received", comment: "Transaction filter"), icon: .system("shield"))
+            FilterOption(category: .giftCard, title: String(localized: "Gift card",
+                comment: "Home › Filter transactions sheet: option that shows gift card purchases made with DashSpend. Noun."), icon: .custom("image.dashspend.giftcard")),
+            FilterOption(category: .shieldedSent, title: String(localized: "Shielded sent",
+                comment: "Home › Filter transactions sheet: option that shows payments sent from the private Shielded balance."), icon: .system("shield.fill")),
+            FilterOption(category: .shieldedReceived, title: String(localized: "Shielded received",
+                comment: "Home › Filter transactions sheet: option that shows payments received into the private Shielded balance."), icon: .system("shield"))
         ])
         return options
     }
@@ -51,7 +56,7 @@ struct TransactionFilterDialog: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Filter transactions", comment: ""),
+            title: String(localized: "Filter transactions", comment: "Home: title of the sheet where the user picks which kinds of transactions the list shows."),
             showBackButton: .constant(false)
         ) {
             VStack(spacing: 4) {
@@ -124,7 +129,8 @@ private struct FilterCheckboxRow: View {
 
                 if let onOnly = onOnly {
                     Button(action: onOnly) {
-                        Text(String(localized: "Only", comment: "Transaction filter"))
+                        Text(String(localized: "Only",
+                            comment: "Home › Filter transactions sheet: small button next to an option that selects only that option. Adverb, keep it short."))
                             .font(.subhead)
                             .fontWeight(.medium)
                             .foregroundColor(.dash.blue)

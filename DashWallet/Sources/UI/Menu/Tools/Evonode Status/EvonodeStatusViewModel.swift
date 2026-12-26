@@ -173,7 +173,8 @@ final class EvonodeStatusViewModel: ObservableObject {
                 comment: "Masternodes › Node status: note under the Request section: the values are what the evonode says about itself and have not been checked by the network."),
             rows: [
                 EvonodeStatusRow(id: "address", label: String(localized: "Asked", comment: "Evonode status: the DAPI address the request went to"), value: address, style: .copyable),
-                EvonodeStatusRow(id: "received", label: String(localized: "Received", comment: "Evonode status"), value: dateTime(receivedAt), style: .value),
+                EvonodeStatusRow(id: "received", label: String(localized: "Received",
+                    comment: "Tools › Evonode status: row title, when the node's answer was received. Received: an adjective."), value: dateTime(receivedAt), style: .value),
             ]))
 
         // Software versions
@@ -301,7 +302,7 @@ final class EvonodeStatusViewModel: ObservableObject {
         let time = status.time
         sections.append(EvonodeStatusSection(
             id: "time",
-            title: String(localized: "Time", comment: "Evonode status"),
+            title: String(localized: "Time", comment: "Tools › Evonode status: section title, a noun: the node's clock and latest block times."),
             footer: nil,
             rows: [
                 valueRow("local", String(localized: "Node clock",

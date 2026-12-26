@@ -49,7 +49,7 @@ class TxReclassifyTransactionsWhereToChangeViewController: BasePageSheetViewCont
     private func configureHierarchy() {
         titleLabel.text = String(localized: "Where can I change the tax category?", comment: "Reclassify transactions: where to change the tax category screen")
         subtitleLabel.text = String(localized: "These classifications will be reflected on the CSV export that can be used for import into tax reporting services.",
-                                               comment: "Reclassify transactions: where to change the tax category screen")
+                                               comment: "Tax category help: explanation text. CSV export = the transaction history file the app exports.")
         titleLabel.font = UIFont.dw_font(forTextStyle: .title2).withWeight(UIFont.Weight.bold.rawValue)
         subtitleLabel.font = UIFont.dw_font(forTextStyle: .subheadline)
         subtitleLabel.textColor = .darkGray

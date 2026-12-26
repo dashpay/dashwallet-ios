@@ -210,7 +210,8 @@ struct VotingContestCard: View {
                 status: status,
                 accessibilityLabel: request.accessibilityLabel,
                 accessibilityValue: status == .busy
-                    ? request.accessibilityValue + ", " + String(localized: "Sending", comment: "Voting")
+                    ? request.accessibilityValue + ", " + String(localized: "Sending",
+                        comment: "DashPay › Voting › username request card: VoiceOver value added to a vote button while the vote is being sent. Sending is a status.")
                     : request.accessibilityValue,
                 action: { onVote(choice) })
                 .accessibilityHint(Self.pillAccessibilityHint(isSelected: request.isMine, status: status) ?? "")
@@ -264,7 +265,8 @@ struct VotingContestCard: View {
             status: status,
             accessibilityLabel: label,
             accessibilityValue: status == .busy
-                ? votes + ", " + String(localized: "Sending", comment: "Voting")
+                ? votes + ", " + String(localized: "Sending",
+                    comment: "DashPay › Voting › username request card: VoiceOver value added to a vote button while the vote is being sent. Sending is a status.")
                 : votes,
             action: { onVote(choice) })
             .accessibilityHint(Self.pillAccessibilityHint(isSelected: isSelected, status: status) ?? "")

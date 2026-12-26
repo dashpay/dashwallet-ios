@@ -75,13 +75,14 @@ struct TransferPrivacyTip: View {
     private var title: String {
         switch context {
         case .identityWithdrawal(.transparent):
-            return String(localized: "Processing time", comment: "Platform → Core withdrawal")
+            return String(localized: "Processing time", comment: "Internal transfer › identity to Core withdrawal: title of the info card about how long the withdrawal takes.")
         case .identityWithdrawal(.platform):
             return String(localized: "Ready right away", comment: "Identity → Platform credit transfer")
         case .route(.shieldedToCore):
-            return String(localized: "Up to 10 minutes to spend", comment: "")
+            return String(localized: "Up to 10 minutes to spend",
+                comment: "Internal transfer › Shielded to Core: title of the info card; the received Dash can be spent only after up to 10 minutes.")
         case .route(.platformToCore):
-            return String(localized: "Processing time", comment: "Platform → Core withdrawal")
+            return String(localized: "Processing time", comment: "Internal transfer › Platform to Core: title of the info card about how long the withdrawal takes.")
         case .route(.shieldedToPlatform), .route(.coreToPlatform):
             // Both messages say the funds are spendable immediately — the same
             // statement the identity → Platform transfer already titles this
@@ -89,7 +90,7 @@ struct TransferPrivacyTip: View {
             // heading for a different card.
             return String(localized: "Ready right away", comment: "Identity → Platform credit transfer")
         default:
-            return String(localized: "Privacy tip", comment: "")
+            return String(localized: "Privacy tip", comment: "Internal transfer: title of the info card with advice on keeping the transfer private.")
         }
     }
 
@@ -104,7 +105,7 @@ struct TransferPrivacyTip: View {
                 // withdrawal describes, so it borrows that route's wording.
                 return String(
                     localized: "The Dash arrives in your Core balance once the network processes the withdrawal.",
-                    comment: "")
+                    comment: "Internal transfer › identity to Core withdrawal: text of the info card. Core balance = the wallet's regular Dash balance.")
             case .platform:
                 return String(
                     localized: "These credits move to your Platform balance and are ready to spend right away.",
@@ -131,24 +132,24 @@ struct TransferPrivacyTip: View {
         case .coreToShielded, .platformToShielded:
             return String(
                 localized: "For best privacy, wait at least 2 hours before using these funds.",
-                comment: "")
+                comment: "Internal transfer › to the Shielded balance: text of the privacy tip card; advice to wait before spending the moved funds.")
         case .shieldedToCore:
             return String(
                 localized: "After this transfer, it can take up to 10 minutes before you can use your Dash. This delay is part of how your privacy is protected.",
-                comment: "")
+                comment: "Internal transfer › Shielded to Core: text of the info card about the delay before the Dash can be spent.")
         case .shieldedToPlatform:
             // Unshield to Platform Payment settles quickly.
             return String(
                 localized: "These funds move to your Platform Payment balance and are ready to spend right away.",
-                comment: "")
+                comment: "Internal transfer › Shielded to Platform: text of the info card. Platform Payment balance = the wallet's balance on Dash Platform.")
         case .coreToPlatform:
             return String(
                 localized: "These funds move to your Platform balance and are ready to spend as soon as the transfer completes.",
-                comment: "")
+                comment: "Internal transfer › Core to Platform: text of the info card. Platform balance = the wallet's balance on Dash Platform.")
         case .platformToCore:
             return String(
                 localized: "The Dash arrives in your Core balance once the network processes the withdrawal.",
-                comment: "")
+                comment: "Internal transfer › Platform to Core: text of the info card. Core balance = the wallet's regular Dash balance.")
         }
     }
 }

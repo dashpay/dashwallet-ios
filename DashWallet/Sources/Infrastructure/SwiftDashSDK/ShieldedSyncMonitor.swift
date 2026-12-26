@@ -226,7 +226,8 @@ final class ShieldedSyncMonitor: ObservableObject {
                 refreshNotesSynced()
             }
         } else {
-            lastError = result.errorMessage ?? String(localized: "Shielded sync failed", comment: "Sync diagnostics")
+            lastError = result.errorMessage ?? String(localized: "Shielded sync failed",
+                comment: "Sync status details: error shown when syncing the Shielded (private) balance failed for an unknown reason.")
         }
     }
 

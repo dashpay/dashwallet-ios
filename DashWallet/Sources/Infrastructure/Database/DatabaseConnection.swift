@@ -49,7 +49,8 @@ class DatabaseConnection: NSObject {
     func migrateIfNeeded() throws {
         guard let migrationManager else {
             throw NSError(domain: "DatabaseConnection", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: String(localized: "The wallet database could not be opened.", comment: "Database error")
+                NSLocalizedDescriptionKey: String(localized: "The wallet database could not be opened.",
+                    comment: "Error shown when the app starts and the wallet's local database could not be opened.")
             ])
         }
 

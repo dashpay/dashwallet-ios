@@ -41,15 +41,15 @@ enum SendAmountError: Error, Equatable, ColorizedText, LocalizedError {
         case .fundsStillConfirming(let duffs, let nothingUsableYet):
             if nothingUsableYet {
                 return String(localized: "Nothing can be sent yet — \(duffs.formattedDashAmountWithoutCurrencySymbol) DASH is still confirming. Wait a few minutes.",
-                              comment: "Send amount fits the balance once incoming funds confirm; nothing can be sent before then")
+                              comment: "Send › Amount step: error when the whole balance is still confirming. %@ = a Dash amount without its sign (e.g. 0.25).")
             }
             return String(localized: "\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH is still confirming.",
-                          comment: "Send amount fits the balance once incoming funds confirm")
-        case .insufficientFunds: return String(localized: "Insufficient funds", comment: "Send screen")
+                          comment: "Send › Amount step: error when the amount fits only once incoming funds confirm. %@ = a Dash amount without its sign (e.g. 0.25).")
+        case .insufficientFunds: return String(localized: "Insufficient funds", comment: "Send › Amount step: error when the balance is too small for the entered amount.")
         case .syncingChain: return String(localized: "Wait until wallet is synced to complete the transaction",
-                                                     comment: "Send screen")
+                                                     comment: "Send › Amount step: error when the wallet is still syncing with the blockchain.")
         case .networkUnavailable: return String(localized: "Network Unavailable",
-            comment: "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
+                                                         comment: "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
         }
     }
 

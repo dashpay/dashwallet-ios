@@ -20,7 +20,7 @@ struct ConfirmSpendDialog: View {
                 Spacer()
             }
             
-            Text(String(localized: "Confirm", comment: ""))
+            Text(String(localized: "Confirm", comment: "Confirm spend dialog: title of the dialog where the user accepts the terms before paying. Confirm is a verb."))
                 .font(.subheadline)
                 .fontWeight(.semibold)
                 .padding(.top, 15)
@@ -57,7 +57,7 @@ struct ConfirmSpendDialog: View {
                 orientation: .horizontal,
                 size: .large,
                 positiveActionEnabled: isAccepted,
-                positiveButtonText: String(localized: "Confirm", comment: ""),
+                positiveButtonText: String(localized: "Confirm", comment: "Confirm spend dialog: button, a verb: confirm the payment after accepting the terms."),
                 positiveButtonAction: {
                     if isAccepted {
                         onConfirm()

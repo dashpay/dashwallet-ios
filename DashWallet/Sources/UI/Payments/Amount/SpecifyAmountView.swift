@@ -54,7 +54,7 @@ struct SpecifyAmountView: View {
             })
 
             VStack(alignment: .leading, spacing: 20) {
-                Text(String(localized: "Specify Amount", comment: "Specify Amount"))
+                Text(String(localized: "Specify Amount", comment: "Receive › Specify amount: screen title, the user types the amount to request."))
                     .dashFont(.title1)
                     .foregroundStyle(Color.dash.primaryText)
 

@@ -135,7 +135,8 @@ struct BalanceInfoSheet: View {
         case .platform:
             return BalanceInfo(
                 iconSystemName: "creditcard.fill",
-                title: String(localized: "Platform", comment: "Dash Platform chain"),
+                title: String(localized: "Platform",
+                    comment: "Home › balance info sheet: title, the name of the Platform balance (Dash Platform, a network layer for usernames and fast payments). Keep it short."),
                 summary: String(
                     localized: "A credit balance on Dash Platform used for instant payments between Platform addresses and for features like usernames.",
                     comment: "Home › Balance info sheet: summary of the Platform balance. Credit = Dash Platform's unit of balance, not a loan."),
@@ -154,7 +155,8 @@ struct BalanceInfoSheet: View {
         case .shielded:
             return BalanceInfo(
                 iconSystemName: "shield.fill",
-                title: String(localized: "Shielded", comment: ""),
+                title: String(localized: "Shielded",
+                    comment: "Home › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short."),
                 summary: String(
                     localized: "Your private balance. Amounts and addresses are encrypted on-chain, so your holdings and history stay confidential.",
                     comment: "Home › Balance info sheet: summary of the Shielded balance."),

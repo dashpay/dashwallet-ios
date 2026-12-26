@@ -105,7 +105,7 @@ public enum PaymentMethodType: String, Codable {
         case .secure3dCard:
             return String(localized: "Credit Card", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, a credit or debit card.")
         case .interac:
-            return String(localized: "Interac", comment: "Coinbase/Payment Methods")
+            return String(localized: "Interac", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, Interac, a Canadian bank transfer brand.")
         case .applePay:
             return String(localized: "Apple Pay", comment: "Coinbase › Buy Dash › payment methods: name of a payment type, Apple's brand name Apple Pay.")
         case .googlePay:

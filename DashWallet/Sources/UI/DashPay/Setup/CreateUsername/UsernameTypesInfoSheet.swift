@@ -29,7 +29,7 @@ struct UsernameTypesInfoSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             DashUIKit.DashButton(
-                text: String(localized: "Close", comment: ""),
+                text: String(localized: "Close", comment: "DashPay › Create username › info sheet about contested usernames: button that closes the sheet."),
                 fillsWidth: true,
                 size: .large,
                 style: .tintedGray,

@@ -111,7 +111,8 @@ struct UnbanMasternodeSheet: View {
     private var fundingSection: some View {
         switch viewModel.phase {
         case .needsFunds:
-            Section(String(localized: "Network fee", comment: "Masternode unban")) {
+            Section(String(localized: "Network fee",
+                comment: "Tools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.")) {
                 Text(String(
                     localized: "The wallet has no spendable DASH for the network fee.",
                     comment: "Masternodes › Unban sheet: text in the Network fee section when the wallet has no Dash to pay the fee of the unban transaction."))
@@ -141,7 +142,8 @@ struct UnbanMasternodeSheet: View {
                 }
             }
         case .toppingUp:
-            Section(String(localized: "Network fee", comment: "Masternode unban")) {
+            Section(String(localized: "Network fee",
+                comment: "Tools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.")) {
                 HStack(spacing: 8) {
                     SwiftUI.ProgressView().scaleEffect(0.8)
                     Text(String(localized: "Moving funds from the shielded balance…",
@@ -150,7 +152,8 @@ struct UnbanMasternodeSheet: View {
                 }
             }
         case .waitingForFunds:
-            Section(String(localized: "Network fee", comment: "Masternode unban")) {
+            Section(String(localized: "Network fee",
+                comment: "Tools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.")) {
                 HStack(spacing: 8) {
                     SwiftUI.ProgressView().scaleEffect(0.8)
                     Text(String(localized: "Funds are on the way…",
@@ -191,10 +194,11 @@ struct UnbanMasternodeSheet: View {
         if let preview = viewModel.preview {
             Section {
                 MasternodeDetailRow(
-                    label: String(localized: "Network fee", comment: "Masternode unban"),
+                    label: String(localized: "Network fee",
+                        comment: "Tools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction."),
                     value: preview.feeDuffs.formattedDashAmount)
                 MasternodeDetailRow(
-                    label: String(localized: "Size", comment: "Masternode unban"),
+                    label: String(localized: "Size", comment: "Tools › Unban masternode sheet: label of the row with the transaction's size in bytes. Noun."),
                     value: String(localized: "\(preview.sizeBytes) bytes",
                         comment: "Masternodes › Unban sheet: value of the Size row of the transaction. %lld = the transaction's size in bytes."))
                 MasternodeDetailRow(
@@ -224,7 +228,8 @@ struct UnbanMasternodeSheet: View {
             }
 
             Section {
-                DisclosureGroup(String(localized: "Raw transaction", comment: "Masternode unban")) {
+                DisclosureGroup(String(localized: "Raw transaction",
+                    comment: "Tools › Unban masternode sheet: title of a section that expands to show the transaction as hexadecimal code.")) {
                     Text(preview.rawHex)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
@@ -248,7 +253,8 @@ struct UnbanMasternodeSheet: View {
                     comment: "Masternodes › Unban sheet: note after the unban transaction was sent. Valid list = the network's list of masternodes in good standing."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
-                Button(String(localized: "Done", comment: "")) {
+                Button(String(localized: "Done",
+                    comment: "Tools › Unban masternode sheet: button after the transaction was submitted; closes the sheet. Adjective/interjection, finished.")) {
                     onSubmitted()
                     dismiss()
                 }

@@ -100,9 +100,10 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
             return String(localized: "This DashConnect QR is for \(actual.displayName), but this wallet currently supports \(expected.displayName) only.",
                 comment: "DashConnect: error after scanning a QR code for another Dash network. First %@ = the code's network (e.g. Mainnet), second %@ = this wallet's network.")
         case .authorizationCancelled:
-            return String(localized: "Authentication cancelled", comment: "DashConnect")
+            return String(localized: "Authentication cancelled",
+                comment: "DashConnect: error when the user cancelled the PIN or biometric check needed to approve a connection or request.")
         case .authorizationFailed:
-            return String(localized: "Authentication failed", comment: "DashConnect")
+            return String(localized: "Authentication failed", comment: "DashConnect: error when the PIN or biometric check needed to approve a connection or request failed.")
         case .randomGenerationFailed(let status):
             return String(
                 format: String(

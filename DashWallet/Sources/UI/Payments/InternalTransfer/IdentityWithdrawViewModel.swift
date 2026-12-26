@@ -154,7 +154,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
         spendCalled = false
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Payments › Internal transfer from Identity: error when the wallet is not loaded yet, so the withdrawal cannot start.")
             failureSentNothing = true
             return false
         }
@@ -170,7 +171,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
 
         do {
             guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-                errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+                errorMessage = String(localized: "Wallet is not ready",
+                    comment: "Payments › Internal transfer from Identity: error when the wallet's signing keys are not available yet, so the withdrawal cannot start.")
                 failureSentNothing = true
                 return false
             }

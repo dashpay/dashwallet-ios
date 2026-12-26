@@ -113,7 +113,7 @@ struct GiftCardRedeemWebScreen: View {
 
                 headerButton(
                     systemImage: "xmark",
-                    label: String(localized: "Close", comment: "Accessibility"),
+                    label: String(localized: "Close", comment: "DashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page."),
                     action: { dismiss() }
                 )
             }
