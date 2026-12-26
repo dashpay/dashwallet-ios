@@ -306,9 +306,12 @@ struct SyncingAlertView: View {
 
     private func label(for nodeType: PlatformSpvPeerNodeType) -> String {
         switch nodeType {
-        case .evonode: return String(localized: "Evonode", comment: "SPV sync peer type")
-        case .masternode: return String(localized: "Masternode", comment: "SPV sync peer type")
-        case .normal: return String(localized: "Node", comment: "SPV sync peer type")
+        case .evonode: return String(localized: "Evonode",
+            comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
+        case .masternode: return String(localized: "Masternode",
+            comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun.")
+        case .normal: return String(localized: "Node",
+            comment: "Home sync details and Sync Info › Core Sync Status: type of a network peer the wallet syncs from, an ordinary full node that is not a masternode. A noun.")
         case .unknown: return ""
         }
     }
@@ -320,7 +323,8 @@ struct SyncingAlertView: View {
         case .filterHeaders:
             return String(localized: "Filter headers", comment: "SPV sync phase")
         case .filters:
-            return String(localized: "Filters", comment: "SPV diagnostics")
+            return String(localized: "Filters",
+                comment: "Home sync details and Sync Info › Core Sync Status: name of the sync step that downloads compact block filters. A noun, plural.")
         case .masternodes:
             return String(localized: "Masternode list", comment: "SPV sync phase")
         }

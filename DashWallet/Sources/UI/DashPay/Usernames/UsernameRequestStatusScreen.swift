@@ -472,7 +472,8 @@ struct UsernameRequestStatusScreen: View {
             }
             .disabled(viewModel.isPublishingVerification)
         } else {
-            Text(String(localized: "None", comment: "Usernames"))
+            Text(String(localized: "None",
+                comment: "Usernames › Username request status: shown in the verification row when no verification link has been posted. A pronoun: no link."))
                 .foregroundStyle(Color.dash.tertiaryText)
         }
     }

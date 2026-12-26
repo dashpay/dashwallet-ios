@@ -274,7 +274,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
         guard canSubmit else { return }
         guard let manager = SwiftDashSDKHost.shared.manager,
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
-            errorText = String(localized: "Wallet is not ready. Try again in a moment.", comment: "Masternode unban")
+            errorText = String(localized: "Wallet is not ready. Try again in a moment.",
+                comment: "Error message when the wallet is still loading and the action cannot start yet (masternode tools, voting keys). The user should retry shortly.")
             return
         }
         errorText = nil
@@ -317,7 +318,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 guard let keyText = vault.key(for: record.proTxHash, role: .operator) else {
                     errorText = String(
                         localized: "The operator key is missing from the keychain — re-add it and try again.",
-                        comment: "Masternode unban")
+                        comment: "Masternodes › Unban sheet: error when the operator key needed to sign the unban is not in the device's keychain (secure key storage).")
                     phase = .ready
                     return
                 }
@@ -347,13 +348,13 @@ final class MasternodeUnbanViewModel: ObservableObject {
             PendingMasternodeUnbanStore.shared.clear(forProTxHash: record.proTxHash)
             errorText = String(
                 localized: "The unban was sent but its result couldn't be confirmed. Don't retry — check the masternode's status again in a few minutes.",
-                comment: "Masternode unban")
+                comment: "Masternodes › Unban sheet: error when the unban transaction was sent but its outcome could not be confirmed.")
             terminal = true
             phase = .ready
         case .masternodeListUnavailable:
             errorText = String(
                 localized: "The masternode list hasn't synced yet. Wait for sync to finish and try again.",
-                comment: "Masternode unban")
+                comment: "Masternodes › Unban sheet: error when the wallet has not finished downloading the network's masternode list.")
             phase = .ready
         case .invalidParameter(let message, _) where message.contains("operator reward"):
             // TODO(platform-error-codes): the payout-address confirmation
@@ -396,7 +397,7 @@ final class MasternodeUnbanViewModel: ObservableObject {
                 guard let keyText = vault.key(for: record.proTxHash, role: .operator) else {
                     errorText = String(
                         localized: "The operator key is missing from the keychain — re-add it and try again.",
-                        comment: "Masternode unban")
+                        comment: "Masternodes › Unban sheet: error when the operator key needed to sign the unban is not in the device's keychain (secure key storage).")
                     phase = .ready
                     return
                 }
@@ -429,7 +430,8 @@ final class MasternodeUnbanViewModel: ObservableObject {
         let network: PaymentNetwork = WalletEnvironment.isMainnet ? .mainnet : .testnet
         let outputs = parsed.outputs.map { output in
             (address: ScriptAddressCodec.address(forScript: output.scriptPubKey, network: network)
-                ?? String(localized: "Non-standard output", comment: "Masternode unban"),
+                ?? String(localized: "Non-standard output",
+                    comment: "Masternodes › Unban sheet: shown instead of an address in the transaction preview for an output paying to a script without one."),
              amountDuffs: output.valueDuffs)
         }
         return Preview(

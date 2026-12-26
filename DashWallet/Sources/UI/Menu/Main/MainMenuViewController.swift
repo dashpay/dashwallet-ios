@@ -228,7 +228,7 @@ struct MainMenuScreen: View {
                 if let username = viewModel.profileUsername {
                     DashUIKit.MenuItem(
                         leadingIcon: .custom("dp_user_generic", bundle: .main),
-                        title: String(localized: "Profile", comment: "DashPay"),
+                        title: String(localized: "Profile", comment: "More menu: title of the row that opens the user's DashPay profile; the username is shown under it. A noun."),
                         helpText: username,
                         accessory: .none
                     )
@@ -237,7 +237,8 @@ struct MainMenuScreen: View {
                     // leads to, with the trait VoiceOver reads as tappable.
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(String(localized: "Profile, \(username)", comment: "DashPay"))
+                    .accessibilityLabel(String(localized: "Profile, \(username)",
+                        comment: "More menu: VoiceOver label of the row that opens the user's DashPay profile. %@ = the user's username."))
                     .modifier(MenuViewModifier())
                     .padding(.vertical, 20)
                     .padding(.horizontal, 20)

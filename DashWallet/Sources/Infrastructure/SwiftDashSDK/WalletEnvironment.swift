@@ -98,7 +98,8 @@ public final class WalletEnvironment: NSObject {
         switch kind {
         case .mainnet: return String(localized: "Mainnet", comment: "Wallet network")
         case .testnet: return String(localized: "Testnet", comment: "Wallet network")
-        case .devnet: return String(localized: "Devnet", comment: "Wallet network")
+        case .devnet: return String(localized: "Devnet",
+            comment: "Name of a network the wallet can use: a devnet, a developer test network (next to Mainnet and Testnet). Usually kept as the term Devnet.")
         }
     }
 

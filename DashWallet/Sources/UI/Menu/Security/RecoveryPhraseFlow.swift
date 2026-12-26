@@ -542,16 +542,17 @@ final class RecoveryPhraseFlowViewModel: ObservableObject {
     private static func readErrorAlert(for error: Error) -> AlertState {
         if case RecoveryPhraseInventoryError.noRecoveryPhrase = error {
             return AlertState(
-                title: String(localized: "No Recovery Phrase Found", comment: "Recovery phrase"),
+                title: String(localized: "No Recovery Phrase Found", comment: "View Recovery Phrase: title of the alert shown when this device stores no recovery phrase to show."),
                 message: String(
                     localized: "No recovery phrase is stored on this device.",
-                    comment: "Recovery phrase"))
+                    comment: "View Recovery Phrase: message of the No Recovery Phrase Found alert."))
         } else {
             return AlertState(
-                title: String(localized: "Couldn’t Read Recovery Phrases", comment: "Recovery phrase"),
+                title: String(localized: "Couldn’t Read Recovery Phrases",
+                    comment: "View Recovery Phrase: title of the alert shown when the stored recovery phrases could not be read from the device."),
                 message: String(
                     localized: "The recovery phrases stored on this device could not be read. Please try again.",
-                    comment: "Recovery phrase"))
+                    comment: "View Recovery Phrase: message of the alert shown when the stored recovery phrases could not be read from the device."))
         }
     }
 }
@@ -612,7 +613,8 @@ struct RecoveryPhrasePickerScreen: View {
                     DashUIKit.NavigationBarElement.back.button { viewModel.cancel() }
                 })
 
-                Text(String(localized: "Choose Wallet", comment: "Recovery phrase"))
+                Text(String(localized: "Choose Wallet",
+                    comment: "View Recovery Phrase › Choose Wallet: screen title, shown when this device has several wallets. A verb: choose a wallet."))
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundColor(.dash.primaryText)
@@ -621,7 +623,7 @@ struct RecoveryPhrasePickerScreen: View {
 
                 Text(String(
                     localized: "Select the wallet whose recovery phrase you want to view.",
-                    comment: "Recovery phrase"))
+                    comment: "View Recovery Phrase › Choose Wallet: description under the title, above the list of wallets."))
                     .font(.subheadline)
                     .foregroundColor(.dash.secondaryText)
                     .padding(.horizontal, 20)

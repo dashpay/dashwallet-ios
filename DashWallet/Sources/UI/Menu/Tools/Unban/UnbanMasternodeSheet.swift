@@ -33,7 +33,8 @@ struct UnbanMasternodeSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Unban masternode", comment: "Masternode unban"),
+            title: String(localized: "Unban masternode",
+                comment: "Masternodes › Unban sheet: sheet title, a verb phrase. Unban = make a masternode the network banned valid again."),
             showBackButton: .constant(false),
             background: Color(UIColor.systemGroupedBackground)
         ) {
@@ -57,18 +58,19 @@ struct UnbanMasternodeSheet: View {
     private var overviewSection: some View {
         Section {
             MasternodeDetailRow(
-                label: String(localized: "Masternode", comment: "Masternodes"),
+                label: String(localized: "Masternode", comment: "Tools › Masternodes › Unban masternode: row title; the value is the name of the masternode to unban. A noun."),
                 value: viewModel.record.label ?? viewModel.record.displayTitle)
             if let service = viewModel.record.serviceAddress {
                 MasternodeDetailRow(
-                    label: String(localized: "Service", comment: "Masternodes"),
+                    label: String(localized: "Service",
+                        comment: "Masternodes › Unban sheet: row title; the value is the node's IP address and port. Service = where the node serves."),
                     value: service)
             }
             MasternodeCopyRow(label: "proTxHash", value: viewModel.record.proTxHashHex)
         } footer: {
             Text(String(
                 localized: "Unbanning broadcasts a provider update signed with the operator key, re-asserting the service address shown above. The masternode returns to the valid list within a few blocks.",
-                comment: "Masternode unban"))
+                comment: "Masternodes › Unban sheet: note. Provider update = a transaction that updates a masternode's registration; operator = who runs it."))
         }
     }
 
@@ -77,28 +79,31 @@ struct UnbanMasternodeSheet: View {
             TextField("26656" as String, text: $viewModel.p2pPortText)
                 .keyboardType(.numberPad)
         } header: {
-            Text(String(localized: "Platform P2P port", comment: "Masternode unban"))
+            Text(String(localized: "Platform P2P port",
+                comment: "Masternodes › Unban sheet: section title above the port number field. P2P = peer-to-peer, keep it; port = a network port number."))
         } footer: {
             Text(String(
                 localized: "The masternode list doesn't carry an evonode's Platform P2P port, so it must be confirmed here. 26656 is the standard port — change it only if this node uses another.",
-                comment: "Masternode unban"))
+                comment: "Masternodes › Unban sheet: note under the port field. 26656 is a port number, keep it."))
         }
     }
 
     private var payoutSection: some View {
         Section {
             TextField(
-                String(localized: "Operator payout address", comment: "Masternode unban"),
+                String(localized: "Operator payout address",
+                    comment: "Masternodes › Unban sheet: placeholder of the field for the address that receives the operator's share of the masternode's rewards."),
                 text: $viewModel.payoutAddressText)
                 .font(.system(.footnote, design: .monospaced))
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
         } header: {
-            Text(String(localized: "Operator payout address", comment: "Masternode unban"))
+            Text(String(localized: "Operator payout address",
+                comment: "Masternodes › Unban sheet: section title above the field for the address that receives the operator's share of the masternode's rewards."))
         } footer: {
             Text(String(
                 localized: "This masternode pays an operator reward, and the update replaces its payout address on-chain — confirm the address the operator reward should keep paying.",
-                comment: "Masternode unban"))
+                comment: "Masternodes › Unban sheet: note under the operator payout address field. On-chain = recorded in the blockchain."))
         }
     }
 
@@ -109,7 +114,7 @@ struct UnbanMasternodeSheet: View {
             Section(String(localized: "Network fee", comment: "Masternode unban")) {
                 Text(String(
                     localized: "The wallet has no spendable DASH for the network fee.",
-                    comment: "Masternode unban"))
+                    comment: "Masternodes › Unban sheet: text in the Network fee section when the wallet has no Dash to pay the fee of the unban transaction."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
                 if viewModel.canTopUp {
@@ -117,19 +122,20 @@ struct UnbanMasternodeSheet: View {
                         Task { await viewModel.topUpFromShielded() }
                     } label: {
                         Label(
-                            String(localized: "Move \(viewModel.topUpAmountText) from shielded balance", comment: "Masternode unban"),
+                            String(localized: "Move \(viewModel.topUpAmountText) from shielded balance",
+                                comment: "Masternodes › Unban sheet: button that moves Dash from the shielded (private) balance. %@ = the amount with its currency."),
                             systemImage: "shield.lefthalf.filled")
                             .foregroundColor(Color.dash.blue)
                     }
                     Text(String(
                         localized: "The transfer settles through the network's withdrawal queue — usually a few minutes. You can close this sheet and come back; the unban resumes where it left off.",
-                        comment: "Masternode unban"))
+                        comment: "Masternodes › Unban sheet: note under the button that moves Dash from the shielded (private) balance to pay the fee."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                 } else {
                     Text(String(
                         localized: "Receive some DASH to this wallet, or fund its shielded balance, then return here.",
-                        comment: "Masternode unban"))
+                        comment: "Masternodes › Unban sheet: text when there is no Dash to move either. Shielded balance = the wallet's private balance."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                 }
@@ -138,7 +144,8 @@ struct UnbanMasternodeSheet: View {
             Section(String(localized: "Network fee", comment: "Masternode unban")) {
                 HStack(spacing: 8) {
                     SwiftUI.ProgressView().scaleEffect(0.8)
-                    Text(String(localized: "Moving funds from the shielded balance…", comment: "Masternode unban"))
+                    Text(String(localized: "Moving funds from the shielded balance…",
+                        comment: "Masternodes › Unban sheet: status next to a spinner while Dash moves from the shielded (private) balance to pay the fee."))
                         .foregroundColor(Color.dash.secondaryText)
                 }
             }
@@ -146,12 +153,13 @@ struct UnbanMasternodeSheet: View {
             Section(String(localized: "Network fee", comment: "Masternode unban")) {
                 HStack(spacing: 8) {
                     SwiftUI.ProgressView().scaleEffect(0.8)
-                    Text(String(localized: "Funds are on the way…", comment: "Masternode unban"))
+                    Text(String(localized: "Funds are on the way…",
+                        comment: "Masternodes › Unban sheet: status next to a spinner while the moved Dash is on its way to the wallet."))
                         .foregroundColor(Color.dash.secondaryText)
                 }
                 Text(String(
                     localized: "The withdrawal settles through the network's withdrawal queue — usually a few minutes. You can close this sheet; \"Complete unban\" appears on the masternode until it's done.",
-                    comment: "Masternode unban"))
+                    comment: "Masternodes › Unban sheet: note while the moved Dash is on its way. Complete unban = a button's title, translate as there."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -167,12 +175,13 @@ struct UnbanMasternodeSheet: View {
         if viewModel.preview == nil {
             Section {
                 Toggle(
-                    String(localized: "Review transaction first", comment: "Masternode unban"),
+                    String(localized: "Review transaction first",
+                        comment: "Masternodes › Unban sheet: title of a switch: show the signed transaction for checking before it is sent."),
                     isOn: $viewModel.reviewBeforeBroadcast)
             } footer: {
                 Text(String(
                     localized: "Build and sign the transaction and show it here, so you can check it before it's broadcast.",
-                    comment: "Masternode unban"))
+                    comment: "Masternodes › Unban sheet: text under the Review transaction first switch. Broadcast = sent to the Dash network."))
             }
         }
     }
@@ -186,9 +195,10 @@ struct UnbanMasternodeSheet: View {
                     value: preview.feeDuffs.formattedDashAmount)
                 MasternodeDetailRow(
                     label: String(localized: "Size", comment: "Masternode unban"),
-                    value: String(localized: "\(preview.sizeBytes) bytes", comment: "Masternode unban"))
+                    value: String(localized: "\(preview.sizeBytes) bytes",
+                        comment: "Masternodes › Unban sheet: value of the Size row of the transaction. %lld = the transaction's size in bytes."))
                 MasternodeDetailRow(
-                    label: String(localized: "Inputs", comment: "Masternode unban"),
+                    label: String(localized: "Inputs", comment: "Masternodes › Unban sheet: row title, a noun: how many inputs (spent coins) the transaction has."),
                     value: "\(preview.inputCount)")
                 ForEach(Array(preview.outputs.enumerated()), id: \.offset) { _, output in
                     MasternodeDetailRow(
@@ -198,14 +208,16 @@ struct UnbanMasternodeSheet: View {
                         value: "\(output.amountDuffs.formattedDashAmount) → \(output.address)")
                 }
             } header: {
-                Text(String(localized: "Transaction", comment: "Masternode unban"))
+                Text(String(localized: "Transaction",
+                    comment: "Tools › Masternodes › Unban masternode: header of the section that lists the inputs and outputs of the unban transaction. A noun."))
             } footer: {
                 Text(String(
                     localized: "This is the signed transaction, exactly as it will be broadcast.",
-                    comment: "Masternode unban"))
+                    comment: "Masternodes › Unban sheet: note under the transaction preview. Broadcast = sent to the Dash network."))
             }
 
-            Section(String(localized: "Provider update payload", comment: "Masternode unban")) {
+            Section(String(localized: "Provider update payload",
+                comment: "Masternodes › Unban sheet: section title. Provider update = the transaction that updates a masternode; payload = its data.")) {
                 ForEach(preview.payloadFields, id: \.label) { field in
                     MasternodeCopyRow(label: field.label, value: field.value)
                 }
@@ -227,13 +239,13 @@ struct UnbanMasternodeSheet: View {
             switch viewModel.phase {
             case .submitted(let txidHex):
                 Label(
-                    String(localized: "Unban submitted", comment: "Masternode unban"),
+                    String(localized: "Unban submitted", comment: "Masternodes › Unban sheet: status after the unban transaction was sent to the network."),
                     systemImage: "checkmark.circle.fill")
                     .foregroundColor(.green)
                 MasternodeCopyRow(label: "txid", value: txidHex)
                 Text(String(
                     localized: "The masternode should return to the valid list within a few blocks. Refresh its details in a few minutes.",
-                    comment: "Masternode unban"))
+                    comment: "Masternodes › Unban sheet: note after the unban transaction was sent. Valid list = the network's list of masternodes in good standing."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
                 Button(String(localized: "Done", comment: "")) {
@@ -243,28 +255,30 @@ struct UnbanMasternodeSheet: View {
             case .submitting:
                 HStack(spacing: 8) {
                     SwiftUI.ProgressView().scaleEffect(0.8)
-                    Text(String(localized: "Broadcasting…", comment: "Masternode unban"))
+                    Text(String(localized: "Broadcasting…",
+                        comment: "Masternodes › Unban sheet: label of the main button while the transaction is sent to the network, next to a spinner."))
                 }
                 .frame(maxWidth: .infinity)
             case .previewing:
                 Button {
                     Task { await viewModel.broadcastReviewed() }
                 } label: {
-                    Text(String(localized: "Broadcast", comment: "Masternode unban"))
+                    Text(String(localized: "Broadcast", comment: "Masternodes › Unban sheet: button, a verb: send the reviewed transaction to the Dash network."))
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                 }
                 Button(role: .destructive) {
                     viewModel.discardReviewed()
                 } label: {
-                    Text(String(localized: "Discard", comment: "Masternode unban"))
+                    Text(String(localized: "Discard", comment: "Masternodes › Unban sheet: destructive button, a verb: throw away the reviewed transaction without sending it."))
                         .frame(maxWidth: .infinity)
                 }
             default:
                 Button {
                     Task { await viewModel.submit() }
                 } label: {
-                    Text(String(localized: "Unban", comment: "Masternode unban"))
+                    Text(String(localized: "Unban",
+                        comment: "Masternodes › Unban sheet: main button, a verb: build, sign and send the unban transaction. Unban = make the masternode valid again."))
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                 }

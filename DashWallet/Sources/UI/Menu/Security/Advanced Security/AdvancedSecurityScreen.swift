@@ -29,7 +29,7 @@ struct AdvancedSecurityScreen: View {
                     DashUIKit.NavigationBarElement.back.button(action: onBack)
                 },
                 central: {
-                    Text(String(localized: "Advanced Security", comment: ""))
+                    Text(String(localized: "Advanced Security", comment: "Security › Advanced Security: screen title; the screen sets auto logout and spending confirmation."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                         .accessibilityAddTraits(.isHeader)
@@ -42,7 +42,8 @@ struct AdvancedSecurityScreen: View {
                     autoLogoutCard
                     spendingConfirmationCard
                     DashUIKit.DashButton(
-                        text: String(localized: "Reset to Default", comment: ""),
+                        text: String(localized: "Reset to Default",
+                            comment: "Security › Advanced Security: button that puts the auto logout and spending confirmation settings back to their default values."),
                         size: .medium,
                         style: .plainBlue,
                         action: { withAnimation { viewModel.resetToDefault() } })
@@ -62,7 +63,8 @@ struct AdvancedSecurityScreen: View {
     private var autoLogoutCard: some View {
         VStack(spacing: 0) {
             DashUIKit.MenuItem(
-                title: String(localized: "Auto Logout", comment: ""),
+                title: String(localized: "Auto Logout",
+                    comment: "Security › Advanced Security: title of the switch that locks the wallet after a set time, so the PIN is asked again. A noun."),
                 accessory: .toggle(isOn: Binding(
                     get: { viewModel.autoLogout },
                     set: { isOn in withAnimation { viewModel.setAutoLogout(isOn) } })))
@@ -96,7 +98,8 @@ struct AdvancedSecurityScreen: View {
     private var spendingConfirmationCard: some View {
         VStack(spacing: 0) {
             DashUIKit.MenuItem(
-                title: String(localized: "Spending Confirmation", comment: ""),
+                title: String(localized: "Spending Confirmation",
+                    comment: "Security › Advanced Security: title of the switch that asks for authentication before a payment above a set limit. A noun."),
                 accessory: .toggle(isOn: Binding(
                     get: { viewModel.spendingConfirmationEnabled },
                     set: { isOn in withAnimation { viewModel.setSpendingConfirmation(isOn) } })))
@@ -151,7 +154,8 @@ private struct SecurityLevelHeader: View {
                 .renderingMode(.template)
                 .foregroundColor(color)
                 .accessibilityHidden(true)
-            Text(String(localized: "Security Level", comment: ""))
+            Text(String(localized: "Security Level",
+                comment: "Settings › Security › Advanced Security: label above the wallet's security level (e.g. None, Low, High). Level = a degree, not a floor."))
                 .font(.system(.footnote))
                 .foregroundColor(.dash.secondaryText)
             Text(title)
@@ -164,11 +168,16 @@ private struct SecurityLevelHeader: View {
 
     private var title: String {
         switch level {
-        case .none: return String(localized: "None", comment: "adjective, security level")
-        case .low: return String(localized: "Low", comment: "adjective, security level")
-        case .medium: return String(localized: "Medium", comment: "adjective, security level")
-        case .high: return String(localized: "High", comment: "adjective, security level")
-        case .veryHigh: return String(localized: "Very High", comment: "adjective, security level")
+        case .none: return String(localized: "None",
+            comment: "Security › Advanced Security: name of the security level when no extra protection is set. An adjective-like word: no security level.")
+        case .low: return String(localized: "Low",
+            comment: "Security › Advanced Security: security level shown at the top of the screen, from the chosen settings. An adjective: low security.")
+        case .medium: return String(localized: "Medium",
+            comment: "Security › Advanced Security: security level shown at the top of the screen, from the chosen settings. An adjective: medium security.")
+        case .high: return String(localized: "High",
+            comment: "Security › Advanced Security: security level shown at the top of the screen, from the chosen settings. An adjective: high security.")
+        case .veryHigh: return String(localized: "Very High",
+            comment: "Security › Advanced Security: security level shown at the top of the screen, from the chosen settings. An adjective: very high security.")
         }
     }
 

@@ -210,13 +210,13 @@ class POIDetailsViewController: UIViewController {
                 It looks like you haven't used DashSpend in a while. For security reasons, you've been logged out.
 
                 Please sign in again to continue exploring where to spend your Dash.
-                """, comment: "DashSpend")
+                """, comment: "Explore › Where to Spend › Merchant details: message of the Your session expired dialog. DashSpend is a feature name.")
             return await presenter.showModalDialog(style: .warning,
                                                    icon: .system("exclamationmark.triangle.fill"),
                                                    heading: String(localized: "Your session expired",
-                                                                   comment: "DashSpend"),
+                                                       comment: "DashSpend: error message or dialog title when the sign-in to the gift card provider is no longer valid."),
                                                    textBlock1: text,
-                                                   positiveButtonText: String(localized: "Dismiss", comment: ""),
+                                                   positiveButtonText: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."),
                                                    onAnswer: onAnswer) != nil
         case .signOutProblem:
             return await presenter.presentModalDialog(onAnswer: onAnswer) {
@@ -225,11 +225,11 @@ class POIDetailsViewController: UIViewController {
         case .connectionError:
             return await presenter.showModalDialog(
                 style: .warning, icon: .system("exclamationmark.triangle.fill"),
-                heading: String(localized: "Connection Error", comment: "DashSpend"),
+                heading: String(localized: "Connection Error", comment: "Explore › Where to Spend › Merchant details: title of the dialog when the gift card provider sign-in could not be checked."),
                 textBlock1: String(
                     localized: "Unable to verify your session. Please check your internet connection and try again.",
-                    comment: "DashSpend"),
-                positiveButtonText: String(localized: "Dismiss", comment: ""),
+                    comment: "Explore › Where to Spend › Merchant details: message of the Connection Error dialog."),
+                positiveButtonText: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."),
                 onAnswer: onAnswer) != nil
         }
     }
@@ -665,11 +665,14 @@ extension ExplorePointOfUse {
         switch category {
         case .merchant(let m):
             if m.type == .online {
-                return String(localized: "Online Merchant", comment: "Online Merchant")
+                return String(localized: "Online Merchant",
+                    comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant sells online only.")
             } else {
                 return m.type == .onlineAndPhysical
-                    ? String(localized: "Physical Merchant, Online", comment: "Explore Dash")
-                    : String(localized: "Physical Merchant", comment: "Explore Dash")
+                    ? String(localized: "Physical Merchant, Online",
+                        comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant has shops and also sells online.")
+                    : String(localized: "Physical Merchant",
+                        comment: "Explore › Where to Spend › Merchant details: subtitle, the merchant has shops and does not sell online.")
             }
         case .atm:
             return nil
@@ -829,7 +832,7 @@ func cardsRelaySignOutProblemDialog(answer: @escaping (Bool) -> Void) -> ModalDi
         paragraphs: [String(
             localized: "This is a temporary problem. Your CardsRelay session won't be used again. Tap Log Out to try again.",
             comment: "Text of the dialog on the merchant details after a failed CardsRelay log out; Log Out can be tried again")],
-        primaryAction: .init(title: String(localized: "Dismiss", comment: "")) { answer(true) })
+        primaryAction: .init(title: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog.")) { answer(true) })
 }
 
 #Preview("Couldn't log out") {

@@ -51,19 +51,22 @@ extension DerivationPathInfo {
     var title: String {
         switch self {
         case .address:
-            return String(localized: "Address", comment: "")
+            return String(localized: "Address", comment: "Tools › Masternode keys › key details: title of the row with the key's Dash address. A noun.")
         case .privateKey:
-            return String(localized: "Private key", comment: "")
+            return String(localized: "Private key", comment: "Menu › Tools › Masternode Keychain › key list: row title, the private key of this key pair.")
         case .wifPrivateKey:
-            return String(localized: "WIF Private key", comment: "")
+            return String(localized: "WIF Private key",
+                comment: "Menu › Tools › Masternode Keychain › key list: row title, the private key in WIF format. WIF (Wallet Import Format) is a name, keep it.")
         case .publicKey:
-            return String(localized: "Public key", comment: "")
+            return String(localized: "Public key", comment: "Menu › Tools › Masternode Keychain › key list: row title, the public key of this key pair.")
         case .publicKeyLegacy:
-            return String(localized: "Public key (legacy)", comment: "")
+            return String(localized: "Public key (legacy)", comment: "Menu › Tools › Masternode Keychain › key list: row title, the public key in the older (legacy) BLS format.")
         case .platformNodeId:
-            return String(localized: "Platform Node ID", comment: "")
+            return String(localized: "Platform Node ID",
+                comment: "Menu › Tools › Masternode Keychain › key list: row title, the evonode's node identifier on Dash Platform derived from this key. ID = identifier.")
         case .tenderdashNodeKey:
-            return String(localized: "Tenderdash node key (base64)", comment: "")
+            return String(localized: "Tenderdash node key (base64)",
+                comment: "Menu › Tools › Masternode Keychain › key list: row title, the key of the Tenderdash node in base64 encoding. Tenderdash and base64 are names, keep them.")
         }
     }
 }
@@ -140,15 +143,17 @@ extension DerivationPathKeysModel {
 
     func usageInfoForKey(at index: Int) -> String {
         guard let use = usage.use(for: key, at: index) else {
-            return String(localized: "Not yet used", comment: "")
+            return String(localized: "Not yet used", comment: "Menu › Tools › Masternode Keychain › key list: line under a key pair's heading: no masternode has used this key.")
         }
         guard let service = use.serviceAddress, !service.isEmpty else {
-            return String(localized: "Used", comment: "")
+            return String(localized: "Used", comment: "Menu › Tools › Masternode Keychain › key list: line under a key pair's heading, an adjective: a masternode uses this key.")
         }
         if use.revoked {
-            return String(localized: "Previously used at: ", comment: "") + service
+            return String(localized: "Previously used at: ",
+                comment: "Menu › Tools › Masternode Keychain › keys: line start; a masternode's IP address and port follow. The key was used there before.") + service
         }
-        return String(localized: "Used at: ", comment: "") + service
+        return String(localized: "Used at: ",
+            comment: "Menu › Tools › Masternode Keychain › key list: start of a line under a key pair's heading; a masternode's IP address and port follow it.") + service
     }
 
     func itemForInfo(_ info: DerivationPathInfo, atIndex index: Int) -> DerivationPathKeysItem {

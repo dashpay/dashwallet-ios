@@ -41,7 +41,7 @@ struct AddMasternodeScreen: View {
                     }
                 },
                 central: {
-                    Text(String(localized: "Add masternode", comment: "Add masternode"))
+                    Text(String(localized: "Add masternode", comment: "Tools › Masternodes › Add masternode: screen title; the screen finds a masternode to track."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 })
@@ -83,7 +83,8 @@ struct AddMasternodeScreen: View {
         Section {
             HStack(spacing: 8) {
                 TextField(
-                    String(localized: "IP address, proTxHash or private key", comment: "Add masternode"),
+                    String(localized: "IP address, proTxHash or private key",
+                        comment: "Masternodes › Add masternode: search field placeholder. proTxHash = the masternode's registration ID, keep the term."),
                     text: $viewModel.query,
                     axis: .vertical)
                     .font(.system(.footnote, design: .monospaced))
@@ -111,11 +112,12 @@ struct AddMasternodeScreen: View {
 
             Toggle(isOn: $viewModel.searchPlatform) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Search Platform too", comment: "Add masternode"))
+                    Text(String(localized: "Search Platform too",
+                        comment: "Masternodes › Add masternode: title of a switch: also search Dash Platform for the key, not only the masternode list."))
                         .font(.subheadline)
                     Text(String(
                         localized: "Finds owner and payout keys, which aren't in the masternode list. Sends the key's public fingerprint to a Platform node.",
-                        comment: "Add masternode"))
+                        comment: "Masternodes › Add masternode: text under the Search Platform too switch. Fingerprint = a short hash of the public key."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                 }
@@ -127,10 +129,11 @@ struct AddMasternodeScreen: View {
                 if viewModel.searching {
                     HStack(spacing: 8) {
                         SwiftUI.ProgressView().scaleEffect(0.8)
-                        Text(String(localized: "Searching…", comment: "Add masternode"))
+                        Text(String(localized: "Searching…", comment: "Masternodes › Add masternode: label of the search button while the search runs, next to a spinner."))
                     }
                 } else {
-                    Label(String(localized: "Find", comment: "Add masternode"), systemImage: "magnifyingglass")
+                    Label(String(localized: "Find",
+                        comment: "Masternodes › Add masternode: button, a verb: search for a matching masternode. Keep it short."), systemImage: "magnifyingglass")
                 }
             }
             .disabled(viewModel.searching
@@ -141,7 +144,7 @@ struct AddMasternodeScreen: View {
             } else {
                 Text(String(
                     localized: "Track any masternode or evonode on the network — it doesn't have to belong to this wallet.",
-                    comment: "Add masternode"))
+                    comment: "Masternodes › Add masternode: hint under the search field. Track = keep a masternode in the list to watch it."))
             }
         }
     }
@@ -149,9 +152,10 @@ struct AddMasternodeScreen: View {
     @ViewBuilder
     private var resultsSection: some View {
         if let matches = viewModel.matches {
-            Section(String(localized: "Matches", comment: "Add masternode")) {
+            Section(String(localized: "Matches", comment: "Masternodes › Add masternode: section title above the search results, a noun: the masternodes that match the search.")) {
                 if matches.isEmpty {
-                    Text(String(localized: "No masternode on the list matches that.", comment: "Add masternode"))
+                    Text(String(localized: "No masternode on the list matches that.",
+                        comment: "Masternodes › Add masternode: text when the search found no masternode in the network's masternode list."))
                         .font(.subheadline)
                         .foregroundColor(Color.dash.secondaryText)
                 }
@@ -175,15 +179,18 @@ struct AddMasternodeScreen: View {
             HStack {
                 Label(
                     match.isEvonode
-                        ? String(localized: "Evonode", comment: "")
-                        : String(localized: "Masternode", comment: "Masternodes"),
+                        ? String(localized: "Evonode",
+                            comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
+                        : String(localized: "Masternode",
+                            comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun."),
                     systemImage: "server.rack")
                     .font(.subheadline)
                     .fontWeight(.medium)
                 Spacer()
                 Text(match.isValid
                     ? String(localized: "Active", comment: "Masternode status")
-                    : String(localized: "PoSe banned", comment: "Masternode status"))
+                    : String(localized: "PoSe banned",
+                        comment: "Masternodes › Add masternode: status of a search result: banned for failing service checks. Keep PoSe (Proof of Service)."))
                     .font(.caption)
                     .foregroundColor(match.isValid ? .green : .orange)
             }
@@ -205,11 +212,12 @@ struct AddMasternodeScreen: View {
             if match.inWalletId != nil {
                 Text(String(
                     localized: "Already one of this wallet's masternodes — it's in the list above.",
-                    comment: "Add masternode"))
+                    comment: "Masternodes › Add masternode: note under a search result that is one of the wallet's own masternodes, listed above."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
             } else if match.alreadyTracked {
-                Text(String(localized: "Already tracked.", comment: "Add masternode"))
+                Text(String(localized: "Already tracked.",
+                    comment: "Masternodes › Add masternode: note under a search result that the user already tracks. Tracked = kept in the list to be watched."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
             } else {
@@ -219,7 +227,8 @@ struct AddMasternodeScreen: View {
                     if viewModel.tracking {
                         SwiftUI.ProgressView().scaleEffect(0.8)
                     } else {
-                        Text(String(localized: "Track this masternode", comment: "Add masternode"))
+                        Text(String(localized: "Track this masternode",
+                            comment: "Masternodes › Add masternode: button under a search result: add this masternode to the list of tracked masternodes."))
                             .fontWeight(.medium)
                     }
                 }
@@ -232,7 +241,8 @@ struct AddMasternodeScreen: View {
 
     private func matchedKeyCaption(_ roles: [MasternodeKeyRole]) -> String {
         let names = roles.map { $0.displayName }.joined(separator: ", ")
-        return String(localized: "Matches this node's \(names) key", comment: "Add masternode")
+        return String(localized: "Matches this node's \(names) key",
+            comment: "Masternodes › Add masternode: note under a search result found by a key. %@ = the key type names, separated by commas (e.g. Owner, Payout).")
     }
 
     // MARK: Keys
@@ -251,12 +261,13 @@ struct AddMasternodeScreen: View {
                             .foregroundColor(Color.dash.secondaryText)
                     }
                 }
-                TextField(String(localized: "Label (optional)", comment: "Add masternode"), text: $viewModel.label)
+                TextField(String(localized: "Label (optional)",
+                    comment: "Masternodes › Add masternode: placeholder of the field for a name the user gives the tracked masternode."), text: $viewModel.label)
                     .onSubmit { viewModel.saveLabelIfChanged() }
             } footer: {
                 Text(String(
                     localized: "Tracked. Add this node's keys below to enable actions like withdrawing and voting, or finish now and add them later.",
-                    comment: "Add masternode"))
+                    comment: "Masternodes › Add masternode: note after the masternode was added to the tracked list; the key fields follow below."))
             }
 
             TrackedKeyFieldsSection(viewModel: viewModel)
@@ -278,7 +289,7 @@ struct AddMasternodeScreen: View {
                 if !viewModel.canSaveKeys {
                     Text(String(
                         localized: "A key doesn't match this masternode — fix or clear it to continue.",
-                        comment: "Add masternode"))
+                        comment: "Masternodes › masternode keys: error under the key fields when an entered key does not belong to this masternode."))
                         .foregroundColor(.red)
                 } else if let error = viewModel.trackError {
                     Text(error).foregroundColor(.red)
@@ -298,11 +309,13 @@ struct TrackedKeyFieldsSection: View {
     @ObservedObject var viewModel: AddMasternodeViewModel
 
     var body: some View {
-        Section(String(localized: "Keys", comment: "Masternodes")) {
+        Section(String(localized: "Keys",
+            comment: "Masternodes › Add masternode: section title above the fields where the user enters the masternode's private keys. Noun, plural.")) {
             if viewModel.refreshing {
                 HStack(spacing: 8) {
                     SwiftUI.ProgressView().scaleEffect(0.8)
-                    Text(String(localized: "Loading registration details…", comment: "Add masternode"))
+                    Text(String(localized: "Loading registration details…",
+                        comment: "Masternodes › Add masternode: status in the Keys section while the masternode's registration details load, next to a spinner."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                 }
@@ -357,15 +370,18 @@ struct TrackedKeyFieldsSection: View {
         case .empty:
             EmptyView()
         case .matches:
-            Label(String(localized: "Matches", comment: "Add masternode"), systemImage: "checkmark.circle.fill")
+            Label(String(localized: "Matches",
+                comment: "Masternodes › masternode keys: badge by a key field, a verb: the key belongs to this masternode."), systemImage: "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundColor(.green)
         case .doesNotMatch:
-            Label(String(localized: "Doesn't match", comment: "Add masternode"), systemImage: "xmark.circle.fill")
+            Label(String(localized: "Doesn't match",
+                comment: "Masternodes › masternode keys: badge by a key field: the key does not belong to this masternode."), systemImage: "xmark.circle.fill")
                 .font(.caption)
                 .foregroundColor(.red)
         case .unverifiable:
-            Label(String(localized: "Can't verify yet", comment: "Add masternode"), systemImage: "questionmark.circle")
+            Label(String(localized: "Can't verify yet",
+                comment: "Masternodes › masternode keys: badge by a key field: it can be checked once registration loads."), systemImage: "questionmark.circle")
                 .font(.caption)
                 .foregroundColor(.orange)
         case .invalid(let message):
@@ -382,12 +398,17 @@ extension MasternodeKeyRole {
     /// Short human name for a key role.
     var displayName: String {
         switch self {
-        case .owner: return String(localized: "Owner", comment: "Masternodes")
+        case .owner: return String(localized: "Owner",
+            comment: "Masternodes › masternode keys: key type name, also in “Matches this node's … key”. Owner = the key of the masternode's owner.")
         case .voting: return String(localized: "Voting", comment: "Masternodes")
-        case .operator: return String(localized: "Operator", comment: "Masternodes")
-        case .platformNode: return String(localized: "Platform node", comment: "Masternodes")
-        case .ownerPayout: return String(localized: "Payout", comment: "Masternodes")
-        case .operatorPayout: return String(localized: "Operator payout", comment: "Masternodes")
+        case .operator: return String(localized: "Operator",
+            comment: "Masternodes › masternode keys: key type name, also in “Matches this node's … key”. Operator = the key of who runs the server.")
+        case .platformNode: return String(localized: "Platform node",
+            comment: "Masternodes › masternode keys: key type name, also in “Matches this node's … key”. The evonode's Dash Platform node key.")
+        case .ownerPayout: return String(localized: "Payout",
+            comment: "Masternodes › masternode keys: key type name, also in “Matches this node's … key”. Payout = the key of the reward address.")
+        case .operatorPayout: return String(localized: "Operator payout",
+            comment: "Masternodes › masternode keys: key type name, also in “Matches this node's … key”. Key of the operator's reward address.")
         }
     }
 
@@ -395,11 +416,14 @@ extension MasternodeKeyRole {
     var inputPlaceholder: String {
         switch self {
         case .operator:
-            return String(localized: "BLS private key (hex)", comment: "Add masternode")
+            return String(localized: "BLS private key (hex)",
+                comment: "Masternodes › masternode keys: placeholder of the operator key field. BLS is a key type, hex = hexadecimal; keep both terms.")
         case .platformNode:
-            return String(localized: "Node key (base64 or hex)", comment: "Add masternode")
+            return String(localized: "Node key (base64 or hex)",
+                comment: "Masternodes › masternode keys: placeholder of the Platform node key field. base64 and hex are encoding names, keep them.")
         default:
-            return String(localized: "Private key (WIF or hex)", comment: "Add masternode")
+            return String(localized: "Private key (WIF or hex)",
+                comment: "Masternodes › masternode keys: placeholder of a key field. WIF (Wallet Import Format) and hex are format names, keep them.")
         }
     }
 }

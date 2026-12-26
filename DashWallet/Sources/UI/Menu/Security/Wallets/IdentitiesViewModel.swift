@@ -156,7 +156,7 @@ final class IdentitiesViewModel: ObservableObject {
         guard row.walletId == activeWalletId else {
             errorMessage = String(
                 localized: "The main identity can only be chosen from the active wallet",
-                comment: "Identities")
+                comment: "Identities › identity details: note or error shown for an identity of another wallet; only the active wallet's identity can become the main one.")
             return
         }
 
@@ -295,7 +295,8 @@ final class IdentitiesViewModel: ObservableObject {
         try? container.mainContext.save()
 
         if failures > 0 {
-            errorMessage = String(localized: "Could not refresh \(failures) identities", comment: "Identities")
+            errorMessage = String(localized: "Could not refresh \(failures) identities",
+                comment: "Identities: error message when some identities could not be updated from the network. %lld = the number of identities that failed.")
         }
     }
 
@@ -326,11 +327,13 @@ final class IdentitiesViewModel: ObservableObject {
             if found.isEmpty {
                 infoMessage = String(
                     localized: "No new identities were found for this wallet",
-                    comment: "Identities")
+                    comment: "Identities › Find identities alert: message when the search found no identities that were not listed already.")
             } else {
                 infoMessage = found.count == 1
-                    ? String(localized: "Found 1 new identity", comment: "Identities")
-                    : String(localized: "Found \(found.count) new identities", comment: "Identities")
+                    ? String(localized: "Found 1 new identity",
+                        comment: "Identities › Find identities alert: message when the search found one identity that was not listed before.")
+                    : String(localized: "Found \(found.count) new identities",
+                        comment: "Identities › Find identities alert: message when the search found several identities that were not listed before. %lld = their number.")
             }
             // Backfill balances / usernames, THEN adopt. Run this even when
             // the scan found no new row: an earlier discovery may already be

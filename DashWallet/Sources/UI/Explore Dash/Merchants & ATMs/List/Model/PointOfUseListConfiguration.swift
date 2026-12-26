@@ -50,10 +50,11 @@ extension PointOfUseListConfiguration {
             ],
             initialSegmentIndex: AtmListSegmnets.all.rawValue,
             initialFilters: nil,
-            locationServicePopupTitle: String(localized: "ATM search works better with Location Services turned on.", comment: ""),
+            locationServicePopupTitle: String(localized: "ATM search works better with Location Services turned on.",
+                comment: "Explore › ATMs: title of the location permission prompt."),
             locationServicePopupDetails: String(
                 localized: "Your location is used to show your position on the map, ATMs in the selected redius and improve search results.",
-                comment: ""))
+                comment: "Explore › ATMs: text of the location permission prompt. Redius is a typo for radius."))
     }
 
     /// Opens on `initialSegment` when given, otherwise on Nearby when location
@@ -72,10 +73,11 @@ extension PointOfUseListConfiguration {
             // Set before the model's first fetch, so the opening segment never
             // races an unfiltered request against the filtered one.
             initialFilters: .defaults(sortBy: segment == .nearby ? .distance : .name),
-            locationServicePopupTitle: String(localized: "Merchant search works better with Location Services turned on.", comment: ""),
+            locationServicePopupTitle: String(localized: "Merchant search works better with Location Services turned on.",
+                comment: "Explore › Where to Spend: title of the location permission prompt."),
             locationServicePopupDetails: String(
                 localized: "Your location is used to show your position on the map, merchants in the selected redius and improve search results.",
-                comment: ""))
+                comment: "Explore › Where to Spend: text of the location permission prompt. Redius is a typo for radius."))
     }
 }
 

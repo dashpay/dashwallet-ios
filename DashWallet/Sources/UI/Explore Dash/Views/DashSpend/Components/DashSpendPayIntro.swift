@@ -38,7 +38,10 @@ struct DashSpendPayIntro: View {
     }
 
     private var balanceLabel: String {
-        (isMixing ? String(localized: "Mixed balance", comment: "") : String(localized: "Balance", comment: "")) + ":"
+        (isMixing ? String(localized: "Mixed balance",
+            comment: "DashSpend › Buy gift card screen: label before the balance when CoinJoin mixing is on, the balance of mixed (private) coins. A colon follows.")
+            : String(localized: "Balance",
+            comment: "DashSpend › Pay: label before the user's balance, a noun; a colon and the amount follow.")) + ":"
     }
 
     private var merchantIcon: some View {
@@ -76,12 +79,13 @@ struct DashSpendPayIntro: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.vStackSpacing) {
-            Text(String(localized: "Buy gift card", comment: "DashSpend"))
+            Text(String(localized: "Buy gift card", comment: "DashSpend › Buy gift card screen: screen title, a verb phrase."))
                 .font(.title1)
                 .fontWeight(.bold)
 
             HStack(alignment: .center, spacing: Layout.merchantHStackSpacing) {
-                Text(String(localized: "at", comment: "DashSpend"))
+                Text(String(localized: "at",
+                    comment: "DashSpend › Buy gift card: preposition before the merchant's logo and name, as in Buy gift card at Starbucks. Keep it short."))
                 merchantIcon
                 Text(merchantTitle)
             }

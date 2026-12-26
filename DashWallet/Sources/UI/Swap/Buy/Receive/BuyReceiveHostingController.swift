@@ -57,7 +57,8 @@ final class BuyReceiveHostingController: UIViewController, NavigationBarDisplaya
             onCopy: { [weak self] text in
                 guard let self else { return }
                 UIPasteboard.general.string = text
-                self.showToast(text: String(localized: "Copied", comment: "Dash DEX"), icon: .system("checkmark.circle.fill"), duration: 1.5)
+                self.showToast(text: String(localized: "Copied",
+                    comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."), icon: .system("checkmark.circle.fill"), duration: 1.5)
             }
         )
 

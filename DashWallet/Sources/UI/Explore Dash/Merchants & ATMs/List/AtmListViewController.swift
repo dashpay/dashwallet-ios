@@ -42,13 +42,13 @@ extension AtmListSegmnets {
     var title: String {
         switch self {
         case .all:
-            return String(localized: "All", comment: "all")
+            return String(localized: "All", comment: "Explore › ATMs: segment tab, show every ATM. Keep it short.")
         case .buy:
-            return String(localized: "Buy", comment: "buy")
+            return String(localized: "Buy", comment: "Explore › ATMs: segment tab, ATMs where the user can buy Dash. Keep it short.")
         case .sell:
-            return String(localized: "Sell", comment: "Sell")
+            return String(localized: "Sell", comment: "Explore › ATMs: segment tab, ATMs where the user can sell Dash. Keep it short.")
         case .buyAndSell:
-            return String(localized: "Buy/Sell", comment: "Buy/Sell")
+            return String(localized: "Buy/Sell", comment: "Explore › ATMs: segment tab, ATMs where the user can both buy and sell Dash. Keep it short.")
         }
     }
 
@@ -87,7 +87,7 @@ class AtmListViewController: ExplorePointOfUseListViewController {
         // Explore, close when presented from the Home shortcut.
         if customNavBar == nil {
             customNavBar = CustomNavBarConfiguration(
-                title: String(localized: "ATMs", comment: ""),
+                title: String(localized: "ATMs", comment: "Explore › ATMs: screen title, the list of cash machines that buy or sell Dash."),
                 leading: defaultCustomNavBarLeading,
                 onBack: { [weak self] in self?.closeOrPop() },
                 onInfo: nil)
@@ -100,7 +100,7 @@ class AtmListViewController: ExplorePointOfUseListViewController {
     }
 
     override func configureHierarchy() {
-        title = String(localized: "ATMs", comment: "");
+        title = String(localized: "ATMs", comment: "Explore › ATMs: screen title, the list of cash machines that buy or sell Dash.");
 
         super.configureHierarchy()
     }

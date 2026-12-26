@@ -450,7 +450,8 @@ struct FundingLimitSheet: View {
                 }
                 .foregroundColor(color)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(String(localized: "\(typed.isEmpty ? "0" : typed) DASH", comment: "DashConnect funding limit keypad: a typed amount")))
+                .accessibilityLabel(Text(String(localized: "\(typed.isEmpty ? "0" : typed) DASH",
+                    comment: "DashConnect › Funding limit keypad: VoiceOver label of the typed amount. %@ = the number typed (e.g. 0.5). Keep DASH, the currency code.")))
                 DashConnectInlineErrorToast(message: error)
             }
             .frame(maxWidth: .infinity, minHeight: 92, alignment: .top)

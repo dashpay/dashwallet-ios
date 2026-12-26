@@ -144,7 +144,8 @@ struct DashSpendPayScreen: View {
     private var overlays: some View {
         if justAuthenticated {
             ToastView(
-                text: String(localized: "Logged in to DashSpend account", comment: "DashSpend"),
+                text: String(localized: "Logged in to DashSpend account",
+                    comment: "DashSpend › Buy gift card screen: short message shown after the user signed in. DashSpend is a feature name."),
                 icon: .system("checkmark.circle")
             )
             .frame(height: 20)
@@ -152,7 +153,7 @@ struct DashSpendPayScreen: View {
         }
 
         if showConfirmToast {
-            ToastView(text: String(localized: "Gift card purchase successful", comment: "DashSpend"))
+            ToastView(text: String(localized: "Gift card purchase successful", comment: "DashSpend › Buy gift card screen: short message shown after a gift card was bought."))
                 .frame(height: 20)
                 .padding(.bottom, 30)
         }
@@ -258,7 +259,7 @@ struct DashSpendPayScreen: View {
     private func showPurchaseError(_ error: Error) {
         DashSpendPayViewModel.logPurchaseFailure(error)
         if let error = error as? DashSpendError {
-            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
+            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
             errorMessage = error.errorDescription ?? String(localized: "Error", comment: "")
 
             if case .customError = error {
@@ -267,7 +268,7 @@ struct DashSpendPayScreen: View {
                 showErrorDialog = true
             }
         } else if SendInFlight.isRefusal(error as NSError) {
-            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend")
+            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
             errorMessage = error.localizedDescription
             showErrorDialog = true
         } else {
@@ -278,8 +279,10 @@ struct DashSpendPayScreen: View {
     }
 
     private func showSignInError() {
-        errorTitle = String(localized: "Sign in required", comment: "Alert title")
-        errorMessage = String(localized: "You need to sign in to DashSpend to purchase gift cards.", comment: "DashSpend")
+        errorTitle = String(localized: "Sign in required",
+            comment: "DashSpend › Buy gift card screen: title of the dialog when the user must sign in to the gift card provider first.")
+        errorMessage = String(localized: "You need to sign in to DashSpend to purchase gift cards.",
+            comment: "DashSpend › Buy gift card screen: message of the Sign in required dialog. DashSpend is a feature name.")
         showErrorDialog = true
     }
 }
@@ -312,7 +315,8 @@ private struct DashSpendPurchaseSheet: View {
         case .confirm, .waitingForProvider:
             return String(localized: "Confirm", comment: "DashSpend")
         case .priceUpdated:
-            return String(localized: "Price updated", comment: "DashSpend")
+            return String(localized: "Price updated",
+                comment: "DashSpend › Price updated dialog: sheet title, the gift card provider now asks a higher price than the user confirmed.")
         case nil:
             return ""
         }

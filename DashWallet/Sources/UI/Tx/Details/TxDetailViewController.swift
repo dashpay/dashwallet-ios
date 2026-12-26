@@ -314,7 +314,8 @@ extension TXDetailViewController {
     /// Full consensus-field inspector for this transaction's stored raw bytes.
     private func viewRawTransaction() {
         let sheet = DashUIKit.BottomSheet(
-            title: String(localized: "Transaction", comment: "Raw transaction inspector"),
+            title: String(localized: "Transaction",
+                comment: "Transaction details › raw transaction sheet: sheet title; the sheet lists every field of the stored transaction. A noun."),
             showBackButton: Binding<Bool>.constant(false)
         ) {
             RawTransactionView(txidWire: self.model.transaction.txHashData)
@@ -566,7 +567,7 @@ extension TXDetailViewController {
     private func copyRawTransaction() {
         if let hex = RawTransactionInspector.rawHex(txidWire: model.transaction.txHashData) {
             UIPasteboard.general.string = hex
-            view.dw_showInfoHUD(withText: String(localized: "Copied", comment: ""))
+            view.dw_showInfoHUD(withText: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
         } else {
             view.dw_showInfoHUD(withText: String(localized: "Raw transaction unavailable", comment: "Raw transaction inspector"))
         }

@@ -156,7 +156,7 @@ public struct VerifyIdentityScreen: View {
             }
             
             if showCopiedToast {
-                ToastView(text: String(localized: "Copied", comment: ""))
+                ToastView(text: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
                     .padding(.bottom, 50)
             }
         }

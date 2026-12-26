@@ -38,31 +38,31 @@ final class AdvancedModeInfoSheetViewModel: ObservableObject {
         let iconColor: Color?
     }
 
-    let title = String(localized: "What is advanced mode?", comment: "Settings")
+    let title = String(localized: "What is advanced mode?", comment: "Settings › Advanced mode info sheet: sheet title; advanced mode shows extra features of the app.")
     let subtitle = String(
         localized: "It unlocks powerful features for managing your Dash across the network",
-        comment: "Settings")
+        comment: "Settings › Advanced mode info sheet: subtitle under What is advanced mode?")
 
     let features: [Feature] = [
         Feature(
             title: String(localized: "Shielded", comment: "Settings: advanced mode"),
             description: String(
                 localized: "Move Dash into a private, encrypted balance that can't be traced.",
-                comment: "Settings: advanced mode"),
+                comment: "Settings › Advanced mode info sheet: description of the Shielded feature, a private balance whose payments cannot be traced."),
             icon: .custom("feature-shield-purple", bundle: .dashUIKit),
             iconColor: nil),
         Feature(
             title: String(localized: "Identity", comment: "Settings: advanced mode"),
             description: String(
                 localized: "Fund your identity to create a username and use Dash Platform",
-                comment: "Settings: advanced mode"),
+                comment: "Settings › Advanced mode info sheet: description of the Identity feature. An identity is the Dash Platform account behind a username."),
             icon: .custom("feature-identity", bundle: .dashUIKit),
             iconColor: Color.dash.purple),
         Feature(
             title: String(localized: "Platform", comment: "Settings: advanced mode"),
             description: String(
                 localized: "Keep credits to pay for on-chain actions and Platform apps",
-                comment: "Settings: advanced mode"),
+                comment: "Settings › Advanced mode info sheet: description of the Platform feature. Credits = the unit of balance on Dash Platform."),
             icon: .custom("feature-platform-purple", bundle: .dashUIKit),
             iconColor: nil),
     ]

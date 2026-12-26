@@ -150,7 +150,7 @@ struct GiftCardDetailsView: View {
     private var signInNotice: some View {
         Text(String(
             localized: "Sign in to DashSpend and reopen this purchase to see your gift card.",
-            comment: "DashSpend"
+            comment: "DashSpend › Gift card details: text shown instead of the gift card when the user is signed out of the provider. DashSpend is a feature name."
         ))
         .font(.subheadline)
         .foregroundColor(.dash.tertiaryText)
@@ -172,7 +172,7 @@ struct GiftCardDetailsView: View {
             onOpenTransaction?(transaction)
         }) {
             HStack {
-                Text(String(localized: "View transaction details", comment: "DashSpend"))
+                Text(String(localized: "View transaction details", comment: "DashSpend › Gift card details: button that opens the Dash payment of this gift card."))
                     .font(.subheadMedium)
                     .foregroundColor(.dash.primaryText)
 
@@ -200,7 +200,7 @@ struct GiftCardDetailsView: View {
                         showHowToUse = true
                     }
                 }) {
-                    Text(String(localized: "See how to use this gift card", comment: "DashSpend"))
+                    Text(String(localized: "See how to use this gift card", comment: "DashSpend › Gift card details: button that shows the How to use section."))
                         .font(.subheadMedium)
                         .foregroundColor(.dash.blue)
                 }
@@ -300,11 +300,12 @@ enum GiftCardSheetFeedback {
             ]
         )
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        showNotice(String(localized: "Copied", comment: ""))
+        showNotice(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
     }
 
     static func showBlockedLinkNotice() {
-        showNotice(String(localized: "This link can't be opened here.", comment: "DashSpend"))
+        showNotice(String(localized: "This link can't be opened here.",
+            comment: "DashSpend › Gift card details: short message when the gift card link is not a web page the app can open."))
     }
 
     /// A paid card behind a link the app will not open stays reachable: the buyer gets the link itself.
@@ -318,7 +319,7 @@ enum GiftCardSheetFeedback {
         )
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         showNotice(String(localized: "Link copied. Contact support to redeem.",
-                          comment: "DashSpend"))
+                          comment: "DashSpend › Gift card details: short message after the gift card link was copied because it cannot be opened."))
     }
 
     static func hideNotice() {

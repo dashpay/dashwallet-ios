@@ -215,9 +215,9 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         }
         if let email = userEmail, !email.isEmpty {
             let maskedEmail = maskEmail(email)
-            return "\(provider.displayName): " + String(localized: "Logged in as \(maskedEmail)", comment: "")
+            return "\(provider.displayName): " + String(localized: "Logged in as \(maskedEmail)", comment: "Explore › Where to Spend › Merchant details: status after the gift card provider's name and a colon. %@ = the user's email, partly hidden.")
         }
-        return "\(provider.displayName): " + String(localized: "Logged in", comment: "")
+        return "\(provider.displayName): " + String(localized: "Logged in", comment: "Explore › Where to Spend › Merchant details: status after the gift card provider's name and a colon, the user is signed in.")
     }
 
     /// Whether the chosen provider's own status allows Buy. `merchantEnabled` is CTX's answer about this merchant,
@@ -382,12 +382,12 @@ class POIDetailsViewModel: ObservableObject, SyncingActivityMonitorObserver, Net
         return providerRowState(for: provider)
     }
 
-    private static var unavailableText: String { String(localized: "Temporarily unavailable", comment: "DashSpend") }
+    private static var unavailableText: String { String(localized: "Temporarily unavailable", comment: "Explore › Where to Spend › Merchant details: status of a gift card provider that cannot sell cards right now.") }
 
     private static func denominationText(isFixed: Bool) -> String {
         isFixed
-            ? String(localized: "Fixed amounts", comment: "DashSpend")
-            : String(localized: "Flexible amounts", comment: "DashSpend")
+            ? String(localized: "Fixed amounts", comment: "Explore › Where to Spend › Merchant details: status of a gift card provider, it sells cards of set values only (e.g. $25, $50).")
+            : String(localized: "Flexible amounts", comment: "Explore › Where to Spend › Merchant details: status of a gift card provider, it sells cards of any amount.")
     }
 
     /// The only writer of `selectedProvider`; a provider that cannot be chosen is refused.

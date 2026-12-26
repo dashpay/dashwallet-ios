@@ -840,7 +840,8 @@ class CreateUsernameViewModel: ObservableObject {
         if let fiatAmount = try? CurrencyExchanger.shared.convertDash(amount: DWDP_MIN_BALANCE_TO_CREATE_USERNAME.dashAmount, to: App.fiatCurrency) {
             fiat = NumberFormatter.fiatFormatter.string(from: fiatAmount as NSNumber)!
         } else {
-            fiat = String(localized: "Syncing…", comment: "Balance")
+            fiat = String(localized: "Syncing…",
+                comment: "DashPay › Create username: shown in place of the minimum balance in local currency while the exchange rates are not loaded yet.")
         }
 
         return fiat

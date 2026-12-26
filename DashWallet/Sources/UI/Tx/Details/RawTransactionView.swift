@@ -72,7 +72,7 @@ struct RawTransactionView: View {
         .onAppear { viewModel.load() }
         .overlay(alignment: .bottom) {
             if copiedFeedback {
-                Text(String(localized: "Copied", comment: ""))
+                Text(String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
                     .font(.footnote.weight(.semibold))
                     .foregroundColor(Color.dash.whiteText)
                     .padding(.horizontal, 16)
@@ -139,11 +139,13 @@ struct RawTransactionView: View {
             plainRow(label: String(localized: "Version", comment: "Raw transaction inspector"), value: "\(details.version)")
             if let typeName = details.typeName {
                 divider
-                plainRow(label: String(localized: "Type", comment: "Raw transaction inspector"), value: "\(typeName) (\(details.typeRaw))")
+                plainRow(label: String(localized: "Type",
+                    comment: "Raw transaction details: row title; the value is the transaction's type (e.g. ProUpServTx). A noun."), value: "\(typeName) (\(details.typeRaw))")
             }
             divider
             plainRow(label: String(localized: "Size", comment: "Raw transaction inspector"),
-                     value: String(localized: "\(details.sizeBytes) bytes", comment: "Raw transaction inspector"))
+                     value: String(localized: "\(details.sizeBytes) bytes",
+                         comment: "Transaction details › Raw transaction: value of the Size row. %lld = the size of the transaction in bytes."))
             divider
             plainRow(label: String(localized: "Locktime", comment: "Raw transaction inspector"), value: "\(details.lockTime)")
             if let height = details.blockHeight {
@@ -170,11 +172,13 @@ struct RawTransactionView: View {
             }
             if let address = input.address {
                 divider
-                copyableRow(label: String(localized: "Address", comment: ""), value: address, monospaced: true)
+                copyableRow(label: String(localized: "Address",
+                    comment: "Transaction details › raw transaction: title of the row with the Dash address of an input or output. A noun."), value: address, monospaced: true)
             }
             if let amount = input.amountDuffs {
                 divider
-                plainRow(label: String(localized: "Amount", comment: ""), value: amount.formattedDashAmountWithoutCurrencySymbol)
+                plainRow(label: String(localized: "Amount",
+                    comment: "Transaction details › Raw transaction: input row title, a noun: the Dash the input spends."), value: amount.formattedDashAmountWithoutCurrencySymbol)
             }
             divider
             plainRow(label: String(localized: "Sequence", comment: "Raw transaction inspector"),
@@ -195,7 +199,8 @@ struct RawTransactionView: View {
             switch output.kind {
             case .standard(let address):
                 divider
-                copyableRow(label: String(localized: "Address", comment: ""), value: address, monospaced: true)
+                copyableRow(label: String(localized: "Address",
+                    comment: "Transaction details › raw transaction: title of the row with the Dash address of an input or output. A noun."), value: address, monospaced: true)
             case .opReturn(let data):
                 divider
                 copyableRow(label: "OP_RETURN",
@@ -220,11 +225,13 @@ struct RawTransactionView: View {
     private func payloadCard(details: RawTransactionDetails, payload: Data) -> some View {
         card {
             if let typeName = details.typeName {
-                plainRow(label: String(localized: "Type", comment: "Raw transaction inspector"), value: typeName)
+                plainRow(label: String(localized: "Type",
+                    comment: "Raw transaction details: row title; the value is the transaction's type (e.g. ProUpServTx). A noun."), value: typeName)
                 divider
             }
             plainRow(label: String(localized: "Size", comment: "Raw transaction inspector"),
-                     value: String(localized: "\(payload.count) bytes", comment: "Raw transaction inspector"))
+                     value: String(localized: "\(payload.count) bytes",
+                         comment: "Transaction details › Raw transaction: value of the Size row of the special transaction's payload (its extra data). %lld = the size in bytes."))
             ForEach(Array(details.payloadFields.enumerated()), id: \.offset) { _, field in
                 divider
                 plainRow(label: field.label, value: field.value)

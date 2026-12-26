@@ -37,9 +37,11 @@ final class GovernanceMenuViewModel: ObservableObject {
         // concern and this screen is reachable in every build configuration
         // (it previously lived under Tools with no gate).
         allItems.append(MenuItemModel(
-            title: String(localized: "Masternodes", comment: "Masternodes"),
+            title: String(localized: "Masternodes",
+                comment: "Menu › Governance: row that opens the Masternodes screen, the list of the wallet's masternodes and evonodes (Dash network servers)."),
             subtitle: String(
-                localized: "Masternodes and evonodes using this wallet's keys", comment: "Masternodes"),
+                localized: "Masternodes and evonodes using this wallet's keys",
+                    comment: "Governance: subtitle of the Masternodes row, the masternodes and evonodes whose keys come from this wallet."),
             icon: .system("server.rack"),
             action: { [weak self] in
                 self?.navigationDestination = .masternodes

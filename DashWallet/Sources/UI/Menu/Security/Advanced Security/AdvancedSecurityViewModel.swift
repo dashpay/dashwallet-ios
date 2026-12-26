@@ -107,7 +107,8 @@ final class AdvancedSecurityViewModel: ObservableObject {
         store.lockTimerInterval == 0
             ? String(localized: "Logout",
                 comment: "Settings › Advanced Security: title of the lock timer row when its value 'Immediately' is shown next to it. A verb: log out of the wallet, so the PIN is asked again.")
-            : String(localized: "Logout after", comment: "Logout after 5 min")
+            : String(localized: "Logout after",
+                comment: "Security › Advanced Security: title of the lock timer row, before the chosen time (e.g. 5 min) after which the wallet logs out.")
     }
 
     /// The stored lock timer, spelled out, including a value that is not a
@@ -116,11 +117,15 @@ final class AdvancedSecurityViewModel: ObservableObject {
 
     static func lockTimerText(_ seconds: Int) -> String {
         switch seconds {
-        case 0: return String(localized: "Immediately", comment: "")
-        case 60: return String(localized: "1 min", comment: "Shorten version of minute")
-        case 60 * 5: return String(localized: "5 min", comment: "Shorten version of minutes")
-        case 60 * 60: return String(localized: "1 hour", comment: "")
-        case 60 * 60 * 24: return String(localized: "24 hours", comment: "")
+        case 0: return String(localized: "Immediately",
+            comment: "Security › Advanced Security: value of the lock timer: the wallet logs out at once when the app leaves the screen. An adverb.")
+        case 60: return String(localized: "1 min",
+            comment: "Security › Advanced Security: value of the lock timer, one minute, abbreviated. Keep it short: it sits next to a slider.")
+        case 60 * 5: return String(localized: "5 min",
+            comment: "Security › Advanced Security: value of the lock timer, five minutes, abbreviated. Keep it short: it sits next to a slider.")
+        case 60 * 60: return String(localized: "1 hour", comment: "Security › Advanced Security: value of the lock timer, one hour. Keep it short: it sits next to a slider.")
+        case 60 * 60 * 24: return String(localized: "24 hours",
+            comment: "Security › Advanced Security: value of the lock timer, twenty-four hours. Keep it short: it sits next to a slider.")
         default:
             // Not a slider stop: only a value stored by an older build.
             let formatter = DateComponentsFormatter()
@@ -131,8 +136,10 @@ final class AdvancedSecurityViewModel: ObservableObject {
 
     var spendingLimitTitle: String {
         switch store.biometry {
-        case .touchID: return String(localized: "Touch ID limit", comment: "")
-        case .faceID: return String(localized: "Face ID limit", comment: "")
+        case .touchID: return String(localized: "Touch ID limit",
+            comment: "Security › Advanced Security: title of the row with the highest payment amount that Touch ID alone may approve; a larger payment asks for the PIN.")
+        case .faceID: return String(localized: "Face ID limit",
+            comment: "Security › Advanced Security: title of the row with the highest payment amount that Face ID alone may approve; a larger payment asks for the PIN.")
         case .none: return ""
         }
     }
@@ -147,19 +154,24 @@ final class AdvancedSecurityViewModel: ObservableObject {
         }
         // A zero limit leaves no allowance: every payment asks for the PIN.
         if storedLimit == 0 {
-            return String(localized: "PIN is always required to make a payment", comment: "")
+            return String(localized: "PIN is always required to make a payment",
+                comment: "Security › Advanced Security: explanation under the spending limit when it is zero: every payment asks for the PIN.")
         }
         switch store.biometry {
-        case .touchID: return String(localized: "You can authenticate with Touch ID for payments below", comment: "")
-        case .faceID: return String(localized: "You can authenticate with Face ID for payments below", comment: "")
-        case .none: return String(localized: "You can authenticate with biometrics for payments below", comment: "")
+        case .touchID: return String(localized: "You can authenticate with Touch ID for payments below",
+            comment: "Security › Advanced Security: text under the spending limit: payments below the amount can be approved with Touch ID, not the PIN.")
+        case .faceID: return String(localized: "You can authenticate with Face ID for payments below",
+            comment: "Security › Advanced Security: text under the spending limit: payments below the amount can be approved with Face ID, not the PIN.")
+        case .none: return String(localized: "You can authenticate with biometrics for payments below",
+            comment: "Security › Advanced Security: text under the spending limit: payments below the amount can be approved with Face ID or Touch ID, not the PIN.")
         }
     }
 
     /// The stored limit, spelled out, including a value that is not a slider
     /// stop; "None" when no limit is stored.
     var spendingLimitValueText: String {
-        guard let storedLimit else { return String(localized: "None", comment: "") }
+        guard let storedLimit else { return String(localized: "None",
+            comment: "Security › Advanced Security: value of the spending confirmation limit when no limit is set. Means: no limit.") }
         return Int64(clamping: storedLimit).formattedDashAmount
     }
 

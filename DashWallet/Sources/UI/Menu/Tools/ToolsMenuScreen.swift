@@ -47,7 +47,7 @@ struct ToolsMenuScreen: View {
                 }
             })
 
-            TopIntro(title: String(localized: "Tools", comment: ""))
+            TopIntro(title: String(localized: "Tools", comment: "Menu › Tools: screen title. The screen lists utilities: key export, CSV export, logs and others. Noun, plural."))
                 .padding(.leading, 20)
                 .padding(.trailing, 60)
                 .padding(.top, 10)
@@ -133,9 +133,10 @@ struct ToolsMenuScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .alert(String(localized: "Move CoinJoin Funds", comment: "CoinJoin"), isPresented: $viewModel.showCoinJoinSweepConfirmation) {
+        .alert(String(localized: "Move CoinJoin Funds",
+            comment: "Tools › Move CoinJoin Funds: title of the alert that asks to confirm moving the mixed coins."), isPresented: $viewModel.showCoinJoinSweepConfirmation) {
             if viewModel.canMoveCoinJoin {
-                Button(String(localized: "Move funds", comment: "CoinJoin")) {
+                Button(String(localized: "Move funds", comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance.")) {
                     Task { await viewModel.performCoinJoinSweep() }
                 }
                 Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
@@ -143,11 +144,12 @@ struct ToolsMenuScreen: View {
                 Button(String(localized: "OK", comment: ""), role: .cancel) { }
             }
         } message: {
-            Text(String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.", comment: "CoinJoin")
+            Text(String(localized: "Move your \(viewModel.coinJoinLeftoverFormatted) in mixed coins to your spendable balance? CoinJoin is no longer supported.",
+                comment: "CoinJoin funds alert (Settings or Tools): message. %@ = an amount with its currency (e.g. 0.5 DASH). Mixed coins = coins mixed by CoinJoin.")
                  + "\n\n" + viewModel.coinJoinMoveText)
         }
         .alert(
-            String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
+            String(localized: "Move CoinJoin Funds", comment: "Tools › Move CoinJoin Funds: title of the error alert when moving the mixed coins to the spendable balance failed."),
             isPresented: Binding(
                 get: { viewModel.coinJoinSweepErrorMessage != nil },
                 set: { if !$0 { viewModel.coinJoinSweepErrorMessage = nil } }
@@ -174,7 +176,7 @@ struct ToolsMenuScreen: View {
             }
         }
         .alert(
-            String(localized: "Export Logs", comment: "Log export"),
+            String(localized: "Export Logs", comment: "Tools: title of the error alert when the diagnostic logs could not be exported. A verb phrase."),
             isPresented: Binding(
                 get: { viewModel.logExportErrorMessage != nil },
                 set: { if !$0 { viewModel.logExportErrorMessage = nil } }

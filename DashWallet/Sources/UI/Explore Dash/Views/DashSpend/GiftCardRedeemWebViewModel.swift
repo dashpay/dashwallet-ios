@@ -216,7 +216,8 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
     // Never the top page's host: a frame without a host of its own must not speak in that page's name.
     private func scriptDialogTitle(for frame: WKFrameInfo) -> String {
         let frameHost = frame.securityOrigin.host
-        return frameHost.isEmpty ? String(localized: "This page says", comment: "DashSpend") : frameHost
+        return frameHost.isEmpty ? String(localized: "This page says",
+            comment: "DashSpend › Redeem gift card web page: title of a message box opened by the web page, when the page has no address to show.") : frameHost
     }
 
     private func showScriptDialog(in webView: WKWebView,

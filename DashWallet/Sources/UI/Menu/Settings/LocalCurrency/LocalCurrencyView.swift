@@ -137,7 +137,7 @@ private struct LocalCurrencyScrollContentView: View {
     }
 
     private var noResultsText: String {
-        String(localized: "No matches for \"\(trimmedSearchQuery)\"", comment: "Local Currency: no search matches")
+        String(localized: "No matches for \"\(trimmedSearchQuery)\"", comment: "Settings › Local Currency: shown when the search finds no currency. %@ = the text the user typed.")
     }
 
     @ViewBuilder private var noResultsView: some View {
@@ -262,7 +262,7 @@ private struct LocalCurrencyTopOverlayView: View {
     }
 
     private var title: some View {
-        Text(String(localized: "Local Currency", comment: "Settings"))
+        Text(String(localized: "Local Currency", comment: "Settings › Local Currency: screen title; the screen chooses the money such as USD or EUR used to show values."))
             .font(.system(.subheadline, weight: .medium))
             .foregroundColor(.dash.primaryText)
     }

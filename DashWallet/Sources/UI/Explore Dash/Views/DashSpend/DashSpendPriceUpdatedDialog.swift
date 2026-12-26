@@ -52,7 +52,8 @@ struct DashSpendPriceUpdatedDialog: View {
 
     private var payButtonText: String {
         let amount = GiftCardAmountText.exactDash(change.requestedAmount)
-        return String(localized: "Pay \(amount)", comment: "DashSpend: pay the Dash amount that follows")
+        return String(localized: "Pay \(amount)",
+            comment: "DashSpend › Price updated dialog: button, a verb: pay the new price. %@ = a Dash amount without its currency (e.g. 0.1234).")
     }
 
     var body: some View {
@@ -76,12 +77,12 @@ struct DashSpendPriceUpdatedDialog: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
-            DashSpendDetailsRow(title: String(localized: "You confirmed", comment: "DashSpend")) {
+            DashSpendDetailsRow(title: String(localized: "You confirmed", comment: "DashSpend › Price updated dialog: row title, the price the user agreed to before.")) {
                 figures(fiat(change.confirmedFiat),
                         dash: GiftCardAmountText.approximateDash(change.confirmedAmount))
             }
 
-            DashSpendDetailsRow(title: String(localized: "Provider asks", comment: "DashSpend")) {
+            DashSpendDetailsRow(title: String(localized: "Provider asks", comment: "DashSpend › Price updated dialog: row title, the new price the gift card provider asks for.")) {
                 figures(approximateRequestedFiat,
                         dash: GiftCardAmountText.exactDash(change.requestedAmount))
             }
@@ -93,7 +94,7 @@ struct DashSpendPriceUpdatedDialog: View {
             }
 
             if change.needsWarning {
-                DashSpendDetailsRow(title: String(localized: "Final price", comment: "DashSpend")) {
+                DashSpendDetailsRow(title: String(localized: "Final price", comment: "DashSpend › Price updated dialog: row title, the price the user pays if they continue.")) {
                     Text(approximateRequestedFiat)
                         .font(.subhead)
                         .foregroundColor(.dash.primaryText)
@@ -121,10 +122,10 @@ struct DashSpendPriceUpdatedDialog: View {
     private var warning: some View {
         DashUIKit.SystemMessageView(
             title: String(localized: "The price is \(increasePercent) higher than expected",
-                          comment: "DashSpend: the value is a percentage"),
+                          comment: "DashSpend › Price updated dialog: title of the warning box. %@ = a percentage with its sign (e.g. 12%)."),
             subtitle: String(
                 localized: "This can mean the market moved fast or the provider's price is wrong. If you're not sure, cancel and try again in a few minutes.",
-                comment: "DashSpend"),
+                comment: "DashSpend › Price updated dialog: text of the warning box about the higher price."),
             backgroundColor: Color.dash.yellowAlpha10)
             .padding(8)
             .accessibilityElement(children: .combine)
@@ -135,7 +136,8 @@ struct DashSpendPriceUpdatedDialog: View {
     private var buttons: some View {
         VStack(spacing: 10) {
             if change.needsWarning {
-                DashButton(text: String(localized: "Cancel purchase", comment: "DashSpend"), action: onCancel)
+                DashButton(text: String(localized: "Cancel purchase",
+                    comment: "DashSpend › Price updated dialog: button, a verb phrase: do not buy the gift card at the new price."), action: onCancel)
 
                 DashButton(text: payButtonText,
                            trailingIcon: .custom("icon_dash_currency", maxHeight: 13),
@@ -156,7 +158,8 @@ struct DashSpendPriceUpdatedDialog: View {
     }
 
     private var payAccessibilityLabel: String {
-        String(localized: "\(payButtonText) DASH", comment: "DashSpend: a Dash amount read by VoiceOver")
+        String(localized: "\(payButtonText) DASH",
+            comment: "DashSpend › Price updated dialog: VoiceOver label of the pay button. %@ = the button text, e.g. Pay 0.1234. Keep DASH, the currency code.")
     }
 }
 

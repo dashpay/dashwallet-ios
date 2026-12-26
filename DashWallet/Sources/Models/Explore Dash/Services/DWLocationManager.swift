@@ -167,14 +167,17 @@ extension DWLocationManager {
     var localizedStatus: String {
         switch authorizationStatus {
         case .notDetermined:
-            return String(localized: "Not Determined", comment: "Location Service Status")
+            return String(localized: "Not Determined",
+                comment: "Explore › Where to Spend › Filters › Current Location Settings: status of the location permission, the user was not asked yet.")
         case .restricted:
-            return String(localized: "Restricted", comment: "Location Service Status")
+            return String(localized: "Restricted",
+                comment: "Explore › Where to Spend › Filters: status of the location permission, an adjective: blocked by device limits such as parental controls.")
         case .denied:
             return String(localized: "Denied",
                 comment: "Explore › Merchants filters: status of the app's location permission, an adjective: the user refused access to the location.")
         default:
-            return String(localized: "Authorized", comment: "Location Service Status")
+            return String(localized: "Authorized",
+                comment: "Explore › Where to Spend › Filters › Current Location Settings: status of the location permission, an adjective: the app may use the location.")
         }
     }
 }

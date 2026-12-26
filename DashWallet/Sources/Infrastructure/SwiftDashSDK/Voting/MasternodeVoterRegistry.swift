@@ -60,8 +60,10 @@ struct VoterNode: Identifiable, Hashable {
 
     var displayName: String {
         let type = isEvonode
-            ? String(localized: "Evonode", comment: "Voting")
-            : String(localized: "Masternode", comment: "Voting")
+            ? String(localized: "Evonode",
+                comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
+            : String(localized: "Masternode",
+                comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun.")
         return "\(type) \(typeIndex)"
     }
 

@@ -60,7 +60,8 @@ struct TerritoryPickerView: View {
                     Image(systemName: "magnifyingglass")
                         .foregroundColor(Color.dash.tertiaryText)
                     
-                    TextField(String(localized: "Search territories", comment: ""), text: $searchText)
+                    TextField(String(localized: "Search territories",
+                        comment: "Explore › Where to Spend › Filters › Location: placeholder of the search field for a region or state."), text: $searchText)
                         .textFieldStyle(PlainTextFieldStyle())
                 }
                 .padding(.horizontal, 16)
@@ -81,7 +82,8 @@ struct TerritoryPickerView: View {
                             VStack(spacing: 0) {
                                 // Current Location Option
                                 RadioButtonRow(
-                                    title: String(localized: "Current location", comment: "Explore Dash: Filters"),
+                                    title: String(localized: "Current location",
+                                        comment: "Explore › Where to Spend › Filters: option to search around the user's current location instead of a chosen region."),
                                     icon: .system("location.circle"),
                                     isSelected: selectedTerritory == nil
                                 ) {

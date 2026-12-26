@@ -48,7 +48,7 @@ enum VoteChoice: Hashable {
     var displayName: String {
         switch self {
         case .towards: return String(localized: "Approve", comment: "Voting")
-        case .abstain: return String(localized: "Abstain", comment: "Voting")
+        case .abstain: return String(localized: "Abstain", comment: "Username voting: name of a vote choice, a verb: the masternode votes for no contender.")
         case .lock: return String(localized: "Lock", comment: "Voting")
         }
     }
@@ -106,7 +106,8 @@ struct VoteOutcome: Identifiable {
 
     /// A broadcast whose result the SDK could not confirm.
     static func unconfirmed(_ node: VoterNode) -> VoteOutcome {
-        var outcome = VoteOutcome(node: node, failure: String(localized: "Result not confirmed", comment: "Voting"))
+        var outcome = VoteOutcome(node: node, failure: String(localized: "Result not confirmed",
+            comment: "Voting › vote result: status of one masternode's vote: it was sent, but whether the network accepted it could not be confirmed."))
         outcome.mayHaveLanded = true
         return outcome
     }

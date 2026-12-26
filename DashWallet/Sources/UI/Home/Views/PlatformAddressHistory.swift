@@ -108,7 +108,7 @@ struct PlatformAddressActivityDetailsView: View {
 
             VStack(spacing: 0) {
                 infoRow(
-                    String(localized: "Type", comment: ""),
+                    String(localized: "Type", comment: "Home › Platform activity › transfer details: row title; the value is the kind of transfer (Platform). A noun."),
                     String(localized: "Platform", comment: ""))
                 copyableRow(String(localized: "To", comment: ""), item.address)
                 HStack(alignment: .firstTextBaseline) {
