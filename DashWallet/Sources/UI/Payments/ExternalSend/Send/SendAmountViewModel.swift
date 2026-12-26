@@ -405,7 +405,7 @@ final class SendAmountViewModel: ObservableObject {
             }
             return Self.balanceNotEnoughText
         case .belowMinimum:
-            return String(localized: "The minimum amount you can send is \((route.flatMap(Self.minimumDuffs) ?? 0).formattedDashAmount)", comment: "External send")
+            return Self.minimumAmountText(route.flatMap(Self.minimumDuffs) ?? 0)
         // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it (above).
         case .feeFailed:
             return nil
@@ -935,7 +935,15 @@ final class SendAmountViewModel: ObservableObject {
     /// below it, `SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum`), a Core top-up's floor, Platform's minimum
     /// address-funds output for a Core payment to a Platform address, Platform's minimum
     /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
-    private static func minimumDuffs(_ route: SendRoute) -> UInt64? {
+    /// Why an amount below `minimum` cannot be sent: Send's words for a typed amount and the Max planner's for a Max.
+    static func minimumAmountText(_ minimum: UInt64) -> String {
+        String(localized: "The minimum amount you can send is \(minimum.formattedDashAmount)", comment: "External send")
+    }
+
+    /// The smallest amount the send path takes on `route`; nil where it takes any (or, for Core to Platform, where
+    /// Platform's minimum cannot be read now).
+    @MainActor
+    static func minimumDuffs(_ route: SendRoute) -> UInt64? {
         if route == .coreToCore { return CoreTxConstants.minOutputAmount }
         if route == .coreToIdentity { return ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() }
         if route == .coreToPlatform { return ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() }

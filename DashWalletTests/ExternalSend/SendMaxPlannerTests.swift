@@ -233,6 +233,32 @@ final class SendMaxPlannerTests: XCTestCase {
         }
     }
 
+    /// A planned Max is never an amount its route refuses: a Core → Platform Max below Platform's minimum output is
+    /// unavailable with Send's minimum reason, and one whose minimum cannot be read has no Max (the fee failure, Try
+    /// again). Every other route's Max goes through the same check of its minimum.
+    @MainActor
+    func testAMaxBelowTheRouteMinimumOrWithAnUnreadableMinimumIsNotPlanned() throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        let minimum = try XCTUnwrap(SendAmountViewModel.minimumDuffs(.coreToPlatform))
+        func max(_ duffs: UInt64) -> SendMaxPlanResult { .planned(SendMaxPlan(duffs: duffs, sweepCredits: nil)) }
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(minimum - 1), route: .coreToPlatform),
+                       .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum)))
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(minimum), route: .coreToPlatform), max(minimum))
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(minimum * 10), route: .coreToPlatform),
+                       .unavailable(reason: nil), "an unreadable minimum: Try again")
+        // The other routes with a minimum: Core → Core and the withdrawals.
+        for route in [SendRoute.coreToCore, .shieldedToCore, .platformToCore] {
+            guard let routeMinimum = SendAmountViewModel.minimumDuffs(route), routeMinimum > 1 else { continue }
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max(routeMinimum - 1), route: route),
+                           .unavailable(reason: SendAmountViewModel.minimumAmountText(routeMinimum)), "\(route)")
+        }
+        let unavailable = SendMaxPlanResult.unavailable(reason: "why")
+        XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(unavailable, route: .coreToPlatform), unavailable)
+    }
+
     /// The real estimate: a Core → Identity Max pays the top-up's Platform fee and the lock's miner fee out of the
     /// balance, so the lock (Max plus the Platform fee) and the miner fee spend the balance.
     func testACoreToIdentityMaxLeavesTheTopUpPlatformFeeAndTheMinerFeeOutOfTheBalance() async throws {
