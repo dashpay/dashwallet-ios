@@ -515,7 +515,8 @@ final class SpendFailureProofTests: XCTestCase {
         typealias SendError = PlatformAddressSyncCoordinator.SendError
         let all: [SendError] = [.coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
                                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount,
-                                .mnemonicUnavailable, .keyDecodeFailed("x")]
+                                .mnemonicUnavailable, .keyDecodeFailed("x"),
+                                .notSubmitted(CocoaError(.fileReadUnknown))]
         for refusal in all {
             let wrapped = Coordinator.CoordinatorError.transferFailed(refusal)
             XCTAssertEqual(Coordinator.failureProvesNothingSent(wrapped, spendCalled: true, lockHeld: false, proven: nil),

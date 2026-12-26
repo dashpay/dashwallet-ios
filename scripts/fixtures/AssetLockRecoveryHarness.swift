@@ -159,6 +159,7 @@ final class ShieldedTransferCoordinator {
     var lastResumeReport: ResumeReport?
     var lastResumeRecipientSource: ShieldedResumeRecipient.Source?
     var lastFailure: Error?
+    var contactWithdrawalOutcomeUnknown = false
     var lastFailureSentNothing = false
     var lastFailureMaySendAgain = false
     var spendCalled = false
