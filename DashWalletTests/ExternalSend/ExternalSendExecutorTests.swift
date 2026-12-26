@@ -4604,7 +4604,7 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     /// Whatever keeps Confirm's Send from checking a Max again ends it as a Max not confirmed, so Send plans it again.
     func testAMaxThatCannotBeCheckedAgainIsAMaxNotConfirmed() async throws {
-        let executor = makeExecutor(preflightDeadline: .milliseconds(50))
+        var executor = makeExecutor()
         balances.spendable = Self.amount * 10
 
         var prepared = try await prepare(executor, .coreToIdentity, isMax: true)
@@ -4618,6 +4618,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
         XCTAssertTrue(loggedLines.last?.hasSuffix("cause=fundsUnread") == true, "\(loggedLines)")
 
+        // Only this case may run into the deadline.
+        executor = makeExecutor(preflightDeadline: .milliseconds(50))
         balances.spendable = Self.amount * 10
         prepared = try await prepare(executor, .platformToShielded, isMax: true)
         var held: CheckedContinuation<Void, Never>?
