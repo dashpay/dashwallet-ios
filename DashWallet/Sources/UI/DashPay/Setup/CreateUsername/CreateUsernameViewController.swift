@@ -752,7 +752,7 @@ struct CreateUsernameView: View {
     private var usernameCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.AddressFieldView(
-                text: $viewModel.username,
+                text: $viewModel.username.onOneLine { isTextInputFocused = false },
                 label: String(localized: "Username", comment: "Usernames"),
                 placeholder: String(localized: "Enter a username", comment: "Usernames"),
                 hasError: hasUsernameError,
@@ -766,7 +766,6 @@ struct CreateUsernameView: View {
                 isAccepted: isUsernameAccepted
             )
             .submitLabel(.done)
-            .onSubmit { isTextInputFocused = false }
 
             if !usernameCriteria.isEmpty {
                 DashUIKit.Criteria(usernameCriteria)
@@ -1797,6 +1796,23 @@ struct CreateUsernameView: View {
     }
 }
 
+// MARK: - One-line input
+
+extension Binding where Value == String {
+    /// This text for a field that wraps (`AddressFieldView`), where the return
+    /// key types a line break instead of submitting: line breaks are left out
+    /// of the text, and one in the input calls `onReturn`.
+    func onOneLine(onReturn: @escaping () -> Void) -> Binding<String> {
+        Binding(
+            get: { wrappedValue },
+            set: { input in
+                let line = input.filter { !$0.isNewline }
+                wrappedValue = line
+                if line != input { onReturn() }
+            })
+    }
+}
+
 // MARK: - TemporaryUsernameField
 
 /// Field + single validation rule row for a temporary-username field, bound to
@@ -1810,14 +1826,17 @@ struct CreateUsernameView: View {
 /// reason.
 struct TemporaryUsernameField: View {
     @ObservedObject var model: TemporaryUsernameFieldModel
+    @State private var isFocused = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.AddressFieldView(
-                text: $model.text,
+                text: $model.text.onOneLine { isFocused = false },
                 label: String(localized: "Temporary username", comment: "Usernames"),
                 placeholder: String(localized: "Enter a username", comment: "Usernames"),
-                hasError: ruleResult == .invalid || ruleResult == .invalidCritical || ruleResult == .error)
+                hasError: ruleResult == .invalid || ruleResult == .invalidCritical || ruleResult == .error,
+                isFocused: $isFocused)
+                .submitLabel(.done)
 
             if ruleResult != .hidden {
                 DashUIKit.Criteria([
