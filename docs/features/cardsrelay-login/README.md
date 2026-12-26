@@ -26,7 +26,11 @@ flow, a durable session and the session's lifecycle on top of it.
   cancels that sign-in, so a session never lands under another wallet (ADR-0096).
 - **Checked on open:** opening a CardsRelay merchant checks the session online, as CTX does. A
   valid session stays; an expired credential is renewed; a temporary failure stays silent and keeps
-  the session; a session CardsRelay ended shows **Your session expired**, and Buy then asks to sign in again.
+  the session when nothing was sent. When CardsRelay may have received the renewal (a 503, a dropped
+  connection), the renewal is repeated at once, in the same check, because a refresh credential may
+  be presented at most twice, counted across renewals and within 60 seconds (ADR-0094). A second
+  failure ends the session, and so does a session CardsRelay ended: both show **Your session
+  expired**, and Buy then asks to sign in again.
 - **Sign-out:** **Log Out** on the merchant details, as for the other providers. If the session
   cannot be removed, a dialog says so, Log Out stays, and the session is never used again, also
   after a relaunch or a restore; removal is retried at every launch (ADR-0098, ADR-0099). Removing
@@ -47,8 +51,8 @@ flow, a durable session and the session's lifecycle on top of it.
   masked email; an invalid email or a code that is not 6 digits sends nothing.
 - **AC-03 – AC-07** Wrong code with tries left; a new code after an expired, used or 5-times-wrong
   code; a rate limit with CardsRelay's own wait; an outage keeps the entry.
-- **AC-08 – AC-10** Signed in across relaunches; a temporary failure keeps the session; an ended
-  session asks for sign-in.
+- **AC-08 – AC-10** Signed in across relaunches; a temporary failure that sent nothing keeps the
+  session, while a renewal that fails twice ends it; an ended session asks for sign-in.
 - **AC-11 – AC-13, AC-17** Sign-out, also when removal fails; a session belongs to one wallet on one
   network and one email; a wallet or network switch during sign-in cancels it.
 - **AC-14, AC-15** CardsRelay on testnet only; CTX and PiggyCards unchanged.
