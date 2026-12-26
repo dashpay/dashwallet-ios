@@ -164,11 +164,15 @@ struct AssetLockRecoveryService {
         let outcome: Outcome
         switch fundingTypeRaw {
         case 1:
-            outcome = try await retryIdentityTopUp(
-                txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
+            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout) {
+                try await retryIdentityTopUp(
+                    txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
+            }
         case 2:
-            outcome = try await retryUnboundIdentityTopUp(
-                txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
+            outcome = try await Self.claimingLock(txidWire: txidWire, vout: vout) {
+                try await retryUnboundIdentityTopUp(
+                    txidWire: txidWire, vout: vout, retryUnverifiedConsumption: retryUnverifiedConsumption)
+            }
         case 4, 5:
             // Both coordinator routes report their outcome through the
             // terminal phase rather than throwing, so the resume call and
@@ -768,6 +772,36 @@ struct AssetLockRecoveryService {
         }
         DWCurrentUserIdentityInfo.shared.refreshFromSDK()
         return outcome
+    }
+
+    /// Whether the resume of an unbound top-up lock (type 2) pays `identityId`: it pays the identity the lock recorded
+    /// and nothing else, and refuses a lock that records none (`assetLockRecipientUnknown`). Readers that ask whether
+    /// such a lock is an identity's unfinished top-up read it the same way.
+    nonisolated static func unboundTopUpResumePays(_ identityId: Data?, recordedIdentity: Data?) -> Bool {
+        guard let identityId, let recordedIdentity else { return false }
+        return recordedIdentity == identityId
+    }
+
+    /// Runs an identity top-up resume while it holds the lock's claim in `registry`, as the coordinator's resumes do
+    /// (`beginTransfer`): every surface that resumes (Send's Finish, the details' Retry, Sync Info's recover-all) goes
+    /// through `retry`, so a second resume of the same lock is refused as in progress while this one runs.
+    static func claimingLock<T>(
+        txidWire: Data, vout: UInt32, registry: ShieldedAssetLocksInFlight = .shared,
+        _ resume: () async throws -> T
+    ) async throws -> T {
+        let outPoint = ShieldedAssetLocksInFlight.OutPoint(txidWire: txidWire, vout: vout)
+        switch registry.admitResume(outPoint, drainOperation: nil) {
+        case .walletReloading:
+            throw RecoveryError.inProgress(ShieldedAssetLocksInFlight.walletReloadingMessage)
+        case .claimedElsewhere:
+            DWLogger.log("LOCK-RETRY: identity top-up resume refused, the lock is being consumed by another attempt")
+            throw RecoveryError.inProgress(
+                ShieldedTransferCoordinator.CoordinatorError.assetLockInFlight.localizedDescription)
+        case .admitted:
+            break
+        }
+        defer { registry.release(outPoint) }
+        return try await resume()
     }
 
     /// Unbound identity top-up resume (type 2, a top-up of someone else's identity from Core): the lock pays the

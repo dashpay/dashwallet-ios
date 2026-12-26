@@ -259,6 +259,21 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
     }
 
+    /// A row still awaiting the wallet's accounting has no direction or amount yet: the tax report leaves it out, as
+    /// Home and the details read it.
+    @MainActor
+    func testARowAwaitingAccountingIsNotReported() throws {
+        let schema = DashModelContainer.schema
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        let row = PersistentTransaction(txid: Data(repeating: 0x61, count: 32), transactionData: Data(), firstSeen: 1)
+        container.mainContext.insert(row)
+        let awaiting = Transaction(persistentTransaction: row, walletId: walletId)
+        XCTAssertTrue(awaiting.isAwaitingAccounting)
+        XCTAssertFalse(TaxReportGenerator.isReported(awaiting))
+    }
+
     /// A pending lock paying someone else shows its recipient on the home row, not "Pending".
     @MainActor
     func testAPendingLockToSomeoneElseShowsItsRecipient() {
@@ -274,8 +289,8 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
     }
 
-    /// A pending unbound top-up counts as the checked identity's unfinished top-up only when it pays that identity or
-    /// records none.
+    /// A pending unbound top-up counts as the checked identity's unfinished top-up only when its resume pays that
+    /// identity: it records it. One that records none is refused by the resume and blocks no username funding.
     @MainActor
     func testAnUnfinishedTopUpIsOnlyOneThatPaysTheCheckedIdentity() throws {
         let schema = DashModelContainer.schema
@@ -295,7 +310,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                 walletId: walletId, identityId: identityId, modelContainer: container)
         }
         XCTAssertTrue(try pending(identityId), "pays the checked identity")
-        XCTAssertTrue(try pending(nil), "records no identity: cannot be told")
+        XCTAssertFalse(try pending(nil), "records no identity: the resume refuses it, so it blocks nothing")
         XCTAssertFalse(try pending(Data(repeating: 4, count: 32)), "pays someone else's identity")
     }
 
