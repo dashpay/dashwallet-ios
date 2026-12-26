@@ -85,15 +85,11 @@ extension PointOfUseListConfiguration {
 
 extension PointOfUseListFilters {
     /// Every payment type, both denomination types, a 20-mile radius.
-    static func defaults(sortBy: SortBy) -> PointOfUseListFilters {
-        var paymentTypes: [SpendingOptions] = [.dash, .ctx]
-        #if PIGGYCARDS_ENABLED
-        paymentTypes.append(.piggyCards)
-        #endif
-
-        return PointOfUseListFilters(
+    static func defaults(sortBy: SortBy,
+                         offeredProviders: OfferedGiftCardProviders = .current()) -> PointOfUseListFilters {
+        PointOfUseListFilters(
             sortBy: sortBy,
-            merchantPaymentTypes: paymentTypes,
+            merchantPaymentTypes: [.dash] + offeredProviders.filterProviderOptions,
             radius: .twenty,
             territory: nil,
             denominationType: .both)
