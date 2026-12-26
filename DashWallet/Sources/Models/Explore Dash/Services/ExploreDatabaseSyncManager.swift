@@ -140,7 +140,10 @@ public class ExploreDatabaseSyncManager {
             DispatchQueue.main.async { [weak self] in self?.syncIfNeeded() }
             return
         }
-        guard syncGate.request() else { return }
+        guard syncGate.request() else {
+            DWLogger.log("ExploreDash: sync requested while one runs, it runs again after")
+            return
+        }
         syncState = .fetchingInfo
 
         // Snapshot the network and its storage reference for the whole operation. `storageRef`
@@ -161,6 +164,7 @@ public class ExploreDatabaseSyncManager {
             }
 
             guard let metadata else {
+                DWLogger.log("ExploreDash: archive metadata not read (\(syncArchive))")
                 wSelf.syncState = .error(Date(), nil)
                 wSelf.syncDidEnd()
                 return
@@ -168,6 +172,7 @@ public class ExploreDatabaseSyncManager {
 
             guard let timestamp = metadata.customMetadata?[timestampKey],
                   let timeIntervalMillesecond = TimeInterval(timestamp) else {
+                DWLogger.log("ExploreDash: archive metadata has no readable timestamp (\(syncArchive))")
                 wSelf.syncState = .error(Date(), nil)
                 wSelf.syncDidEnd()
                 return
