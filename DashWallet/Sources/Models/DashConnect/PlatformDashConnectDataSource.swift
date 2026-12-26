@@ -82,17 +82,23 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .noWallet:
-            return String(localized: "DashConnect requires an active SwiftDashSDK wallet.", comment: "DashConnect")
+            return String(localized: "DashConnect requires an active SwiftDashSDK wallet.",
+                comment: "DashConnect: error message when no wallet is loaded. SwiftDashSDK is a software library name, keep it.")
         case .noIdentity:
-            return String(localized: "DashConnect requires a registered Platform identity.", comment: "DashConnect")
+            return String(localized: "DashConnect requires a registered Platform identity.",
+                comment: "DashConnect: error message when the wallet has no Dash Platform identity, which signing in to apps needs.")
         case .noModelContainer:
-            return String(localized: "DashConnect requires the SwiftData model container.", comment: "DashConnect")
+            return String(localized: "DashConnect requires the SwiftData model container.",
+                comment: "DashConnect: error message when the wallet's local database is not available. SwiftData is a framework name, keep it.")
         case .noSDK:
-            return String(localized: "DashConnect requires the SwiftDashSDK runtime.", comment: "DashConnect")
+            return String(localized: "DashConnect requires the SwiftDashSDK runtime.",
+                comment: "DashConnect: error message when the wallet's Dash software library has not started. SwiftDashSDK is a library name, keep it.")
         case .unsupportedRuntimeNetwork(let network):
-            return String(localized: "DashConnect cannot publish from this wallet: the app runtime is on \(WalletEnvironment.displayName(of: network)), which does not match the network DashConnect is configured for.", comment: "DashConnect: the placeholder is the network name")
+            return String(localized: "DashConnect cannot publish from this wallet: the app runtime is on \(WalletEnvironment.displayName(of: network)), which does not match the network DashConnect is configured for.",
+                comment: "DashConnect: error message when the wallet runs on another Dash network than DashConnect. %@ = a network name (e.g. Testnet).")
         case let .unsupportedRequestNetwork(expected, actual):
-            return String(localized: "This DashConnect QR is for \(actual.displayName), but this wallet currently supports \(expected.displayName) only.", comment: "DashConnect: the placeholders are network names")
+            return String(localized: "This DashConnect QR is for \(actual.displayName), but this wallet currently supports \(expected.displayName) only.",
+                comment: "DashConnect: error after scanning a QR code for another Dash network. First %@ = the code's network (e.g. Mainnet), second %@ = this wallet's network.")
         case .authorizationCancelled:
             return String(localized: "Authentication cancelled", comment: "DashConnect")
         case .authorizationFailed:
@@ -101,48 +107,52 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
             return String(
                 format: String(
                     localized: "Failed to generate secure random bytes for DashConnect (%d).",
-                    comment: "DashConnect: the placeholder is a system status code"),
+                    comment: "DashConnect: error message when the device could not make the random numbers a sign-in key needs. %d = a system error code."),
                 status)
         case .existingDocumentLookupFailed:
-            return String(localized: "The loginKeyResponse document on Platform could not be read.", comment: "DashConnect")
+            return String(localized: "The loginKeyResponse document on Platform could not be read.",
+                comment: "DashConnect: error message. loginKeyResponse is a technical name, keep it. Platform: Dash Platform.")
         case .ephemeralKeyGenerationFailed:
-            return String(localized: "Could not generate an ephemeral DashConnect key.", comment: "DashConnect")
+            return String(localized: "Could not generate an ephemeral DashConnect key.",
+                comment: "DashConnect: error message when the wallet could not create the temporary key a sign-in needs. Ephemeral: temporary, used once.")
         case .identityKeysOutOfDate:
             return String(
                 localized: "This wallet's copy of your identity is out of date, so it cannot confirm the app's key was turned off. Try again later.",
-                comment: "DashConnect")
+                comment: "DashConnect › Connections: error message after a disconnect. Identity: the user's Dash Platform identity.")
         case .grantOnAnotherIdentity:
             return String(
                 localized: "This app has a key on another identity of this wallet. Switch to that identity to turn it off.",
-                comment: "DashConnect")
+                comment: "DashConnect › Connections: error message when the app's key is on another Dash Platform identity of this wallet.")
         case .grantStoreUnavailable:
             return String(
                 localized: "This wallet cannot record the key it would give the app, so the sign-in was not started.",
-                comment: "DashConnect")
+                comment: "DashConnect: error message when the wallet cannot save its sign-in records.")
         case .grantNotRecorded:
             return String(
                 localized: "This wallet could not save the approval, so nothing was sent. Try again.",
-                comment: "DashConnect")
+                comment: "DashConnect: error message when saving the sign-in approval failed.")
         case .appConnectKeysOutOfDate:
             return String(
                 localized: "The network has not caught up with your identity's keys yet. Try again in a moment.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect: error message when the network does not show the identity's newest keys yet.")
         case .appConnectKeysUnreadable:
             return String(
                 localized: "The wallet could not read your identity's encryption key for this app from the network. Try again.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect: error message when the identity's encryption key could not be read.")
         case .appConnectEncryptionKeyChanged:
             return String(
                 localized: "The app's encryption key on this identity changed after this sign-in was first approved. Ask the app to sign in again.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect: error message when approving a sign-in again.")
         case .walletChanged:
-            return String(localized: "The active wallet or identity changed. Try again.", comment: "DashConnect")
+            return String(localized: "The active wallet or identity changed. Try again.",
+                comment: "DashConnect: error message when the user switched wallet or identity while a sign-in was being approved.")
         case .noFreeKeyId:
-            return String(localized: "This identity cannot take another key.", comment: "DashConnect")
+            return String(localized: "This identity cannot take another key.",
+                comment: "DashConnect: error message when the user's Dash Platform identity has no room for another key.")
         case .approvalOutOfDate:
             return String(
                 localized: "The details of this sign-in changed while it was on screen. Check them and approve again.",
-                comment: "DashConnect")
+                comment: "DashConnect › sign-in approval sheet: error message when the request's details changed while it was shown.")
         case .approvalTermsExpired:
             return String(
                 localized: "The connection's expiry passed before the approval was signed.",
@@ -150,45 +160,46 @@ enum DashConnectPlatformError: LocalizedError, Equatable {
         case .approvalTermsUncheckable:
             return String(
                 localized: "The wallet could not read the network's time to check this connection's expiry. Try again.",
-                comment: "DashConnect approve sheet")
+                comment: "DashConnect › approval sheet: error message when the wallet could not check the chosen end date of the connection.")
         case .loginUnresolved:
             return String(
                 localized: "This wallet could not check what this sign-in would give the app.",
-                comment: "DashConnect")
+                comment: "DashConnect › sign-in approval sheet: message when the wallet could not work out what the sign-in would allow the app to do.")
         case .sessionKeyUnusable:
             return String(
                 localized: "This sign-in request can no longer be approved. Ask the app for a new code.",
-                comment: "DashConnect")
+                comment: "DashConnect: error message. Code: the app's QR code or link.")
         case .loginContractUnavailable:
-            return String(localized: "The DashConnect login contract is not available on this network.", comment: "DashConnect")
+            return String(localized: "The DashConnect login contract is not available on this network.",
+                comment: "DashConnect: error message when this Dash network has no DashConnect sign-in data contract.")
         case .identityReadBehind:
             return String(
                 localized: "The network answered with an older copy of your identity. Try again in a moment.",
-                comment: "DashConnect")
+                comment: "DashConnect: error message when the network returned out-of-date data about the user's identity.")
         case .requestAgeUncheckable:
             return String(
                 localized: "The wallet could not check how old this sign-in request is. Try again.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect: error message when the wallet could not check the sign-in request's age.")
         case .answeredUncheckable:
             return String(
                 localized: "The wallet could not check whether this sign-in was already answered. Try again.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect: error message when the wallet could not check if the request was answered.")
         case .networkRefused:
             return String(
                 localized: "The network refused this sign-in for good. Ask the app for a new code.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect: error message when the network rejected the sign-in. Code: the app's QR code or link.")
         case .intentsUnreadable:
             return String(
                 localized: "This wallet holds DashConnect records a newer version wrote. Update the wallet, then try again.",
-                comment: "DashConnect")
+                comment: "DashConnect: error message when a newer app version saved DashConnect data this version cannot read.")
         case .tooManyKeysToAdd:
             return String(
                 localized: "This app asks for more keys than one approval can add. Ask the app to ask for fewer.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.")
         case .tooManyKeysToReplace:
             return String(
                 localized: "This app's earlier sign-ins left more keys than one approval can replace. Disconnect the app, then sign in again.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.")
         }
     }
 }
@@ -737,7 +748,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         guard AppConnect.isAvailable(protocolVersion: protocolVersion) else {
             return (.refused(AppConnect.Refusal(.unsupported, String(
                 localized: "This network does not support this kind of sign-in yet.",
-                comment: "DashConnect App Connect v2"))), nil)
+                comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request."))), nil)
         }
         do {
             // The request's age is judged by the wallet's clock and the block time of a proved read.
@@ -752,7 +763,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             if let hint = plan.identityHint, hint != context.identityId {
                 return (.refused(AppConnect.Refusal(.invalid, String(
                     localized: "This sign-in is for another identity. Switch to it in this wallet and ask the app again.",
-                    comment: "DashConnect App Connect v2"))), nil)
+                    comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Identity: a Dash Platform identity of this wallet."))), nil)
             }
             // A request answered before is spent (it is answered at most
             // once): the sheet says so before any PIN is asked. Runs only after
@@ -929,11 +940,13 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             app = try await readContract(plan.appId)
         } catch SDKError.notFound {
             return (AppConnect.Refusal(.invalid, String(
-                localized: "The app's contract does not exist on this network.", comment: "DashConnect App Connect v2")), [], [:])
+                localized: "The app's contract does not exist on this network.",
+                comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.")), [], [:])
         }
         guard let appOwnerId = contractOwnerId(app) else {
             return (AppConnect.Refusal(.invalid, String(
-                localized: "The app's contract has no readable owner.", comment: "DashConnect App Connect v2")), [], [:])
+                localized: "The app's contract has no readable owner.",
+                comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request. Contract: a Dash Platform data contract.")), [], [:])
         }
         var groupOwners: [Data: Data] = [:]
         var administeredGroupIds: Set<Data> = []
@@ -1492,7 +1505,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             result.removeAll { $0.id == id }
             var row = DAppConnection(
                 id: id,
-                name: name.isEmpty ? String(localized: "Unknown app", comment: "DashConnect") : name,
+                name: name.isEmpty ? String(localized: "Unknown app",
+                    comment: "DashConnect: name shown for an app whose sign-in request gives no name, on the approval sheet and in Connections.") : name,
                 url: latest?.appUrl ?? existing?.url ?? "",
                 status: status,
                 updatedAt: existing?.status == status ? existing?.updatedAt ?? updatedAt : updatedAt,
@@ -1513,7 +1527,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         case .stale:
             throw AppConnect.Refusal(.stale, String(
                 localized: "This sign-in request has expired. Ask the app for a new one.",
-                comment: "DashConnect App Connect v2"))
+                comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request."))
         case .future:
             throw AppConnect.Refusal(.stale, AppConnect.futureRequestMessage)
         }
@@ -1913,7 +1927,8 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
     private static func connection(consent: ConnectionRequest, at updatedAt: Date) -> DAppConnection {
         DAppConnection(
             id: consent.appContractId,
-            name: consent.appLabel.isEmpty ? String(localized: "Unknown app", comment: "DashConnect") : consent.appLabel,
+            name: consent.appLabel.isEmpty ? String(localized: "Unknown app",
+                comment: "DashConnect: name shown for an app whose sign-in request gives no name, on the approval sheet and in Connections.") : consent.appLabel,
             url: consent.appUrl,
             status: .active,
             updatedAt: updatedAt)
@@ -2345,7 +2360,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         guard isUnreadableAnswer(error) else { return DashConnectPlatformError.appConnectKeysUnreadable }
         return AppConnect.Refusal(.unsupported, String(
             localized: "This version of the wallet cannot read the network's answer about your identity's encryption key for this app. Update the wallet.",
-            comment: "DashConnect App Connect v2"))
+            comment: "DashConnect › approval sheet: why the wallet refuses an app's sign-in request."))
     }
 
     /// A node one block behind has usually caught up within a second; one

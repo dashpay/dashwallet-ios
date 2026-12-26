@@ -258,7 +258,7 @@ class SwapOrderMetadataProvider: MetadataProvider, @unchecked Sendable {
         case .refunded:
             return String(localized: "Refunded", comment: "Dash DEX")
         case .failed:
-            return String(localized: "Failed", comment: "Dash DEX / tx history row: the error badge of a failed swap")
+            return String(localized: "Failed", comment: "Home › transaction history, a swap row: VoiceOver label of the error badge of a swap that failed. An adjective.")
         case .expired:
             return String(localized: "Not confirmed", comment: "Dash DEX")
         case .notStarted, .pending, .swapping, .unknown, .completed:
@@ -377,7 +377,7 @@ struct BuySwapOrderItem: Identifiable {
         case .stuck: return String(localized: "Stuck", comment: "Dash DEX")
         case .completed: return String(localized: "Completed", comment: "Dash DEX")
         case .refunded: return String(localized: "Refunded", comment: "Dash DEX")
-        case .failed: return String(localized: "Failed", comment: "Dash DEX")
+        case .failed: return String(localized: "Failed", comment: "Home › transaction history, a swap row: status of a swap that failed. An adjective.")
         case .expired: return String(localized: "Not confirmed", comment: "Dash DEX")
         }
     }

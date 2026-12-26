@@ -114,7 +114,8 @@ struct WalletsScreen: View {
                                     Button(role: .destructive) {
                                         beginRemove(row)
                                     } label: {
-                                        Label(String(localized: "Remove", comment: "Wallets"), systemImage: "trash")
+                                        Label(String(localized: "Remove",
+                                            comment: "Security › Wallets: menu item, a verb, that removes a wallet from this device."), systemImage: "trash")
                                     }
                                 }
                             if row.id != viewModel.rows.last?.id {
@@ -155,7 +156,8 @@ struct WalletsScreen: View {
                 pendingSwitch = nil
             }
         } message: {
-            Text(String(localized: "Switch to \"\(pendingSwitch?.displayName ?? "")\"? The app will reload with this wallet active.", comment: "Wallets"))
+            Text(String(localized: "Switch to \"\(pendingSwitch?.displayName ?? "")\"? The app will reload with this wallet active.",
+                comment: "Security › Wallets: message of the question asked before switching wallets. %@ = the wallet's name."))
         }
         // Rename
         .alert(
@@ -365,7 +367,7 @@ private struct WalletRowView: View {
                 Button(role: .destructive) {
                     onRemove()
                 } label: {
-                    Label(String(localized: "Remove", comment: "Wallets"), systemImage: "trash")
+                    Label(String(localized: "Remove", comment: "Security › Wallets: menu item, a verb, that removes a wallet from this device."), systemImage: "trash")
                 }
             } label: {
                 Image(systemName: "ellipsis")

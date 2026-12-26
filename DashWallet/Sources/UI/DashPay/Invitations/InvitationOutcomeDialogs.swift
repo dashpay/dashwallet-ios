@@ -164,7 +164,8 @@ struct InvitationAlreadyClaimedDialog: View {
                 // the same as anyone else's.
                 Text(String(localized: """
                     If this wallet claimed it before, turn on Advanced mode in Settings, then open More › Identities and tap Find identities to restore your identity.
-                    """, comment: "DashPay Invitations"))
+                    """,
+                        comment: "DashPay › Invitation already claimed alert: hint. Advanced mode, Settings, More, Identities, Find identities: names of app screens and buttons."))
                     .dashFont(.footnote)
                     .foregroundColor(Color.dash.secondaryText)
                     .multilineTextAlignment(.center)

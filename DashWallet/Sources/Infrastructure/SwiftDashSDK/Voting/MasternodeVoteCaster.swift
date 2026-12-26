@@ -47,8 +47,10 @@ enum VoteChoice: Hashable {
 
     var displayName: String {
         switch self {
-        case .towards: return String(localized: "Approve", comment: "Voting")
-        case .abstain: return String(localized: "Abstain", comment: "Username voting: name of a vote choice, a verb: the masternode votes for no contender.")
+        case .towards: return String(localized: "Approve",
+            comment: "Voting: a vote choice and its button, a verb: vote to give the contested username to the person who requested it.")
+        case .abstain: return String(localized: "Abstain",
+            comment: "Username voting: name of a vote choice, a verb: the masternode votes for no contender.")
         case .lock: return String(localized: "Lock", comment: "Voting")
         }
     }

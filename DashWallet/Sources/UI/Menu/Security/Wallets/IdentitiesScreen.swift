@@ -905,7 +905,8 @@ struct IdentityPublicKeysScreen: View {
             if !key.contractBoundIds.isEmpty {
                 Text(key.contractBoundDocumentType == nil
                     ? String(localized: "Bound to contract", comment: "Identities: this key only signs for one data contract")
-                    : String(localized: "Bound to contract, document type “\(key.contractBoundDocumentType ?? "")”", comment: "Identities: this key only signs one document type of one data contract"))
+                    : String(localized: "Bound to contract, document type “\(key.contractBoundDocumentType ?? "")”",
+                        comment: "More › Identities › identity keys: this key signs only one document type of one data contract. %@ = the document type's name (e.g. profile)."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                 ForEach(key.contractBoundIds, id: \.self) { contractId in

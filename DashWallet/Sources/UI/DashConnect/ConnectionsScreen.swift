@@ -69,7 +69,8 @@ struct ConnectionsScreen: View {
                             // creating one.
                             DashUIKit.NavigationBarElement.plus.button(
                                 action: viewModel.needsUsername ? startCreatingUsername : showScanner)
-                                .accessibilityLabel(Text(String(localized: "Connect an app", comment: "DashConnect")))
+                                .accessibilityLabel(Text(String(localized: "Connect an app",
+                                    comment: "DashConnect › Connections screen: VoiceOver label of the + button that starts connecting a new app.")))
                         }
                     }
                 )
@@ -88,7 +89,8 @@ struct ConnectionsScreen: View {
 
                         // The app declares its own `ProgressView: UIView`, which shadows
                         // SwiftUI's in any file importing both.
-                        SwiftUI.ProgressView(String(localized: "Checking connection request…", comment: "DashConnect"))
+                        SwiftUI.ProgressView(String(localized: "Checking connection request…",
+                            comment: "DashConnect › Connections screen: text next to a spinner while the wallet reads a new sign-in request from an app."))
                             .padding(.horizontal, 20)
                             .padding(.vertical, 16)
                             .background(Color.primaryBackground)
@@ -103,7 +105,8 @@ struct ConnectionsScreen: View {
 
                 // The app declares its own `ProgressView: UIView`, which shadows
                 // SwiftUI's in any file importing both.
-                SwiftUI.ProgressView(String(localized: "Completing DashConnect request…", comment: "DashConnect"))
+                SwiftUI.ProgressView(String(localized: "Completing DashConnect request…",
+                    comment: "DashConnect › Connections screen: text next to a spinner while the wallet disconnects an app or finishes a request. DashConnect is a feature name."))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
                     .background(Color.primaryBackground)
@@ -216,7 +219,8 @@ struct ConnectionsScreen: View {
     }
 
     private var title: some View {
-        TopIntro(title: String(localized: "Connections", comment: "DashConnect"))
+        TopIntro(title: String(localized: "Connections",
+            comment: "More › Tools: menu row and screen title of DashConnect, the list of apps the user signed in to with this wallet. A plural noun."))
             .padding(.horizontal, viewModel.hasConnectionsOrHistory && !viewModel.featureUnavailable ? 0 : 20)
             .padding(.top, 10)
     }
@@ -249,17 +253,21 @@ struct ConnectionsScreen: View {
 
     private static func emptyTabText(_ tab: ConnectionsTab) -> String {
         switch tab {
-        case .active: return String(localized: "No active connections", comment: "DashConnect: an empty tab")
-        case .disconnected: return String(localized: "No disconnected connections", comment: "DashConnect: an empty tab")
-        case .expired: return String(localized: "No expired connections", comment: "DashConnect: an empty tab")
+        case .active: return String(localized: "No active connections", comment: "DashConnect › Connections screen: text of the Active tab when it has no connections.")
+        case .disconnected: return String(localized: "No disconnected connections",
+            comment: "DashConnect › Connections screen: text of the Disconnected tab when it has no connections.")
+        case .expired: return String(localized: "No expired connections", comment: "DashConnect › Connections screen: text of the Expired tab when it has no connections.")
         }
     }
 
     private static func tabName(_ tab: ConnectionsTab) -> String {
         switch tab {
-        case .active: return String(localized: "Active", comment: "DashConnect connection status")
-        case .disconnected: return String(localized: "Disconnected", comment: "DashConnect connection status")
-        case .expired: return String(localized: "Expired", comment: "DashConnect connection status")
+        case .active: return String(localized: "Active",
+            comment: "DashConnect › Connections screen: status of an app connection that is on, and the name of the tab that lists such connections. An adjective.")
+        case .disconnected: return String(localized: "Disconnected",
+            comment: "DashConnect › Connections screen: name of the tab that lists the connections the user ended. An adjective.")
+        case .expired: return String(localized: "Expired",
+            comment: "DashConnect › Connections screen: status of a connection whose time ran out, and the name of the tab that lists such connections. An adjective.")
         }
     }
 

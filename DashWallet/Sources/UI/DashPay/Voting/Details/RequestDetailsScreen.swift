@@ -125,7 +125,8 @@ struct RequestDetailsContent: View {
                         .padding(.horizontal, 20)
 
                     VStack(spacing: 10) {
-                        RequestDetailField(label: String(localized: "Username", comment: "Voting"), text: username)
+                        RequestDetailField(label: String(localized: "Username",
+                            comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."), text: username)
                         RequestDetailField(label: String(localized: "Link",
                             comment: "Request details: row title, a noun: the web link the requester published to prove the username is theirs.")) { linkValue }
                         RequestDetailField(label: String(localized: "Identity", comment: "Voting"), text: identityId)

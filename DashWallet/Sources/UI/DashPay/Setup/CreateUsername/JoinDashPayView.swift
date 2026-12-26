@@ -136,7 +136,8 @@ struct JoinDashPayCopy {
     var title: String {
         switch state {
         case .retryLoading:
-            return String(localized: "Retry loading identity", comment: "Identity recovery")
+            return String(localized: "Retry loading identity",
+                comment: "DashPay: button, a verb phrase, that tries again to load the user's Dash Platform identity after it took too long.")
         case .loading:
             return String(localized: "Loading identity…",
                 comment: "DashPay › Create username and the username banner on Home: status while the wallet's identity (account) loads.")

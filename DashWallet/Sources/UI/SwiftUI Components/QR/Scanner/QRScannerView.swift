@@ -68,7 +68,7 @@ struct QRScannerView: View {
                     .stroke(frameColor, lineWidth: 2)
                     .frame(width: 250, height: 250)
 
-                Text(String(localized: "Scan QR Code", comment: ""))
+                Text(String(localized: "Scan QR Code", comment: "QR scanner screen: instruction under the frame where the camera looks for a QR code."))
                     .font(.subheadline.weight(.medium))
                     .foregroundColor(.dash.whiteText)
                     .padding(.top, 24)

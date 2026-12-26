@@ -124,11 +124,13 @@ enum DashConnectMockError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .parseFailed:
-            return String(localized: "Invalid QR payload", comment: "DashConnect error")
+            return String(localized: "Invalid QR payload",
+                comment: "DashConnect: error message when the content of a scanned QR code cannot be read. Payload: the data inside the QR code.")
         case .approveFailed:
-            return String(localized: "Approval failed", comment: "DashConnect error")
+            return String(localized: "Approval failed", comment: "DashConnect: error message when approving an app's sign-in request did not succeed.")
         case .notDashConnectQrCode:
-            return String(localized: "This QR code is not a DashConnect QR code.", comment: "DashConnect error")
+            return String(localized: "This QR code is not a DashConnect QR code.",
+                comment: "DashConnect: error message after scanning a QR code that is not a DashConnect sign-in code. DashConnect is a feature name.")
         case .needsNewerWallet:
             return String(localized: "This link needs a newer version of the wallet.", comment: "DashConnect")
         }
@@ -232,7 +234,8 @@ final class MockDashConnectDataSource: DashConnectDataSource {
         let connectionRequest = await makeConnectionRequest(from: request)
         let connection = DAppConnection(
             id: connectionRequest.appContractId,
-            name: connectionRequest.appLabel.isEmpty ? String(localized: "Unknown app", comment: "DashConnect") : connectionRequest.appLabel,
+            name: connectionRequest.appLabel.isEmpty ? String(localized: "Unknown app",
+                comment: "DashConnect: name shown for an app whose sign-in request gives no name, on the approval sheet and in Connections.") : connectionRequest.appLabel,
             url: connectionRequest.appUrl,
             status: .active,
             updatedAt: Date()

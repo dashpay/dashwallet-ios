@@ -127,7 +127,7 @@ struct RequestAmountScreen: View {
 
                 if let username {
                     addressRow(
-                        caption: String(localized: "Username", comment: "Receive screen"),
+                        caption: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
                         value: username,
                         action: onCopyUsername)
                 }

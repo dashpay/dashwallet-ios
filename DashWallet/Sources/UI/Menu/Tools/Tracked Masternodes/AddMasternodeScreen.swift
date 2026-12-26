@@ -188,7 +188,7 @@ struct AddMasternodeScreen: View {
                     .fontWeight(.medium)
                 Spacer()
                 Text(match.isValid
-                    ? String(localized: "Active", comment: "Masternode status")
+                    ? String(localized: "Active", comment: "More › Tools › Masternodes: status of a masternode that is valid on the network, not banned. An adjective.")
                     : String(localized: "PoSe banned",
                         comment: "Masternodes › Add masternode: status of a search result: banned for failing service checks. Keep PoSe (Proof of Service)."))
                     .font(.caption)

@@ -72,9 +72,9 @@ struct ConnectionsEmptyState: View {
     private var title: String {
         switch kind {
         case .noApps:
-            return String(localized: "No apps connected yet", comment: "DashConnect")
+            return String(localized: "No apps connected yet", comment: "DashConnect › Connections screen: title shown when the user has never connected an app.")
         case .noUsername:
-            return String(localized: "Sign in to apps without passwords", comment: "DashConnect: no username")
+            return String(localized: "Sign in to apps without passwords", comment: "DashConnect › Connections screen: title shown when the user has no username yet.")
         }
     }
 
@@ -83,11 +83,11 @@ struct ConnectionsEmptyState: View {
         case .noApps:
             return String(
                 localized: "Connect your DashPay username to apps on the Dash network to sign in without passwords or accounts",
-                comment: "DashConnect")
+                comment: "DashConnect › Connections screen with no connections: text under 'No apps connected yet'. DashPay is the app's name.")
         case .noUsername:
             return String(
                 localized: "Apps on the Dash network use your Platform identity instead of accounts and passwords",
-                comment: "DashConnect: no username")
+                comment: "DashConnect › Connections screen, when the user has no username yet: text under the title. Platform identity: the user's identity on Dash Platform.")
         }
     }
 

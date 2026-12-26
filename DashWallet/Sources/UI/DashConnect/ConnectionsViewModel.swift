@@ -44,9 +44,10 @@ struct ConnectionsScreenMessage: Identifiable, Equatable {
         case .error:
             return String(localized: "Error", comment: "")
         case .success:
-            return String(localized: "Success", comment: "DashConnect")
+            return String(localized: "Success", comment: "DashConnect › Connections screen: title of the message after an action succeeded. A noun.")
         case .notice:
-            return String(localized: "Disconnected", comment: "DashConnect")
+            return String(localized: "Disconnected",
+                comment: "DashConnect › Connections: title of the message after a disconnect that has more to tell. A past participle: the app was disconnected.")
         }
     }
 }
@@ -149,9 +150,11 @@ final class ConnectionsViewModel: ObservableObject {
                     localized: "No limit", comment: "DashConnect connection sheet: a key with no spending limit"))
             }
             guard let remaining = key.remaining else {
-                return (title, String(localized: "Maximum of \(PlatformCreditsFormatter.dashString(total))", comment: "DashConnect connection sheet: an amount with its unit, e.g. 0.5 DASH"))
+                return (title, String(localized: "Maximum of \(PlatformCreditsFormatter.dashString(total))",
+                    comment: "DashConnect › approval sheet and connection details sheet: a spending limit. %@ = an amount with unit (e.g. 0.5 DASH)."))
             }
-            return (title, String(localized: "\(PlatformCreditsFormatter.dashString(remaining)) left of \(PlatformCreditsFormatter.dashString(total))", comment: "DashConnect connection sheet: what is left of a key's budget, then the budget; amounts with units"))
+            return (title, String(localized: "\(PlatformCreditsFormatter.dashString(remaining)) left of \(PlatformCreditsFormatter.dashString(total))",
+                comment: "DashConnect › connection details: what is left of an app key's budget. First %@ = the amount left, second %@ = the whole budget (e.g. 0.5 DASH)."))
         }
     }
 
@@ -585,7 +588,8 @@ final class ConnectionsViewModel: ObservableObject {
     private static let anotherRequestMessage = ConnectionsScreenMessage(
         kind: .error,
         text: String(
-            localized: "Another DashConnect request is in progress. Try again when it finishes.", comment: "DashConnect"))
+            localized: "Another DashConnect request is in progress. Try again when it finishes.",
+            comment: "DashConnect › Connections screen: error message when a new sign-in request comes while another one is still being handled."))
 
     private static let noLongerDisconnectableMessage = ConnectionsScreenMessage(
         kind: .error,
@@ -974,7 +978,8 @@ final class ConnectionsViewModel: ObservableObject {
         DWLogger.log("🔗 DASHCONNECT :: request not read: \(type(of: error))")
         let failure = ConnectionsScreenMessage(
             kind: .error,
-            text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+            text: String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)",
+                comment: "DashConnect: error message when a sign-in request failed. %@ = the reason, an error message. DashConnect is a feature name.")
         )
         // A request that did not read leaves an open connection's
         // sheet, or the return step, up, and says so on it.
@@ -1158,7 +1163,7 @@ final class ConnectionsViewModel: ObservableObject {
                         kind: .success,
                         text: String(
                             localized: "Connected to \(consent.resolvedAppLabel). Go back to your browser to continue.",
-                            comment: "DashConnect: an approved sign-in with no return link; the placeholder is the app's name"))
+                            comment: "DashConnect › Connections screen: message after a sign-in was approved when the wallet cannot go back to the app. %@ = the app's name."))
                 }
             } catch DashConnectPlatformError.approvalOutOfDate {
                 Self.logApprovalStopped(DashConnectPlatformError.approvalOutOfDate)
@@ -1232,7 +1237,8 @@ final class ConnectionsViewModel: ObservableObject {
                 Self.logApprovalStopped(error, offersTopUp: needsTopUp)
                 self.approveError = needsTopUp
                     ? Self.topUpThenAskAgainText
-                    : String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)", comment: "DashConnect")
+                    : String(localized: "Could not complete the DashConnect request: \(error.localizedDescription)",
+                        comment: "DashConnect: error message when a sign-in request failed. %@ = the reason, an error message. DashConnect is a feature name.")
                 self.approveNeedsTopUp = needsTopUp
             }
         }
@@ -1289,7 +1295,8 @@ final class ConnectionsViewModel: ObservableObject {
     /// "Maximum of 0.5 DASH" for the pending request's funding limit.
     var approvalFundingText: String? {
         approvalTerms.map {
-            String(localized: "Maximum of \(PlatformCreditsFormatter.dashString($0.fundingLimit))", comment: "DashConnect approve sheet: the funding limit with its unit, e.g. 0.5 DASH")
+            String(localized: "Maximum of \(PlatformCreditsFormatter.dashString($0.fundingLimit))",
+                comment: "DashConnect › approval sheet and connection details sheet: a spending limit. %@ = an amount with unit (e.g. 0.5 DASH).")
         }
     }
 
@@ -1333,7 +1340,8 @@ final class ConnectionsViewModel: ObservableObject {
                 localized: "This wallet does not know this app.",
                 comment: "DashConnect approve sheet: an app the wallet does not know")
         }
-        return String(localized: "This wallet does not know this app, so it cannot confirm where it will return you (\(returnHost)).", comment: "DashConnect approve sheet: an app the wallet does not know; the placeholder is a website, e.g. yap.pr")
+        return String(localized: "This wallet does not know this app, so it cannot confirm where it will return you (\(returnHost)).",
+            comment: "DashConnect › sign-in approval sheet: warning about an app the wallet does not know. %@ = the web address the wallet returns to afterwards (e.g. yap.pr).")
     }
 
     /// The first-connection caution. It does not name the app: the name is
@@ -1472,20 +1480,23 @@ final class ConnectionsViewModel: ObservableObject {
     func fundingLimitError(forDash text: String, locale: Locale = .current) -> String? {
         // Finer than a credit: said rather than cut to a smaller limit.
         if let typed = typedCredits(fromDash: text, locale: locale), !Self.isWhole(typed) {
-            return String(localized: "Use at most \(Self.creditDigits) digits after the decimal point", comment: "DashConnect funding limit keypad: the number of decimal places a limit can have")
+            return String(localized: "Use at most \(Self.creditDigits) digits after the decimal point",
+                comment: "DashConnect › Funding limit keypad: error for a typed amount with too many decimals. %lld = the largest number of decimal places allowed.")
         }
         guard let credits = credits(fromDash: text, locale: locale), credits > 0 else { return nil }
         guard credits <= AppConnect.v2BudgetCapCredits else {
-            return String(localized: "Max limit is \(PlatformCreditsFormatter.dashString(AppConnect.v2BudgetCapCredits))", comment: "DashConnect funding limit keypad: the cap with its unit, e.g. 5 DASH")
+            return String(localized: "Max limit is \(PlatformCreditsFormatter.dashString(AppConnect.v2BudgetCapCredits))",
+                comment: "DashConnect › Funding limit keypad: error for a typed amount above the highest limit. %@ = that limit with unit (e.g. 5 DASH).")
         }
         // Every key needs a budget of its own: a limit too small to share
         // gives one of them nothing.
         if let plan = pendingRequest?.login.grantPlan, AppConnect.keyBudgets(for: plan, limit: credits) == nil {
             return smallestFundingLimit.map {
-                String(localized: "Min limit is \(PlatformCreditsFormatter.dashString($0))", comment: "DashConnect funding limit keypad: the smallest limit with its unit")
+                String(localized: "Min limit is \(PlatformCreditsFormatter.dashString($0))",
+                    comment: "DashConnect › Funding limit keypad: error for a typed amount below the smallest limit. %@ = that limit with unit (e.g. 0.001 DASH).")
             } ?? String(
                 localized: "This limit cannot be shared between the app's keys.",
-                comment: "DashConnect funding limit keypad")
+                comment: "DashConnect › Funding limit keypad: error when the typed limit is too small to give each of the app's keys a part of it.")
         }
         return nil
     }
@@ -1659,7 +1670,8 @@ final class ConnectionsViewModel: ObservableObject {
                 }
                 self.show(ConnectionsScreenMessage(
                     kind: .error,
-                    text: String(localized: "Could not disconnect: \(error.localizedDescription)", comment: "DashConnect")),
+                    text: String(localized: "Could not disconnect: \(error.localizedDescription)",
+                        comment: "DashConnect › connection details sheet: error message when disconnecting an app failed. %@ = the reason, an error message.")),
                     from: connection)
                 self.runDeferredRefreshIfIdle()
                 return
@@ -1673,21 +1685,26 @@ final class ConnectionsViewModel: ObservableObject {
             var texts: [String] = []
             if result.unrecordedKeysTurnedOff > 0 {
                 // swiftlint:disable line_length
-                texts.append(String(localized: "This also turned off keys on your identity that this wallet has no record of giving (\(result.unrecordedKeysTurnedOff)), such as keys given on another device or DashPay profile keys.", comment: "DashConnect: after a disconnect that turned off keys no approval in this wallet names"))
+                texts.append(String(localized: "This also turned off keys on your identity that this wallet has no record of giving (\(result.unrecordedKeysTurnedOff)), such as keys given on another device or DashPay profile keys.",
+                    comment: "DashConnect › Connections: message after a disconnect that also turned off keys this wallet did not give. %lld = the number of those keys."))
                 // swiftlint:enable line_length
             }
             if result.keysStillLive > 0 {
-                texts.append(String(localized: "Not every key was turned off: \(result.keysStillLive) still on your identity. The connection stays listed; disconnect it again to turn them off.", comment: "DashConnect: after a disconnect that stopped part-way or left keys live"))
+                texts.append(String(localized: "Not every key was turned off: \(result.keysStillLive) still on your identity. The connection stays listed; disconnect it again to turn them off.",
+                    comment: "DashConnect › Connections: message after a disconnect that did not turn off every app key. %lld = the number of keys still on."))
             }
             if result.fencesNotPlaced > 0 {
-                texts.append(String(localized: "The sign-in may still land: some temporary keys (\(result.fencesNotPlaced)) may not be placed yet. Disconnect again to be sure they are turned off.", comment: "DashConnect: after a disconnect whose fence keys the read after it does not show"))
+                texts.append(String(localized: "The sign-in may still land: some temporary keys (\(result.fencesNotPlaced)) may not be placed yet. Disconnect again to be sure they are turned off.",
+                    comment: "DashConnect › Connections: message after a disconnect. %lld = the number of temporary keys. Land: take effect on the network."))
             }
             if result.keysNotChecked > 0 {
-                texts.append(String(localized: "This wallet could not tell yet which app holds some keys on your identity (\(result.keysNotChecked)), so it left them on. Open Connections again later to check them.", comment: "DashConnect: after a disconnect that found keys whose app is not known yet"))
+                texts.append(String(localized: "This wallet could not tell yet which app holds some keys on your identity (\(result.keysNotChecked)), so it left them on. Open Connections again later to check them.",
+                    comment: "DashConnect › Connections: message after a disconnect. %lld = the number of keys left on. Connections is this screen's name."))
             }
             if result.keysNotAttributable > 0 {
                 // swiftlint:disable line_length
-                texts.append(String(localized: "Some keys on your identity (\(result.keysNotAttributable)) may belong to another app of the same developer, so this wallet left them on. Each one shows on its own row in Connections; disconnect it there if you no longer need it.", comment: "DashConnect: after a disconnect that left keys another app of the same developer may hold"))
+                texts.append(String(localized: "Some keys on your identity (\(result.keysNotAttributable)) may belong to another app of the same developer, so this wallet left them on. Each one shows on its own row in Connections; disconnect it there if you no longer need it.",
+                    comment: "DashConnect › Connections: message after a disconnect that left some keys on. %lld = the number of those keys. Connections is this screen's name."))
                 // swiftlint:enable line_length
             }
             if result.keysOnAnotherIdentity {

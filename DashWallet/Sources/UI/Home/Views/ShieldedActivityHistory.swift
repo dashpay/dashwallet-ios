@@ -299,7 +299,7 @@ struct ShieldedActivityItem: Identifiable {
     var trailingStatusText: String? {
         switch status {
         case .pending: return String(localized: "Pending", comment: "")
-        case .failed: return String(localized: "Failed", comment: "")
+        case .failed: return String(localized: "Failed", comment: "Home › shielded activity list: status of a shielded transfer that did not go through. An adjective.")
         case .unknown: return String(localized: "Unknown", comment: "")
         case .confirmed: return nil
         }

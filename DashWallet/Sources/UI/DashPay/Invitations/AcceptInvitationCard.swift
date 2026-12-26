@@ -105,7 +105,7 @@ struct AcceptInvitationCard: View {
             case .ownClaimNotLoaded:
                 hintWithRetry(String(localized: """
                     This wallet already claimed this invitation, but its identity isn't loaded. Turn on Advanced mode in Settings, open More › Identities and tap Find identities, then try again.
-                    """, comment: "DashPay Invitations"))
+                    """, comment: "DashPay › Accept invitation card: hint. Advanced mode, Settings, More, Identities, Find identities: names of app screens and buttons."))
             case .syncing, .valid:
                 EmptyView()
             }

@@ -226,7 +226,7 @@ struct PaymentsReceiveContent: View {
                         // (never on Quick Receive).
                         if let username = viewModel.shownUsername {
                             copyRow(
-                                label: String(localized: "Username", comment: ""),
+                                label: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
                                 value: username,
                                 copyLabel: String(localized: "Copy username", comment: "Receive, Identity option"),
                                 action: onCopyUsername)
@@ -339,7 +339,7 @@ struct PaymentsReceiveContent: View {
 
                 VStack(spacing: 12) {
                     copyRow(
-                        label: String(localized: "Username", comment: ""),
+                        label: String(localized: "Username", comment: "Label of a row or field with a DashPay username, the user's name on Dash Platform. A noun."),
                         value: viewModel.shownUsername,
                         copyLabel: String(localized: "Copy username", comment: "Receive, Identity option"),
                         action: onCopyUsername)
