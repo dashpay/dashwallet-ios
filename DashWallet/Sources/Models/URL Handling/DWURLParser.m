@@ -243,7 +243,7 @@ NS_ASSUME_NONNULL_BEGIN
         mutableParams[@"sender"] = sender;
         mutableParams[@"label"] = [NSString stringWithFormat:
                                                 NSLocalizedString(@"Application %@ is requesting a payment to",
-                                                    @"Send › payment request from another app: label above the recipient address. %@ = the name of the app that sent the request."),
+                                                                  @"Send › payment request from another app: label above the recipient address. %@ = the name of the app that sent the request."),
                                                 sender];
     }
     else if (ownLabel) {

@@ -426,7 +426,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
         UIAlertController *alert =
             [UIAlertController alertControllerWithTitle:nil
                                                 message:NSLocalizedString(@"Another wallet operation is already in progress.",
-                                                    @"Wallet switch, delete or wipe: error when another wallet operation is still running.")
+                                                                          @"Wallet switch, delete or wipe: error when another wallet operation is still running.")
                                          preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                                   style:UIAlertActionStyleCancel
@@ -480,7 +480,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     UIAlertController *alert =
         [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Couldn’t Delete All Wallets", @"Wipe all wallets: alert title, some wallets could not be deleted.")
                                             message:NSLocalizedString(@"Not all wallets could be deleted. Please try again.",
-                                                @"Wipe all wallets: alert message under 'Couldn’t Delete All Wallets'.")
+                                                                      @"Wipe all wallets: alert message under 'Couldn’t Delete All Wallets'.")
                                      preferredStyle:UIAlertControllerStyleAlert];
 
     __weak typeof(self) weakSelf = self;
@@ -676,7 +676,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:NSLocalizedString(@"Turn device passcode on", @"App launch: alert title when the device has no passcode set.")
                          message:NSLocalizedString(@"A device passcode is needed to safeguard your wallet. Go to settings and turn passcode on to continue.",
-                             @"App launch: alert message shown when the device has no passcode set; the wallet does not open without one.")
+                                                   @"App launch: alert message shown when the device has no passcode set; the wallet does not open without one.")
                   preferredStyle:UIAlertControllerStyleAlert];
     UIAlertAction *closeButton = [UIAlertAction
         actionWithTitle:NSLocalizedString(@"Close App", @"Security alert (jailbroken device or no device passcode): button, a verb phrase: quit the app.")

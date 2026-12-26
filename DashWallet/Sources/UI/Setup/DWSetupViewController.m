@@ -175,7 +175,8 @@ static NSTimeInterval const ANIMATION_DURATION = 0.25;
 - (void)setupView {
     [self.createWalletButton setTitle:NSLocalizedString(@"Create a New Wallet", @"Welcome screen: button, a verb phrase: create a new wallet.") forState:UIControlStateNormal];
     [self.recoverWalletButton setTitle:NSLocalizedString(@"Recover Wallet",
-        @"Welcome screen button and screen title, a verb phrase: restore an existing wallet from its recovery phrase.") forState:UIControlStateNormal];
+                                                         @"Welcome screen button and screen title, a verb phrase: restore an existing wallet from its recovery phrase.")
+                              forState:UIControlStateNormal];
     self.createWalletButton.accessibilityIdentifier = @"setup_create_wallet_button";
     self.recoverWalletButton.accessibilityIdentifier = @"setup_recover_wallet_button";
 }

@@ -175,13 +175,13 @@ static CGFloat ActionButtonsHeight(void) {
                                                                        message:nil
                                                                 preferredStyle:style];
         [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Reset PIN",
-            @"Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase.")
+                                                                          @"Lock screen menu item and recovery phrase screen title, a verb phrase: set a new app PIN using the recovery phrase.")
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     [self presentPinResetRecovery];
                                                 }]];
         [sheet addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Wipe All Wallets",
-            @"Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device.")
+                                                                          @"Lock screen menu item and screen title, a verb phrase: delete every wallet stored on this device.")
                                                   style:UIAlertActionStyleDestructive
                                                 handler:^(UIAlertAction *action) {
                                                     [self confirmWipeWallet];
@@ -374,7 +374,7 @@ static CGFloat ActionButtonsHeight(void) {
         // line renders past the screen edges instead of wrapping.
         [self.pinInputView setAttemptsText:nil
                                  errorText:NSLocalizedString(@"Verify your recovery phrase to set a new PIN.",
-                                     @"Lock screen: error text when the PIN can no longer be used and the user must enter the recovery phrase.")];
+                                                             @"Lock screen: error text when the PIN can no longer be used and the user must enter the recovery phrase.")];
         return;
     }
 
@@ -396,7 +396,7 @@ static CGFloat ActionButtonsHeight(void) {
             // error reading from the Keychain
             [self.pinInputView setAttemptsText:nil
                                      errorText:NSLocalizedString(@"Authentication is unvailable",
-                                         @"Lock screen: error under the PIN field when the stored PIN could not be read from the device.")];
+                                                                 @"Lock screen: error under the PIN field when the stored PIN could not be read from the device.")];
         }
 
         if (authenticated) {
@@ -404,7 +404,7 @@ static CGFloat ActionButtonsHeight(void) {
         }
         else {
             [self.pinInputView setTitleText:NSLocalizedString(@"Wallet disabled",
-                @"Lock screen: title above the keypad after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")];
+                                                              @"Lock screen: title above the keypad after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")];
         }
     }
 }
@@ -475,14 +475,14 @@ static CGFloat ActionButtonsHeight(void) {
     switch (self.model.biometryType) {
         case LABiometryTypeFaceID: {
             self.loginButton.title = NSLocalizedString(@"Login with Face ID",
-                @"Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is.");
+                                                       @"Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is.");
             self.loginButton.image = [UIImage imageNamed:@"icon_lock_faceid"];
 
             break;
         }
         case LABiometryTypeTouchID: {
             self.loginButton.title = NSLocalizedString(@"Login with Touch ID",
-                @"Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is.");
+                                                       @"Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is.");
             self.loginButton.image = [UIImage imageNamed:@"icon_lock_touchid"];
 
             break;
