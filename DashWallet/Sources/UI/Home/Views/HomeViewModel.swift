@@ -1985,7 +1985,9 @@ final class DWAppleWatchSnapshotProvider: NSObject {
             return []
         }
 
+        // A row still awaiting the wallet's accounting has no direction or amount yet (`isAwaitingAccounting`).
         return snapshot.transactions
+            .filter { !$0.isAwaitingAccounting }
             .sorted { $0.date > $1.date }
             .map(makeSnapshot)
     }
