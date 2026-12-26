@@ -357,19 +357,20 @@ class Transaction: TransactionDataItem, Identifiable {
     var isExternalAssetLockSend: Bool { assetLockRecipientAddress != nil && !isUnsettledExternalLock }
 
     /// A Core payment to someone else's identity or Platform address whose lock is neither paid nor pending, as the
-    /// SDK reads such a lock: RecoveredFromChain (whether Platform used it is unknown), or a lock that records no
-    /// recipient, which no resume can finish. Every reader takes it the same way: titled "Completion unknown" (the
+    /// SDK reads such a lock: RecoveredFromChain, or reported already spent whatever status its row still shows
+    /// (`AssetLockRecoveryService.reading`), or a lock that records no recipient, which no resume can finish. Every reader takes it the same way: titled "Completion unknown" (the
     /// details' status of a RecoveredFromChain lock), never an own transfer (no own route, a Core debit in the direction
     /// and the sign, the Transfer Out tax default), left out of the tax report as a payment, its recipient still named
     /// in the pill and the details' To row.
     var isUnsettledExternalLock: Bool {
         guard assetLockRecipientAddress != nil,
               let lock = platformFundingLockInfo ?? identityFundingLockInfo else { return false }
-        if lock.statusRaw == AssetLockRecoveryService.recoveredFromChainStatus { return true }
         switch assetLockRecipient {
-        case .externalUnnamed(let neverFinishes)?: return neverFinishes
-        case .external?, .own?, .undecided?, nil: return false
+        case .externalUnnamed(true)?: return true
+        case .externalUnnamed?, .external?, .own?, .undecided?, nil: break
         }
+        return AssetLockRecoveryService.reading(
+            statusRaw: lock.statusRaw, walletId: lock.walletId, txidWire: txHashData, vout: lock.vout) == .unsettled
     }
 
     static var completionUnknownText: String {

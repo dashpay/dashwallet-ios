@@ -758,7 +758,7 @@ extension TxDetailModel {
                         ?? String(localized: "Platform balance", comment: "The Dash Platform credits balance")),
             ]
             if let statusRaw = transaction.platformFundingLockInfo?.statusRaw,
-               let status = Self.lockStatusText(statusRaw) {
+               let status = fundingLockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
                     title: String(localized: "Status", comment: "Transaction details"),
@@ -776,7 +776,7 @@ extension TxDetailModel {
                         localized: "Identity credits", comment: "Destination of an identity funding asset lock")),
             ]
             if let statusRaw = transaction.identityFundingLockInfo?.statusRaw,
-               let status = Self.lockStatusText(statusRaw) {
+               let status = fundingLockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
                     title: String(localized: "Status", comment: "Transaction details"),
@@ -785,6 +785,25 @@ extension TxDetailModel {
             return rows
         }
         return []
+    }
+
+    /// The Status row of an identity or Platform-address funding lock. A payment to someone else that is neither paid
+    /// nor pending (`Transaction.isUnsettledExternalLock`) reads as a RecoveredFromChain lock does, whatever status
+    /// its row still shows: "Already spent — not verified" once Platform reported it spent, else "Completion
+    /// unknown". An own lock keeps its row's status.
+    private func fundingLockStatusText(_ statusRaw: Int) -> String? {
+        guard transaction.isUnsettledExternalLock else { return Self.lockStatusText(statusRaw) }
+        // The report is filed under the lock's own wallet, as `AssetLockRecoveryService.reading` reads it.
+        let lock = transaction.platformFundingLockInfo ?? transaction.identityFundingLockInfo
+        let reportedSpent = lock.map {
+            AssetLockProbeStore.shared.contains(
+                transaction.txHashData, vout: $0.vout,
+                walletIdHex: $0.walletId.map { String(format: "%02x", $0) }.joined())
+        } ?? false
+        if reportedSpent {
+            return String(localized: "Already spent — not verified", comment: "A restored asset lock the network reports spent, without a verifiable proof")
+        }
+        return Self.lockStatusText(Self.recoveredFromChainStatus)
     }
 
     /// User-facing name of the funding asset lock's live status

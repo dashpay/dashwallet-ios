@@ -646,7 +646,7 @@ struct AssetLockRecoveryService {
     /// Not private: a byte-order slip here makes every bulk resume fail with
     /// "not tracked by this wallet" and the pass reports a network problem it
     /// never had, so it is pinned by a test.
-    static func txidWire(fromDisplayHex hex: String) -> Data? {
+    nonisolated static func txidWire(fromDisplayHex hex: String) -> Data? {
         guard hex.count == 64 else { return nil }
         var display = Data(capacity: 32)
         var idx = hex.startIndex
@@ -811,13 +811,48 @@ struct AssetLockRecoveryService {
     }
 
     /// Whether a resume's outcome proves the lock consumed: only a transfer this call finished. An "already spent"
-    /// report (`completionUnconfirmed`) is unverified, and the SDK stores it as RecoveredFromChain (status 5), which
-    /// the refresh at the end of `retry` reads, so the row reads the same now and after a relaunch.
+    /// report (`completionUnconfirmed`) is unverified: the SDK moves the row to RecoveredFromChain only when a ChainLock
+    /// proof arrives in time, else leaves it at its pending status, and the app records the report durably
+    /// (`AssetLockProbeStore`). `reading(statusRaw:reportedAlreadySpent:)` reads both as unsettled.
     nonisolated static func consumesLock(_ outcome: Outcome) -> Bool {
         switch outcome {
         case .completed, .addedToOwnShielded: return true
         case .completionUnconfirmed, .submittedAwaitingSync: return false
         }
+    }
+
+    /// A funding lock's state, read one way everywhere: consumed (a verified finish, or a proven Max drain), unsettled
+    /// (neither paid nor pending: RecoveredFromChain, or Platform reported it already spent, recorded durably in
+    /// `AssetLockProbeStore`, whatever status its row still shows), or pending.
+    enum LockReading: Equatable {
+        case consumed
+        case unsettled
+        case pending
+    }
+
+    nonisolated static func reading(statusRaw: Int, reportedAlreadySpent: Bool) -> LockReading {
+        if AssetLockStatus(rawValue: statusRaw)?.isComplete == true { return .consumed }
+        if statusRaw == recoveredFromChainStatus || reportedAlreadySpent { return .unsettled }
+        return .pending
+    }
+
+    /// The reading of the lock at (`txidWire`, `vout`) of `walletId` at `statusRaw`, with the wallet's durable
+    /// already-spent reports.
+    nonisolated static func reading(statusRaw: Int, walletId: Data, txidWire: Data, vout: UInt32,
+                        probes: AssetLockProbeStore = .shared) -> LockReading {
+        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+        return reading(statusRaw: statusRaw,
+                       reportedAlreadySpent: probes.contains(txidWire, vout: vout, walletIdHex: walletIdHex))
+    }
+
+    /// The same reading for a lock's row (`outPointHex` "<display txid>:<vout>").
+    nonisolated static func reading(of row: PersistentAssetLock, probes: AssetLockProbeStore = .shared) -> LockReading {
+        let parts = row.outPointHex.split(separator: ":")
+        guard parts.count == 2, let txidWire = txidWire(fromDisplayHex: String(parts[0])),
+              let vout = UInt32(parts[1]) else {
+            return reading(statusRaw: row.statusRaw, reportedAlreadySpent: false)
+        }
+        return reading(statusRaw: row.statusRaw, walletId: row.walletId, txidWire: txidWire, vout: vout, probes: probes)
     }
 
     /// Unbound identity top-up resume (type 2, a top-up of someone else's identity from Core): the lock pays the

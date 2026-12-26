@@ -3284,7 +3284,9 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             guard pendingStatuses.contains(row.statusRaw) else { return false }
             switch row.fundingTypeRaw {
             case identityTopUpNotBound:
+                // Reported already spent: unsettled, not unfinished (`AssetLockRecoveryService.reading`).
                 return AssetLockRecoveryService.unboundTopUpResumePays(identityId, recordedIdentity: row.identityRecipient)
+                    && AssetLockRecoveryService.reading(of: row) == .pending
             case identityTopUp: return identityIndex == nil || row.identityIndexRaw == identityIndex
             default: return false
             }

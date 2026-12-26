@@ -180,6 +180,36 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
     }
 
+    /// Platform reported the lock already spent and the SDK left its row pending (no ChainLock proof in time): with the
+    /// report recorded durably, a payment to someone else reads unsettled on every reader, the same after a relaunch
+    /// (a snapshot rebuilt from the row). An own lock with the same report keeps the base's reading.
+    @MainActor
+    func testAnAlreadySpentReportReadsUnsettledWhileTheRowStaysPending() throws {
+        let probes = AssetLockProbeStore.shared
+        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+        defer { probes.clearForWallet(walletIdHex: walletIdHex) }
+        probes.record(txid: txidWire, vout: 0, walletIdHex: walletIdHex)
+        for info in [resolved(identityLock(identityId, status: 2), isOwn: false),
+                     resolved(platformLock(recorded: true, status: 2), isOwn: false)] {
+            for _ in ["session", "relaunch"] {
+                withLock(info) { tx in
+                    assertNeitherPaidNorPending(tx)
+                    let status = TxDetailModel(transaction: tx).shieldedInfo().first { $0.title == "Status" }?.plainDetail
+                    XCTAssertEqual(status, "Already spent — not verified", "\(info.fundingTypeRaw)")
+                }
+            }
+        }
+        // An own lock with the same report reads as the base reads it: its own route, pending, its row's status.
+        withLock(resolved(identityLock(identityId, status: 2), isOwn: true)) { tx in
+            XCTAssertFalse(tx.isUnsettledExternalLock)
+            XCTAssertEqual(tx.internalTransferRoute, .coreToIdentity)
+            XCTAssertEqual(tx.stateTitle, String(localized: "Identity top-up", comment: ""))
+            XCTAssertTrue(tx.isPendingOwnFunding)
+            let status = TxDetailModel(transaction: tx).shieldedInfo().first { $0.title == "Status" }?.plainDetail
+            XCTAssertEqual(status, TxDetailModel.lockStatusText(2))
+        }
+    }
+
     @MainActor
     private func assertNeitherPaidNorPending(_ tx: Transaction, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(tx.isUnsettledExternalLock, file: file, line: line)
@@ -384,6 +414,12 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                 walletId: walletId, identityId: identityId, modelContainer: container)
         }
         XCTAssertTrue(try pending(identityId), "pays the checked identity")
+        // Platform reported it already spent: unsettled, no longer an unfinished top-up (the row stays pending).
+        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+        let reported = Data(Data(hex: String(repeating: "c3", count: 32))!.reversed())
+        AssetLockProbeStore.shared.record(txid: reported, vout: 0, walletIdHex: walletIdHex)
+        defer { AssetLockProbeStore.shared.clearForWallet(walletIdHex: walletIdHex) }
+        XCTAssertFalse(try pending(identityId), "reported already spent")
         XCTAssertFalse(try pending(nil), "records no identity: the resume refuses it, so it blocks nothing")
         XCTAssertFalse(try pending(Data(repeating: 4, count: 32)), "pays someone else's identity")
     }
