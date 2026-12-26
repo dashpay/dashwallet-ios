@@ -119,7 +119,8 @@ final class DashSpendUserAuthViewModelCardsRelayTests: XCTestCase { // swiftlint
     }
 
     func testCodesNotExactlySixDigitsDisableContinueAndSendNothing() async {
-        for bad in ["12345", "1234567", "12345a", ""] {
+        // "5\u{301}" is one Character that sorts between "0" and "9" but is not a digit.
+        for bad in ["12345", "1234567", "12345a", "", "12345\u{301}6"] {
             let model = makeModel()
             model.input = bad
             XCTAssertFalse(model.isInputValid(authType: .otp), bad)

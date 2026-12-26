@@ -68935,6 +68935,7 @@
       }
     },
     "An error occurred" : {
+      "comment" : "DashSpend sign-in: generic error",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
