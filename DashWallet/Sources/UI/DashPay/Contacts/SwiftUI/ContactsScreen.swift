@@ -141,15 +141,17 @@ final class ContactsViewModel: ObservableObject {
               let ownerId = DWCurrentUserIdentityInfo.shared.identityId else { return }
         platformKeyCheckInFlight = true
         Task {
-            let missing = await service.missingDashPayKeyCountOnPlatform(identityId: ownerId)
+            let lacksKeys = await service.lacksDashPayKeysOnPlatform(identityId: ownerId)
             platformKeyCheckInFlight = false
             guard DWCurrentUserIdentityInfo.shared.identityId == ownerId else {
                 reconcileDashPayEnableWithPlatform()
                 return
             }
-            guard let missing else { return }
-            missingDashPayKeyCount = missing
-            needsDashPayEnable = missing > 0
+            // A pair Platform also lacks keeps the local count for the fee
+            // estimate.
+            guard lacksKeys == false else { return }
+            missingDashPayKeyCount = 0
+            needsDashPayEnable = false
         }
     }
 
