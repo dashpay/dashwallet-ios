@@ -1046,9 +1046,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         ]
 
         DWLogger.log("PLATFORM-FUND: core to another Platform address, lock=\(lockValueDuffs)")
-        // The remainder the lock returns is expected before it is broadcast, so History never reads it as received.
-        let expectRemainder = remainderExpectation(
-            hash: remainder.hash, boundDuffs: Int64(clamping: lockValueDuffs - min(lockValueDuffs, recipientAmountDuffs)))
 
         let updated = try await env.addressWallet.fundFromAssetLockExternal(
             amountDuffs: lockValueDuffs,
@@ -1056,10 +1053,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             platformAccountIndex: env.accountIndex,
             destinations: destinations,
             signer: signer,
-            onAssetLockBuilt: { built in
-                expectRemainder?(built.txid, built.vout)
-                onAssetLockBuilt?(built)
-            },
+            onAssetLockBuilt: onAssetLockBuilt,
             maxFeeDuffs: maxFeeDuffs)
 
         applyUpdatedBalances(updated, context: env.container.mainContext)
@@ -1133,22 +1127,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         applyUpdatedBalances(updated, context: container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-completed")
         Task { await self.syncNow() }
-    }
-
-    /// Writes the remainder expectation of a lock that pays someone else (`ExternalAssetLockRecords`): the wallet's
-    /// own address with `hash`, as the address list names it, and the most it can receive. Nil when no wallet runs or
-    /// the address is not one of the wallet's.
-    private func remainderExpectation(hash: Data, boundDuffs: Int64) -> ((Data, UInt32) -> Void)? {
-        guard let walletId = wallet?.walletId, let network = runningNetwork,
-              let address = derivedAddresses.first(where: {
-                  Self.parsePlatformRecipient(bech32m: $0.address)?.hash == Data(hash)
-              })?.address else { return nil }
-        let networkRaw = Int64(network.rawValue)
-        return { txidWire, vout in
-            ExternalAssetLockRecords.shared.expectRemainder(
-                walletId: walletId, networkRaw: networkRaw, txidWire: txidWire, vout: vout, address: address,
-                boundDuffs: boundDuffs)
-        }
     }
 
     /// Whom a resumed Core → Platform lock pays.
@@ -2431,13 +2409,6 @@ final class ShieldedTxLookup {
         }
     }
 
-    /// One recipient a Platform-address funding lock recorded: the address's storage bytes and its explicit credits,
-    /// nil for the remainder (one of the wallet's own addresses).
-    struct RecordedPlatformRecipient: Equatable, Sendable {
-        let storageBytes: Data
-        let credits: UInt64?
-    }
-
     /// Value-only result crossing from the detached SwiftData reader back to
     /// the main actor. Persistent models and `ModelContext` never cross that
     /// boundary.
@@ -2469,7 +2440,7 @@ final class ShieldedTxLookup {
     @MainActor private var ownRecipientAnswers: [Data: Bool] = [:]
     /// The recipients each Platform-address funding recorded, by outpoint (txid display hex and vout): the SDK
     /// writes them with the lock and never changes them, so each lock is read once. Dropped with the answers above.
-    @MainActor private var recordedPlatformRecipientsByOutPoint: [String: [RecordedPlatformRecipient]] = [:]
+    @MainActor private var recordedPlatformRecipientsByOutPoint: [String: [Data]] = [:]
     /// The container the cached answers were read for.
     @MainActor private var answersContainer: ObjectIdentifier?
 
@@ -2484,11 +2455,9 @@ final class ShieldedTxLookup {
         var isMainnet: @MainActor @Sendable () -> Bool = { WalletEnvironment.isMainnet }
         /// Whether an identity is one this wallet manages; nil when that cannot be told now.
         var isOwnIdentity: @MainActor @Sendable (_ walletId: Data, _ identityId: Data) -> Bool? = { _, _ in nil }
-        /// The recipients a Platform-address funding recorded; nil when they cannot be read now. Read off the main
-        /// actor: the SDK's read waits for the wallet.
-        var platformRecipients: @Sendable (_ txidHex: String, _ vout: UInt32) async -> [RecordedPlatformRecipient]? = {
-            _, _ in nil
-        }
+        /// The recipients with an explicit amount that a Platform-address funding recorded, as storage bytes (type +
+        /// hash); nil when they cannot be read now. Read off the main actor: the SDK's read waits for the wallet.
+        var platformRecipients: @Sendable (_ txidHex: String, _ vout: UInt32) async -> [Data]? = { _, _ in nil }
         /// Whether this app built the lock to pay someone else (`ExternalAssetLockRecords`): what decides a recorded
         /// recipient the wallet's store has no row for.
         var builtToPaySomeoneElse: @MainActor @Sendable (_ walletId: Data, _ txidWire: Data, _ vout: UInt32) -> Bool = {
@@ -2529,18 +2498,18 @@ final class ShieldedTxLookup {
                       let recipients = try? wallet.assetLockPlatformAddressRecipients(
                           txid: Data(display.reversed()), vout: vout)
                 else { return nil }
-                return recipients.map {
-                    RecordedPlatformRecipient(storageBytes: $0.destination.storageBytes, credits: $0.credits)
-                }
+                return recipients.filter { $0.credits != nil }.map(\.destination.storageBytes)
             },
             builtToPaySomeoneElse: { walletId, txidWire, vout in
                 ExternalAssetLockRecords.shared.contains(walletId: walletId, txidWire: txidWire, vout: vout)
             },
-            // As for an identity: only a row decides.
+            // As for an identity: only a row decides. The wallet's rows are P2PKH (type byte 0); another type with
+            // the same hash is not one of them.
             isOwnPlatformAddress: { walletId, storageBytes in
                 guard let container = SwiftDashSDKHost.shared.modelContainer, storageBytes.count == 21 else {
                     return nil
                 }
+                guard storageBytes.first == 0 else { return false }
                 let hash = Data(storageBytes.dropFirst())
                 var descriptor = FetchDescriptor<PersistentPlatformAddress>(
                     predicate: #Predicate { $0.addressHash == hash })
@@ -2779,9 +2748,7 @@ final class ShieldedTxLookup {
             of: shieldedResolved,
             mainnet: mainnet,
             isOwnIdentity: { cachedOwnership($0, $1, source.isOwnIdentity) },
-            platformRecipients: { txidHex, vout in
-                recorded["\(txidHex):\(vout)"]?.filter { $0.credits != nil }.map(\.storageBytes)
-            },
+            platformRecipients: { txidHex, vout in recorded["\(txidHex):\(vout)"] },
             isOwnPlatformAddress: { cachedOwnership($0, $1, source.isOwnPlatformAddress) },
             builtToPaySomeoneElse: { txidHex, info in
                 guard let display = Data(hex: txidHex), display.count == 32 else { return false }

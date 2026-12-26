@@ -967,6 +967,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertFalse(registry.contains(key, drainOperation: nil))
         XCTAssertTrue(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout))
         XCTAssertFalse(records.contains(walletId: Data(repeating: 6, count: 32), txidWire: built.txid, vout: built.vout))
+        records.resetForWipe()
+        XCTAssertFalse(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout), "a full wipe clears it")
     }
 
     /// The claim ends once: a lock its call consumed reads consumed before the claim goes, as the coordinator ends a

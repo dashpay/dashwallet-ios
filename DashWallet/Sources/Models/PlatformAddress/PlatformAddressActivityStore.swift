@@ -354,8 +354,7 @@ enum PlatformAddressActivityRecorder {
         addresses: [DerivedPlatformAddress],
         walletId: Data,
         network: Network,
-        container: ModelContainer,
-        externalLocks: ExternalAssetLockRecords = .shared
+        container: ModelContainer
     ) {
         guard !addresses.isEmpty else { return }
         let networkRaw = Int64(network.rawValue)
@@ -366,8 +365,6 @@ enum PlatformAddressActivityRecorder {
         // silently. Recording the whole standing balance as "received
         // today" would be fabricated history.
         guard !baseline.isEmpty else {
-            // The history starts again: no later increase is the remainder of a lock sent before it.
-            externalLocks.claimAllRemainders(walletId: walletId, networkRaw: networkRaw)
             for (address, balanceDuffs) in PlatformAddressActivityUnitPolicy
                 .initialBaselineBalances(addresses: addresses) {
                 dao.upsertBaseline(
@@ -413,11 +410,6 @@ enum PlatformAddressActivityRecorder {
                 || matchesOwnAssetLockTopUp(
                     address: increase.address, deltaDuffs: increase.delta,
                     walletId: walletId, container: container)
-                // The remainder of a Core payment to someone else's Platform address, expected since its lock was
-                // built. A receipt that lands on the same address in the same pass adds to it: the sum exceeds the
-                // bound and is recorded as received, the remainder included (the one known residual).
-                || externalLocks.claimRemainder(
-                    walletId: walletId, networkRaw: networkRaw, address: increase.address, deltaDuffs: increase.delta)
             if !internallyExplained {
                 dao.insertActivity(
                     walletId: walletId, networkRaw: networkRaw,

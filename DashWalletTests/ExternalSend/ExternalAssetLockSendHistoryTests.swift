@@ -189,7 +189,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             buildSnapshot: ShieldedTxLookup.RefreshSource.live.buildSnapshot,
             isMainnet: { false },
             isOwnIdentity: { _, _ in false },
-            platformRecipients: { _, _ in [.init(storageBytes: storage, credits: 1_000)] },
+            platformRecipients: { _, _ in [storage] },
             isOwnPlatformAddress: { _, _ in false }))
         lookup.refreshOnAssetLockSaves()
         defer { lookup.stopRefreshingOnAssetLockSaves() }
@@ -217,65 +217,6 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                        .external(address: platformAddress))
         XCTAssertEqual(lookup.identityFundingInfo(forTxidHex: identityTxid)?.recipient,
                        .external(address: identityAddress))
-    }
-
-    // MARK: - The remainder of a payment to someone else's Platform address
-
-    /// The pair run's numbers: a 0.01 DASH payment in a 0.01062 lock, of which 0.00046 came back.
-    private let boundDuffs: Int64 = 62_000
-    private let remainderCredits: UInt64 = 46_000 * 1_000
-    /// Two of the wallet's own P2PKH Platform addresses, encoded the way the wallet derives them.
-    private let ownAddresses = [UInt8(0xA1), 0xA2].map { byte in
-        Bech32m.bech32mPayload(fromStorageBytes: Data([0]) + Data(repeating: byte, count: 20))
-            .flatMap { Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: false), data: $0) } ?? ""
-    }
-
-    private struct RemainderWallet {
-        let walletId = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
-        let container: ModelContainer
-        let defaults: UserDefaults
-        var records: ExternalAssetLockRecords
-        var balances: [String: UInt64] = [:]
-
-        var received: [Int64] {
-            PlatformAddressActivityDAO.shared
-                .activities(walletId: walletId, networkRaw: Int64(Network.testnet.rawValue))
-                .map(\.amountDuffs).sorted()
-        }
-    }
-
-    @MainActor
-    private func remainderWallet(addresses: [String]) throws -> RemainderWallet {
-        let schema = DashModelContainer.schema
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "external-locks-\(UUID().uuidString)"))
-        var wallet = RemainderWallet(
-            container: try ModelContainer(
-                for: schema,
-                configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)]),
-            defaults: defaults, records: ExternalAssetLockRecords(defaults: defaults))
-        for address in addresses { wallet.balances[address] = 0 }
-        observe(&wallet, [:]) // seeds the baseline
-        return wallet
-    }
-
-    /// A lock built to pay someone else's Platform address, whose remainder goes to `address`: what
-    /// `fundExternalFromCore`'s built-lock callback (or a resume) writes.
-    private func expectRemainder(_ wallet: RemainderWallet, txidByte: UInt8, on address: String) {
-        wallet.records.expectRemainder(
-            walletId: wallet.walletId, networkRaw: Int64(Network.testnet.rawValue),
-            txidWire: Data(repeating: txidByte, count: 32), vout: 0, address: address, boundDuffs: boundDuffs)
-    }
-
-    /// One BLAST pass that adds `increases` (credits) to the wallet's addresses.
-    @MainActor
-    private func observe(_ wallet: inout RemainderWallet, _ increases: [String: UInt64]) {
-        for (address, credits) in increases { wallet.balances[address, default: 0] += credits }
-        PlatformAddressActivityRecorder.observe(
-            addresses: wallet.balances.map { address, balance in
-                DerivedPlatformAddress(
-                    address: address, accountIndex: 0, addressIndex: 0, isUsed: true, balance: balance)
-            },
-            walletId: wallet.walletId, network: .testnet, container: wallet.container, externalLocks: wallet.records)
     }
 
     // MARK: - Pass 1 rules
@@ -382,7 +323,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             isOwnIdentity: { _, _ in false },
             platformRecipients: { _, _ in
                 counts.reads += 1
-                return [.init(storageBytes: storage, credits: 1_000)]
+                return [storage]
             },
             isOwnPlatformAddress: { _, _ in false }))
         lookup.refreshOnAssetLockSaves(coalescingDelay: .milliseconds(200))
@@ -431,79 +372,5 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         gate.open?.resume()
         await refresh.value
         XCTAssertTrue(lookup.allEntries().isEmpty, "the stale refresh published nothing")
-    }
-
-    // MARK: - The remainder expectation (PLAN-1519 matrix)
-
-    /// The remainder lands: no Received row, and the expectation explains it once.
-    @MainActor
-    func testTheRemainderOfAPaymentToAnotherPlatformAddressIsNoReceipt() throws {
-        var wallet = try remainderWallet(addresses: [ownAddresses[0]])
-        expectRemainder(wallet, txidByte: 0x41, on: ownAddresses[0])
-        observe(&wallet, [ownAddresses[0]: remainderCredits])
-        XCTAssertEqual(wallet.received, [], "the lock's own remainder adds no Received row")
-        observe(&wallet, [ownAddresses[0]: remainderCredits])
-        XCTAssertEqual(wallet.received, [46_000], "one remainder hides one increase")
-    }
-
-    /// Another receipt is recorded in its own pass: on another address, above the bound, or with no expectation (the
-    /// app was killed before the lock was built, so there is no lock either).
-    @MainActor
-    func testAnyOtherReceiptIsRecordedInItsPass() throws {
-        var wallet = try remainderWallet(addresses: ownAddresses)
-        observe(&wallet, [ownAddresses[0]: remainderCredits])
-        XCTAssertEqual(wallet.received, [46_000], "no expectation: a receipt")
-        expectRemainder(wallet, txidByte: 0x42, on: ownAddresses[0])
-        observe(&wallet, [ownAddresses[1]: remainderCredits])
-        XCTAssertEqual(wallet.received, [46_000, 46_000], "another address")
-        observe(&wallet, [ownAddresses[0]: 100_000 * 1_000])
-        XCTAssertEqual(wallet.received, [46_000, 46_000, 100_000], "more than the lock kept beyond the payment")
-    }
-
-    /// The expectation needs no read of the lock's recipients, however late they come, and no time window: a lock
-    /// resumed hours later still hides its remainder.
-    @MainActor
-    func testTheRemainderIsHiddenWithoutAnyRecipientRead() throws {
-        var wallet = try remainderWallet(addresses: [ownAddresses[0]])
-        expectRemainder(wallet, txidByte: 0x43, on: ownAddresses[0])
-        XCTAssertNil(ShieldedTxLookup().platformFundingInfo(forTxidHex: String(repeating: "43", count: 32)))
-        observe(&wallet, [ownAddresses[0]: remainderCredits])
-        XCTAssertEqual(wallet.received, [])
-    }
-
-    /// A claimed expectation stays claimed across a restart (a new record over the same store).
-    @MainActor
-    func testAClaimedRemainderStaysClaimedAfterARestart() throws {
-        var wallet = try remainderWallet(addresses: [ownAddresses[0]])
-        expectRemainder(wallet, txidByte: 0x44, on: ownAddresses[0])
-        observe(&wallet, [ownAddresses[0]: remainderCredits])
-        wallet.records = ExternalAssetLockRecords(defaults: wallet.defaults)
-        expectRemainder(wallet, txidByte: 0x44, on: ownAddresses[0]) // a resume writes it again: no change
-        observe(&wallet, [ownAddresses[0]: remainderCredits])
-        XCTAssertEqual(wallet.received, [46_000])
-    }
-
-    /// A history that starts again (an empty baseline) marks the wallet's expectations claimed: no later increase is
-    /// the remainder of a lock sent before it.
-    @MainActor
-    func testAHistoryThatStartsAgainClaimsTheWalletsRemainders() throws {
-        let wallet = try remainderWallet(addresses: [ownAddresses[0]])
-        let networkRaw = Int64(Network.testnet.rawValue)
-        expectRemainder(wallet, txidByte: 0x45, on: ownAddresses[0])
-        wallet.records.claimAllRemainders(walletId: wallet.walletId, networkRaw: networkRaw)
-        XCTAssertFalse(wallet.records.claimRemainder(
-            walletId: wallet.walletId, networkRaw: networkRaw, address: ownAddresses[0], deltaDuffs: 1))
-        wallet.records.resetForWipe()
-        XCTAssertFalse(wallet.records.contains(walletId: wallet.walletId, txidWire: Data(repeating: 0x45, count: 32), vout: 0))
-    }
-
-    /// The one residual: a receipt and the remainder on the same address in the same pass exceed the bound and are
-    /// recorded together as received.
-    @MainActor
-    func testAReceiptAndTheRemainderInOnePassAreRecordedTogether() throws {
-        var wallet = try remainderWallet(addresses: [ownAddresses[0]])
-        expectRemainder(wallet, txidByte: 0x46, on: ownAddresses[0])
-        observe(&wallet, [ownAddresses[0]: remainderCredits + 50_000 * 1_000])
-        XCTAssertEqual(wallet.received, [96_000])
     }
 }

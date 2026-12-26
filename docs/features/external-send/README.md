@@ -155,6 +155,9 @@ Code comments name the screens by these ids.
 - **History shows the lock amount** of a Core payment to someone else (the amount plus the Platform
   fee reserve), as for a Shielded recipient. For a Platform address the unused reserve returns to the
   holder's own Platform address.
+- **The remainder of a Core payment to someone else's Platform address shows as Received** on the
+  wallet's own Platform address: the SDK does not say where an address's increase came from
+  ([dashpay/platform#7894](https://github.com/dashpay/platform/issues/7894)).
 - No progress view while a Core payment locks, and no pending or failed sends in History; deferred
   like on Android.
 - The old Send screen (`SendScreenViewController`) has no entry point left: every Send entry opens the new flow,
