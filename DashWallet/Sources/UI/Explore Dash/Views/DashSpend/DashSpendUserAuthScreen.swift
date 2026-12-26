@@ -246,7 +246,7 @@ struct DashSpendUserAuthScreen: View {
 
                 if authType == .otp {
                     DashUIKit.DashButton(
-                        text: String(localized: "Send a new code", comment: "DashSpend sign-in"),
+                        text: String(localized: "Send a new code", comment: "Button on the DashSpend sign-in code step that asks CardsRelay to email a new code"),
                         isEnabled: viewModel.canSendNewCode(at: context.date),
                         isLoading: viewModel.isSendingNewCode,
                         size: .small,
