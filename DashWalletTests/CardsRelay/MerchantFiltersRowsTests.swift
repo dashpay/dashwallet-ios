@@ -32,9 +32,15 @@ final class MerchantFiltersRowsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.option), [.ctx, .piggyCards, .cardsRelay])
         XCTAssertEqual(rows.map(\.title), ["CTX", "Piggy Cards", "CardsRelay"])
         // Every provider row says what it sells under its name (MO-1183 design).
-        XCTAssertEqual(rows.map(\.subtitle), ["Gift card", "Gift card", "Gift card"])
+        let giftCard = String(localized: "Gift card", comment: "DashSpend")
+        XCTAssertEqual(rows.map(\.subtitle), [giftCard, giftCard, giftCard])
         // The filter row's 30x30 icon slot gets the provider's card icon from the design.
         XCTAssertEqual(rows.map(\.iconName), ["filters.card.ctx", "filters.card.piggycards", "filters.card.cardsrelay"])
+        // Each icon name is an imageset of the app: a missing one leaves an empty icon slot.
+        let bundle = Bundle(for: MerchantFiltersViewModel.self)
+        for name in rows.map(\.iconName) {
+            XCTAssertNotNil(UIImage(named: name, in: bundle, compatibleWith: nil), name)
+        }
         XCTAssertEqual(rows.map(\.isChecked), [true, true, true])
     }
 

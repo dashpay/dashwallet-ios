@@ -174,10 +174,6 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
     func testCardsRelayLogoAssetExistsInTheApp() {
         let bundle = Bundle(for: CardsRelayRepository.self)
         XCTAssertNotNil(UIImage(named: "cardsrelay.logo", in: bundle, compatibleWith: nil))
-        // `UIImage(named:)` reads «.small» as a file extension and falls back to the wordmark when the small asset is
-        // missing, so the size tells the two apart: the small icon is the logo pack's 24x12 chevrons.
-        let small = UIImage(named: "cardsrelay.logo.small", in: bundle, compatibleWith: nil)
-        XCTAssertEqual(small?.size, CGSize(width: 24, height: 12), "the filter row's small icon")
     }
 
     // MARK: Factory
