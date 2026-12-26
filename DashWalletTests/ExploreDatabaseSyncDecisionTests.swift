@@ -4,6 +4,7 @@
 //
 
 @testable import dashpay
+import SQLite
 import XCTest
 
 /// The installed explore.db is replaced whenever it does not come from the archive this app reads
@@ -93,6 +94,46 @@ final class ExploreDatabaseSyncDecisionTests: XCTestCase {
         XCTAssertEqual(decision(installed: testnet, server: 101, installedVersion: 100), .downloadNewerVersion)
         XCTAssertEqual(decision(installed: testnet, server: 100, installedVersion: 100), .upToDate)
         XCTAssertEqual(decision(installed: testnet, server: 99, installedVersion: 100), .upToDate)
+    }
+
+    // MARK: A file the app can read
+
+    func testAFileWithTextMerchantIdsAndTheEnabledMarkIsCurrent() throws {
+        let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: "merchantId TEXT, provider TEXT, active INTEGER")
+        XCTAssertFalse(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    func testAFileWithIntegerMerchantIdsIsOutdated() throws {
+        let url = try makeDatabase(merchantIdType: "INTEGER", providerColumns: "merchantId INTEGER, provider TEXT, active INTEGER")
+        XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    func testAFileWhoseProvidersHaveNoEnabledMarkIsOutdated() throws {
+        let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: "merchantId TEXT, provider TEXT")
+        XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    func testAFileWithoutProviderRowsTableKeepsTheMerchantIdRule() throws {
+        let url = try makeDatabase(merchantIdType: "TEXT", providerColumns: nil)
+        XCTAssertFalse(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    func testAFileThatCannotBeReadIsOutdated() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("explore-\(UUID().uuidString).db")
+        try Data(repeating: 0x41, count: 4096).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: url))
+    }
+
+    private func makeDatabase(merchantIdType: String, providerColumns: String?) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("explore-\(UUID().uuidString).db")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        let db = try Connection(url.path)
+        try db.execute("CREATE TABLE merchant (merchantId \(merchantIdType) NOT NULL, name TEXT)")
+        if let providerColumns {
+            try db.execute("CREATE TABLE gift_card_providers (\(providerColumns))")
+        }
+        return url
     }
 
     private func decision(exists: Bool = true, installed: String?, server: TimeInterval,

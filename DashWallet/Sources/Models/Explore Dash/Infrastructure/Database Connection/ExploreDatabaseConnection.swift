@@ -73,24 +73,34 @@ class ExploreDatabaseConnection {
         }
     }
     
-    static func hasOldMerchantIdSchema(at url: URL) -> Bool {
+    /// Whether the file at `url` lacks something the app reads: `merchant.merchantId` is INTEGER (the old
+    /// schema; the current one is TEXT), or `gift_card_providers` has no `active` column (the enabled mark
+    /// of each provider entry, which `MerchantDAO` selects). A file that cannot be read counts as outdated.
+    static func hasOutdatedSchema(at url: URL) -> Bool {
         do {
             let db = try Connection(url.path)
             // Query the sqlite_master table to get the schema
             let query = "SELECT sql FROM sqlite_master WHERE type='table' AND name='merchant'"
-            
+
             if let row = try db.prepare(query).failableNext(),
-               let sql = row[0] as? String {
-                // Check if merchantId is defined as INTEGER (old schema)
-                // New schema should have it as TEXT
-                return sql.contains("merchantId` INTEGER") || sql.contains("merchantId INTEGER")
+               let sql = row[0] as? String,
+               sql.contains("merchantId` INTEGER") || sql.contains("merchantId INTEGER") {
+                return true
             }
+
+            // `failableNext()` throws a read error instead of trapping on it, as the iterator would.
+            let columns = try db.prepare("PRAGMA table_info(gift_card_providers)")
+            var hasProviderColumns = false
+            while let column = try columns.failableNext() {
+                hasProviderColumns = true
+                if column[1] as? String == "active" { return false }
+            }
+            return hasProviderColumns
         } catch {
             logger.warning("ExploreDatabaseConnection: schema not read: \(error)")
             // If we can't check, assume it might be old to be safe
             return true
         }
-        return false
     }
 
     func connect() throws {

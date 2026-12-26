@@ -126,7 +126,7 @@ final class ExploreQueryFailureLogTests: XCTestCase {
         let unreadable = databaseURL.appendingPathExtension("bad")
         try Data(repeating: 0x41, count: 4096).write(to: unreadable)
         defer { try? FileManager.default.removeItem(at: unreadable) }
-        XCTAssertTrue(ExploreDatabaseConnection.hasOldMerchantIdSchema(at: unreadable))
+        XCTAssertTrue(ExploreDatabaseConnection.hasOutdatedSchema(at: unreadable))
         DDLog.flushLog()
 
         let lines = try logLines()

@@ -282,6 +282,24 @@ extension ExploreDatabaseSyncManager {
                         self?.removeDatabaseSidecars()
 
                         try await self?.unzipFile(at: urlToSave.path, password: checksum)
+
+                        // The chain may have switched while the archive unzipped: the version keys
+                        // and the marker below are per live network, so writing them now would file
+                        // this archive's timestamp under the other network. The switch already
+                        // scheduled its own sync.
+                        guard network == self?.currentNetworkName else {
+                            try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
+                            return
+                        }
+
+                        // What came out must be a file the app can read. Otherwise no version or
+                        // marker is saved, so the next sync downloads again.
+                        let installedURL = self?.getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
+                        guard let installedURL, FileManager.default.fileExists(atPath: installedURL.path),
+                              !ExploreDatabaseConnection.hasOutdatedSchema(at: installedURL) else {
+                            throw ExploreDatabaseSyncError.unusableArchive(archive)
+                        }
+
                         self?.exploreDatabaseLastSyncTimestamp = now
                         self?.exploreDatabaseLastVersion = timeIntervalMillesecond / 1000
                         self?.installedDatabaseArchive = archive
@@ -296,6 +314,11 @@ extension ExploreDatabaseSyncManager {
                 }
             }
         }
+    }
+
+    enum ExploreDatabaseSyncError: Error {
+        /// The archive unzipped, but its `explore.db` is missing or has an outdated schema.
+        case unusableArchive(String)
     }
 
     private func unzipFile(at path: String, password: String) async throws {
