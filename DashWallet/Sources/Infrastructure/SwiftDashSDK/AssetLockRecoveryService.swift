@@ -678,11 +678,16 @@ struct AssetLockRecoveryService {
            ExternalAssetLockRecords.shared.contains(walletId: walletId, txidWire: txidWire, vout: vout) {
             return true
         }
-        guard let container = SwiftDashSDKHost.shared.modelContainer,
-              let row = try? persistedLock(txidWire: txidWire, vout: vout, in: container.mainContext) else {
-            return false
+        guard let container = SwiftDashSDKHost.shared.modelContainer else { return false }
+        do {
+            guard let row = try persistedLock(txidWire: txidWire, vout: vout, in: container.mainContext) else {
+                return false
+            }
+            return row.platformAddressRecipients != nil || row.identityRecipient != nil
+        } catch {
+            // A row that cannot be read cannot say the lock is the wallet's own.
+            return true
         }
-        return row.platformAddressRecipients != nil || row.identityRecipient != nil
     }
 
     private static func coreToPlatformRecipientAmountDuffs(

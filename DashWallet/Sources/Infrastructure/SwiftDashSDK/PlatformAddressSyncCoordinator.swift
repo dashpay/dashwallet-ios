@@ -1088,29 +1088,24 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Self.logger.info("🛰️ PLATFORM-FUND :: resume core → platform vout=\(outPointVout)")
 
         // The read waits for the wallet's state, so it runs off the main actor.
-        // A nil answer is a lock that records none; a throw is a read that could not be made.
-        let recipients = await Task.detached { () -> [PlatformAddressDestinationFunding]?? in
-            try? wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
+        let recorded = await Task.detached {
+            Self.recordedRecipients { try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout) }
         }.value
-        let recorded = recipients.map { !($0 ?? []).isEmpty }
-        let row = try? AssetLockRecoveryService.persistedLock(
-            txidWire: outPointTxid, vout: outPointVout, in: container.mainContext)
-        let knownExternal = ExternalAssetLockRecords.shared.contains(
+        // A row that cannot be read cannot say the lock is the wallet's own: it counts as external.
+        let rowRecordsRecipients: Bool
+        do {
+            rowRecordsRecipients = try AssetLockRecoveryService.persistedLock(
+                txidWire: outPointTxid, vout: outPointVout, in: container.mainContext)?.platformAddressRecipients != nil
+        } catch {
+            rowRecordsRecipients = true
+        }
+        let knownExternal = rowRecordsRecipients || ExternalAssetLockRecords.shared.contains(
             walletId: wallet.walletId, txidWire: outPointTxid, vout: outPointVout)
-            || row?.platformAddressRecipients != nil
 
         let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
         switch try Self.fundResumeTarget(recorded: recorded, knownExternal: knownExternal) {
         case .recordedRecipients:
             DWLogger.log("PLATFORM-FUND: resume to the recorded recipients of another Platform address")
-            let recipientList = (recipients ?? nil) ?? []
-            if let lockDuffs = row?.amountDuffs,
-               let remainder = recipientList.first(where: { $0.credits == nil })?.destination.storageBytes,
-               remainder.count == 21 {
-                let explicitDuffs = recipientList.compactMap(\.credits).reduce(Int64(0)) { $0 + Int64($1 / 1000) }
-                remainderExpectation(hash: remainder.dropFirst(), boundDuffs: lockDuffs - explicitDuffs)?(
-                    outPointTxid, outPointVout)
-            }
             updated = try await addressWallet.resumeFundFromAssetLockToRecordedRecipients(
                 outPointTxid: outPointTxid, outPointVout: outPointVout, signer: signer)
         case .ownAddresses:
@@ -1137,17 +1132,38 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         case ownAddresses
     }
 
-    /// `recorded`: whether the lock records recipients (nil when that could not be read). `knownExternal`: the app's
-    /// record (`ExternalAssetLockRecords`) or the lock's row says it paid someone else. Refused, with nothing sent,
-    /// when the read is unavailable, and when a lock known to pay someone else records no recipients now.
-    nonisolated static func fundResumeTarget(recorded: Bool?, knownExternal: Bool) throws -> FundResumeTarget {
+    /// What the wallet answered about the recipients a lock recorded.
+    enum RecordedRecipients: Equatable {
+        case recorded
+        case none
+        /// The read threw: nothing is known about the lock's recipients.
+        case unreadable
+    }
+
+    /// The wallet's answer, with a throwing read kept apart from a lock that records none.
+    nonisolated static func recordedRecipients(
+        _ read: () throws -> [PlatformAddressDestinationFunding]?
+    ) -> RecordedRecipients {
+        do {
+            return try read().map { $0.isEmpty ? .none : .recorded } ?? .none
+        } catch {
+            return .unreadable
+        }
+    }
+
+    /// `recorded`: the wallet's answer about the lock's recipients. `knownExternal`: the app's record
+    /// (`ExternalAssetLockRecords`) or the lock's row says it paid someone else. Refused, with nothing sent, when the
+    /// read is unavailable, and when a lock known to pay someone else records no recipients now.
+    nonisolated static func fundResumeTarget(
+        recorded: RecordedRecipients, knownExternal: Bool
+    ) throws -> FundResumeTarget {
         switch recorded {
-        case nil:
+        case .unreadable:
             DWLogger.log("PLATFORM-FUND: resume refused, the lock's recorded recipients could not be read")
             throw SendError.recordedRecipientsUnreadable
-        case true?:
+        case .recorded:
             return .recordedRecipients
-        case false?:
+        case .none:
             guard !knownExternal else {
                 DWLogger.log("PLATFORM-FUND: resume refused, a payment to someone else's address records no recipients")
                 throw SendError.externalLockWithoutRecipients

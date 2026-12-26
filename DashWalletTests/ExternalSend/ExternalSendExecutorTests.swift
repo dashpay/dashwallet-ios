@@ -1001,16 +1001,30 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// sent; only a lock nothing marks as external is an own funding.
     func testACoreToPlatformResumePaysOnlyTheRecipientsTheLockWasBuiltFor() throws {
         typealias Coordinator = PlatformAddressSyncCoordinator
-        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: true, knownExternal: false), .recordedRecipients)
-        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: true, knownExternal: true), .recordedRecipients)
-        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: false, knownExternal: false), .ownAddresses)
-        for (recorded, known) in [(nil, false), (nil, true), (false, true)] as [(Bool?, Bool)] {
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: .recorded, knownExternal: false), .recordedRecipients)
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: .recorded, knownExternal: true), .recordedRecipients)
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: .none, knownExternal: false), .ownAddresses)
+        for (recorded, known) in [(.unreadable, false), (.unreadable, true), (.none, true)]
+            as [(Coordinator.RecordedRecipients, Bool)] {
             XCTAssertThrowsError(try Coordinator.fundResumeTarget(recorded: recorded, knownExternal: known)) { error in
                 guard let refusal = error as? Coordinator.SendError else { return XCTFail("\(error)") }
                 XCTAssertTrue(refusal.isRaisedBeforeItsSDKCall, "nothing was sent")
                 XCTAssertTrue(isNotSent(SendOutcome(error: refusal), "failed"), "\(refusal)")
             }
         }
+    }
+
+    /// The wallet's answer about a lock's recipients keeps a read that threw apart from a lock that records none: a
+    /// throw is unreadable (the resume is refused), never "records none" (an own resume).
+    func testAThrowingRecipientsReadIsUnreadableNeverRecordsNone() {
+        struct ReadFailed: Error {}
+        typealias Coordinator = PlatformAddressSyncCoordinator
+        XCTAssertEqual(Coordinator.recordedRecipients { throw ReadFailed() }, .unreadable)
+        XCTAssertEqual(Coordinator.recordedRecipients { nil }, .none)
+        XCTAssertEqual(Coordinator.recordedRecipients { [] }, .none)
+        XCTAssertEqual(Coordinator.recordedRecipients {
+            [PlatformAddressDestinationFunding(destination: .init(storageBytes: Data(count: 21)), credits: 1)]
+        }, .recorded)
     }
 
     /// A typed lock to someone else's identity or Platform address is confirmed with its own miner fee quote too, and
