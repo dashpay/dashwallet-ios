@@ -1503,8 +1503,8 @@ final class AppLoggerTests: XCTestCase {
         "UI/Swap/Convert/SwapConvertViewModel.swift",
         "UI/Swap/EnterAddress/EnterAddressHostingController.swift",
         "UI/Swap/OrderPreview/OrderPreviewViewModel.swift",
-        "UI/Swap/QRScanner/QRCaptureView.swift",
         "UI/Swap/SelectCoin/SelectCoinViewModel.swift",
+        "UI/SwiftUI Components/QR/Scanner/QRCaptureView.swift",
         "UI/Uphold/Portal/UpholdPortalModel.swift",
         "Utils/TimeUtils.swift",
     ]
@@ -1743,8 +1743,8 @@ final class AppLoggerTests: XCTestCase {
              "ZenLedger error: ", error),
             (sources + "UI/Swap/EnterAddress/EnterAddressHostingController.swift",
              "Maya: Coinbase login failed", error),
-            (sources + "UI/Swap/QRScanner/QRCaptureView.swift",
-             "Maya QR Scanner: Torch toggle failed", error),
+            (sources + "UI/SwiftUI Components/QR/Scanner/QRCaptureView.swift",
+             "QR Scanner: Torch toggle failed", error),
             (sources + "UI/Explore Dash/Merchants & ATMs/Details/POIDetailsViewController.swift",
              "PiggyCards: Token refresh failed with error", error),
             (sources + "Models/Uphold/Topper.swift",
@@ -1819,6 +1819,7 @@ final class AppLoggerTests: XCTestCase {
             (dashSpend + "DashSpendPayViewModel.swift", "DashSpend updateMerchantInfo failed for provider", warning),
             (sources + "Models/Explore Dash/Services/ExploreDatabaseSyncManager.swift", "failed to open DB archive", warning),
             (sources + "Infrastructure/Notifications/NotificationDispatcher.swift", "NotificationDispatcher: failed to post", warning),
+            (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: CTX gift card details not saved", error),
             (dashSpend + "GiftCardDetails/GiftCardDetailsViewModel.swift", "DashSpend: Failed to fetch gift card info", warning),
             (sdk + "SwiftDashSDKHost.swift", "DashPay unlock FAILED", warning),
             (sdk + "SwiftDashSDKHost.swift", " re-unlock failed", warning),
@@ -1861,7 +1862,8 @@ final class AppLoggerTests: XCTestCase {
         }
         // A row above is satisfied by any hit: each DAO keeps all its failure lines.
         let failureLines = [
-            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 7,
+            // updateCardDetails throws its failure to GiftCardDetailsViewModel, which logs it.
+            "Models/Explore Dash/Model/DAO/GiftCardsDAO.swift": 5,
             "Models/Tx Metadata/DAO/TransactionMetadataDAO.swift": 7,
             "Models/Tx Metadata/DAO/IconBitmapDAO.swift": 4,
             "Models/Swap/DAO/SwapOrdersDAO.swift": 6,

@@ -76,7 +76,7 @@ enum DWIdentityKeyUpgrader {
             specifications: specifications,
             network: network)
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        let signer = KeychainSigner(modelContainer: modelContainer, network: network)
         try await wallet.updateIdentity(
             identityId: ownerId,
             addPublicKeys: rows,
