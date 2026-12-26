@@ -3284,9 +3284,13 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             guard pendingStatuses.contains(row.statusRaw) else { return false }
             switch row.fundingTypeRaw {
             case identityTopUpNotBound:
-                // Reported already spent: unsettled, not unfinished (`AssetLockRecoveryService.reading`).
-                return AssetLockRecoveryService.unboundTopUpResumePays(identityId, recordedIdentity: row.identityRecipient)
-                    && AssetLockRecoveryService.reading(of: row) == .pending
+                // An unknown identity counts any lock that records a recipient, as the bound branch counts any index;
+                // one that records none is refused by the resume and is no unfinished top-up of anyone. Reported
+                // already spent: unsettled, not unfinished (`AssetLockRecoveryService.reading`).
+                let pays = identityId == nil
+                    ? row.identityRecipient != nil
+                    : AssetLockRecoveryService.unboundTopUpResumePays(identityId, recordedIdentity: row.identityRecipient)
+                return pays && AssetLockRecoveryService.reading(of: row) == .pending
             case identityTopUp: return identityIndex == nil || row.identityIndexRaw == identityIndex
             default: return false
             }

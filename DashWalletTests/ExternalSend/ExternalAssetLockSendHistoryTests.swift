@@ -428,7 +428,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         let container = try ModelContainer(
             for: schema,
             configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
-        func pending(_ recipient: Data?) throws -> Bool {
+        func pending(_ recipient: Data?, checking checked: Data? = Data(repeating: 9, count: 32)) throws -> Bool {
             for row in try container.mainContext.fetch(FetchDescriptor<PersistentAssetLock>()) {
                 container.mainContext.delete(row)
             }
@@ -438,9 +438,12 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                 identityRecipient: recipient))
             try container.mainContext.save()
             return DWIdentityRegistrationCoordinator.hasUnfinishedIdentityTopUp(
-                walletId: walletId, identityId: identityId, modelContainer: container)
+                walletId: walletId, identityId: checked, modelContainer: container)
         }
         XCTAssertTrue(try pending(identityId), "pays the checked identity")
+        // An unknown identity counts any lock that records a recipient, as the bound branch counts any index.
+        XCTAssertTrue(try pending(identityId, checking: nil), "unknown identity, a recorded recipient")
+        XCTAssertFalse(try pending(nil, checking: nil), "unknown identity, no recorded recipient")
         // Platform reported it already spent: unsettled, no longer an unfinished top-up (the row stays pending).
         let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
         let reported = Data(Data(hex: String(repeating: "c3", count: 32))!.reversed())
