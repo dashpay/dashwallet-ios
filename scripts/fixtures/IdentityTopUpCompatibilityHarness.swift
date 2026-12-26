@@ -22,6 +22,12 @@ enum PlatformWalletError: Error {
 enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
+/// The block reading `SpendFailureProof` consults (PlatformPaymentBlocking.swift, not copied: it names every SDK
+/// case); these fixtures carry no refusal another payment causes.
+extension PlatformWalletError {
+    var mayBeBlockedByAnotherPayment: Bool { false }
+    var isRetryable: Bool { false }
+}
 enum TestBoundaryError: Error { case unusedRoute }
 final class ModelContainer {}
 struct TestAuthorizer { func authorize() async throws {} }
@@ -129,7 +135,9 @@ enum Network: Hashable { case testnet, mainnet }
 
 // SDK and logging edges for the production input-limit policy.
 enum ShieldedTransferCoordinator {
-    enum CoordinatorError: Error { case transferFailed(Error) }
+    enum CoordinatorError: Error {
+        case transferFailed(Error), drainPreviewUnreadable(Error), platformShieldPreflightFailed(Error)
+    }
 }
 enum DWIdentityRegistrationCoordinator {
     enum CoordinatorError: Error { case identityRegistration(Error), identityTopUp(Error), purchase(Error) }

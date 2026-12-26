@@ -965,13 +965,14 @@ enum IdentityTopUpFromAddresses {
     }
 
     /// FFI 98 on this path is `WalletRemovedBeforeSend`: the wallet was removed or re-created before the top-up was
-    /// broadcast (signing may already have run), so nothing was sent and the send starts over from preparation. The
-    /// wallet's class decides first: a 98 it classes maybe sent or lock held is not this.
+    /// broadcast (signing may already have run), so nothing was sent and the send starts over from preparation. Only
+    /// when the wallet classes it not sent: a 98 it classes maybe sent or lock held, or does not class, proves nothing
+    /// (`SpendFailureProof`).
     nonisolated static func isRemovedBeforeSend(_ error: PlatformWalletError) -> Bool {
         guard case .notFound = error else { return false }
         switch error.delivery {
-        case .notSent?, nil: return true
-        case .maybeSent?, .lockHeld?: return false
+        case .notSent?: return true
+        case .maybeSent?, .lockHeld?, nil: return false
         }
     }
 }

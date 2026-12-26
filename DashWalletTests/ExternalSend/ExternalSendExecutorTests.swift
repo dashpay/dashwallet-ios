@@ -773,25 +773,135 @@ final class ExternalSendExecutorTests: XCTestCase {
         guard case .unconfirmed = result else { return XCTFail("expected unconfirmed, got \(result)") }
     }
 
-    /// A coordinator that failed before its lock call built nothing: the failure is a transfer stopped before its lock
-    /// (not sent), unless a lock is kept. One that reached the call keeps the failure as it is.
-    func testAFailureBeforeTheLockCallIsAStopBeforeTheLock() {
+    /// The coordinator's verdict decides a failure (`lastFailureSentNothing`): one it proved sent nothing before the
+    /// lock call is a stop before the lock (not sent); one Rust classes not sent keeps its error (its words); one it
+    /// could not prove is in progress (`PaymentMayHaveLeft`); a kept lock is reported as it is, the lock recorded.
+    func testAFailureIsReadByTheCoordinatorsVerdict() {
         let failure = PlatformWalletError.transactionBroadcastUnconfirmed("unconfirmed")
         let early = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, keptLock: nil,
-                                               reachedLocking: false)
+                                               sentNothing: true, spendCalled: false)
         guard case .failed(let error, false) = early, error is TransferStoppedBeforeLock else {
             return XCTFail("expected a stop before the lock, got \(early)")
         }
         let kept = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, keptLock: Self.heldLock,
-                                              reachedLocking: false)
+                                              sentNothing: false, spendCalled: true)
         guard case .failed(let keptError, true) = kept, !(keptError is TransferStoppedBeforeLock) else {
             return XCTFail("a kept lock the wallet did not class lock held is reported as is, got \(kept)")
         }
         let late = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: failure, keptLock: nil,
-                                              reachedLocking: true)
-        guard case .failed(let lateError, false) = late, !(lateError is TransferStoppedBeforeLock) else {
-            return XCTFail("a failure at or after the lock call is reported as is, got \(late)")
+                                              sentNothing: false, spendCalled: true)
+        guard case .failed(let lateError, false) = late, lateError is PaymentMayHaveLeft,
+              case .inFlight = SendOutcome(error: lateError) else {
+            return XCTFail("a failure not proven to send nothing is in progress, got \(late)")
         }
+        let classed = PlatformWalletError.walletOperation(
+            "refused", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))
+        let notSent = LiveCoreTwoStepSend.result(phase: .failed("x"), lastFailure: classed, keptLock: nil,
+                                                 sentNothing: true, spendCalled: true)
+        guard case .failed(let notSentError, false) = notSent, notSentError is PlatformWalletError else {
+            return XCTFail("a refusal Rust classes not sent keeps its error, got \(notSent)")
+        }
+    }
+
+    /// A refusal another payment may have caused, before this attempt's spend call, sent nothing: an earlier payment
+    /// is still being processed, and the send may go again (Roman, 2026-12-21). The coordinator reads it so for every
+    /// screen; after the spend call, or with a lock of this payment held, it proves nothing (in progress).
+    func testABlockedRefusalBeforeTheSpendCallIsAnEarlierPaymentPending() {
+        typealias Coordinator = ShieldedTransferCoordinator
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        // Every blocking code, on every route, whatever the Shielded pool holds: an earlier payment, Retry.
+        for blocked in [PlatformWalletError.shieldedTipPending("p", payment: notSent),
+                        .walletOperation("fold", payment: notSent), .unknown("fold"), .shieldedTipPending("p")] {
+            guard case Coordinator.CoordinatorError.shieldedSweepWaiting(nil)? = Coordinator.blockedBeforeSpend(
+                Coordinator.CoordinatorError.transferFailed(blocked), spendCalled: false, lockHeld: false) else {
+                return XCTFail("\(blocked)")
+            }
+            XCTAssertNil(Coordinator.blockedBeforeSpend(blocked, spendCalled: true, lockHeld: false), "after the call")
+            XCTAssertNil(Coordinator.blockedBeforeSpend(blocked, spendCalled: false, lockHeld: true), "a lock held")
+        }
+        // The Shielded recovery codes say a recovery is to finish.
+        for recovery in [PlatformWalletError.shieldedRecoveryCorrupted("r", payment: notSent),
+                         .shieldedRecoveryKeysRequired("k", payment: notSent)] {
+            let read = Coordinator.blockedBeforeSpend(recovery, spendCalled: false, lockHeld: false)
+            XCTAssertEqual((read as? ShieldedSpendPlanRefused)?.reason, .needsRecovery, "\(recovery)")
+        }
+        // Classed by the wallet as a payment that may have left, or a lock it holds: it stays as it came, with its
+        // class and outpoint, whatever its code.
+        let lock = AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!
+        for classed in [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false),
+                        PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)] {
+            for blocked in [PlatformWalletError.privateContactRequestPending("p", payment: classed),
+                            .shieldedTipPending("p", payment: classed), .walletOperation("fold", payment: classed)] {
+                XCTAssertNil(Coordinator.blockedBeforeSpend(
+                    Coordinator.CoordinatorError.transferFailed(blocked), spendCalled: false, lockHeld: false),
+                    "\(blocked)")
+            }
+        }
+        // …and the coordinator's own reading of it keeps the class too: before the spend call, a failure Rust classes
+        // as maybe sent or a held lock proves nothing and allows no second payment.
+        for classed in [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false),
+                        PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)] {
+            let failure = PlatformWalletError.walletOperation("fold", payment: classed)
+            XCTAssertFalse(Coordinator.failureProvesNothingSent(failure, spendCalled: false, lockHeld: false, proven: nil),
+                           "\(classed.delivery as Any)")
+            XCTAssertFalse(Coordinator.failureAllowsSendingAgain(
+                failure, spendCalled: false, lockHeld: false, proven: nil, retryable: nil), "\(classed.delivery as Any)")
+        }
+        // A failure before the coordinator ran (the Max drain's own preview at send) is read the same way: Rust's class
+        // keeps it in progress, an unclassified one sent nothing.
+        for classed in [PlatformPaymentClass(delivery: .maybeSent, isRetryable: false),
+                        PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)] {
+            // As the preview re-read throws it (`previewAgain`): wrapped as unreadable.
+            let failure = Coordinator.CoordinatorError.drainPreviewUnreadable(
+                PlatformWalletError.walletOperation("preview", payment: classed))
+            let read = LiveCoreTwoStepSend.verdictRead(
+                failure, sentNothing: SpendFailureProof.sentNothing(failure, afterSpendCall: false))
+            guard case .inFlight = SendOutcome(error: read) else {
+                return XCTFail("\(classed.delivery as Any): \(SendOutcome(error: read))")
+            }
+        }
+        // Readers of Rust's class see through the coordinator's read wrappers (`SpendFailureProof.rustClass`); readers
+        // of the case keep the wrapper (`innermost`): a blocking refusal under it is not rewritten (issue C2), a held
+        // lock under it is still the lock.
+        guard case .inFlight = SendOutcome(error: Coordinator.CoordinatorError.drainPreviewUnreadable(
+            PlatformWalletError.walletOperation("preview", payment: .maybeSent))) else {
+            return XCTFail("a wrapped maybe-sent preview failure reads in progress")
+        }
+        XCTAssertTrue(isNotSent(SendOutcome(error: Coordinator.CoordinatorError.drainPreviewUnreadable(
+            PlatformWalletError.coreInsufficientFunds("preview"))), "balanceChanged"))
+        XCTAssertNil(Coordinator.blockedBeforeSpend(
+            Coordinator.CoordinatorError.drainPreviewUnreadable(PlatformWalletError.shieldedTipPending("p", payment: notSent)),
+            spendCalled: false, lockHeld: false))
+        let wrappers: [(Error) -> Coordinator.CoordinatorError] = [
+            Coordinator.CoordinatorError.drainPreviewUnreadable, Coordinator.CoordinatorError.platformShieldPreflightFailed,
+        ]
+        for wrapper in wrappers {
+            let lockHeldUnder = wrapper(PlatformWalletError.walletOperation(
+                "held", payment: PlatformPaymentClass(delivery: .lockHeld(lock), isRetryable: false)))
+            XCTAssertNotNil(LiveCoreTwoStepSend.heldLock(classedBy: lockHeldUnder), "\(lockHeldUnder)")
+            XCTAssertFalse(Coordinator.drainNotSentProvesNothingSent(
+                wrapper(PlatformWalletError.walletOperation("maybe", payment: .maybeSent))))
+            XCTAssertFalse(Coordinator.failureProvesNothingSent(lockHeldUnder, spendCalled: false, lockHeld: false,
+                                                                proven: nil))
+            guard case .inFlight = SendOutcome(error: wrapper(
+                PlatformWalletError.walletOperation("maybe", payment: .maybeSent))) else {
+                return XCTFail("a wrapped maybe-sent failure reads in progress")
+            }
+            // The case readers keep the wrapper: a too-many-inputs read is not a refusal to combine coins.
+            let tooMany = wrapper(PlatformWalletError.assetLockTooManyInputs("n", payment: notSent))
+            XCTAssertFalse(AssetLockInputLimit.isTooManyInputs(tooMany), "\(tooMany)")
+        }
+        let unclassified = PlatformWalletError.coreInsufficientFunds("preview")
+        let read = LiveCoreTwoStepSend.verdictRead(
+            unclassified, sentNothing: SpendFailureProof.sentNothing(unclassified, afterSpendCall: false))
+        XCTAssertTrue(isNotSent(SendOutcome(error: read), "failed"), "\(SendOutcome(error: read))")
+        // Not a blocking code: it stays as it came.
+        XCTAssertNil(Coordinator.blockedBeforeSpend(PlatformWalletError.walletOperation(
+            "own", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true)), spendCalled: false, lockHeld: false))
+        XCTAssertNil(Coordinator.blockedBeforeSpend(
+            PlatformWalletError.coreInsufficientFunds("short", payment: notSent), spendCalled: false, lockHeld: false))
+        let pending = LiveCoreTwoStepSend.verdictRead(Coordinator.CoordinatorError.shieldedSweepWaiting(nil), sentNothing: true)
+        XCTAssertTrue(isNotSent(SendOutcome(error: pending), "earlierPaymentPending"), "\(SendOutcome(error: pending))")
     }
 
     /// The identity top-up from credits: the wallet that changed and the missing Platform address are raised before
@@ -845,21 +955,21 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     /// The executor reads a real coordinator: one that never reached its lock call stopped before the lock (not sent);
     /// once it took the step before the SDK lock call (`beginLockCall`, which the Max drain and the Core asset locks
-    /// take), a failure stays as it is, so a lock it may have built is never read as "not sent" (ADR-0006).
+    /// take), a call that ended without a proof is in progress, so a lock it may have built is never read as "not
+    /// sent" (ADR-0006).
     @MainActor
     func testTheExecutorReadsWhetherARealCoordinatorReachedItsLockCall() {
         let fresh = ShieldedTransferCoordinator()
-        XCTAssertFalse(fresh.reachedLocking)
+        XCTAssertFalse(fresh.spendCalled)
         guard case .failed(let early, false) = LiveCoreTwoStepSend.result(of: fresh),
               early is TransferStoppedBeforeLock else { return XCTFail("a coordinator before its lock call sent nothing") }
 
         let locking = ShieldedTransferCoordinator()
         locking.beginLockCall()
-        XCTAssertTrue(locking.reachedLocking)
+        XCTAssertTrue(locking.spendCalled)
         XCTAssertEqual(locking.phase, .locking)
-        guard case .failed(let late, false) = LiveCoreTwoStepSend.result(of: locking),
-              !(late is TransferStoppedBeforeLock) else {
-            return XCTFail("a coordinator at its lock call is not read as stopped before the lock")
+        guard case .failed(let late, false) = LiveCoreTwoStepSend.result(of: locking), late is PaymentMayHaveLeft else {
+            return XCTFail("a coordinator at its lock call is in progress, not stopped before the lock")
         }
     }
 
@@ -906,18 +1016,20 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertNil(noIdentity)
     }
 
-    /// Every phase that is not an outcome is read the same way: stopped before the lock call is not sent, at or after
-    /// it the failure stays as it is. The phases are named, so a new one must be decided.
+    /// Every phase that is not an outcome is read the same way: a call that ended without a failure before its lock
+    /// call started nothing; after it, it is in progress. The phases are named, so a new one must be decided.
     func testEveryUnfinishedPhaseIsReadByWhetherTheLockCallWasReached() {
         let phases: [ShieldedTransferCoordinator.Phase] = [.idle, .signing, .locking, .proving, .broadcasting, .failed("x")]
         for phase in phases {
-            let early = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, keptLock: nil, reachedLocking: false)
+            let early = LiveCoreTwoStepSend.result(
+                phase: phase, lastFailure: nil, keptLock: nil, sentNothing: false, spendCalled: false)
             guard case .failed(let error, false) = early, error is TransferStoppedBeforeLock else {
                 return XCTFail("\(phase) before the lock call: expected a stop before the lock, got \(early)")
             }
-            let late = LiveCoreTwoStepSend.result(phase: phase, lastFailure: nil, keptLock: nil, reachedLocking: true)
-            guard case .failed(let lateError, false) = late, !(lateError is TransferStoppedBeforeLock) else {
-                return XCTFail("\(phase) at the lock call: expected the failure as it is, got \(late)")
+            let late = LiveCoreTwoStepSend.result(
+                phase: phase, lastFailure: nil, keptLock: nil, sentNothing: false, spendCalled: true)
+            guard case .failed(let lateError, false) = late, lateError is PaymentMayHaveLeft else {
+                return XCTFail("\(phase) at the lock call: expected in progress, got \(late)")
             }
         }
     }
@@ -999,17 +1111,27 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// A definite broadcast rejection removes the lock again (`keepsLockForRetry`), so the coordinator records no
-    /// lock: the money is still in Core and Send fails with Retry instead of reporting a payment in progress.
+    /// lock. Rust classes it not sent, so the coordinator's verdict (`SpendFailureProof`) is sent nothing: the money is
+    /// still in Core and Send fails with Retry instead of reporting a payment in progress. Without that verdict the
+    /// same failure may have paid: in progress.
     func testARejectedLockIsNotReportedAndTheSendIsNotSent() {
-        let rejected = PlatformWalletError.transactionBroadcastRejected("rejected")
+        let rejected = PlatformWalletError.transactionBroadcastRejected(
+            "rejected", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
         XCTAssertFalse(ShieldedTransferCoordinator.keepsLockForRetry(after: rejected))
+        let failure = ShieldedTransferCoordinator.CoordinatorError.transferFailed(rejected)
+        let sentNothing = SpendFailureProof.sentNothing(failure, afterSpendCall: true)
+        XCTAssertTrue(sentNothing)
         let result = LiveCoreTwoStepSend.result(
-            phase: .failed("x"), lastFailure: ShieldedTransferCoordinator.CoordinatorError.transferFailed(rejected),
-            keptLock: nil)
+            phase: .failed("x"), lastFailure: failure, keptLock: nil, sentNothing: sentNothing, spendCalled: true)
         guard case .failed(let error, let recorded) = result else { return XCTFail("expected failed, got \(result)") }
         XCTAssertFalse(recorded)
         guard case .notSent(.rejected) = SendOutcome(error: error) else {
             return XCTFail("expected notSent(rejected), got \(SendOutcome(error: error))")
+        }
+        let unproven = LiveCoreTwoStepSend.result(
+            phase: .failed("x"), lastFailure: failure, keptLock: nil, sentNothing: false, spendCalled: true)
+        guard case .failed(let mayHaveLeft, false) = unproven, case .inFlight = SendOutcome(error: mayHaveLeft) else {
+            return XCTFail("expected in progress without the verdict, got \(unproven)")
         }
     }
 
@@ -1891,27 +2013,37 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(twoStep.runs.map(\.fee), twoStepRoutes.map { _ in Self.twoStepFee })
     }
 
-    /// Coin selection refuses before any asset lock exists: nothing left the wallet, so the holder can retry.
+    /// Coin selection refuses before any asset lock exists, and Rust classes it not sent: nothing left the wallet, so
+    /// the holder can retry. The same refusal unclassified proves nothing: in progress.
     func testTwoStepInsufficientFundsBeforeTheLockIsNotSent() async throws {
         let executor = makeExecutor()
-        let errors: [Error] = [
-            PlatformWalletError.assetLockInsufficientFunds("available 1, required 2"),
-            PlatformWalletError.coreInsufficientFunds("short"),
-            PlatformWalletError.noSelectableInputs("none"),
-            PlatformWalletError.assetLockTooManyInputs("too many")
+        let refusals: [(PlatformPaymentClass?) -> PlatformWalletError] = [
+            { .assetLockInsufficientFunds("available 1, required 2", payment: $0) },
+            { .coreInsufficientFunds("short", payment: $0) },
+            { .noSelectableInputs("none", payment: $0) },
+            { .assetLockTooManyInputs("too many", payment: $0) },
         ]
-        for error in errors {
-            twoStep.result = .failed(error, assetLockRecorded: false)
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
+        for make in refusals {
+            twoStep.result = .failed(make(notSent), assetLockRecorded: false)
             let outcome = await executor.send(try await prepare(executor, .coreToShielded))
-            XCTAssertTrue(isNotSent(outcome, "failed"), "\(error): \(outcome)")
+            XCTAssertTrue(isNotSent(outcome, "failed"), "\(make(notSent)): \(outcome)")
+            twoStep.result = .failed(make(nil), assetLockRecorded: false)
+            let unclassified = await executor.send(try await prepare(executor, .coreToShielded))
+            guard case .inFlight = unclassified else { return XCTFail("\(make(nil)): \(unclassified)") }
         }
     }
 
-    /// `topUpIdentityWithFunding` reports no outpoint; a refusal of coin selection still proves no lock was built.
+    /// `topUpIdentityWithFunding` reports no outpoint; a refusal of coin selection Rust classes not sent, or the
+    /// app's own input-limit refusal, proves no lock was built (`SpendFailureProof.sentNothing` after the spend call).
+    /// Unclassified, the same refusal proves nothing.
     func testIdentityTopUpFromCoreClassifiesItsFailureByType() {
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
         let beforeLock: [Error] = [
-            PlatformWalletError.assetLockInsufficientFunds("x"), PlatformWalletError.coreInsufficientFunds("x"),
-            PlatformWalletError.noSelectableInputs("x"), PlatformWalletError.assetLockTooManyInputs("x"),
+            PlatformWalletError.assetLockInsufficientFunds("x", payment: notSent),
+            PlatformWalletError.coreInsufficientFunds("x", payment: notSent),
+            PlatformWalletError.noSelectableInputs("x", payment: notSent),
+            PlatformWalletError.assetLockTooManyInputs("x", payment: notSent),
             AssetLockInputLimit.TooManyInputsError(
                 check: AssetLockInputLimit.Check(amountDuffs: 1, inputBudget: AssetLockInputPolicy.platformInputBudget))
         ]
@@ -1920,6 +2052,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
         let unknown: [Error] = [
             PlatformWalletError.transactionBroadcastRejected("x"), PlatformWalletError.walletOperation("x"),
+            PlatformWalletError.assetLockInsufficientFunds("x"), PlatformWalletError.coreInsufficientFunds("x"),
+            PlatformWalletError.noSelectableInputs("x"), PlatformWalletError.assetLockTooManyInputs("x"),
             NSError(domain: "unmapped", code: 1)
         ]
         for error in unknown {
@@ -1941,33 +2075,41 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertFalse(refusal is MinimumAmountRefusal)
     }
 
-    /// The SDK's Platform to Shielded capacity refusal is the capacity change only when the wallet does not class it
-    /// as a payment that may have left.
-    func testAShieldCapacityRefusalClassedMaybeSentKeepsItsClass() {
-        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(
-            PlatformWalletError.shieldedInsufficientBalance("x")))
-        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
-            PlatformWalletError.shieldedInsufficientBalance("x", payment: .maybeSent)))
-        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(PlatformWalletError.walletOperation("x")))
+    /// The SDK's Platform to Shielded capacity refusal, after the shield call, proves nothing sent only by Rust's
+    /// not-sent class: classed maybe sent, lock held or unclassified, the coordinator's verdict is "may have sent".
+    func testAShieldCapacityRefusalProvesNothingSentOnlyByItsClass() {
         let held = PlatformPaymentClass(
             delivery: .lockHeld(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0xab, count: 36))!), isRetryable: false)
-        XCTAssertFalse(ShieldedTransferCoordinator.isShieldCapacityRefusal(
-            PlatformWalletError.shieldedInsufficientBalance("x", payment: held)))
-        XCTAssertTrue(ShieldedTransferCoordinator.isShieldCapacityRefusal(PlatformWalletError.shieldedInsufficientBalance(
-            "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: true))))
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: true)
+        let cases: [(PlatformWalletError, Bool)] = [
+            (.shieldedInsufficientBalance("x"), false),
+            (.shieldedInsufficientBalance("x", payment: .maybeSent), false),
+            (.shieldedInsufficientBalance("x", payment: held), false),
+            (.shieldedInsufficientBalance("x", payment: notSent), true),
+        ]
+        for (refusal, sentNothing) in cases {
+            XCTAssertEqual(SpendFailureProof.sentNothing(refusal, afterSpendCall: true), sentNothing, "\(refusal)")
+            XCTAssertEqual(ShieldedTransferCoordinator.failureProvesNothingSent(
+                ShieldedTransferCoordinator.CoordinatorError.platformShieldCapacityChanged(maxShieldableCredits: nil),
+                spendCalled: true, lockHeld: false,
+                proven: SpendFailureProof.sentNothing(refusal, afterSpendCall: true)), sentNothing, "\(refusal)")
+        }
     }
 
-    /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check, unless the wallet classes it
-    /// as a payment that may have left.
+    /// The SDK's invalid-parameter refusal of a Core top-up is its minimum-amount check only when Rust classes it not
+    /// sent; classed maybe sent, or unclassified (proves nothing), a lock may exist and it is not the minimum refusal.
     func testAnInvalidParameterClassedMaybeSentIsNotTheMinimumRefusal() {
         guard case .failed(let refusal, let recorded) = LiveCoreTwoStepSend.identityTopUpFailure(
-            after: PlatformWalletError.invalidParameter("x")) else { return XCTFail() }
+            after: PlatformWalletError.invalidParameter(
+                "x", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))) else { return XCTFail() }
         XCTAssertTrue(refusal is MinimumAmountRefusal)
         XCTAssertFalse(recorded)
-        guard case .failed(let error, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(
-            after: PlatformWalletError.invalidParameter("x", payment: .maybeSent)) else { return XCTFail() }
-        XCTAssertFalse(error is MinimumAmountRefusal)
-        XCTAssertTrue(mayExist)
+        for payment in [PlatformPaymentClass.maybeSent, nil] as [PlatformPaymentClass?] {
+            guard case .failed(let error, let mayExist) = LiveCoreTwoStepSend.identityTopUpFailure(
+                after: PlatformWalletError.invalidParameter("x", payment: payment)) else { return XCTFail() }
+            XCTAssertFalse(error is MinimumAmountRefusal, "\(String(describing: payment))")
+            XCTAssertTrue(mayExist, "\(String(describing: payment))")
+        }
     }
 
     /// The wallet's class decides first, through the coordinators' wrappers too: a coin-selection refusal classed
@@ -2052,9 +2194,17 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(twoStep.runs.map(\.amount), [50_500], "the minimum itself is sent")
     }
 
+    /// The top-up's minimum refusal reads as below the minimum only when Rust classes it not sent. The FFI raises it
+    /// without a class today (`identity_top_up.rs`: `PlatformWalletFFIResult::err`), which proves nothing: it reads as
+    /// a possible lock, in progress. Send's own minimum check (`testCoreToIdentityBelowTheTopUpMinimum…`) keeps such
+    /// an amount from reaching the SDK.
     func testIdentityTopUpFromCoreInvalidParameterIsNotSentNotInFlight() async throws {
-        let refusal = PlatformWalletError.invalidParameter(
+        let unclassified = PlatformWalletError.invalidParameter(
             "`amount_duffs` is below the minimum top-up asset-lock balance")
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: unclassified), "the SDK's contract: no class, no proof")
+        let refusal = PlatformWalletError.invalidParameter(
+            "`amount_duffs` is below the minimum top-up asset-lock balance",
+            payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
         XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(after: refusal))
 
         let executor = makeExecutor()
@@ -2428,14 +2578,18 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(credits.runs.count, 4)
     }
 
+    /// A failure before anything was broadcast is not sent with its reason: the coordinator's own refusals, and SDK
+    /// refusals Rust classes not sent (an unclassified one proves nothing, `testCreditSourceUnprovenFailureIsInFlight`).
     func testCreditSourceFailureBeforeBroadcastIsNotSentWithTheMappedReason() async throws {
         let executor = makeExecutor()
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
         let cases: [(Error, String)] = [
             (CoordinatorError.shieldedBalanceUnavailable, "failed"),
             (CoordinatorError.authCancelled, "failed"),
             (CoordinatorError.shieldedSweepWaiting(1_000), "earlierPaymentPending"),
-            (CoordinatorError.transferFailed(PlatformWalletError.transactionBroadcastRejected("r")), "rejected"),
-            (PlatformWalletError.signingKeyUnavailable("k"), "signingKeyUnavailable")
+            (CoordinatorError.transferFailed(PlatformWalletError.transactionBroadcastRejected("r", payment: notSent)),
+             "rejected"),
+            (PlatformWalletError.signingKeyUnavailable("k", payment: notSent), "signingKeyUnavailable")
         ]
         for route in creditRoutes {
             let countBefore = logged.count
@@ -2484,30 +2638,42 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     func testCreditSourceUnprovenFailureIsInFlight() async throws {
-        let unmapped = NSError(domain: "unmapped", code: 1)
-        credits.result = .failed(unmapped, handedOver: false)
-        identityTopUp.result = .failed(unmapped, handedOver: false)
+        let unproven: [Error] = [
+            NSError(domain: "unmapped", code: 1),
+            // Unclassified SDK refusals prove nothing, whatever their case.
+            CoordinatorError.transferFailed(PlatformWalletError.transactionBroadcastRejected("r")),
+            PlatformWalletError.signingKeyUnavailable("k"),
+        ]
         let executor = makeExecutor()
-        for route in creditRoutes {
-            let outcome = await executor.send(try await prepare(executor, route))
-            XCTAssertTrue(isInFlight(outcome), "any doubt is inFlight (ADR-0040): \(route): \(outcome)")
+        for error in unproven {
+            credits.result = .failed(error, handedOver: false)
+            identityTopUp.result = .failed(error, handedOver: false)
+            for route in creditRoutes {
+                let outcome = await executor.send(try await prepare(executor, route))
+                XCTAssertTrue(isInFlight(outcome), "any doubt is inFlight (ADR-0040): \(route) \(error): \(outcome)")
+            }
         }
     }
 
     /// The top-up from Platform addresses refuses an identity the wallet does not manage before it builds the
-    /// transition, so nothing moved: Send failed with the reason, never the "Send in progress" Toast.
+    /// transition, and Rust classes it not sent, so nothing moved: Send failed with the reason, never the "Send in
+    /// progress" Toast.
     func testPlatformToIdentityRefusedWithIdentityNotFoundIsNotSent() async throws {
-        identityTopUp.result = .failed(PlatformWalletError.identityNotFound("raw"), handedOver: false)
+        identityTopUp.result = .failed(
+            PlatformWalletError.identityNotFound("raw", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)),
+            handedOver: false)
         let executor = makeExecutor()
         let outcome = await executor.send(try await prepare(executor, .platformToIdentity))
         XCTAssertTrue(isNotSent(outcome, "identityNotFound"), "\(outcome)")
         XCTAssertTrue(logged.last.map { isNotSent($0, "identityNotFound") } ?? false)
     }
 
-    /// Platform could not be asked for the identity (code 80), so nothing was signed: Send failed with Retry, never
-    /// the "Send in progress" Toast.
+    /// Platform could not be asked for the identity (code 80), so nothing was signed, and Rust classes it not sent:
+    /// Send failed with Retry, never the "Send in progress" Toast.
     func testPlatformToIdentityIdentityLookupFailureIsNotSent() async throws {
-        identityTopUp.result = .failed(PlatformWalletError.identityLookupFailed("raw"), handedOver: false)
+        identityTopUp.result = .failed(
+            PlatformWalletError.identityLookupFailed("raw", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)),
+            handedOver: false)
         let executor = makeExecutor()
         let outcome = await executor.send(try await prepare(executor, .platformToIdentity))
         XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
@@ -3646,12 +3812,15 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// A failure before the broadcast is not sent with its reason: SDK refusals Rust classes not sent, and the app's
+    /// own refusal; the same SDK refusals unclassified prove nothing (`testIdentityUnclassifiedFailureIsInFlight`).
     func testIdentityFailureBeforeBroadcastIsNotSentWithTheMappedReason() async throws {
         scriptIdentity()
         let executor = makeExecutor()
+        let notSent = PlatformPaymentClass(delivery: .notSent, isRetryable: false)
         let cases: [(Error, String)] = [
-            (PlatformWalletError.signingKeyUnavailable("k"), "signingKeyUnavailable"),
-            (PlatformWalletError.transactionBroadcastRejected("r"), "rejected"),
+            (PlatformWalletError.signingKeyUnavailable("k", payment: notSent), "signingKeyUnavailable"),
+            (PlatformWalletError.transactionBroadcastRejected("r", payment: notSent), "rejected"),
             (CoordinatorError.noWallet, "failed")
         ]
         for route in identityRoutes {
@@ -3663,6 +3832,18 @@ final class ExternalSendExecutorTests: XCTestCase {
                 XCTAssertTrue(logged.last.map { isNotSent($0, reason) } ?? false)
             }
             XCTAssertEqual(logged.count - before, cases.count)
+        }
+    }
+
+    func testIdentityUnclassifiedFailureIsInFlight() async throws {
+        scriptIdentity()
+        let executor = makeExecutor()
+        for error in [PlatformWalletError.signingKeyUnavailable("k"), .transactionBroadcastRejected("r")] {
+            identityCredits.result = .failed(error, handedOver: false)
+            for route in identityRoutes {
+                let outcome = await executor.send(try await prepare(executor, route, amount: Self.identityAmount))
+                XCTAssertTrue(isInFlight(outcome), "\(route) \(error): \(outcome)")
+            }
         }
     }
 
@@ -4183,13 +4364,19 @@ extension ExternalSendExecutorTests {
         }
     }
 
-    /// The SDK's `WalletRemovedBeforeSend` (FFI 98) comes before the broadcast, even when signing already ran: nothing
-    /// was sent, and the send starts over.
+    /// The SDK's `WalletRemovedBeforeSend` (FFI 98, classed not sent by Rust) comes before the broadcast, even when
+    /// signing already ran: nothing was sent, and the send starts over. A 98 without a class proves nothing.
     func testAWalletRemovedBeforeTheBroadcastIsNotStarted() async {
-        let result = await run(makeTopUp(TopUpCalls(), error: PlatformWalletError.notFound("removed")),
-                               to: Self.otherIdentityId)
-
+        let removed = PlatformWalletError.notFound(
+            "removed", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        let result = await run(makeTopUp(TopUpCalls(), error: removed), to: Self.otherIdentityId)
         guard case .notStarted = result else { return XCTFail("\(result)") }
+
+        let unclassified = await run(makeTopUp(TopUpCalls(), error: PlatformWalletError.notFound("removed")),
+                                     to: Self.otherIdentityId)
+        guard case .failed(let error, false) = unclassified, case .inFlight = SendOutcome(error: error) else {
+            return XCTFail("\(unclassified)")
+        }
     }
 
     /// A 98 the wallet classes maybe sent is never taken for a wallet removed before the broadcast: the outcome decides.
@@ -4201,8 +4388,10 @@ extension ExternalSendExecutorTests {
         XCTAssertFalse(handedOver)
     }
 
+    /// Platform does not know the identity, and Rust classes the refusal not sent: not sent, identity not found.
     func testIdentityPlatformDoesNotKnowIsNotSentAsNotFound() async {
-        let topUp = makeTopUp(TopUpCalls(), error: PlatformWalletError.identityNotFound("gone"))
+        let topUp = makeTopUp(TopUpCalls(), error: PlatformWalletError.identityNotFound(
+            "gone", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)))
         let result = await run(topUp, to: Self.otherIdentityId)
 
         guard case .failed(let error, let handedOver) = result else { return XCTFail("\(result)") }

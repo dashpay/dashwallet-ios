@@ -164,8 +164,8 @@ enum ShieldedRefusal: Error, Equatable {
     /// An earlier Shielded spend of this wallet still confirms, as the app's own records say, and the SDK refused with
     /// the fold code: the same records clear it once that spend settles.
     case earlierPaymentPending
-    /// Another payment blocks it, as a code of the SDK's own says (`SendOutcome.isNamedBlockedByAnotherPayment`, the
-    /// recovery codes aside). The app's records do not clear it: only an edit, another source or the next Continue.
+    /// Another payment blocks it, as a code of the SDK's own says
+    /// (`PlatformWalletError.isNamedBlockedByAnotherPayment`, the recovery codes aside). The app's records do not clear it: only an edit, another source or the next Continue.
     case blockedByAnotherPayment
     /// The fold code with no earlier spend confirming: read as notes that cannot pay the amount and its fee.
     case notesShort
@@ -217,8 +217,8 @@ enum ShieldedRefusal: Error, Equatable {
              .invalidParameter, .assetLockFeeAboveCeiling:
             break
         }
-        if SendOutcome.isNamedBlockedByAnotherPayment(error) { return .blockedByAnotherPayment }
-        if SendOutcome.isNotRetryableFold(error) {
+        if error.isNamedBlockedByAnotherPayment { return .blockedByAnotherPayment }
+        if error.isNotRetryableFold {
             switch earlierSpendWaiting {
             case .waiting: return .earlierPaymentPending
             case .clear: return .notesShort
@@ -1762,8 +1762,10 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                 let confirmation = try await Self.drainConfirmation(confirmedDuffs: amount, confirmedFeeDuffs: feeDuffs)
                 await coordinator.performWalletDrain(confirmation, recipient: .external(raw43: raw43))
             } catch {
-                // The confirmation runs before the drain begins: nothing was built or sent.
-                return .failed(TransferStoppedBeforeLock(underlying: error), assetLockRecorded: false)
+                // The confirmation runs before the drain begins, read by the one proof as every failure is: nothing was
+                // built or sent, unless Rust classes the preview's failure otherwise.
+                let sentNothing = SpendFailureProof.sentNothing(error, afterSpendCall: false)
+                return .failed(Self.verdictRead(error, sentNothing: sentNothing), assetLockRecorded: false)
             }
         } else {
             await coordinator.performAssetLock(
@@ -1781,7 +1783,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                     fundingTypeRaw: ShieldedTransferCoordinator.shieldedAssetLockFundingType,
                     txidWire: $0.txidWire, vout: $0.vout)
             },
-            reachedLocking: coordinator.reachedLocking)
+            sentNothing: coordinator.lastFailureSentNothing, spendCalled: coordinator.spendCalled)
     }
 
     /// What a coordinator's asset-lock call reports once it returned. `keptLock` is the lock this send built and the
@@ -1789,12 +1791,15 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
     /// `lockHeld` only when the wallet classes the failure lock held (`PlatformPaymentDelivery.lockHeld`) at that same
     /// outpoint: the money of this send is in it. A kept lock without that class is no proof (the wallet may have
     /// dropped the row, or the Platform step may have been submitted), and a lock the wallet names that this send did
-    /// not build is not this send's: both are decided as before (in flight while a lock is kept). A transfer that
-    /// failed before its SDK lock call (`reachedLocking` false: authorization, sync, a pending drain, a preview, the
-    /// environment) built and sent nothing, whatever the error: it is `TransferStoppedBeforeLock`.
+    /// not build is not this send's: both are decided as before (in flight while a lock is kept).
+    /// Otherwise the coordinator's verdict decides (`sentNothing`, `ShieldedTransferCoordinator.lastFailureSentNothing`,
+    /// from `SpendFailureProof`): a failure it could not prove sent nothing is in progress (`PaymentMayHaveLeft`); one
+    /// Rust classes not sent keeps its words; any other proven one failed before the SDK lock call (authorization,
+    /// sync, a pending drain, a preview, the environment) and built and sent nothing (`TransferStoppedBeforeLock`).
+    /// A call that returned without a failure and before its lock call (`spendCalled` false) started nothing.
     static func result(
         phase: ShieldedTransferCoordinator.Phase, lastFailure: Error?, keptLock: HeldAssetLock?,
-        reachedLocking: Bool = true
+        sentNothing: Bool = false, spendCalled: Bool = true
     ) -> CoreTwoStepResult {
         let lockKept = keptLock != nil
         switch phase {
@@ -1806,19 +1811,30 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         case .idle, .signing, .locking, .proving, .broadcasting, .failed:
             let failure = lastFailure ?? UnfinishedTransfer()
             if let keptLock, heldLock(classedBy: failure) == keptLock { return .lockHeld(keptLock, after: failure) }
-            guard reachedLocking || lockKept else {
-                return .failed(TransferStoppedBeforeLock(underlying: failure), assetLockRecorded: false)
-            }
-            return .failed(failure, assetLockRecorded: lockKept)
+            if lockKept { return .failed(failure, assetLockRecorded: true) }
+            let proven = lastFailure == nil ? !spendCalled : sentNothing
+            return .failed(verdictRead(failure, sentNothing: proven), assetLockRecorded: false)
         }
+    }
+
+    /// The error a failed coordinator call reports, read by the coordinator's verdict (`sentNothing`): one it could not
+    /// prove sent nothing is in progress (`PaymentMayHaveLeft`); a proven one keeps its own error when that error says
+    /// not sent or Rust classes it not sent (its words, or in progress when another payment may block it), else it is
+    /// `TransferStoppedBeforeLock`.
+    static func verdictRead(_ failure: Error, sentNothing: Bool) -> Error {
+        guard sentNothing else { return PaymentMayHaveLeft(underlying: failure) }
+        if case .notSent = SendOutcome(error: failure) { return failure }
+        // An SDK refusal the proof accepts on its own (Rust's not-sent class) keeps its words. One another payment may
+        // have caused before the spend call reaches here as `shieldedSweepWaiting` (the coordinator's `handleFailure`).
+        if AssetLockInputLimit.innermost(failure) is PlatformWalletError,
+           SpendFailureProof.sentNothing(failure, afterSpendCall: true) { return failure }
+        return TransferStoppedBeforeLock(underlying: failure)
     }
 
     /// The lock a failure's wallet class says holds the money (`PlatformPaymentDelivery.lockHeld`): a Core to
     /// Shielded asset lock, the only two-step route that reaches here. nil for any other class.
     static func heldLock(classedBy failure: Error) -> HeldAssetLock? {
-        guard let walletError = AssetLockInputLimit.innermost(failure) as? PlatformWalletError,
-              case .lockHeld(let outPoint)? = walletError.delivery
-        else { return nil }
+        guard case .lockHeld(let outPoint)? = SpendFailureProof.rustClass(of: failure)?.delivery else { return nil }
         return HeldAssetLock(
             fundingTypeRaw: ShieldedTransferCoordinator.shieldedAssetLockFundingType,
             txidWire: outPoint.txid, vout: outPoint.vout)
@@ -1875,50 +1891,13 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             && quote.candidateBalanceDuffs == confirmedCandidate
     }
 
-    /// Whether an asset lock may have been built when a Core top-up threw `error`. The wallet's class decides first
-    /// (`PlatformWalletError.delivery`): not sent proves this call left no lock on Core (an earlier payment blocking it
-    /// is the outcome's concern, `SendOutcome`), maybe sent or a held lock means one may have. An unclassified failure
-    /// is read by its case: only refusals of the lock's coin selection, and the SDK's parameter checks that run before
-    /// it, prove it was not; any other counts as a possibly built lock (ADR-0040: doubt is `inFlight`).
-    /// Read through the coordinators' wrappers (`AssetLockInputLimit.innermost`).
+    /// Whether an asset lock may have been built when a Core top-up threw `error`: unless the failure proves nothing
+    /// was sent (`SpendFailureProof`, after the SDK call: Rust's not-sent class), one may have (ADR-0040: doubt is
+    /// `inFlight`). The input limit is never one: the pre-check refuses before the call, and `mappingRefusal` maps only
+    /// a refusal Rust classes not sent. Read through the coordinators' wrappers (`AssetLockInputLimit.innermost`).
     static func lockMayExist(after error: Error) -> Bool {
-        let inner = AssetLockInputLimit.innermost(error)
-        // Only a refusal before any lock becomes this (`AssetLockInputLimit.mappingRefusal`).
-        if inner is AssetLockInputLimit.TooManyInputsError { return false }
-        guard let walletError = inner as? PlatformWalletError else { return true }
-        switch walletError.delivery {
-        case .notSent?: return false
-        case .maybeSent?, .lockHeld?: return true
-        case nil: break
-        }
-        switch walletError {
-        case .assetLockInsufficientFunds, .coreInsufficientFunds, .noSelectableInputs, .assetLockTooManyInputs,
-             .invalidParameter, .assetLockFeeAboveCeiling:
-            return false
-        case .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork, .walletOperation, .identityNotFound,
-             .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
-             .memoryAllocation, .arithmeticOverflow, .assetLockNotTracked, .assetLockAlreadyConsumed,
-             .assetLockFundingMismatch, .assetLockRecipientMismatch, .assetLockNotChainLocked,
-             .invitationKeysAlreadyRegistered, .invitationClaimedByThisWallet, .invitationNotReady,
-             .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired, .protocolVersionNotActive,
-             .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
-             .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
-             .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
-             .networkProtocolVersionUnsupported, .identityLookupFailed, .balanceHistoryInconsistentHeights,
-             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
-             .walletAlreadyExists, .shieldedBroadcastFailed, .shieldedBroadcastUnconfirmed,
-             .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed, .shieldedNoRecordedAnchor,
-             .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange, .shieldedInsufficientBalance,
-             .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
-             .transactionBroadcastRejected, .addressNonceMismatch, .shutdownIncomplete, .spvProcessRestartRequired,
-             .signingKeyUnavailable, .staleReservationToken, .reservationTokenConsumed, .reservationWalletMismatch,
-             .notForSale, .priceChanged, .insufficientIdentityCredits, .contestedNameNotTradable,
-             .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
-             .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
-             .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
-             .consensusRejection, .unknown:
-            return true
-        }
+        if AssetLockInputLimit.innermost(error) is AssetLockInputLimit.TooManyInputsError { return false }
+        return !SpendFailureProof.sentNothing(error, afterSpendCall: true)
     }
 
     /// The lock a Core → Identity send builds: the amount plus the top-up's Platform fee, which Platform takes out of
@@ -1972,8 +1951,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
 
     /// What a Core top-up that threw `error` reports. `toIdentity` passes a 32-byte identity id, so the SDK's
-    /// invalid-parameter refusal is its minimum-amount check, unless the wallet classes it as a payment that may have
-    /// left (`lockMayExist`).
+    /// invalid-parameter refusal is its minimum-amount check when the wallet classes it not sent (`lockMayExist`).
     static func identityTopUpFailure(after error: Error) -> CoreTwoStepResult {
         if case .invalidParameter? = error as? PlatformWalletError, !lockMayExist(after: error) {
             return .failed(coreTopUpMinimumRefusal, assetLockRecorded: false)
@@ -2027,8 +2005,10 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         case .submittedUnconfirmed:
             return .unconfirmed
         case .idle, .signing, .locking, .proving, .broadcasting, .failed:
-            return .failed(Self.maxRead(
-                coordinator.lastFailure ?? UnfinishedTransfer(), route: request.route, isMax: request.isMax), handedOver: false)
+            let failure = coordinator.lastFailure ?? UnfinishedTransfer()
+            let proven = coordinator.lastFailure == nil ? !coordinator.spendCalled : coordinator.lastFailureSentNothing
+            return .failed(LiveCoreTwoStepSend.verdictRead(
+                Self.maxRead(failure, route: request.route, isMax: request.isMax), sentNothing: proven), handedOver: false)
         }
     }
 
