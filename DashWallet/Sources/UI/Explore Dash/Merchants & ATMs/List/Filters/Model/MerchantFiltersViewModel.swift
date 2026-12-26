@@ -76,12 +76,12 @@ class MerchantFiltersViewModel: ObservableObject {
             case .dash:
                 return nil
             case .ctx:
-                title = String(localized: "CTX gift cards", comment: "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards")
+                title = String(localized: "CTX gift cards", comment: "Explore Dash: Filters")
                 iconName = "ctx.logo"
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
                 guard isPiggyCardsAvailable else { return nil }
-                title = String(localized: "Piggy Cards gift cards", comment: "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards")
+                title = String(localized: "Piggy Cards gift cards", comment: "Explore Dash: Filters")
                 iconName = "piggycards.logo.small"
             #endif
             case .cardsRelay:

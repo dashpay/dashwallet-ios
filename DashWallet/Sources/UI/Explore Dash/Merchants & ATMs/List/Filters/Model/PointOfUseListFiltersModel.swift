@@ -21,11 +21,11 @@ extension PointOfUseListFilters.SortBy {
     var filterLocalizedString: String {
         switch self {
         case .distance:
-            return String(localized: "Sorted by distance", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+            return String(localized: "Sorted by distance", comment: "Explore Dash/Filters")
         case .name:
-            return String(localized: "Sorted by name", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+            return String(localized: "Sorted by name", comment: "Explore Dash/Filters")
         case .discount:
-            return String(localized: "Sorted by discount", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+            return String(localized: "Sorted by discount", comment: "Explore Dash/Filters")
         }
     }
 }
@@ -45,12 +45,12 @@ struct PointOfUseListFilters: Equatable {
         var filterLocalizedString: String {
             switch self {
             case .dash:
-                return String(localized: "Pay with Dash", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+                return String(localized: "Pay with Dash", comment: "Explore Dash/Filters")
             case .ctx:
-                return String(localized: "CTX gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+                return String(localized: "CTX gift card", comment: "Explore Dash/Filters")
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
-                return String(localized: "PiggyCards gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
+                return String(localized: "PiggyCards gift card", comment: "Explore Dash/Filters")
             #endif
             case .cardsRelay:
                 return String(localized: "CardsRelay gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
