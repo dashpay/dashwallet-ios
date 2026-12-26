@@ -110,6 +110,17 @@ extension UIViewController {
             positiveButtonText: String(localized: "Buy credits", comment: ""),
             negativeButtonText: String(localized: "Maybe later", comment: ""))
 
+        return IdentityCreditGate.afterWarning(answer: buysCredits, isWarning: balance.isWarning,
+                                               isEmpty: balance.isEmpty)
+    }
+}
+
+extension IdentityCreditGate {
+    /// What the low or empty balance warning's answer lets the write do. `answer` is `true` for «Buy credits»,
+    /// `false` for «Maybe later», and `nil` when the warning was not shown or not answered: the write then does not
+    /// go ahead, since it never goes ahead unwarned.
+    static func afterWarning(answer: Bool?, isWarning: Bool, isEmpty: Bool) -> IdentityCreditGate {
+        guard let buysCredits = answer else { return .stop }
         if buysCredits {
             // Answered here, presented by the caller. This screen is dismissed
             // the moment the gate says no, so anything pushed onto it now would
@@ -120,7 +131,7 @@ extension UIViewController {
 
         // Warned but still able to pay for this one: let it through, as Android
         // does. Empty means there is nothing to pay with.
-        return balance.isWarning && !balance.isEmpty ? .proceed : .stop
+        return isWarning && !isEmpty ? .proceed : .stop
     }
 }
 

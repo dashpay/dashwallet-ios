@@ -156,6 +156,12 @@ private final class StubGiftCardsDAO: GiftCardsDAO, @unchecked Sendable {
     func all() async -> [GiftCard] { [] }
 }
 
+/// A CardsRelay session of its own, so it cannot be taken for another provider's.
+private final class StubCardsRelaySession: GiftCardProviderSession {
+    @Published var isUserSignedIn = true
+    var isUserSignedInPublisher: AnyPublisher<Bool, Never> { $isUserSignedIn.eraseToAnyPublisher() }
+}
+
 // MARK: - Tests
 
 @MainActor
@@ -172,6 +178,7 @@ final class DashSpendPurchaseTests: XCTestCase {
     private var payments: StubPayments!
     private var recorder: StubPurchaseRecorder!
     private var piggyCards: StubPiggyCardsRepository!
+    private var cardsRelay: StubCardsRelaySession!
 
     override func setUp() async throws {
         try await super.setUp()
@@ -179,6 +186,7 @@ final class DashSpendPurchaseTests: XCTestCase {
         payments = StubPayments()
         recorder = StubPurchaseRecorder()
         piggyCards = StubPiggyCardsRepository()
+        cardsRelay = StubCardsRelaySession()
     }
 
     private var merchant: ExplorePointOfUse {
@@ -200,7 +208,7 @@ final class DashSpendPurchaseTests: XCTestCase {
     private func viewModelOnTheStubs(provider: GiftCardProvider) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
-            ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
+            ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, payments: payments, purchases: recorder)
         let viewModel = DashSpendPayViewModel(
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
@@ -291,6 +299,31 @@ final class DashSpendPurchaseTests: XCTestCase {
         } catch {
             XCTFail("unexpected error: \(error)", file: file, line: line)
         }
+    }
+
+    // MARK: CardsRelay sign-in state
+
+    func testCardsRelayScreenShowsTheSignInStateOfTheCardsRelaySession() async {
+        ctx.isUserSignedIn = false
+        piggyCards.isUserSignedIn = false
+        let viewModel = viewModelOnTheStubs(provider: .cardsRelay)
+
+        let signedIn = expectation(description: "signed in")
+        let signedOut = expectation(description: "signed out")
+        var states: [Bool] = []
+        let subscription = viewModel.$isUserSignedIn.dropFirst().removeDuplicates().sink { isSignedIn in
+            states.append(isSignedIn)
+            (isSignedIn ? signedIn : signedOut).fulfill()
+        }
+
+        viewModel.subscribeToUpdates()
+        await fulfillment(of: [signedIn], timeout: Self.patience)
+        cardsRelay.isUserSignedIn = false
+        await fulfillment(of: [signedOut], timeout: Self.patience)
+
+        XCTAssertEqual(states, [true, false])
+        subscription.cancel()
+        viewModel.unsubscribeFromAll()
     }
 
     // MARK: CTX, the price

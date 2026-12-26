@@ -70,6 +70,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #if PIGGYCARDS_ENABLED
         var piggyCards: any PiggyCardsGiftCardOrdering
         #endif
+        var cardsRelay: any GiftCardProviderSession
         var payments: any GiftCardPaying
         var purchases: any GiftCardPurchaseRecording
 
@@ -78,9 +79,11 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         static func live() -> Dependencies {
             #if PIGGYCARDS_ENABLED
             return Dependencies(ctx: CTXSpendRepository.shared, piggyCards: PiggyCardsRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #else
             return Dependencies(ctx: CTXSpendRepository.shared,
+                                cardsRelay: DashSpendRepositoryFactory.shared.cardsRelayRepository,
                                 payments: SendCoinsService(), purchases: GiftCardPurchaseStore())
             #endif
         }
@@ -95,6 +98,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         case .piggyCards:
             return dependencies.piggyCards
         #endif
+        case .cardsRelay:
+            return dependencies.cardsRelay
         }
     }
 
@@ -104,7 +109,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
     private var merchantId: String = ""
     private var merchantUrl: String? = nil
-    private var sourceId: String?
+    private(set) var sourceId: String?
     private let providerConfiguredIsFixed: Bool?
     private(set) var amount: Decimal = 0
     private(set) var savingsFraction: Decimal = 0.0
@@ -287,29 +292,28 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         var providerIsFixed: Bool? = nil  // Local variable to store denomination type
         var providerSavingsFraction = Decimal(merchant.merchant?.toSavingsFraction() ?? 0.0)
 
-        if let giftCardProviders = merchant.merchant?.giftCardProviders {
-            for providerInfo in giftCardProviders {
-                var isMatchingProvider = false
-                if provider == .ctx && providerInfo.provider == .ctx {
-                    isMatchingProvider = true
-                }
-                #if PIGGYCARDS_ENABLED
-                if provider == .piggyCards && providerInfo.provider == .piggyCards {
-                    isMatchingProvider = true
-                }
-                #endif
+        // The same entry the details row shows for this provider.
+        let providerEntry: ExplorePointOfUse.Merchant.GiftCardProviderInfo?
+        switch provider {
+        case .ctx:
+            providerEntry = merchant.merchant?.entry(for: .ctx)
+        #if PIGGYCARDS_ENABLED
+        case .piggyCards:
+            providerEntry = merchant.merchant?.entry(for: .piggyCards)
+        #endif
+        case .cardsRelay:
+            // TODO(MO-1187): CardsRelay ordering is not built; no entry is read, so the discount (and a range)
+            // come from the merchant and the card type is not fixed.
+            providerEntry = nil
+        }
 
-                if isMatchingProvider {
-                    // Set sourceId
-                    self.sourceId = providerInfo.sourceId
-                    // Store provider-specific denomination type
-                    providerIsFixed = providerInfo.denominationsType == DenominationType.Fixed.rawValue
-                    // Update savings fraction from the provider-specific discount
-                    providerSavingsFraction = Decimal(providerInfo.savingsPercentage) / Decimal(10000)
-                    break
-                }
-            }
-        } else {
+        if let providerInfo = providerEntry {
+            // Set sourceId
+            self.sourceId = providerInfo.sourceId
+            // Store provider-specific denomination type
+            providerIsFixed = providerInfo.denominationsType == DenominationType.Fixed.rawValue
+            // Update savings fraction from the provider-specific discount
+            providerSavingsFraction = Decimal(providerInfo.savingsPercentage) / Decimal(10000)
         }
 
         // Store initial savingsFraction
@@ -587,6 +591,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         let giftCardNote: String
 
         switch provider {
+        case .cardsRelay:
+            // TODO(MO-1187): ordering from CardsRelay is not built; nothing is ordered or paid.
+            DWLogger.log("Gift card purchase refused: CardsRelay ordering is not supported yet")
+            throw DashSpendError.customError(Self.cardsRelayUnsupportedMessage)
         case .ctx:
             let response = try await purchaseGiftCardAPI(cardValue: confirmedPrice)
 
@@ -714,8 +722,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return nil
     }
 
-    var contactSupportButtonText: String {
-        String(localized: "Contact \(provider.displayName) Support",
+    /// `nil` when the provider has no support channel: the error dialog then offers no support action.
+    var contactSupportButtonText: String? {
+        guard provider.supportEmail != nil else { return nil }
+        return String(localized: "Contact \(provider.displayName) Support",
             comment: "DashSpend: button that opens the gift card provider's support. %@ = the provider's name (e.g. CTX, PiggyCards).")
     }
 
@@ -740,7 +750,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         body += "Platform: iOS\n"
         body += "App version: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown")\n"
         
-        if let emailURL = URL(string: "mailto:\(provider.supportEmail)?subject=\(subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")&body=\(body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
+        guard let supportEmail = provider.supportEmail else { return }
+        if let emailURL = URL(string: "mailto:\(supportEmail)?subject=\(subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")&body=\(body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
             UIApplication.shared.open(emailURL)
         }
     }
@@ -829,6 +840,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         return dashAmount.plainDashAmount
     }
     
+    private static var cardsRelayUnsupportedMessage: String {
+        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet")
+    }
+
     // MARK: - CTX Integration
 
     private func updateMerchantInfo() async {
@@ -852,6 +867,9 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
         do {
             switch provider {
+            case .cardsRelay:
+                // TODO(MO-1187): CardsRelay merchant details are not read until ordering exists.
+                throw DashSpendError.customError(Self.cardsRelayUnsupportedMessage)
             case .ctx:
                 let merchantInfo = try await dependencies.ctx.getMerchant(merchantId: merchantId)
 
