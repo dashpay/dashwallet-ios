@@ -1,8 +1,9 @@
 # 0080 — Refuse dash-key and dash-st codes on every network
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-30
 - **Deciders:** romchornyi (owner)
+- **Supersedes in part:** [0028](0028-answer-app-connect-v2-only-and-remove-the-two-scan-login.md): its "`dash-st` is taken only as a token purchase". The decision of 0028 (App Connect v2 only, the two-scan login removed) stands.
 
 ## Context
 
@@ -69,5 +70,5 @@ before its version, network or body is read, with one message that asks for a Da
   protocol 14 stays; its rule for `dash-key:` on mainnet now holds on every network.
 - [ADR-0058](0058-answer-a-login-without-a-username-with-the-pages-own-state.md): its exception for
   `dash-st:` no longer applies.
-- [ADR-0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md): its
-  "a `dash-st:` request never waits" and its purchase sheet no longer apply; neither code waits.
+- [ADR-0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md): the held
+  login; neither refused code waits for it.
