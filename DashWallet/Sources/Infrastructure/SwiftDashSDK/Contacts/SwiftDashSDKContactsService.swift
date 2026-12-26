@@ -878,27 +878,26 @@ final class SwiftDashSDKContactsService: ObservableObject {
     /// every subsequent tab load.
     private var platformConfirmedDashPayIdentities: Set<Data> = []
 
-    /// Authoritative Platform-side count of the missing DIP-15 keys for
-    /// `ownerId`. The local SwiftData key rows lag when the pair was added
-    /// from another device — `missingDashPayKeyCount()` alone would keep
-    /// showing the "Enable DashPay" intro for an identity that is already
-    /// enabled. Takes the identity explicitly so a caller can bind the
-    /// result to the identity it captured before awaiting (a wallet switch
-    /// mid-flight must not apply one identity's answer to another).
-    /// Returns nil when the query can't run (no SDK / network error);
-    /// callers keep the local answer then.
-    func missingDashPayKeyCountOnPlatform(identityId ownerId: Data) async -> Int? {
-        guard let sdk = SwiftDashSDKHost.shared.sdk else {
+    /// Whether Platform holds `ownerId` without a key of the DIP-15 pair, as
+    /// the SDK decides it for `ensureOwnDashPayKeys`. The local SwiftData key
+    /// rows lag when the pair was added from another device —
+    /// `missingDashPayKeyCount()` alone would keep showing the "Enable
+    /// DashPay" intro for an identity that is already enabled. Takes the
+    /// identity explicitly so a caller can bind the result to the identity it
+    /// captured before awaiting (a wallet switch mid-flight must not apply
+    /// one identity's answer to another). Returns nil when the query can't
+    /// run (no wallet / network error); callers keep the local answer then.
+    func lacksDashPayKeysOnPlatform(identityId ownerId: Data) async -> Bool? {
+        guard let wallet = SwiftDashSDKHost.shared.wallet else {
             return nil
         }
-        if platformConfirmedDashPayIdentities.contains(ownerId) { return 0 }
+        if platformConfirmedDashPayIdentities.contains(ownerId) { return false }
         do {
-            let keysById = try await sdk.identityGetKeys(identityId: ownerId.toBase58String())
-            let missing = DWIdentityKeyUpgrader.missingDashPayPurposes(inPlatformKeysById: keysById).count
-            if missing == 0 {
+            let lacksKeys = try await wallet.identityNeedsClassicalDashPayKeys(identityId: ownerId)
+            if !lacksKeys {
                 platformConfirmedDashPayIdentities.insert(ownerId)
             }
-            return missing
+            return lacksKeys
         } catch {
             Self.logger.error("👥 CONTACTS :: platform DashPay-key re-check failed: \(error)")
             return nil
@@ -962,20 +961,16 @@ final class SwiftDashSDKContactsService: ObservableObject {
         ownerId: Data,
         modelContainer: ModelContainer
     ) async throws -> Bool {
-        // The container was read before the PIN prompt. The network is read
-        // now, so both must still belong to the running wallet.
-        guard let sdk = SwiftDashSDKHost.shared.sdk,
-              let network = SwiftDashSDKHost.shared.runningNetwork,
-              SwiftDashSDKHost.shared.modelContainer === modelContainer else {
+        // The container was read before the PIN prompt; the host gives no
+        // signer once it belongs to another network's store.
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
             throw ServiceError.noWallet
         }
         do {
             let upgraded = try await DWIdentityKeyUpgrader.ensureDashPayKeys(
                 wallet: wallet,
                 ownerId: ownerId,
-                modelContainer: modelContainer,
-                sdk: sdk,
-                network: network)
+                signer: signer)
             if upgraded {
                 Self.logger.info("👥 CONTACTS :: identity upgraded with DashPay keys before contact action")
             }
