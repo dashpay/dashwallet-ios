@@ -83,7 +83,8 @@ class TxDetailModel: NSObject {
         // actually happened. Identity fundings name their purpose (matching
         // the home row); other transfer routes read "Internal Transfer" with
         // the From/To/Status rows naming the route.
-        if transaction.isIdentityFundingTransfer && transaction.assetLockRecipientAddress == nil {
+        if transaction.isIdentityFundingTransfer && transaction.assetLockRecipientAddress == nil
+            || transaction.isUnsettledExternalLock {
             return transaction.stateTitle
         }
         if let route = transaction.internalTransferRoute, route != .coreToCore {

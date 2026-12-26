@@ -2420,9 +2420,11 @@ final class ShieldedTxLookup {
         enum Recipient: Equatable, Sendable {
             case own
             case external(address: String)
-            /// Someone else's by this app's record (`ExternalAssetLockRecords`), whose recipient cannot be read now
-            /// (the lock records none, or its recorded recipients cannot be read): a send to someone unnamed.
-            case externalUnnamed
+            /// Someone else's by this app's record (`ExternalAssetLockRecords`), whose recipient cannot be read now:
+            /// a send to someone unnamed. `neverFinishes`: the lock records no recipient, so every resume refuses it
+            /// for good (`assetLockRecipientUnknown`, `externalLockWithoutRecipients`); false while only the read of
+            /// its recorded recipients failed.
+            case externalUnnamed(neverFinishes: Bool)
             case undecided(address: String)
         }
     }
@@ -2919,7 +2921,10 @@ final class ShieldedTxLookup {
             } else if info.fundingTypeRaw == unboundIdentityTopUpFundingType || info.fundingTypeRaw == platformFundingType,
                       builtToPaySomeoneElse(txidHex, info) {
                 // This app built the lock to pay someone else, and whom cannot be read now: still a send, never own.
-                resolved[txidHex]?.recipient = .externalUnnamed
+                // It never finishes when it records no recipient: no identity, or no Platform recipients at all.
+                let unreadable = info.fundingTypeRaw == platformFundingType && info.hasPlatformAddressRecipients
+                    && platformRecipients(txidHex, info.vout) == nil
+                resolved[txidHex]?.recipient = .externalUnnamed(neverFinishes: !unreadable)
             }
         }
         return resolved

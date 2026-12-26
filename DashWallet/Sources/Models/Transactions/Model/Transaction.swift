@@ -352,7 +352,26 @@ class Transaction: TransactionDataItem, Identifiable {
 
     /// The lock pays someone else, proven: what makes it a send in
     /// `direction` and a payment in `TaxReportGenerator.isReported`.
-    var isExternalAssetLockSend: Bool { assetLockRecipientAddress != nil }
+    var isExternalAssetLockSend: Bool { assetLockRecipientAddress != nil && !isUnsettledExternalLock }
+
+    /// A Core payment to someone else's identity or Platform address whose lock is neither paid nor pending, as the
+    /// SDK reads such a lock: RecoveredFromChain (whether Platform used it is unknown), or a lock that records no
+    /// recipient, which no resume can finish. Every reader takes it the same way: titled "Completion unknown" (the
+    /// details' status of a RecoveredFromChain lock), not a send in the direction or the tax report, its recipient
+    /// still named in the pill and the details' To row.
+    var isUnsettledExternalLock: Bool {
+        guard assetLockRecipientAddress != nil,
+              let lock = platformFundingLockInfo ?? identityFundingLockInfo else { return false }
+        if lock.statusRaw == AssetLockRecoveryService.recoveredFromChainStatus { return true }
+        switch assetLockRecipient {
+        case .externalUnnamed(let neverFinishes)?: return neverFinishes
+        case .external?, .own?, .undecided?, nil: return false
+        }
+    }
+
+    static var completionUnknownText: String {
+        String(localized: "Completion unknown", comment: "Status of a chain-locked asset lock whose Platform-side consumption cannot be authenticated")
+    }
 
     /// Live info for this tx as a Core → Platform address funding (a Type-8
     /// asset lock with funding type 4). Same live-read rationale as
@@ -685,6 +704,8 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     var stateTitle: String {
+        // A payment to someone else that is neither paid nor pending says so, never Sent or Sending.
+        if isUnsettledExternalLock { return Self.completionUnknownText }
         // Identity funding locks name their purpose — they buy identity
         // credits rather than moving between the wallet's balances.
         // A top-up of someone else's identity is a payment, not a purchase of

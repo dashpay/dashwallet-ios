@@ -125,14 +125,17 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
     }
 
-    /// A lock this app built to pay someone else whose recipient cannot be read now (recipients unreadable, or none
-    /// recorded) is still a send, to someone unnamed, on every reader: the title, the direction, the pill, the
-    /// details' To row and the tax report. Without the app's record it keeps no answer, as before.
+    /// A lock this app built to pay someone else whose recipients only could not be read now is still a send, to
+    /// someone unnamed, on every reader: the title, the direction, the pill, the details' To row and the tax report.
+    /// One that records no recipient never finishes: it reads as neither paid nor pending. Without the app's record
+    /// it keeps no answer, as before.
     @MainActor
     func testALockThisAppBuiltToPaySomeoneElseIsASendEvenWhenItsRecipientCannotBeRead() {
-        let unreadable: [(Info, [Data]?)] = [(platformLock(recorded: true), nil), (platformLock(recorded: false), nil),
-                                             (identityLock(nil), [Self.platformStorage])]
-        for (info, platform) in unreadable {
+        let cases: [(Info, [Data]?, neverFinishes: Bool)] = [
+            (platformLock(recorded: true), nil, false), (platformLock(recorded: true), [], true),
+            (platformLock(recorded: false), nil, true), (identityLock(nil), [Self.platformStorage], true),
+        ]
+        for (info, platform, neverFinishes) in cases {
             for built in [true, false] {
                 let recipients = platform
                 let map = ShieldedTxLookup.resolvingIdentityAndPlatformRecipients(
@@ -142,19 +145,50 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                     isOwnPlatformAddress: { _, _ in nil },
                     builtToPaySomeoneElse: { _, _ in built })
                 let resolvedInfo = map[txidHex] ?? info
-                XCTAssertEqual(resolvedInfo.recipient, built ? .externalUnnamed : nil, "\(info.fundingTypeRaw) \(built)")
+                XCTAssertEqual(resolvedInfo.recipient, built ? .externalUnnamed(neverFinishes: neverFinishes) : nil,
+                               "\(info.fundingTypeRaw) \(String(describing: platform)) \(built)")
                 guard built else { continue }
                 withLock(resolvedInfo) { tx in
                     XCTAssertEqual(tx.assetLockRecipientAddress, Transaction.unnamedRecipientText)
-                    XCTAssertTrue(tx.isExternalAssetLockSend)
-                    XCTAssertNil(tx.internalTransferRoute)
-                    XCTAssertEqual(tx.direction, .sent)
-                    XCTAssertEqual(tx.stateTitle, String(localized: "Sent", comment: ""))
-                    XCTAssertTrue(TaxReportGenerator.isReported(tx))
                     XCTAssertEqual(HomeTransactionRoute.details(of: tx), Transaction.unnamedRecipientText)
+                    if neverFinishes {
+                        assertNeitherPaidNorPending(tx)
+                    } else {
+                        XCTAssertTrue(tx.isExternalAssetLockSend)
+                        XCTAssertEqual(tx.direction, .sent)
+                        XCTAssertEqual(tx.stateTitle, String(localized: "Sent", comment: ""))
+                        XCTAssertTrue(TaxReportGenerator.isReported(tx))
+                    }
                 }
             }
         }
+    }
+
+    /// A payment to someone else whose lock is RecoveredFromChain reads as the SDK defines it: neither paid nor
+    /// pending, on every reader, its recipient still named.
+    @MainActor
+    func testARecoveredFromChainPaymentToSomeoneElseIsNeitherPaidNorPending() {
+        let recovered = AssetLockRecoveryService.recoveredFromChainStatus
+        for (info, address) in [(resolved(identityLock(identityId, status: recovered), isOwn: false), identityAddress),
+                                (resolved(platformLock(recorded: true, status: recovered), isOwn: false),
+                                 platformAddress)] {
+            withLock(info) { tx in
+                assertNeitherPaidNorPending(tx)
+                XCTAssertEqual(tx.assetLockRecipientAddress, address)
+                XCTAssertEqual(HomeTransactionRoute.details(of: tx), ShieldedActivityItem.shortAddress(address))
+            }
+        }
+    }
+
+    @MainActor
+    private func assertNeitherPaidNorPending(_ tx: Transaction, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(tx.isUnsettledExternalLock, file: file, line: line)
+        XCTAssertFalse(tx.isExternalAssetLockSend, file: file, line: line)
+        XCTAssertNotEqual(tx.direction, .sent, file: file, line: line)
+        XCTAssertEqual(tx.stateTitle, "Completion unknown", file: file, line: line)
+        XCTAssertFalse(TaxReportGenerator.isReported(tx), file: file, line: line)
+        XCTAssertFalse(tx.isPendingOwnFunding, file: file, line: line)
+        XCTAssertEqual(TxDetailModel(transaction: tx).title, "Completion unknown", file: file, line: line)
     }
 
     /// Platform credits the recipient when it consumes the lock: until then the payment is sending.
