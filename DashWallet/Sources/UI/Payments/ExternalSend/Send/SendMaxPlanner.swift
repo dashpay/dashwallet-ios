@@ -75,8 +75,8 @@ struct CoreMaxRead {
 /// transfer pays from, less the fee reserve, as preparation checks it. Platform to an Identity is the most the
 /// top-up's input planning can fund (`PlatformPaymentIdentityFundingPolicy.maxFundableDuffs`). A Shielded source's Max
 /// is the SDK's sweep plan for the route's spend (`shieldedPlanSpend`, a withdrawal's capped at Platform's largest
-/// withdrawal), which Continue plans again for exactly those credits. The other route the old Send has no Max for (Core
-/// to an Identity) sends exactly the amount, so their Max is the source balance less the Send screen's fee estimate.
+/// withdrawal), which Continue plans again for exactly those credits. A Core lock to an Identity or a Platform address is
+/// planned from the final coins less the Platform fee and the lock's own fee ceiling (`AssetLockFeeQuote.maxLock`).
 /// The Identity source's Max is the ViewModel's (`AmountRules.identityMax`). A route with no Max now says why, in the
 /// old screens' words, or that what it plans from could not be read (`SendMaxPlanResult.unavailable`).
 struct LiveSendMaxPlanner: SendMaxPlanning {
@@ -125,7 +125,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             let core = await MainActor.run { coreRead() }
             return Self.plan(core.feeAwareMax, zeroReason: core.zeroReason)
         case .coreToIdentity, .coreToPlatform:
-            return await balanceLessFee(route)
+            return await lockMax(route)
         case .platformToPlatform:
             let duffs = await platformFunding.transferAccountCredits().map {
                 TransferSpendAmountPolicy.spendableCredits(
@@ -173,33 +173,30 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
             unavailableMessage: InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage))
     }
 
-    /// The Core balance less the fee; unread when the balance or the fee cannot be read. The balance and why it is 0
-    /// come from one read (`CoreMaxRead`): with no Core balance the balance itself is why, in Core to Core's words;
-    /// with one the fee takes, the fee is.
-    private func balanceLessFee(_ route: SendRoute) async -> SendMaxPlanResult {
+    /// A Core lock's Max (to an Identity or a Platform address); unread when the balance, the fee or the coins cannot
+    /// be read. With no Core balance the balance itself is why, in Core to Core's words (`CoreMaxRead`); with coins
+    /// that only fund it once confirmed, that is why; with one the fee takes, the fee is.
+    private func lockMax(_ route: SendRoute) async -> SendMaxPlanResult {
         let core = await MainActor.run { coreRead() }
         guard let balance = core.spendable else { return .unavailable(reason: nil) }
         guard balance > 0 else { return .unavailable(reason: core.zeroReason) }
-        guard case .fee(var fee, let minerFee) = await fees.estimate(route: route, amount: balance) else {
+        guard case .fee(let fee, let minerFee) = await fees.estimate(route: route, amount: balance) else {
             return .unavailable(reason: nil)
         }
-        // A Core lock's Max carries the margin its miner-fee ceiling keeps over the pool estimate
-        // (`AssetLockInputPolicy.changeOutputFeeDuffs`).
-        if minerFee > 0 { fee += AssetLockInputPolicy.changeOutputFeeDuffs }
-        let maxDuffs = balance > fee ? balance - fee : 0
-        // A lock spends only final coins: when only coins still confirming would fund it, waiting is why.
-        if minerFee > 0, let coins = await MainActor.run(body: { pooledCoins() }) {
-            let lockDuffs = maxDuffs + fee - minerFee - AssetLockInputPolicy.changeOutputFeeDuffs
-            let finalLock = AssetLockInputPolicy.maxLockDuffs(utxoValues: coins.finalValues)
-            if lockDuffs > finalLock || maxDuffs == 0, coins.fundsOnceFinal(lockDuffs: Swift.max(lockDuffs, 1)) {
-                let confirming = coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +)
-                if confirming > 0 {
-                    return .unavailable(reason: SendAmountError.fundsStillConfirming(
-                        confirming, nothingUsableYet: finalLock == 0).errorDescription)
-                }
-            }
+        // Every final coin less the Platform fee and the lock's own fee ceiling (`AssetLockFeeQuote.maxLock`), the
+        // fee Confirm shows; the pool estimate's miner fee is no part of it.
+        let platformFee = fee - min(fee, minerFee)
+        switch AssetLockFeeQuote.maxLock(coins: await MainActor.run(body: { pooledCoins() }), platformFeeDuffs: platformFee) {
+        case .max(let amount, _):
+            return Self.plan(amount, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        case .coversOnceFinal(let confirming):
+            return .unavailable(reason: SendAmountError.fundsStillConfirming(confirming, nothingUsableYet: true)
+                .errorDescription)
+        case .cannotCover:
+            return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        case .unreadable:
+            return .unavailable(reason: nil)
         }
-        return Self.plan(maxDuffs, zeroReason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
     }
 
     /// The same one-shot quote the controller's `refresh` takes, without its recovery states: a Max transfer still

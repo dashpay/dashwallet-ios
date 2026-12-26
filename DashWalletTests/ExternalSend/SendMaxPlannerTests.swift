@@ -164,7 +164,27 @@ final class SendMaxPlannerTests: XCTestCase {
         estimator.results = [.coreToIdentity: .fee(2_250, assetLockMinerFee: 2_250)]
         let live = livePlanner()
         let coreToIdentity = await live.maxPlan(route: .coreToIdentity).plan?.duffs
-        XCTAssertEqual(coreToIdentity, 5_000_000 - 2_250 - AssetLockInputPolicy.changeOutputFeeDuffs)
+        // One final coin: the lock's 81 bytes, one 148-byte input and a 34-byte change output.
+        XCTAssertEqual(coreToIdentity, 5_000_000 - SwiftDashSDKTransactionSender.fee(forBytes: 263))
+    }
+
+    /// A Core lock's Max ceiling is at least what the SDK's lock over those inputs pays, with or without a change
+    /// output: n = 1, 2 and 10 inputs, by the lock's literal sizes (81 bytes, 148 an input, 34 for change).
+    func testACoreLockMaxCeilingCoversTheLockWithOrWithoutChange() {
+        for (inputs, noChangeBytes, withChangeBytes) in [(1, 229, 263), (2, 377, 411), (10, 1_561, 1_595)] {
+            let ceiling = AssetLockInputPolicy.maxLockFeeDuffs(inputCount: inputs)
+            XCTAssertGreaterThanOrEqual(ceiling, SwiftDashSDKTransactionSender.fee(forBytes: UInt64(noChangeBytes)))
+            XCTAssertGreaterThanOrEqual(ceiling, SwiftDashSDKTransactionSender.fee(forBytes: UInt64(withChangeBytes)))
+        }
+        // The Max spends every final coin: 3 coins of 1 DASH leave 3 DASH less the 3-input ceiling (81 + 3 × 148 + 34).
+        XCTAssertEqual(
+            AssetLockFeeQuote.maxLock(
+                coins: .init(finalValues: [100_000_000, 100_000_000, 100_000_000],
+                             allValues: [100_000_000, 100_000_000, 100_000_000]),
+                platformFeeDuffs: 50_000),
+            .max(amountDuffs: 300_000_000 - 50_000 - SwiftDashSDKTransactionSender.fee(forBytes: 559),
+                 feeDuffs: SwiftDashSDKTransactionSender.fee(forBytes: 559)))
+        XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: nil, platformFeeDuffs: 0), .unreadable)
     }
 
     /// A Core lock's Max that only coins still confirming would fund says so, never that the fee eats the balance.
@@ -208,14 +228,15 @@ final class SendMaxPlannerTests: XCTestCase {
         }
         balances.table = [.core: 5_000_000]
         let live = LiveSendMaxPlanner(fees: ExternalSendFeeEstimator(sources: MinerFeeOnly()), coreRead: coreRead,
-                                      fundingCandidates: fundingCandidates, platformFunding: platformFunding)
+                                      fundingCandidates: fundingCandidates, platformFunding: platformFunding,
+                                      pooledCoins: { .init(finalValues: [5_000_000], allValues: [5_000_000]) })
         let plan = await live.maxPlan(route: .coreToIdentity)
         let max = try XCTUnwrap(plan.plan?.duffs)
         let platformFee = ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs
-        let margin = AssetLockInputPolicy.changeOutputFeeDuffs
-        XCTAssertEqual(max, 5_000_000 - platformFee - 2_250 - margin)
+        let ceiling = SwiftDashSDKTransactionSender.fee(forBytes: 263)
+        XCTAssertEqual(max, 5_000_000 - platformFee - ceiling, "the lock's own ceiling, not the 2_250 pool estimate")
         let lock = LiveCoreTwoStepSend.identityTopUpLockDuffs(amountDuffs: max, platformFeeDuffs: platformFee)
-        XCTAssertEqual(lock.map { $0 + 2_250 + margin }, 5_000_000)
+        XCTAssertEqual(lock.map { $0 + ceiling }, 5_000_000)
     }
 
     /// Shielded to an Identity ID is sized like the other Shielded routes, by the sweep plan of the pool top-up, so

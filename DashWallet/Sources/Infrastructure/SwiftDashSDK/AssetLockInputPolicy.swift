@@ -56,9 +56,12 @@ enum AssetLockInputPolicy {
     /// and its length prefix) on top of a regular two-output transaction.
     static let payloadAllowanceBytes: UInt64 = 40
 
-    /// One change output's fee at the SDK's Core fee rate: the margin a Core lock's Max ceiling keeps over the pool
-    /// estimate, since the build may add change. What the lock does not spend returns as that change.
-    static var changeOutputFeeDuffs: UInt64 { SwiftDashSDKTransactionSender.fee(forBytes: 34) }
+    /// A Core lock's Max ceiling over `inputCount` inputs: the lock's own size (`noChangeBaseBytes` plus 148 bytes an
+    /// input) and one P2PKH change output (34 bytes), at the SDK's Core fee rate. The SDK builds the lock from these
+    /// inputs with or without change, so it never pays more; what it does not spend returns as change.
+    static func maxLockFeeDuffs(inputCount: Int) -> UInt64 {
+        SwiftDashSDKTransactionSender.fee(forBytes: noChangeBaseBytes + UInt64(inputCount) * 148 + 34)
+    }
 
     /// The size of a one-credit asset lock without inputs and without change:
     /// key-wallet's base (version, type, locktime, counts, the burn output)
@@ -423,6 +426,30 @@ enum AssetLockFeeQuote {
         guard let coins = pooledCoins() else { return .unreadable }
         if let fee = feeDuffs(lockDuffs: lockDuffs, finalCoinValues: coins.finalValues) { return .priced(feeDuffs: fee) }
         return coins.fundsOnceFinal(lockDuffs: lockDuffs) ? .coversOnceFinal : .cannotCover
+    }
+
+    /// A Core lock's Max after `platformFeeDuffs`, by one model for Send, Confirm and the ceiling: every final coin,
+    /// less the Platform fee and `AssetLockInputPolicy.maxLockFeeDuffs` for that many inputs.
+    enum MaxAnswer: Equatable {
+        case max(amountDuffs: UInt64, feeDuffs: UInt64)
+        /// The final coins fund no Max; with the coins still confirming they would.
+        case coversOnceFinal(confirmingDuffs: UInt64)
+        case cannotCover
+        case unreadable
+    }
+
+    nonisolated static func maxLock(coins: PooledCoins?, platformFeeDuffs: UInt64) -> MaxAnswer {
+        guard let coins else { return .unreadable }
+        func amount(_ values: [UInt64]) -> (amount: UInt64, fee: UInt64)? {
+            let fee = AssetLockInputPolicy.maxLockFeeDuffs(inputCount: values.count)
+            let total = values.reduce(UInt64(0)) { $0.addingReportingOverflow($1).partialValue }
+            let (cost, overflow) = fee.addingReportingOverflow(platformFeeDuffs)
+            guard !values.isEmpty, !overflow, total > cost else { return nil }
+            return (total - cost, fee)
+        }
+        if let max = amount(coins.finalValues) { return .max(amountDuffs: max.amount, feeDuffs: max.fee) }
+        guard amount(coins.allValues) != nil else { return .cannotCover }
+        return .coversOnceFinal(confirmingDuffs: coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +))
     }
 
     /// The fee the SDK reported in a fee-ceiling refusal, or nil for any other error.

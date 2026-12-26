@@ -742,6 +742,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// `AssetLockFeeQuote`, as the old screens confirm it (it carries a fee the SDK refused). nil when the coins cannot
     /// be read or cannot cover the lock.
     private let lockQuote: @MainActor (UInt64) -> AssetLockFeeQuote.Answer
+    /// A Core lock's Max after the given Platform fee (`AssetLockFeeQuote.maxLock` on the pooled coins now).
+    private let maxLock: @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer
 
     init(
         standardSend: CoreStandardSending = LiveCoreStandardSend(),
@@ -771,9 +773,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         logOutcome: @escaping (SendOutcome, String) -> Void = { DWLogger.log($1) },
         slowNetworkDelay: Duration = .seconds(20),
         paymentNetwork: @escaping @MainActor () -> PaymentNetwork? = { try? PaymentNetworkResolver.current() },
-        lockQuote: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.Answer = { AssetLockFeeQuote.quote(lockDuffs: $0) }
+        lockQuote: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.Answer = { AssetLockFeeQuote.quote(lockDuffs: $0) },
+        maxLock: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer = {
+            AssetLockFeeQuote.maxLock(coins: AssetLockFeeQuote.pooledCoins(), platformFeeDuffs: $0)
+        }
     ) {
         self.lockQuote = lockQuote
+        self.maxLock = maxLock
         self.standardSend = standardSend
         self.paymentRequestSend = paymentRequestSend
         self.twoStep = twoStep
@@ -1067,10 +1073,20 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                     throw ExternalSendError.feeUnavailable
                 }
             } else if isMax && (route == .coreToIdentity || route == .coreToPlatform) {
-                // A Core lock's Max is planned from the pool estimate; its ceiling keeps one change output's fee over
-                // it, which Confirm shows: the lock pays at most that, and what it does not spend returns as change.
-                minerFee += AssetLockInputPolicy.changeOutputFeeDuffs
-                fee += AssetLockInputPolicy.changeOutputFeeDuffs
+                // A Core lock's Max, read again from the coins by the model Send planned it with: its fee is the
+                // lock's own ceiling, which Confirm shows. Coins that turned non-final, or a pool that cannot be read
+                // now, are a fee that cannot be read, never a generic failure.
+                let platformFee = fee - min(fee, minerFee)
+                switch maxLock(platformFee) {
+                case let .max(maxAmount, lockFee):
+                    guard amount <= maxAmount else { throw ExternalSendError.balanceNotEnough }
+                    minerFee = lockFee
+                    fee = platformFee + lockFee
+                case .coversOnceFinal, .unreadable:
+                    throw ExternalSendError.feeUnavailable
+                case .cannotCover:
+                    throw ExternalSendError.balanceNotEnough
+                }
             }
             // Platform to Core, typed or Max, is decided by the SDK's preflight of that amount, exact in credits: in
             // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits. Its
@@ -1319,7 +1335,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     /// Whether Confirm prices `route`'s lock with its own miner fee quote (`AssetLockFeeQuote`), the ceiling the SDK
     /// holds the build to: a typed Core lock. A Core to Shielded Max is the drain's own preview; a Core to Identity or
-    /// Platform Max is the pool estimate plus a change output's fee (`AssetLockInputPolicy.changeOutputFeeDuffs`).
+    /// Platform Max is the lock's own ceiling over every final coin (`AssetLockFeeQuote.maxLock`).
     nonisolated static func quotesItsLockMinerFee(_ route: SendRoute, isMax: Bool) -> Bool {
         switch route {
         case .coreToShielded, .coreToIdentity, .coreToPlatform: return !isMax
@@ -1363,8 +1379,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return .decided(by: error, after: .lockHeld(lock))
         case let .failed(error, recorded):
             // A Max whose lock now costs more than Confirm showed was refused before anything was built: a Max not
-            // confirmed, so Send plans it again at the reported fee.
+            // confirmed, so Send plans it again from the coins as they are now. When that plan would be the same Max
+            // at the same ceiling, it is not offered again: Send failed says the payment was not sent.
             if prepared.isMax, case .assetLockFeeRose? = error as? ShieldedTransferCoordinator.CoordinatorError {
+                if prepared.route == .coreToIdentity || prepared.route == .coreToPlatform,
+                   maxLock(prepared.fee - prepared.assetLockMinerFee)
+                    == .max(amountDuffs: prepared.amount, feeDuffs: prepared.assetLockMinerFee) {
+                    DWLogger.log("External send: a Max refused for its fee would be planned the same again")
+                    return .decided(by: error, after: nil)
+                }
                 return .decided(by: MaxNotConfirmedAtSend(underlying: error), after: nil)
             }
             return .decided(by: error, after: recorded ? .assetLockRecorded : nil)
