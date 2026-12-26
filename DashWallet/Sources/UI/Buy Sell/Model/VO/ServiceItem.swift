@@ -115,7 +115,8 @@ extension Status {
     var statusString: String {
         switch self {
         case .initializing: return String(localized: "Initializing", comment: "Buy & Sell Dash: status under a service while it is starting up.")
-        case .authorized: return String(localized: "Connected", comment: "Buy Sell Portal")
+        case .authorized: return String(localized: "Connected",
+            comment: "Buy & Sell Dash: status under a service (e.g. Coinbase, Uphold) whose account is linked to the wallet. An adjective.")
         // case .disconnected: return NSLocalizedString("Disconnected", comment: "Buy Sell Portal")
         case .syncing: return String(localized: "Syncing", comment: "Buy Sell Portal")
         case .failed: return String(localized: "Failed to sync",

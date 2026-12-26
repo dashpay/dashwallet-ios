@@ -84,10 +84,12 @@ struct ConnectionRow: View {
         let actions = Self.actions(for: item.status)
         if actions.contains(.reconnect) {
             DashUIKit.DashButton(
-                text: String(localized: "Reconnect", comment: "DashConnect connection sheet"),
+                text: String(localized: "Reconnect",
+                    comment: "DashConnect › Connections: button, a verb, that connects an app again by scanning its new QR code; on a list row and the details sheet."),
                 size: .small, style: .tintedBlue, action: onReconnect)
                 .fixedSize()
-                .accessibilityLabel(Text(String(localized: "Reconnect \(item.name)", comment: "DashConnect: accessibility, a row's button; the app's name")))
+                .accessibilityLabel(Text(String(localized: "Reconnect \(item.name)",
+                    comment: "DashConnect › Connections screen: VoiceOver label of a list row's Reconnect button. %@ = the app's name.")))
         } else if actions.contains(.disconnect) {
             disconnectButton
         } else if actions.contains(.remove) {
@@ -97,18 +99,20 @@ struct ConnectionRow: View {
 
     private var disconnectButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Disconnect", comment: "DashConnect"),
+            text: String(localized: "Disconnect", comment: "DashConnect › Connections: button, a verb, that ends an app's connection and turns off its keys."),
             size: .small, style: .tintedGray, action: onDisconnect)
             .fixedSize()
-            .accessibilityLabel(Text(String(localized: "Disconnect \(item.name)", comment: "DashConnect: accessibility, a row's button; the app's name")))
+            .accessibilityLabel(Text(String(localized: "Disconnect \(item.name)",
+                comment: "DashConnect › Connections screen: VoiceOver label of a list row's Disconnect button. %@ = the app's name.")))
     }
 
     private var removeButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Remove", comment: "DashConnect: takes a refused connection off the list"),
+            text: String(localized: "Remove", comment: "DashConnect › Connections: button, a verb, that takes a refused connection off the list; nothing changes on the network."),
             size: .small, style: .tintedGray, action: onRemove)
             .fixedSize()
-            .accessibilityLabel(Text(String(localized: "Remove", comment: "DashConnect: takes a refused connection off the list")))
+            .accessibilityLabel(Text(String(localized: "Remove",
+                comment: "DashConnect › Connections: button, a verb, that takes a refused connection off the list; nothing changes on the network.")))
     }
 }
 

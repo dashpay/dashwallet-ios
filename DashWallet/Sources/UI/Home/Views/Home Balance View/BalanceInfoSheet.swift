@@ -46,7 +46,8 @@ struct BalanceInfoSheet: View {
             .scrollBounceBehavior(.basedOnSize)
 
             DashButton(
-                text: String(localized: "Got it", comment: ""),
+                text: String(localized: "Got it",
+                    comment: "Button that closes an info sheet (DashConnect info sheets, Home balance info). An acknowledgement, like 'OK, I understand'."),
                 style: .filled,
                 stretch: true,
                 action: onDone)

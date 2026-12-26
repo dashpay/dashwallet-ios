@@ -55,40 +55,45 @@ enum DashConnectPermissionText {
                 format: isCritical
                     ? String(
                         localized: "Act as you in all of %@'s contracts, including claiming and spending its tokens",
-                        comment: "DashConnect App Connect v2: the placeholder is the app's name")
+                        comment: "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = the app's name. Contracts: Platform data contracts.")
                     : String(
                         localized: "Act as you in all of %@'s contracts",
-                        comment: "DashConnect App Connect v2: the placeholder is the app's name"),
+                        comment: "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = the app's name. Contracts: Platform data contracts."),
                 appLabel)
         case .singleContract:
-            action = String(localized: "Act as you in one of \(appLabel)'s contracts", comment: "DashConnect App Connect v2: the placeholder is the app's name")
+            action = String(localized: "Act as you in one of \(appLabel)'s contracts",
+                comment: "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = the app's name. Contracts: Platform data contracts.")
         case let .documentType(contractId, name):
             if contractId.toBase58String() == AppConnect.dashPayContractId, name == "profile" {
-                action = String(localized: "Edit your DashPay profile", comment: "DashConnect App Connect v2")
+                action = String(localized: "Edit your DashPay profile",
+                    comment: "DashConnect: start of a line of what an app key may do; a limit and a date follow. DashPay is the app's name.")
             } else {
-                action = String(localized: "Write \"\(name)\" documents as you", comment: "DashConnect App Connect v2: the placeholder is a document type name")
+                action = String(localized: "Write \"\(name)\" documents as you",
+                    comment: "DashConnect: start of a line of what an app key may do; a limit and a date follow. %@ = a document type name (e.g. post).")
             }
         }
         var text: String
         if let totalBudget {
-            text = String(localized: "\(action), spending up to \(PlatformCreditsFormatter.dashString(totalBudget)) of your identity's credits until \(expiry)", comment: "DashConnect App Connect v2: what a key can do, an amount with its unit (0.5 DASH), a date")
+            text = String(localized: "\(action), spending up to \(PlatformCreditsFormatter.dashString(totalBudget)) of your identity's credits until \(expiry)",
+                comment: "DashConnect: what an app key may do. First %@ = the action (e.g. Edit your DashPay profile), second %@ = an amount (e.g. 0.5 DASH), third %@ = a date.")
         } else {
             // No budget was asked for, and the wallet adds none: the key can
             // spend the identity's credits without a cap.
-            text = String(localized: "\(action), with no limit on spending your identity's credits, until \(expiry)", comment: "DashConnect App Connect v2: what a key can do, a date")
+            text = String(localized: "\(action), with no limit on spending your identity's credits, until \(expiry)",
+                comment: "DashConnect: what an app key may do. First %@ = the action (e.g. Edit your DashPay profile), second %@ = a date (e.g. 29 Oct 2027).")
         }
         // A budget is in credits: Platform checks a token transfer against
         // the token balance, not against the key's credit budget.
         if isGroup, isCritical {
             text += " " + String(
                 localized: "The credit limit does not limit how many of your tokens it can move.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect › approval and connection details sheets: sentence added to what an app key may do. Credits: the identity's Platform balance.")
         }
         // Group membership is read when the key signs, not when it is granted.
         if isGroup, isAdministered {
             text += " " + String(
                 localized: "Other identities can add their own contracts to this group, and the key will act as you in those too.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect › approval and connection details sheets: sentence added to what an app key may do when others manage the app's group of data contracts.")
         }
         return text
     }
@@ -110,27 +115,27 @@ enum DashConnectPermissionText {
             text = String(
                 format: String(
                     localized: "Act as you in %1$@ until %2$@, including buying and sending its tokens. It can spend up to %3$@ of your identity balance on fees and token purchases, but can send any amount of your %1$@ tokens.",
-                    comment: "DashConnect App Connect v2: the app's name, a date (29 Oct 2027), an amount with its unit (0.5 DASH); the app's name again"),
+                    comment: "DashConnect: what an app key may do. %1$@ = the app's name (twice), %2$@ = a date (e.g. 29 Oct 2027), %3$@ = an amount (e.g. 0.5 DASH)."),
                 appLabel, expiry, budget)
         case .past:
             text = String(
                 format: String(
                     localized: "Could act as you in %1$@ until %2$@, including buying and sending its tokens. It could spend up to %3$@ of your identity balance on fees and token purchases, but could send any amount of your %1$@ tokens.",
-                    comment: "DashConnect connection sheet, a connection that ended: the app's name, a date, an amount with its unit; the app's name again"),
+                    comment: "DashConnect › connection details, ended connection: what the app key could do. %1$@ = the app's name (twice), %2$@ = a date, %3$@ = an amount."),
                 appLabel, expiry, budget)
         }
         // Group membership is read when the key signs, not when it is granted.
         if isAdministered {
             text += " " + String(
                 localized: "Other identities can add their own contracts to this group, and the key will act as you in those too.",
-                comment: "DashConnect App Connect v2")
+                comment: "DashConnect › approval and connection details sheets: sentence added to what an app key may do when others manage the app's group of data contracts.")
         }
         return text
     }
 
     /// What an approval gave the app, one line each, as its sheet listed it.
     static func granted(_ access: AppConnect.GrantedAccess, appLabel: String, tense: Tense = .present) -> [String] {
-        [String(localized: "See your username", comment: "DashConnect")]
+        [String(localized: "See your username", comment: "DashConnect › approval and connection details sheets: an item in the list of what the app can do.")]
             + access.keys.map {
                 key(bound: $0.bound, isCritical: $0.isCritical, totalBudget: $0.totalBudget, expiresAt: $0.expiresAt,
                     isAdministered: $0.isAdministered, appLabel: appLabel, tense: tense)
@@ -148,19 +153,23 @@ enum DashConnectPermissionText {
     }
 
     static func mayReceiveMessages(appLabel: String) -> String {
-        String(localized: "May receive messages encrypted to you in \(appLabel)", comment: "DashConnect App Connect v2: before approval, whether the app gets a key for messages is not known yet; the placeholder is the app's name")
+        String(localized: "May receive messages encrypted to you in \(appLabel)",
+            comment: "DashConnect › approval sheet: a line of what the app may be able to do; whether it gets this is known only after approval. %@ = the app's name.")
     }
 
     static func receivesMessages(appLabel: String) -> String {
-        String(localized: "Receive messages encrypted to you in \(appLabel)", comment: "DashConnect App Connect v2: the placeholder is the app's name")
+        String(localized: "Receive messages encrypted to you in \(appLabel)",
+            comment: "DashConnect › connection details sheet: a line of what the app can do. %@ = the app's name.")
     }
 
     /// What an App Connect v2 key never gives an app.
     static var withheld: [String] {
         [
-            String(localized: "Your recovery phrase or wallet keys", comment: "DashConnect App Connect"),
-            String(localized: "Your Dash balance", comment: "DashConnect App Connect"),
-            String(localized: "Registering names or changing your keys", comment: "DashConnect App Connect v2"),
+            String(localized: "Your recovery phrase or wallet keys",
+                comment: "DashConnect › approval and connection details sheets: an item in the list of what the app will NOT have access to."),
+            String(localized: "Your Dash balance", comment: "DashConnect › approval and connection details sheets: an item in the list of what the app will NOT have access to."),
+            String(localized: "Registering names or changing your keys",
+                comment: "DashConnect › approval and connection details sheets: an item in the list of what the app will NOT have access to."),
         ]
     }
 

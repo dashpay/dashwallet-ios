@@ -41,7 +41,7 @@ struct CreateInstantUsernameSheet: View {
                 Text(String(localized: """
                     Your requested username will be voted on for 2 weeks. For immediate contacts and payments, you can create a similar instant username.
                     If your original request is approved, it replaces the instant one, preserving contacts and history. If not, continue using the instant one uninterrupted.
-                    """, comment: "Usernames"))
+                    """, comment: "DashPay › Create an instant username sheet: text. Instant username: a name that works at once while the requested name is voted on."))
                     .dashFont(.body)
                     .foregroundStyle(Color.dash.primaryText)
             }
