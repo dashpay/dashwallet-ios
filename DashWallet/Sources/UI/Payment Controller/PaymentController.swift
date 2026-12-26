@@ -31,7 +31,12 @@ protocol PaymentControllerDelegate: AnyObject {
     /// (`Transaction.txHashData` convention) — resolve via `TxDetailModel(txidWire:)`.
     func paymentControllerDidFinishTransaction(_ controller: PaymentController, txidWire: Data)
     func paymentControllerDidCancelTransaction(_ controller: PaymentController)
+    /// The payment failed and nothing went out. A failure whose broadcast
+    /// outcome is unknown is not reported here: the payment may have been sent.
     func paymentControllerDidFailTransaction(_ controller: PaymentController)
+    /// The user confirmed the payment: it is being signed and broadcast.
+    @objc
+    optional func paymentControllerWillSendTransaction(_ controller: PaymentController)
 }
 
 // MARK: - PaymentControllerPresentationContextProviding
@@ -98,9 +103,27 @@ extension PaymentController {
         show(modalController: alert)
     }
 
+    /// A send's outcome can arrive after the screen it ran on is gone (the screen was closed or
+    /// the wallet wiped while the send waited for the network). An alert — a refused or failed
+    /// payment, which leaves nothing in the history — is then shown on whatever screen is on top.
     private func show(modalController: UIViewController) {
-        precondition(presentationAnchor != nil)
-        presentationAnchor!.topController().present(modalController, animated: true)
+        // An anchor whose stack is no longer in a window cannot present. One covered by a pushed
+        // step is still on screen through its navigation stack.
+        let anchor = presentationAnchor.flatMap { anchor in
+            (anchor.navigationController?.viewIfLoaded?.window ?? anchor.viewIfLoaded?.window) == nil ? nil : anchor
+        }
+        // From the stack's top: a covered anchor's own top stops under the pushed step.
+        guard let presenter = anchor.map({ ($0.navigationController ?? $0).topController() })
+            ?? MainActor.assumeIsolated({ PinPromptPresenter.topPresentedController() }) else {
+            DWLogger.log("PaymentController: no screen to show \(type(of: modalController)) on (\(modalController.title ?? "untitled")); dropped")
+            return
+        }
+        let fallback = anchor == nil
+        presenter.present(modalController, animated: true) {
+            if fallback {
+                DWLogger.log("PaymentController: the send's screen is gone; \(modalController.title ?? "untitled") shown on the top screen")
+            }
+        }
     }
 }
 
@@ -108,8 +131,11 @@ extension PaymentController {
 
 extension PaymentController: ConfirmPaymentViewControllerDelegate {
     func confirmPaymentViewControllerDidConfirm(_ controller: ConfirmPaymentViewController) {
+        // The output on screen at the tap, not whatever arrives during the dismissal.
+        let output = controller.model.dataSource as? DWPaymentOutput
+        delegate?.paymentControllerWillSendTransaction?(self)
         controller.dismiss(animated: true) { [weak self] in
-            if let output = self?.paymentOutput {
+            if let output {
                 self?.paymentProcessor.confirmPaymentOutput(output)
             }
         }
@@ -163,7 +189,13 @@ extension PaymentController: DWPaymentProcessorDelegate {
         // stay silent here. The DashSync DSErrorDomain special-case is gone — live
         // errors carry WalletSendService / SDK / BIP70 domains.
         guard let error else {
+            delegate?.paymentControllerDidFailTransaction(self)
             return
+        }
+
+        // A broadcast whose outcome is unknown may have sent the payment.
+        if Self.shouldReenableSending(after: error as NSError) {
+            delegate?.paymentControllerDidFailTransaction(self)
         }
 
         presentationAnchor?.topController().view.dw_hideProgressHUD()
@@ -202,14 +234,6 @@ extension PaymentController: DWPaymentProcessorDelegate {
         vc.dismiss(animated: true) {
             finishBlock()
         }
-    }
-
-    func paymentInputProcessorHideProgressHUD(_ processor: DWPaymentProcessor) {
-        presentationAnchor?.topController().view.dw_hideProgressHUD()
-    }
-
-    func paymentProcessor(_ processor: DWPaymentProcessor, showProgressHUDWithMessage message: String?) {
-        presentationAnchor?.topController().view.dw_showProgressHUD(withMessage: message)
     }
 }
 

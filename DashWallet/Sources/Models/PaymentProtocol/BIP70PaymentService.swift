@@ -249,16 +249,30 @@ final class BIP70PaymentService {
         let recipients = try ScriptAddressCodec.resolveOutputs(details.outputs, network: network)
         guard !recipients.isEmpty else { throw BIP70Error.malformedRequest }
 
-        // A request whose outputs do not sum within UInt64 is malformed, not a crash.
+        // A merchant-controlled total: checked, and within the coin supply.
         var amount: UInt64 = 0
         for recipient in recipients {
-            let (sum, overflowed) = amount.addingReportingOverflow(recipient.amount)
-            guard !overflowed else { throw BIP70Error.malformedRequest }
+            let (sum, overflow) = amount.addingReportingOverflow(recipient.amount)
+            guard !overflow, sum <= kMaxDashSupplyDuffs else { throw BIP70Error.malformedRequest }
             amount = sum
+        }
+        // A payment_url the wallet can't post to is refused, not taken for none: without it the
+        // send would skip the merchant's acknowledgement.
+        var paymentURL: URL?
+        if let raw = details.paymentURL {
+            // Taken as written: a URL Foundation had to repair is not the merchant's endpoint.
+            guard let url = URL(string: raw), url.absoluteString == raw, url.host?.isEmpty == false,
+                  ["http", "https"].contains(url.scheme?.lowercased()) else {
+                throw BIP70Error.malformedRequest
+            }
+            paymentURL = url
         }
         // The fee is charged on top, so the total must fit too.
         let estimatedFee = Self.estimatedFee(recipientCount: recipients.count)
         guard !amount.addingReportingOverflow(estimatedFee).overflow else { throw BIP70Error.malformedRequest }
+        DWLogger.log("BIP70: request fetched — signed: \(request.pkiType != "none"), outputs: \(recipients.count), "
+            + "expires: \(Self.expiryDescription(details.expires, now: now)), "
+            + "payment URL: \(details.paymentURL != nil)")
         return Confirmation(
             merchantName: verdict.commonName,
             isSecure: verdict.isSecure,
@@ -266,7 +280,7 @@ final class BIP70PaymentService {
             amount: amount,
             estimatedFee: estimatedFee,
             network: network,
-            paymentURL: details.paymentURL.flatMap { URL(string: $0) },
+            paymentURL: paymentURL,
             scheme: scheme,
             merchantData: details.merchantData,
             memo: details.memo,
@@ -295,6 +309,7 @@ final class BIP70PaymentService {
                         awaitAcceptance: Bool = true) async throws -> SendResult {
 
         // 1. Expiry re-check at send time (the user may have lingered on the confirm screen).
+        DWLogger.log("BIP70: sending — request expires: \(Self.expiryDescription(confirmation.request.details.expires, now: now))")
         try Self.assertNotExpired(confirmation.request.details.expires, now: now)
 
         // 2. A signed merchant request with nowhere to POST is invalid.
@@ -337,10 +352,16 @@ final class BIP70PaymentService {
                                   transactions: [prepared.txData],
                                   refundTo: refundTo,
                                   memo: nil)
+            let posted = Date()
             do {
                 let ack = try await transport.postPayment(payment, to: url, scheme: confirmation.scheme)
                 ackMemo = ack.memo
+                DWLogger.log("BIP70: payment \(prepared.txHashDisplay.map { String(format: "%02x", $0) }.joined()) "
+                    + "(fee \(prepared.fee) duffs) acknowledged in \(Self.milliseconds(since: posted)) ms, "
+                    + "memo: \(ack.memo?.isEmpty == false)")
             } catch {
+                DWLogger.log("BIP70: payment not acknowledged after \(Self.milliseconds(since: posted)) ms: "
+                    + AppLogMessage.errorSummary(error))
                 confirmation.sendGuard.reset()
                 // Carry the tx hash out with the failure. The caveat above is not hypothetical:
                 // losing the network between the POST and its response leaves the merchant
@@ -410,11 +431,17 @@ final class BIP70PaymentService {
                                 callbackScheme: String? = nil,
                                 now: () -> Date = { Date() },
                                 awaitAcceptance: Bool = true,
-                                validate: ((Confirmation) async throws -> Void)? = nil) async throws -> SendResult {
+                                validate: ((Confirmation) async throws -> Void)? = nil,
+                                holdingSend: SendHolding = { try await $0() }) async throws -> SendResult {
         let confirmation = try await prepareForConfirmation(from: requestURL, scheme: scheme,
                                                             network: network, callbackScheme: callbackScheme, now: now())
-        return try await authorizeAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate)
+        return try await authorizeAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate,
+                                          holdingSend: holdingSend)
     }
+
+    /// Wraps the send itself — build, acknowledgement and broadcast — after `validate` and the
+    /// prompt, so a caller can hold app state (the app's one send in flight) for exactly that.
+    typealias SendHolding = (() async throws -> SendResult) async throws -> SendResult
 
     /// The headless flow from a prepared request on: the checks that need no prompt, the
     /// caller's `validate`, the PIN/biometric prompt, then the send.
@@ -428,30 +455,48 @@ final class BIP70PaymentService {
     func authorizeAndSend(_ confirmation: Confirmation,
                           now: () -> Date = { Date() },
                           awaitAcceptance: Bool = true,
-                          validate: ((Confirmation) async throws -> Void)? = nil) async throws -> SendResult {
+                          validate: ((Confirmation) async throws -> Void)? = nil,
+                          holdingSend: SendHolding = { try await $0() }) async throws -> SendResult {
         try Self.assertNotExpired(confirmation.request.details.expires, now: now())
         try Self.assertSignedRequestHasPaymentURL(confirmation)
         do {
-            return try await approveAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate)
+            return try await approveAndSend(confirmation, now: now, awaitAcceptance: awaitAcceptance, validate: validate,
+                                            holdingSend: holdingSend)
         } catch BIP70Error.feeAboveConfirmed(let builtFee) {
             return try await approveAndSend(try confirmation.confirmingFee(builtFee), now: now,
-                                            awaitAcceptance: awaitAcceptance, validate: validate)
+                                            awaitAcceptance: awaitAcceptance, validate: validate, holdingSend: holdingSend)
         }
     }
 
     private func approveAndSend(_ confirmation: Confirmation,
                                 now: () -> Date,
                                 awaitAcceptance: Bool,
-                                validate: ((Confirmation) async throws -> Void)?) async throws -> SendResult {
+                                validate: ((Confirmation) async throws -> Void)?,
+                                holdingSend: SendHolding) async throws -> SendResult {
         if let validate {
             try await validate(confirmation)
             try Self.assertNotExpired(confirmation.request.details.expires, now: now())
         }
         try await auth.authorize(spendAmount: confirmation.estimatedTotal)
-        return try await confirmAndSend(confirmation, now: now(), awaitAcceptance: awaitAcceptance)
+        let sentAt = now()
+        return try await holdingSend { try await self.confirmAndSend(confirmation, now: sentAt, awaitAcceptance: awaitAcceptance) }
     }
 
     // MARK: Helpers
+
+    /// How long a request has left, for the log: "never", "expired 12 s ago" or "in 840 s".
+    /// Any `expires` the merchant sends is printable: the arithmetic is in Double, so no value traps.
+    static func expiryDescription(_ expires: UInt64, now: Date) -> String {
+        guard expires > 0 else { return "never" }
+        let left = Double(expires) - now.timeIntervalSince1970
+        return left < 0
+            ? "expired \(String(format: "%.0f", -left)) s ago"
+            : "in \(String(format: "%.0f", left)) s"
+    }
+
+    private static func milliseconds(since start: Date) -> Int {
+        Int(Date().timeIntervalSince(start) * 1000)
+    }
 
     /// `Payment.refund_to` = our own receive address as a single P2PKH output for the full amount.
     /// A nil/undecodable receive address yields an empty refund_to (valid BIP70), not a failure.

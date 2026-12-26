@@ -244,8 +244,8 @@ struct CardsRelayTransport {
     /// sees it). For a renewal CardsRelay then has spent the refresh credential while the coordinator counted no
     /// presentation, so a later renewal presents it again; nothing bounds how often this repeats while the system keeps
     /// misreporting. CardsRelay then revokes the session family and the session ends, as an abandoned renewal would
-    /// end it; no other account or wallet is touched. For an order send the outcome stays «may exist»
-    /// (`CardsRelayAPI.leavesOrderUnknown`).
+    /// end it; no other account or wallet is touched. For an order send this result is no proof that
+    /// no order exists: the outcome stays «may exist».
     private static func neverSent(_ error: MoyaError) -> Bool {
         guard case let .underlying(underlying, _) = error else { return false }
         let urlError = (underlying as? AFError)?.underlyingError as? URLError ?? underlying as? URLError
