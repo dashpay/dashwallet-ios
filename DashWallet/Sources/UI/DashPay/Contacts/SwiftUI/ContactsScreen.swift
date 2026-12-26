@@ -13,6 +13,7 @@
 //  outgoing rows.
 //
 
+import Combine
 import SwiftDashSDK
 import SwiftUI
 import DashUIKit
@@ -40,10 +41,6 @@ final class ContactsViewModel: ObservableObject {
     var showsDashPayIntro: Bool {
         needsDashPayEnable
     }
-
-    /// How many of the pair are missing (1 or 2 while
-    /// `needsDashPayEnable`); sizes the fee estimate.
-    private var missingDashPayKeyCount = 0
 
     /// Own-identity snapshot for the banner (display name, @username,
     /// avatar, and the id that seeds the initials placeholder), refreshed
@@ -99,13 +96,24 @@ final class ContactsViewModel: ObservableObject {
     }
 
     private let service = SwiftDashSDKContactsService.shared
+    private var cancellables = Set<AnyCancellable>()
 
-    init() {
+    /// `ownIdentityId` is injected so tests run without an identity.
+    init(ownIdentityId: @escaping @MainActor () -> Data? = { DWCurrentUserIdentityInfo.shared.identityId }) {
         // Republish the service snapshots. Direct assign is safe:
         // both objects are main-actor and the service publishes on main.
         service.$contacts.assign(to: &$contacts)
         service.$incomingRequests.assign(to: &$incomingRequests)
         service.$outgoingRequests.assign(to: &$outgoingRequests)
+        // Another screen can add the pair (Send to a username does) while this
+        // tab stays on screen under its sheet.
+        service.$platformConfirmedDashPayIdentities
+            .sink { [weak self] confirmed in
+                guard let self, needsDashPayEnable,
+                      let ownId = ownIdentityId(), confirmed.contains(ownId) else { return }
+                needsDashPayEnable = false
+            }
+            .store(in: &cancellables)
     }
 
     var isEmpty: Bool {
@@ -114,8 +122,7 @@ final class ContactsViewModel: ObservableObject {
 
     func refresh() {
         service.refresh()
-        missingDashPayKeyCount = service.missingDashPayKeyCount()
-        needsDashPayEnable = missingDashPayKeyCount > 0
+        needsDashPayEnable = service.lacksDashPayKeysLocally()
         reconcileDashPayEnableWithPlatform()
         let info = DWCurrentUserIdentityInfo.shared
         ownDisplayName = info.displayName
@@ -147,21 +154,18 @@ final class ContactsViewModel: ObservableObject {
                 reconcileDashPayEnableWithPlatform()
                 return
             }
-            // A pair Platform also lacks keeps the local count for the fee
-            // estimate.
             guard lacksKeys == false else { return }
-            missingDashPayKeyCount = 0
             needsDashPayEnable = false
         }
     }
 
-    /// Estimated IdentityUpdate fee for the confirm sheet, sized to the
-    /// keys actually missing: "~0.000131 DASH (≈ THB 0.13)" in the user's
-    /// local currency.
-    var enableDashPayEstimatedCostText: String {
-        let duffs = SwiftDashSDKContactsService.enableDashPayEstimatedFeeDuffs(
-            missingKeyCount: missingDashPayKeyCount)
-        return String(localized: "~\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))", comment: "DashPay: estimated network fee — DASH amount, then its local-currency equivalent")
+    /// The IdentityUpdate fee's limit for the confirm sheet, with its
+    /// equivalent in the user's local currency: "Up to 0.002 DASH (≈ THB 2.10)".
+    var enableDashPayFeeText: String {
+        let duffs = SwiftDashSDKContactsService.enableDashPayFeeLimitCredits
+            / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        let fiat = CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)
+        return TransferCost.marked("\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(fiat))", .limit)
     }
 
     /// True right after a successful enable — drives the one-off success
@@ -178,7 +182,6 @@ final class ContactsViewModel: ObservableObject {
             defer { isEnablingDashPay = false }
             do {
                 _ = try await service.enableDashPay()
-                missingDashPayKeyCount = 0
                 needsDashPayEnable = false
                 showEnableSuccess = true
             } catch SwiftDashSDKContactsService.ServiceError.authCancelled {
@@ -978,8 +981,8 @@ private struct EnableDashPaySuccessSheet: View {
 
 /// Fee-confirm sheet for the "Enable DashPay" banner: explains that
 /// confirming adds the contact-request key pair to the identity via one
-/// IdentityUpdate, shows the schedule-derived fee estimate in DASH and
-/// local currency, and hands off to the PIN gate on confirm: the
+/// IdentityUpdate, shows the limit of its fee in DASH and local
+/// currency, and hands off to the PIN gate on confirm: the
 /// presenter starts it once this sheet is gone. The transition is paid
 /// from the identity's credit balance.
 private struct EnableDashPayConfirmSheet: View {
@@ -1021,10 +1024,10 @@ private struct EnableDashPayConfirmSheet: View {
                 .padding(.top, 8)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "Estimated network fee", comment: "DashPay: fee line of the Enable DashPay confirmation"))
+                Text(String(localized: "Network fee", comment: "DashPay: fee line of the Enable DashPay confirmation"))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
-                Text(viewModel.enableDashPayEstimatedCostText)
+                Text(viewModel.enableDashPayFeeText)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.dash.primaryText)
                     .fixedSize(horizontal: false, vertical: true)

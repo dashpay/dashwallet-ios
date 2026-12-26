@@ -206077,6 +206077,7 @@
     },
     "Estimated network fee" : {
       "comment" : "DashPay: fee line of the Enable DashPay confirmation",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -323319,7 +323320,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Evonode withdrawal\nMasternode unban\nPayment confirmation",
+      "comment" : "DashPay: fee line of the Enable DashPay confirmation\nEvonode withdrawal\nMasternode unban\nPayment confirmation",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
