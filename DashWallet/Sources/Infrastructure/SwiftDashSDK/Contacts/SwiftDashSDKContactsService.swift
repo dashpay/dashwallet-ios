@@ -840,24 +840,25 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     // MARK: - Internals
 
-    /// How many of the DIP-15 contact-request keys (an enabled ECDSA
-    /// ENCRYPTION and DECRYPTION key — required on BOTH sides of the ECDH;
-    /// without them, other users' clients find no recipient key and can't
-    /// send requests to this identity) the wallet's main identity is
-    /// missing: 0 (fully enabled), 1, or 2. Drives the Contacts tab's
-    /// "Enable DashPay" affordance and its fee estimate. Local-store read
-    /// only — `enableDashPay()` re-checks Platform's authoritative key set
-    /// before broadcasting anything.
-    func missingDashPayKeyCount() -> Int {
+    /// Whether the wallet's main identity lacks one of the DIP-15
+    /// contact-request keys (an enabled ECDSA ENCRYPTION and DECRYPTION key —
+    /// required on BOTH sides of the ECDH; without them, other users' clients
+    /// find no recipient key and can't send requests to this identity).
+    /// Drives the Contacts tab's "Enable DashPay" affordance. Reads the local
+    /// store and what Platform confirmed this session, never the network —
+    /// `enableDashPay()` re-checks Platform's authoritative key set before
+    /// broadcasting anything.
+    func lacksDashPayKeysLocally() -> Bool {
         guard let modelContainer = SwiftDashSDKHost.shared.modelContainer,
-              let ownerId = DWCurrentUserIdentityInfo.shared.identityId else {
-            return 0
+              let ownerId = DWCurrentUserIdentityInfo.shared.identityId,
+              !platformConfirmedDashPayIdentities.contains(ownerId) else {
+            return false
         }
         var descriptor = FetchDescriptor<PersistentIdentity>(
             predicate: #Predicate { $0.identityId == ownerId })
         descriptor.fetchLimit = 1
         guard let identity = (try? modelContainer.mainContext.fetch(descriptor))?.first else {
-            return 0
+            return false
         }
         func hasEnabledECDSAKey(purposeRaw: String) -> Bool {
             identity.publicKeys.contains { key in
@@ -866,22 +867,28 @@ final class SwiftDashSDKContactsService: ObservableObject {
                     && !key.isDisabled
             }
         }
-        var missing = 0
-        if !hasEnabledECDSAKey(purposeRaw: String(KeyPurpose.encryption.rawValue)) { missing += 1 }
-        if !hasEnabledECDSAKey(purposeRaw: String(KeyPurpose.decryption.rawValue)) { missing += 1 }
-        return missing
+        return !hasEnabledECDSAKey(purposeRaw: String(KeyPurpose.encryption.rawValue))
+            || !hasEnabledECDSAKey(purposeRaw: String(KeyPurpose.decryption.rawValue))
     }
 
     /// Identity ids whose DIP-15 pair Platform has confirmed enabled this
     /// session. Platform never silently removes keys (they can only be
     /// explicitly disabled), so one confirmation spares a network query on
-    /// every subsequent tab load.
-    private var platformConfirmedDashPayIdentities: Set<Data> = []
+    /// every subsequent tab load. Published because any contact action can add
+    /// the pair, also from a sheet over the Contacts tab, which gets no
+    /// `onAppear` when the sheet closes.
+    @Published private(set) var platformConfirmedDashPayIdentities: Set<Data> = []
+
+    /// Records that Platform holds the DIP-15 pair of `ownerId`.
+    func confirmDashPayKeysOnPlatform(identityId ownerId: Data) {
+        guard !platformConfirmedDashPayIdentities.contains(ownerId) else { return }
+        platformConfirmedDashPayIdentities.insert(ownerId)
+    }
 
     /// Whether Platform holds `ownerId` without a key of the DIP-15 pair, as
     /// the SDK decides it for `ensureOwnDashPayKeys`. The local SwiftData key
     /// rows lag when the pair was added from another device —
-    /// `missingDashPayKeyCount()` alone would keep showing the "Enable
+    /// `lacksDashPayKeysLocally()` alone would keep showing the "Enable
     /// DashPay" intro for an identity that is already enabled. Takes the
     /// identity explicitly so a caller can bind the result to the identity it
     /// captured before awaiting (a wallet switch mid-flight must not apply
@@ -895,7 +902,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
         do {
             let lacksKeys = try await wallet.identityNeedsClassicalDashPayKeys(identityId: ownerId)
             if !lacksKeys {
-                platformConfirmedDashPayIdentities.insert(ownerId)
+                confirmDashPayKeysOnPlatform(identityId: ownerId)
             }
             return lacksKeys
         } catch {
@@ -904,16 +911,15 @@ final class SwiftDashSDKContactsService: ObservableObject {
         }
     }
 
-    /// Estimated network fee for the enable-DashPay IdentityUpdate, in
-    /// duffs (1 duff = 1000 credits): the platform fee schedule's
-    /// `identity_update` minimum (100,000 credits) plus
-    /// `identity_key_in_creation_cost` (6,500,000 credits) per added key —
-    /// rs-platform-version `state_transition_min_fees` v1. The actual fee
-    /// is computed at execution and deducted from the identity's credit
-    /// balance; the confirm sheet labels this as an estimate.
-    static func enableDashPayEstimatedFeeDuffs(missingKeyCount: Int) -> UInt64 {
-        (100_000 + UInt64(max(missingKeyCount, 1)) * 6_500_000) / 1000
-    }
+    /// The most the "Enable DashPay" confirmation says the network charges for
+    /// the IdentityUpdate, in credits: 0.002 DASH. Seen charged for both keys:
+    /// 0.00059 DASH on testnet and 0.00084 at protocol version 16. The fee is
+    /// computed at execution and taken from the identity's credit balance;
+    /// this figure is the app's own margin and nothing holds the update to it.
+    ///
+    /// TODO(SwiftDashSDK): replace with the SDK's own estimate once one is
+    /// exposed for IdentityUpdate.
+    static let enableDashPayFeeLimitCredits: UInt64 = 200_000_000
 
     /// PIN-gated "Enable DashPay": one IdentityUpdate adding whichever of
     /// the ENCRYPTION/DECRYPTION pair the identity is missing on Platform
@@ -974,6 +980,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             if upgraded {
                 Self.logger.info("👥 CONTACTS :: identity upgraded with DashPay keys before contact action")
             }
+            confirmDashPayKeysOnPlatform(identityId: ownerId)
             return upgraded
         } catch {
             Self.logger.error("👥 CONTACTS :: DashPay key upgrade failed: \(error)")

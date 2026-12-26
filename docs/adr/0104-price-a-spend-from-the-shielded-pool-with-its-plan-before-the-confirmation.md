@@ -54,6 +54,9 @@ Send confirmation, and the two had drifted apart.
   SDK has no estimate for it. The protocol's minimum fee, shown before, is below what is charged: 0.000065 DASH against
   0.0001 on testnet and 0.00031 at protocol version 16. The reserve is the app's own margin; nothing holds the transfer
   to it.
+- The update that adds an identity's DashPay keys shows "Up to" the same 0.002 DASH for the same reason. The figure
+  shown before, 0.000131 DASH, was the minimum fee; 0.00059 DASH was charged on testnet and 0.00084 at protocol
+  version 16.
 - A withdrawal from the identity to Core, and a top-up of it from Platform or Core, stay estimates: the SDK reports no
   fee before those calls. Their totals now carry "~", and count the fee in where it is paid on top of the amount.
 - Max and the check that the balance covers an amount keep reserving for the most expensive spend.

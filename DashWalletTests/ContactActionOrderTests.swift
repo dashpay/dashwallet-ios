@@ -83,4 +83,29 @@ final class ContactActionOrderTests: XCTestCase {
         viewModel.needsDashPayEnable = false
         XCTAssertFalse(viewModel.showsDashPayIntro)
     }
+
+    /// Send to a username adds the pair from a sheet over the tab, which gets
+    /// no `onAppear` when the sheet closes.
+    func testKeysAddedOnAnotherScreenEndTheIntro() {
+        let own = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        let viewModel = ContactsViewModel(ownIdentityId: { own })
+        viewModel.needsDashPayEnable = true
+
+        SwiftDashSDKContactsService.shared.confirmDashPayKeysOnPlatform(identityId: Data(own.reversed()))
+        XCTAssertTrue(viewModel.showsDashPayIntro, "Another identity's keys say nothing about this one")
+
+        SwiftDashSDKContactsService.shared.confirmDashPayKeysOnPlatform(identityId: own)
+        XCTAssertFalse(viewModel.showsDashPayIntro)
+    }
+
+    func testTheFeeOfEnablingDashPayIsALimitAboveWhatIsCharged() {
+        // In credits, for both keys: at protocol version 16, and on testnet.
+        for charged: UInt64 in [83_503_320, 58_876_780] {
+            XCTAssertGreaterThan(SwiftDashSDKContactsService.enableDashPayFeeLimitCredits, charged)
+        }
+        let limit = UInt64(200_000).formattedDashAmountWithoutCurrencySymbol
+        XCTAssertTrue(
+            ContactsViewModel().enableDashPayFeeText.hasPrefix(TransferCost.marked("\(limit) DASH", .limit)),
+            ContactsViewModel().enableDashPayFeeText)
+    }
 }
