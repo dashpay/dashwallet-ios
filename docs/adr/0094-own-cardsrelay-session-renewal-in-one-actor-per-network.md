@@ -38,13 +38,13 @@ starts a new one.
 | Outcome | Counts as a presentation | Session | The user sees |
 |---|---|---|---|
 | A new pair | no (a new budget starts) | kept; a failed save keeps the pair in memory for this run | nothing |
-| 401, the credential is refused | no | ends at once | **Your session expired** |
+| 401 of any code or with no readable body, or `AUTH_INVALID` on another status: the credential is refused | no | ends at once | **Your session expired** |
 | The request never left the device (no connection, no host) | no | kept; the mark is cleared (see below) | nothing |
 | The renewal-started mark could not be written, so nothing is sent | no | kept | nothing |
 | The session store cannot be read, or the network is not supported: nothing is sent | no | kept | nothing |
-| 429 of any code, or an invalid-input refusal: refused before CardsRelay looked at the credential | no | kept; the mark is cleared (see below) | nothing |
-| An unfinished renewal mark found when the session is loaded | no | ends, nothing is sent | **Your session expired** |
-| Anything else: a 503, a dropped connection after the send, an unreadable answer, any other refusal | yes, one | repeated at once while fewer than two are counted and the first was sent at most 60 seconds ago; otherwise the session ends | nothing while it is repeated; **Your session expired** when it ends |
+| 429 of any code or with no readable body, `RATE_LIMITED` on another status, or an invalid-input refusal: refused before CardsRelay looked at the credential | no | kept; the mark is cleared (see below) | nothing |
+| An unfinished renewal mark found when the credential is next loaded | no | ends, nothing is sent | **Your session expired** |
+| Anything else: a 503, a dropped connection after the send, an unreadable answer on another status, any other refusal | yes, one | repeated at once while fewer than two are counted and the first was sent at most 60 seconds ago; otherwise the session ends | nothing while it is repeated; **Your session expired** when it ends |
 
 The last row is what this ADR's Context calls a temporary failure: the coordinator cannot tell whether
 CardsRelay spent the credential, so every answer that is not one of the rows above it is treated as
@@ -53,9 +53,12 @@ possibly spent.
 - **The 60 seconds** run from the send of the first presentation. The window is checked when a presentation
   fails and again before the first send of every renewal, so a later check that finds it expired ends the
   session without sending.
-- **A mark left in the store** ends the session at the next launch (the coordinator reads it as an unfinished
-  renewal), and the user sees **Your session expired**. The mark stays when the app is killed during a sent
-  renewal, when the store fails to clear it, when an earlier presentation of the credential had an unknown
+- **A mark left in the store** ends the session when that credential is next loaded, which is the first check
+  or call for the wallet after a relaunch (the coordinator reads the mark as an unfinished renewal). Nothing
+  happens at launch itself. When the merchant details check is the first to load it, they show
+  **Your session expired**; when a signed-in call loads it first, that call fails with the session ended and
+  the next check shows nothing. The mark stays when
+  the app is killed during a sent renewal, when the store fails to clear it, when an earlier presentation of the credential had an unknown
   outcome and the renewal that followed was refused or never sent, and when the store's record may hold
   another pair than the held one (a failed save). "Cleared" in the table means none of these applies.
 - **A renewal that is superseded** (its wallet's session is ended or replaced while it runs, for example
