@@ -1091,9 +1091,15 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
 
         Self.logger.info("🛰️ PLATFORM-FUND :: resume core → platform vout=\(outPointVout)")
 
+        // Whether the lock's own row records recipients: nil when there is no row or it cannot be read.
+        let rowRecordsRecipients: Bool? = (try? AssetLockRecoveryService.persistedLock(
+            txidWire: outPointTxid, vout: outPointVout, in: container.mainContext))?
+            .map { $0.platformAddressRecipients != nil }
         // The read waits for the wallet's state, so it runs off the main actor.
         let recorded = await Task.detached {
-            Self.recordedRecipients { try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout) }
+            Self.recordedRecipients(rowRecordsRecipients: rowRecordsRecipients) {
+                try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
+            }
         }.value
         // The app's record or the lock's row; a row that cannot be read counts as external.
         let knownExternal = AssetLockRecoveryService.isExternalLock(
@@ -1134,20 +1140,27 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// What the wallet answered about the recipients a lock recorded.
     enum RecordedRecipients: Equatable {
         case recorded
+        /// The wallet has none, and the lock's own row records none either.
         case none
-        /// The read threw: nothing is known about the lock's recipients.
+        /// Nothing is known about the lock's recipients now: the read threw, or the wallet has none (not found, or
+        /// not loaded yet) while the lock's row records some or cannot be read.
         case unreadable
     }
 
-    /// The wallet's answer, with a throwing read kept apart from a lock that records none.
+    /// The wallet's answer, read with the lock's row (`rowRecordsRecipients`, nil when there is no row or it cannot
+    /// be read): the SDK's nil means "not found or not readable now", never "records none", so a lock records none
+    /// only when the wallet has none and its row records none too. A throwing read is unreadable.
     nonisolated static func recordedRecipients(
-        _ read: () throws -> [PlatformAddressDestinationFunding]?
+        rowRecordsRecipients: Bool?, _ read: () throws -> [PlatformAddressDestinationFunding]?
     ) -> RecordedRecipients {
+        let recipients: [PlatformAddressDestinationFunding]?
         do {
-            return try read().map { $0.isEmpty ? .none : .recorded } ?? .none
+            recipients = try read()
         } catch {
             return .unreadable
         }
+        if let recipients, !recipients.isEmpty { return .recorded }
+        return rowRecordsRecipients == false ? .none : .unreadable
     }
 
     /// `recorded`: the wallet's answer about the lock's recipients. `knownExternal`: the app's record
@@ -2921,10 +2934,11 @@ final class ShieldedTxLookup {
             } else if info.fundingTypeRaw == unboundIdentityTopUpFundingType || info.fundingTypeRaw == platformFundingType,
                       builtToPaySomeoneElse(txidHex, info) {
                 // This app built the lock to pay someone else, and whom cannot be read now: still a send, never own.
-                // It never finishes when it records no recipient: no identity, or no Platform recipients at all.
-                let unreadable = info.fundingTypeRaw == platformFundingType && info.hasPlatformAddressRecipients
-                    && platformRecipients(txidHex, info.vout) == nil
-                resolved[txidHex]?.recipient = .externalUnnamed(neverFinishes: !unreadable)
+                // It never finishes when its row records no recipient (no identity, no Platform recipients), as the
+                // resume reads it (`fundResumeTarget`); a row that records recipients the wallet cannot read now
+                // may still finish.
+                let rowRecordsRecipients = info.fundingTypeRaw == platformFundingType && info.hasPlatformAddressRecipients
+                resolved[txidHex]?.recipient = .externalUnnamed(neverFinishes: !rowRecordsRecipients)
             }
         }
         return resolved

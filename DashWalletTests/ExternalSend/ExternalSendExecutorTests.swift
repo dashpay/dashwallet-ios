@@ -1140,17 +1140,30 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// The wallet's answer about a lock's recipients keeps a read that threw apart from a lock that records none: a
-    /// throw is unreadable (the resume is refused), never "records none" (an own resume).
-    func testAThrowingRecipientsReadIsUnreadableNeverRecordsNone() {
+    /// The wallet's answer about a lock's recipients keeps what cannot be read apart from a lock that records none: a
+    /// throw, or the SDK's nil or empty answer while the lock's row records recipients (or cannot be read), is
+    /// unreadable (the resume is refused with Try again), never "records none". Only a row that records none too
+    /// records none, which is final for a lock marked external and an own funding otherwise.
+    func testAnUnreadableRecipientsReadIsNeverRecordsNone() throws {
         struct ReadFailed: Error {}
         typealias Coordinator = PlatformAddressSyncCoordinator
-        XCTAssertEqual(Coordinator.recordedRecipients { throw ReadFailed() }, .unreadable)
-        XCTAssertEqual(Coordinator.recordedRecipients { nil }, .none)
-        XCTAssertEqual(Coordinator.recordedRecipients { [] }, .none)
-        XCTAssertEqual(Coordinator.recordedRecipients {
-            [PlatformAddressDestinationFunding(destination: .init(storageBytes: Data(count: 21)), credits: 1)]
-        }, .recorded)
+        let paid = [PlatformAddressDestinationFunding(destination: .init(storageBytes: Data(count: 21)), credits: 1)]
+        for row in [true, false, nil] as [Bool?] {
+            XCTAssertEqual(Coordinator.recordedRecipients(rowRecordsRecipients: row) { throw ReadFailed() }, .unreadable)
+            XCTAssertEqual(Coordinator.recordedRecipients(rowRecordsRecipients: row) { paid }, .recorded)
+            for answer in [nil, []] as [[PlatformAddressDestinationFunding]?] {
+                let read = Coordinator.recordedRecipients(rowRecordsRecipients: row) { answer }
+                XCTAssertEqual(read, row == false ? .none : .unreadable, "\(String(describing: row))")
+            }
+        }
+        // The SDK has no record while the row records recipients: not ready, never the final refusal.
+        let notFound = Coordinator.recordedRecipients(rowRecordsRecipients: true) { nil }
+        XCTAssertThrowsError(try Coordinator.fundResumeTarget(recorded: notFound, knownExternal: true)) { error in
+            guard case .recordedRecipientsUnreadable? = error as? Coordinator.SendError else {
+                return XCTFail("\(error)")
+            }
+            XCTAssertFalse(SendLockHeldViewModel.isFinal(AssetLockRecoveryService.RecoveryError.failed("x", underlying: error)))
+        }
     }
 
     /// A typed lock to someone else's identity or Platform address is confirmed with its own miner fee quote too, and
