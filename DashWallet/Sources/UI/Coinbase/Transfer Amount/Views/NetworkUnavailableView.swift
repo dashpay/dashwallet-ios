@@ -41,7 +41,7 @@ final class NetworkUnavailableView: UIView {
         let title = UILabel()
         title.font = .dw_font(forTextStyle: .body).withWeight(500)
         title.textColor = .dw_label()
-        title.text = String(localized: "Network Unavailable", comment: "Network Unavailable")
+        title.text = String(localized: "Network Unavailable", comment: "Error state title when the device has no internet connection (Send, Buy & Sell, Coinbase, DashPay).")
         textStackView.addArrangedSubview(title)
 
         let subtitle = UILabel()

@@ -355,11 +355,11 @@ final class AuthenticationService: NSObject, AuthenticationServiceProtocol {
         if failCount >= LockoutPolicy.maxFailCount {
             return String(
                 localized: "Wallet disabled. Recover with your recovery phrase.",
-                comment: "PIN permanent lockout")
+                comment: "PIN prompt and lock screen: message after too many wrong PINs; the wallet can only be recovered with the recovery phrase.")
         }
 
         let formatted = DWDurationFormatter.string(from: lockoutWaitTime)
-        return String(localized: "Try again in \(formatted)", comment: "PIN lockout")
+        return String(localized: "Try again in \(formatted)", comment: "PIN prompt and lock screen: message after too many wrong PINs. %@ = the waiting time (e.g. 5 minutes).")
     }
 
     // MARK: Biometric policy

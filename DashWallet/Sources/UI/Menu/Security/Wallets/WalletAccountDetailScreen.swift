@@ -148,7 +148,8 @@ struct WalletAccountDetailScreen: View {
                 infoRow(String(localized: "Confirmed",
                     comment: "Wallets › account details: row title of the confirmed balance, funds the network has confirmed. An adjective."), detail.confirmed.formattedDashAmount)
                 if detail.unconfirmed > 0 {
-                    infoRow(String(localized: "Pending", comment: "Wallet accounts"), detail.unconfirmed.formattedDashAmount)
+                    infoRow(String(localized: "Pending",
+                        comment: "Settings › Wallets › account: label of the balance not yet confirmed by the network. Adjective."), detail.unconfirmed.formattedDashAmount)
                 }
                 Divider()
                 HStack {

@@ -121,11 +121,14 @@ extension HomeViewController {
     /// `viewModel` is captured by the action so it outlives the alert.
     private func confirmWalletSwitch(to row: WalletRow, viewModel: WalletsViewModel) {
         let alert = UIAlertController(
-            title: String(localized: "Switch Wallet", comment: "Wallets"),
-            message: String(localized: "Would you like to switch to \"\(row.displayName)\"? You can always switch back later.", comment: "Wallets"),
+            title: String(localized: "Switch Wallet",
+                comment: "Switch wallet alert and sheet title, and a Home shortcut label, a verb phrase: open another wallet on this device. Keep it short: 24 characters max."),
+            message: String(localized: "Would you like to switch to \"\(row.displayName)\"? You can always switch back later.",
+                comment: "Home › Switch Wallet alert: message. %@ = the name of the wallet to switch to."),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel))
-        alert.addAction(UIAlertAction(title: String(localized: "Switch", comment: "Wallets"), style: .default) { _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Switch",
+            comment: "Switch wallet confirmation alert: button, a verb: open the selected wallet instead of the current one."), style: .default) { _ in
             viewModel.switchWallet(to: row.walletId)
         })
         present(alert, animated: true)
@@ -181,7 +184,8 @@ extension HomeViewController {
         let controller = CreateUsernameViewController(invitation: invitation, invitationURI: uri, invitationAmountDuffs: amountDuffs)
         controller.completionHandler = { [weak self] result in
             guard result else { return }
-            self?.view.dw_showInfoHUD(withText: String(localized: "Username was successfully requested", comment: "Usernames"), offsetForNavBar: true)
+            self?.view.dw_showInfoHUD(withText: String(localized: "Username was successfully requested",
+                comment: "Toast after the user sent the request for a DashPay username."), offsetForNavBar: true)
         }
         navigationController?.pushViewController(controller, animated: true)
     }
@@ -240,9 +244,11 @@ extension HomeViewController {
         let controller = CreateUsernameViewController(dashPayModel: model.dashPayModel, definedUsername: definedUsername)
         controller.completionHandler = { result in
             if (result) {
-                self.view.dw_showInfoHUD(withText: String(localized: "Username was successfully requested", comment: "Usernames"), offsetForNavBar:true)
+                self.view.dw_showInfoHUD(withText: String(localized: "Username was successfully requested",
+                    comment: "Toast after the user sent the request for a DashPay username."), offsetForNavBar:true)
             } else {
-                self.view.dw_showInfoHUD(withText: String(localized: "Your request was cancelled", comment: "Usernames"), offsetForNavBar:true)
+                self.view.dw_showInfoHUD(withText: String(localized: "Your request was cancelled",
+                    comment: "Toast after the user cancelled the DashPay username request."), offsetForNavBar:true)
             }
         }
         self.navigationController?.pushViewController(controller, animated: true)
@@ -367,7 +373,8 @@ extension HomeViewController {
             return
         }
 
-        view.dw_showProgressHUD(withMessage: String(localized: "Requesting tDash…", comment: "Testnet faucet"))
+        view.dw_showProgressHUD(withMessage: String(localized: "Requesting tDash…",
+            comment: "Home › testnet faucet shortcut: progress text while free test coins are requested. tDash = testnet Dash, keep as is."))
         Task { @MainActor in
             let outcome = await TestnetFaucet().requestCoreDash(address: address)
             self.view.dw_hideProgressHUD()
@@ -377,7 +384,8 @@ extension HomeViewController {
                     ? String(format: "%.0f", amount)
                     : String(format: "%.4f", amount)
                 self.view.dw_showInfoHUD(
-                    withText: String(localized: "\(dash) tDash requested — it will arrive shortly", comment: "Testnet faucet"),
+                    withText: String(localized: "\(dash) tDash requested — it will arrive shortly",
+                        comment: "Home › testnet faucet shortcut: toast after free test coins were requested. tDash = testnet Dash, keep as is. %@ = a number (e.g. 10)."),
                     offsetForNavBar: true)
             // The server's and the SDK's texts are not logged: they can quote the address.
             case .rateLimited:
@@ -431,7 +439,8 @@ extension HomeViewController {
 
     private func shortcutSelectionSheetView(for position: Int) -> AnyView {
         let usedTypes = Set(HomeViewModel.shared.shortcutItems.map { $0.type })
-        let sheet = DashUIKit.BottomSheet(title: String(localized: "Select option", comment: ""),
+        let sheet = DashUIKit.BottomSheet(title: String(localized: "Select option",
+            comment: "Home › Customize shortcuts: title of the sheet listing the shortcuts to choose from."),
                                 showBackButton: .constant(false)) {
             ShortcutSelectionView(usedTypes: usedTypes) { [weak self] selectedType in
                 self?.applyShortcutCustomization(type: selectedType, at: position)
@@ -466,14 +475,17 @@ extension HomeViewController {
 
     func showBackupWarningThenSelect(position: Int) {
         let alert = UIAlertController(
-            title: String(localized: "Back Up Your Wallet", comment: ""),
-            message: String(localized: "You haven't backed up your recovery phrase yet. Would you like to back up now before removing this shortcut?", comment: ""),
+            title: String(localized: "Back Up Your Wallet", comment: "Home › removing the backup shortcut: alert title, asking the user to back up the recovery phrase first."),
+            message: String(localized: "You haven't backed up your recovery phrase yet. Would you like to back up now before removing this shortcut?",
+                comment: "Home › removing the backup shortcut: alert message under 'Back Up Your Wallet'."),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: String(localized: "Back Up Now", comment: ""), style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Back Up Now",
+            comment: "Home › removing the backup shortcut: alert button, a verb phrase: back up the recovery phrase now."), style: .default) { [weak self] _ in
             self?.secureWalletAction()
         })
-        alert.addAction(UIAlertAction(title: String(localized: "Skip", comment: ""), style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Skip",
+            comment: "Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check)."), style: .destructive) { [weak self] _ in
             self?.presentShortcutSelection(for: position)
         })
         present(alert, animated: true)

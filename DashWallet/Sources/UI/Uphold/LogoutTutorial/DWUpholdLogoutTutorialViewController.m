@@ -40,7 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<DWAlertAction *> *)providedActions {
     if (!_providedActions) {
         __weak typeof(self) weakSelf = self;
-        DWAlertAction *cancelAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"Cancel", nil)
+        DWAlertAction *cancelAction = [DWAlertAction actionWithTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.")
                                                                style:DWAlertActionStyleCancel
                                                              handler:^(DWAlertAction *_Nonnull action) {
                                                                  __strong typeof(weakSelf) strongSelf = weakSelf;

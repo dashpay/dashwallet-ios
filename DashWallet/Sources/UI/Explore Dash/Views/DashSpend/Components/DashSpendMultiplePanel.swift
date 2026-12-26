@@ -83,7 +83,7 @@ struct DashSpendMultiplePanel: View {
                 }
 
                 DashButton(
-                    text: String(localized: "Continue", comment: "DashSpend"),
+                    text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                     isEnabled: actionEnabled,
                     isLoading: inProgress,
                     action: onContinue

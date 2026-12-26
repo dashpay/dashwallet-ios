@@ -481,7 +481,8 @@ final class RecoveryPhraseFlowViewModel: ObservableObject {
                 retryRequest = request
                 alertState = AlertState(
                     title: String(localized: "Authentication failed", comment: ""),
-                    message: String(localized: "Please try again", comment: ""))
+                    message: String(localized: "Please try again",
+                        comment: "Error description under a failure title (sync failed, authentication failed), asking the user to try again."))
             }
         }
     }
@@ -688,10 +689,10 @@ struct RecoveryPhrasePickerScreen: View {
                 get: { flowModel.pickerAlertState != nil },
                 set: { if !$0 { flowModel.dismissPickerAlert() } })
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 flowModel.dismissPickerAlert()
             }
-            Button(String(localized: "Retry", comment: "")) {
+            Button(String(localized: "Retry", comment: "Button, a verb: try the failed action again.")) {
                 flowModel.retryPickerSelection()
             }
         } message: {
@@ -844,10 +845,10 @@ struct RecoveryPhraseFlowAlert: ViewModifier {
                 get: { flowModel.alertState != nil },
                 set: { if !$0 { flowModel.dismissAlert() } })
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 flowModel.dismissAlert()
             }
-            Button(String(localized: "Retry", comment: "")) {
+            Button(String(localized: "Retry", comment: "Button, a verb: try the failed action again.")) {
                 flowModel.retry()
             }
         } message: {

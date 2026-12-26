@@ -169,8 +169,10 @@ class ToolsMenuViewModel: ObservableObject {
                 }
             ),
             MenuItemModel(
-                title: String(localized: "ZenLedger", comment: "Menu › Tools: row that opens ZenLedger, a crypto tax service. ZenLedger is a product name, do not translate."),
-                subtitle: String(localized: "Simplify your crypto taxes", comment: ""),
+                title: String(localized: "ZenLedger",
+                    comment: "Menu › Tools: row that opens ZenLedger, a crypto tax service. ZenLedger is a product name, do not translate."),
+                subtitle: String(localized: "Simplify your crypto taxes",
+                    comment: "Tools: subtitle of the ZenLedger menu row and title of the ZenLedger info sheet. ZenLedger is a crypto tax service."),
                 icon: .custom("zenledger", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .zenLedger

@@ -522,7 +522,8 @@ class Transaction: TransactionDataItem, Identifiable {
         // `dashAmount`), so compute its fiat live too; other rows keep the
         // lazily-cached value.
         if dashPayPayment != nil || shieldedTransferAmountDuffs != nil || platformFundingAmountDuffs != nil || identityFundingAmountDuffs != nil {
-            return userInfo?.fiatAmountString(from: dashAmount) ?? String(localized: "Not available", comment: "")
+            return userInfo?.fiatAmountString(from: dashAmount) ?? String(localized: "Not available",
+                comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
         }
         return storedFiatAmount
     }
@@ -531,7 +532,8 @@ class Transaction: TransactionDataItem, Identifiable {
         state == .invalid ? "tx.invalid.icon" : direction.iconName
     }
 
-    private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available", comment: "");
+    private lazy var storedFiatAmount = userInfo?.fiatAmountString(from: _dashAmount) ?? String(localized: "Not available",
+        comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.");
 
     lazy var userInfo: TransactionMetadata? = TransactionMetadataDAOImpl.shared.get(by: txHashData)
 
@@ -657,9 +659,9 @@ class Transaction: TransactionDataItem, Identifiable {
                 if state == .processing {
                     return String(localized: "Sending", comment: "")
                 } else if state == .invalid {
-                    return String(localized: "Invalid", comment: "")
+                    return String(localized: "Invalid", comment: "Transaction list and Apple Watch: status of a transaction the network rejected. Adjective.")
                 } else {
-                    return String(localized: "Sent", comment: "")
+                    return String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
                 }
             case .received, .notAccountFunds:
                 return String(localized: "Received", comment: "")

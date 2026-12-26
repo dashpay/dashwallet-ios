@@ -72,7 +72,7 @@ struct CoreCoinConsolidationSheet: View {
                     size: .large,
                     positiveButtonText: CoreCoinConsolidationViewModel.combineButtonTitle,
                     positiveButtonAction: combine,
-                    negativeButtonText: String(localized: "Cancel", comment: ""),
+                    negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onClose)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)

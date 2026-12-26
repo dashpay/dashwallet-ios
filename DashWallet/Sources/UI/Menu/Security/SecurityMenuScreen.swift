@@ -96,8 +96,9 @@ struct SecurityMenuScreen: View {
         }
         .alert(String(localized: "Biometrics Access Required",
             comment: "Security: title of the alert shown when the app is not allowed to use Face ID or Touch ID."), isPresented: $showBiometricsAlert) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
-            Button(String(localized: "Settings", comment: "Security › Biometrics Access Required alert: button that opens the iOS Settings app. A noun, the iOS app.")) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
+            Button(String(localized: "Settings",
+            comment: "Security › Biometrics Access Required alert: button that opens the iOS Settings app. A noun, the iOS app.")) {
                 openAppSettings()
             }
         } message: {
@@ -108,7 +109,7 @@ struct SecurityMenuScreen: View {
                 comment: "Security: title of the alert shown when the user taps Reset Wallet while several wallets are stored on the device."),
             isPresented: $showMultipleWalletsResetAlert
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
             Button(String(localized: "Open Wallets",
                 comment: "Security › Multiple Wallets Found alert: button that opens the Wallets screen. Wallets is the name of that screen.")) {
                 openWallets()
@@ -122,7 +123,7 @@ struct SecurityMenuScreen: View {
             String(localized: "No Wallet Found", comment: "Security: title of the alert shown when the user taps Reset Wallet but no wallet is stored on the device."),
             isPresented: $showNoWalletResetAlert
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) { }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) { }
         } message: {
             Text(String(
                 localized: "There are no wallets stored on this device to reset.",
@@ -132,14 +133,14 @@ struct SecurityMenuScreen: View {
             String(localized: "Could Not Read Wallets", comment: "Security: title of the alert shown when the wallets stored on the device could not be read for Reset Wallet."),
             isPresented: $showResetWalletInventoryError
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
-            Button(String(localized: "Retry", comment: "")) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
+            Button(String(localized: "Retry", comment: "Button, a verb: try the failed action again.")) {
                 viewModel.beginResetWallet()
             }
         } message: {
             Text(String(
                 localized: "The wallets stored on this device could not be verified. Nothing was deleted. Please try again.",
-                comment: "Security — reset wallet"))
+                comment: "Delete all wallets: alert message when the stored wallets could not be checked, so nothing was deleted."))
         }
         .alert("Reset All Wallets (Debug)" as String, isPresented: $showResetWalletDebugAlert) {
             Button("Cancel", role: .cancel) { }

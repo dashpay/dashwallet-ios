@@ -157,7 +157,8 @@ extension DerivationPathKeysModel {
     }
 
     func itemForInfo(_ info: DerivationPathInfo, atIndex index: Int) -> DerivationPathKeysItem {
-        let unavailable = String(localized: "Not available", comment: "")
+        let unavailable = String(localized: "Not available",
+            comment: "Tools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.")
         let index = UInt32(index)
         let value: String?
         switch info {

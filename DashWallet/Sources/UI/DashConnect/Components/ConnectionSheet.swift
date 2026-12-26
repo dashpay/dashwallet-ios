@@ -127,7 +127,7 @@ struct ConnectionSheet: View {
         ) {
             Button(String(localized: "Disconnect",
                 comment: "DashConnect › Connections: button, a verb, that ends an app's connection and turns off its keys."), role: .destructive, action: onDisconnect)
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(
                 localized: "Its keys are turned off on Platform for good. To connect again, the app asks with a new code.",

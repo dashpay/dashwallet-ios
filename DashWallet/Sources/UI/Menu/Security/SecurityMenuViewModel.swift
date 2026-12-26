@@ -70,7 +70,7 @@ class SecurityMenuViewModel: ObservableObject {
         ))
         
         menuItems.append(MenuItemModel(
-            title: String(localized: "Change PIN", comment: ""),
+            title: String(localized: "Change PIN", comment: "Settings › Security: menu row, a verb phrase: replace the app PIN with a new one."),
             icon: .custom("image-menu-change_pin", maxHeight: 30),
             action: { [weak self] in
                 self?.navigationDestination = .changePin
@@ -79,7 +79,8 @@ class SecurityMenuViewModel: ObservableObject {
         
         if hasTouchID {
             menuItems.append(MenuItemModel(
-                title: String(localized: "Enable Touch ID", comment: ""),
+                title: String(localized: "Enable Touch ID",
+                    comment: "Settings › Security: menu row with a switch, a verb phrase: use Touch ID to unlock the app. Touch ID is an Apple name, keep as is."),
                 icon: .custom("image-menu-enable_touch_id", maxHeight: 30),
                 showToggle: true,
                 isToggled: self.biometricsEnabled,
@@ -93,7 +94,8 @@ class SecurityMenuViewModel: ObservableObject {
 
         if hasFaceID {
             menuItems.append(MenuItemModel(
-                title: String(localized: "Enable Face ID", comment: ""),
+                title: String(localized: "Enable Face ID",
+                    comment: "Settings › Security: menu row with a switch, a verb phrase: use Face ID to unlock the app. Face ID is an Apple name, keep as is."),
                 icon: .custom("image-menu-face_id", maxHeight: 30),
                 showToggle: true,
                 isToggled: self.biometricsEnabled,

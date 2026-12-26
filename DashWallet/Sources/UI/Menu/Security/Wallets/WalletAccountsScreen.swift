@@ -215,7 +215,7 @@ private struct AccountRowView: View {
 
             if row.unconfirmed > 0 {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Pending", comment: "Wallet accounts"))
+                    Text(String(localized: "Pending", comment: "Settings › Wallets › account: label of the balance not yet confirmed by the network. Adjective."))
                         .font(.caption)
                         .foregroundColor(.dash.secondaryText)
                     Text(row.unconfirmed.formattedDashAmount)

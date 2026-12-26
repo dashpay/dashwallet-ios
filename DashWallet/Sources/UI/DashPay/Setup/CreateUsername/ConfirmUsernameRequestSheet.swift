@@ -182,7 +182,7 @@ struct ConfirmUsernameRequestSheet: View {
                     .scaledToFit()
                     .frame(width: 20, height: 20)
 
-                Text(String(localized: "I accept", comment: "Usernames"))
+                Text(String(localized: "I accept", comment: "Checkbox or switch label confirming the user accepts the terms just shown (spending confirmation, username request)."))
                     .dashFont(.subheadMedium)
                     .foregroundStyle(Color.dash.primaryText)
             }

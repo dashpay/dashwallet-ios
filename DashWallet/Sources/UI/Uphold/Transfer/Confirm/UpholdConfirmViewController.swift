@@ -101,8 +101,10 @@ extension UpholdConfirmViewController: ConfirmPaymentViewControllerDelegate {
 
 extension UpholdConfirmViewController {
     private func showError(with message: String) {
-        let alert = UIAlertController(title: String(localized: "Uphold", comment: ""), message: message, preferredStyle: .alert)
-        let okAction = UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel, handler: nil)
+        let alert = UIAlertController(title: String(localized: "Uphold",
+            comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max."),
+            message: message, preferredStyle: .alert)
+        let okAction = UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel, handler: nil)
         alert.addAction(okAction)
         present(alert, animated: true, completion: nil)
     }

@@ -20,7 +20,8 @@ import Foundation
 extension ServiceItem {
     var balanceValue: NSAttributedString? {
         if status == .syncing {
-            return NSAttributedString(string: String(localized: "Syncing...", comment: "Buy and Sell Dash"))
+            return NSAttributedString(string: String(localized: "Syncing...",
+                comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle."))
         }
 
         if let balance = dashBalanceFormatted, let fiat = fiatBalanceFormatted {
@@ -118,7 +119,8 @@ extension Status {
         case .authorized: return String(localized: "Connected",
             comment: "Buy & Sell Dash: status under a service (e.g. Coinbase, Uphold) whose account is linked to the wallet. An adjective.")
         // case .disconnected: return NSLocalizedString("Disconnected", comment: "Buy Sell Portal")
-        case .syncing: return String(localized: "Syncing", comment: "Buy Sell Portal")
+        case .syncing: return String(localized: "Syncing",
+            comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.")
         case .failed: return String(localized: "Failed to sync",
             comment: "Buy & Sell Dash: status under a linked service (Coinbase, Uphold) when its balance could not be updated.")
         case .unknown, .idle: return ""

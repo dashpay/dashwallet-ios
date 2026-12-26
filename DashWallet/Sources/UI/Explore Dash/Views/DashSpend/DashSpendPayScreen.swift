@@ -164,7 +164,7 @@ struct DashSpendPayScreen: View {
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: errorTitle,
                 textBlock1: errorMessage,
-                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: { showErrorDialog = false }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -179,7 +179,7 @@ struct DashSpendPayScreen: View {
                 heading: String(localized: "Confirmation pending",
                     comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet."),
                 textBlock1: pendingPurchase.notice,
-                positiveButtonText: String(localized: "OK", comment: ""),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: {
                     self.pendingPurchase = nil
                     presentationMode.wrappedValue.dismiss()
@@ -260,8 +260,9 @@ struct DashSpendPayScreen: View {
     private func showPurchaseError(_ error: Error) {
         DashSpendPayViewModel.logPurchaseFailure(error)
         if let error = error as? DashSpendError {
-            errorTitle = String(localized: "Purchase Failed", comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
-            errorMessage = error.errorDescription ?? String(localized: "Error", comment: "")
+            errorTitle = String(localized: "Purchase Failed",
+                comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed.")
+            errorMessage = error.errorDescription ?? String(localized: "Error", comment: "Title of an error alert. Noun.")
 
             if case .customError = error {
                 showCustomErrorDialog = true
@@ -273,7 +274,7 @@ struct DashSpendPayScreen: View {
             errorMessage = error.localizedDescription
             showErrorDialog = true
         } else {
-            errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "")
+            errorTitle = !error.localizedDescription.isEmpty ? error.localizedDescription : String(localized: "Error", comment: "Title of an error alert. Noun.")
             errorMessage = error.localizedDescription
             showErrorDialog = true
         }

@@ -116,7 +116,8 @@ struct DashSpendPayIntro: View {
     private func formattedFiatText(from dashAmount: UInt64) -> some View {
         let text = try? CurrencyExchanger.shared.convertDash(amount: dashAmount.dashAmount, to: App.fiatCurrency).formattedFiatAmount
 
-        Text(text ?? String(localized: "Not available", comment: ""))
+        Text(text ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase."))
             .font(.subheadline)
             .foregroundColor(.dash.secondaryText)
     }

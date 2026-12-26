@@ -148,7 +148,7 @@ struct DashSpendSinglePanel: View {
                 value: $input,
                 showDecimalSeparator: true,
                 locale: .autoupdatingCurrent,
-                actionButtonText: String(localized: "Continue", comment: ""),
+                actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 actionEnabled: actionEnabled && !showLimits && hasValidLimits,
                 inProgress: inProgress,
                 actionHandler: onAction

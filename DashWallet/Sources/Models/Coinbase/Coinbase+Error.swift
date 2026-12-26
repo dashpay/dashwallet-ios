@@ -63,7 +63,7 @@ extension Coinbase {
             var recoverySuggestion: String? {
                 switch self {
                 case .noPaymentMethods:
-                    return String(localized: "Add", comment: "Coinbase/Buy Dash")
+                    return String(localized: "Add", comment: "Coinbase › Buy Dash: button in the 'no payment method' alert, a verb: add a payment method in Coinbase.")
                 default:
                     return ""
                 }
@@ -169,7 +169,7 @@ extension Coinbase {
             case .transactionFailed(let r):
                 return r.localizedDescription
             case .unknownError:
-                return String(localized: "Unknown", comment: "Coinbase")
+                return String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective.")
             }
         }
     }

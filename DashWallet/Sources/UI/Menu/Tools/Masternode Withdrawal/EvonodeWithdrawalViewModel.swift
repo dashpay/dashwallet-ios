@@ -374,7 +374,8 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
             return String(localized: "Owner key (\(ownership))",
                 comment: "Masternodes › Withdraw › confirmation: Signed with value: the evonode's owner key. %@ = where the key is (e.g. in this wallet).")
         case nil:
-            return String(localized: "Not available", comment: "")
+            return String(localized: "Not available",
+                comment: "Tools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.")
         }
     }
 

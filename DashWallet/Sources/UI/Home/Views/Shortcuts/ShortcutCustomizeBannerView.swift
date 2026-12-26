@@ -27,11 +27,12 @@ struct ShortcutCustomizeBannerView: View {
                 .frame(width: 26, height: 26)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(String(localized: "Customize shortcut bar", comment: "Shortcut banner"))
+                Text(String(localized: "Customize shortcut bar", comment: "Home › shortcut bar banner: title, a verb phrase: change which shortcuts the bar shows."))
                     .font(.footnoteMedium)
                     .foregroundStyle(Color.dash.primaryText)
 
-                Text(String(localized: "Hold any button above to replace it with the function you need", comment: "Shortcut banner"))
+                Text(String(localized: "Hold any button above to replace it with the function you need",
+                    comment: "Home › shortcut bar banner: hint under 'Customize shortcut bar'; hold = press and hold a shortcut button."))
                     .font(.footnote)
                     .foregroundStyle(Color.dash.gray500)
             }

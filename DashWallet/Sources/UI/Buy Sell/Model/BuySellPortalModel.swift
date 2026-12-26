@@ -39,15 +39,18 @@ extension BuySellPortalModel {
 extension Service {
     var title: String {
         switch self {
-        case .coinbase: return String(localized: "Coinbase", comment: "Dash Portal")
-        case .uphold: return String(localized: "Uphold", comment: "Dash Portal")
-        case .topper: return String(localized: "Topper", comment: "Dash Portal")
+        case .coinbase: return String(localized: "Coinbase", comment: "Buy & Sell Dash and the Home shortcut bar: name of the Coinbase exchange service. Brand name, keep as is.")
+        case .uphold: return String(localized: "Uphold",
+            comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max.")
+        case .topper: return String(localized: "Topper",
+            comment: "Topper, a service for buying Dash: Buy & Sell Dash item and Home shortcut label. Brand name, keep as is. 24 characters max.")
         case .maya: return String(localized: "Maya",
             comment: "Name of the Maya swap service, a brand name: a screen title, a service in Buy & Sell Dash, and the network shown next to a coin in the Dash DEX coin list.")
         // The product's name, not the provider's. "Dash DEX" is what the Home
         // shortcut and the portal's own title already call it; SwapKit is the
         // service behind it and stays in `SwapKitSwapProvider.displayName`.
-        case .swapKit: return String(localized: "Dash DEX", comment: "Dash Portal")
+        case .swapKit: return String(localized: "Dash DEX",
+            comment: "Name of the in-app coin swap service: portal title and Home shortcut label. Product name, usually kept as is. Keep it short: 24 characters max.")
         }
     }
 

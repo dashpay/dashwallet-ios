@@ -297,7 +297,7 @@ private struct ConfirmPaymentSheet: View {
 
             HStack(spacing: 20) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Cancel", comment: "Payment confirmation"),
+                    text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     // Deliberately not `state.isSendingEnabled`: confirming
                     // also sets `isModalInPresentation`, so disabling Cancel
                     // too would leave a send that never resolves with no way

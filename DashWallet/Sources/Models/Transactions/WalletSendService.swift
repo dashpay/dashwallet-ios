@@ -1179,7 +1179,8 @@ final class WalletSendService: NSObject {
                 comment: "CoinJoin")
         }
         return String(
-            localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
+            localized: "Couldn't move your CoinJoin funds. Please try again.",
+                comment: "Home › Move your mixed coins: error message when moving the CoinJoin coins failed. CoinJoin = a coin mixing feature, keep as is.")
     }
 
     private func buildPreparedStandardSend(address: String, amount: UInt64) throws -> PreparedStandardSend {

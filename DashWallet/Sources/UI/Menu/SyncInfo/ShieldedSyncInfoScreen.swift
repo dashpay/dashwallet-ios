@@ -80,7 +80,7 @@ struct ShieldedSyncInfoScreen: View {
             get: { syncRequestError != nil },
             set: { if !$0 { syncRequestError = nil } }
         )) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) { syncRequestError = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) { syncRequestError = nil }
         } message: {
             Text(syncRequestError ?? "")
         }

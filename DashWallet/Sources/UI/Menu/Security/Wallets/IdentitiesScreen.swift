@@ -78,12 +78,12 @@ struct IdentitiesScreen: View {
         .navigationBarHidden(true)
         .onAppear { viewModel.reload() }
         .alert(
-            String(localized: "Error", comment: ""),
+            String(localized: "Error", comment: "Title of an error alert. Noun."),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
@@ -94,7 +94,7 @@ struct IdentitiesScreen: View {
                 get: { viewModel.infoMessage != nil },
                 set: { if !$0 { viewModel.infoMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.infoMessage ?? "")
         }
@@ -394,8 +394,9 @@ struct IdentityDetailScreen: View {
             String(localized: "Set as Main Identity", comment: "Identities › identity details: title of the alert that asks to confirm making this identity the main one."),
             isPresented: $confirmSetMain
         ) {
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
-            Button(String(localized: "Set as Main", comment: "Identities › Set as Main Identity alert: button that confirms making this identity the main one. Keep it short.")) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
+            Button(String(localized: "Set as Main",
+                comment: "Identities › Set as Main Identity alert: button that confirms making this identity the main one. Keep it short.")) {
                 viewModel.setMainIdentity(row)
                 if viewModel.errorMessage == nil {
                     isMain = true
@@ -407,12 +408,12 @@ struct IdentityDetailScreen: View {
                 comment: "Identities › Set as Main Identity alert: message; after the change, the app uses this identity's username, profile and contacts."))
         }
         .alert(
-            String(localized: "Error", comment: ""),
+            String(localized: "Error", comment: "Title of an error alert. Noun."),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }

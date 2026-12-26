@@ -260,7 +260,7 @@ struct InternalTransferScreen: View {
         HardwareNumericKeyboardView(
             value: keypadBinding,
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Continue", comment: ""),
+            actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
             inProgress: viewModel.isCoreDrainLoading,
             actionHandler: presentConfirmation

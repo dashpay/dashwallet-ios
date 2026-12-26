@@ -317,16 +317,22 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         let message: String
         
         if coinjoin {
-            let position = diffSeconds > 0 ? String(localized: "ahead", comment: "TimeSkew") : String(localized: "behind", comment: "TimeSkew")
-            message = String(localized: "Your device time is \(position) by \(abs(diffSeconds)) seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin.", comment: "TimeSkew")
+            let position = diffSeconds > 0 ? String(localized: "ahead",
+                comment: "Home › device time warning: the word inserted into 'Your device time is … by … seconds': the clock is ahead of network time. Adverb.")
+                : String(localized: "behind",
+                    comment: "Home › device time warning: the word inserted into 'Your device time is … by … seconds': the clock is behind network time. Adverb.")
+            message = String(localized: "Your device time is \(position) by \(abs(diffSeconds)) seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin.",
+                comment: "Home: warning when the device clock is off. %@ = 'ahead' or 'behind' (translated apart), %lld = seconds. 'Set time automatically' is an iOS setting.")
         } else {
-            message = String(localized: "Your device time is off by \(abs(diffSeconds / 60)) minutes. You probably cannot send or receive Dash due to this problem.\n\nYou should check and if necessary correct your date, time and timezone settings.", comment: "TimeSkew")
+            message = String(localized: "Your device time is off by \(abs(diffSeconds / 60)) minutes. You probably cannot send or receive Dash due to this problem.\n\nYou should check and if necessary correct your date, time and timezone settings.",
+                comment: "Home: warning dialog message when the device clock is off. %lld = the number of minutes.")
         }
         
         showModalDialog(
             style: .warning,
             icon: .system("exclamationmark.triangle"),
-            heading: String(localized: "Check date & time settings", comment: "TimeSkew"),
+            heading: String(localized: "Check date & time settings",
+                comment: "Home: warning dialog title when the device clock differs from network time; asks the user to check the iOS date and time settings."),
             textBlock1: message,
             positiveButtonText: String(localized: "Settings", comment: "Home › Check date and time settings dialog: button that opens the iOS Settings app. A noun, the iOS app."),
             positiveButtonAction: hasSettings ? {
@@ -347,13 +353,16 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         showModalDialog(
             style: .regular,
             icon: .system("arrow.down.circle"),
-            heading: String(localized: "Move your mixed coins", comment: "CoinJoin"),
-            textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.", comment: "CoinJoin"),
+            heading: String(localized: "Move your mixed coins",
+                comment: "Home: title of the dialog and sheet asking the user to move coins out of CoinJoin, which is no longer supported. Mixed coins = coins mixed for privacy."),
+            textBlock1: String(localized: "You have \(amount) in CoinJoin mixed coins. CoinJoin is no longer supported — move them to your spendable balance.",
+                comment: "Home › Move your mixed coins dialog: message. CoinJoin = a coin mixing feature, keep as is. %@ = a Dash amount (e.g. 1.25 DASH)."),
             textBlock2: viewModel.coinJoinMoveText,
             // Without a quote that can move anything there is nothing to confirm.
             positiveButtonText: viewModel.canMoveCoinJoin
                 ? String(localized: "Move funds",
-                    comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance.") : String(localized: "OK", comment: ""),
+                    comment: "CoinJoin funds alert: button, a verb: move the CoinJoin mixed coins to the spendable balance.")
+                    : String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
             positiveButtonAction: !viewModel.canMoveCoinJoin ? { self.viewModel.showCoinJoinSweepDialog = false } : {
                 DWLogger.log("HomeViewController: sweep invoked from Home popup")
                 self.viewModel.showCoinJoinSweepDialog = false
@@ -382,12 +391,12 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
                         heading: String(localized: "Move CoinJoin Funds",
                             comment: "Home › CoinJoin funds: title of the error dialog when moving the CoinJoin mixed coins to the spendable balance failed."),
                         textBlock1: errorMessage,
-                        positiveButtonText: String(localized: "OK", comment: ""),
+                        positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                         positiveButtonAction: nil
                     )
                 }
             },
-            negativeButtonText: String(localized: "Later", comment: "CoinJoin"),
+            negativeButtonText: String(localized: "Later", comment: "Move your mixed coins (dialog and sheet): button, an adverb: close it now and decide later."),
             negativeButtonAction: {
                 // Persisted: stops the per-launch re-prompt until new mixed
                 // coins arrive; the Tools/Settings row stays available.

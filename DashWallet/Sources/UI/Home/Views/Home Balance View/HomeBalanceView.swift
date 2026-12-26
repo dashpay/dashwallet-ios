@@ -88,7 +88,7 @@ struct HomeBalanceView: View {
 
             ZStack {
                 if !viewModel.isBalanceHidden && viewModel.state == .syncing {
-                    Text(String(localized: "Syncing Balance", comment: ""))
+                    Text(String(localized: "Syncing Balance", comment: "Home › balance: label under the balance while the wallet syncs with the network."))
                         .font(.caption)
                         .foregroundColor(Color.dash.whiteText)
                         .opacity(opacity)
@@ -123,7 +123,8 @@ struct HomeBalanceView: View {
                                 .font(.subhead)
                                 .foregroundColor(Color.dash.whiteText)
                             if balance.isPartial {
-                                Text(String(localized: "Known balance", comment: "Total excludes unavailable balances"))
+                                Text(String(localized: "Known balance",
+                                    comment: "Home › balance: label under the total when some balances could not be loaded, so the total counts only the known ones."))
                                     .font(.caption)
                                     .foregroundColor(.white.opacity(0.7))
                             }
@@ -138,7 +139,7 @@ struct HomeBalanceView: View {
 
                         ZStack {
                             if viewModel.shouldShowTapToHideBalance {
-                                Text(String(localized: "Tap to hide balance", comment: ""))
+                                Text(String(localized: "Tap to hide balance", comment: "Home › balance: hint under the balance; tapping the balance hides it."))
                                     .font(.caption)
                                     .foregroundColor(.white.opacity(0.5))
                             }
@@ -300,7 +301,8 @@ struct HomeBalanceView: View {
                     }
                     Text(
                         isSyncing
-                            ? String(localized: "Syncing", comment: "Shielded balance")
+                            ? String(localized: "Syncing",
+                                comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.")
                             : duffs.map { viewModel.fiatString(forDuffs: $0) }
                                 ?? String(localized: "Balance unavailable", comment: "Balance not restored")
                     )

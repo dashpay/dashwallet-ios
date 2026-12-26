@@ -327,7 +327,8 @@ struct ShieldedRecoverySheet: View {
             ShieldedTransferStepList(
                 currentPhase: viewModel.phase,
                 steps: [
-                    .init(label: String(localized: "Authorizing", comment: ""), phase: .signing),
+                    .init(label: String(localized: "Authorizing",
+                        comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."), phase: .signing),
                     .init(label: String(localized: "Generating proof", comment: ""), phase: .proving),
                     .init(label: String(localized: "Broadcasting", comment: ""), phase: .broadcasting),
                 ])
@@ -338,7 +339,7 @@ struct ShieldedRecoverySheet: View {
                     comment: "InternalTransfer recovery")
                 : String(
                     localized: "Building the privacy proof can take up to a minute. Keep the app open.",
-                    comment: "InternalTransfer recovery"))
+                    comment: "Transfer to the Shielded balance › progress sheet: note under the steps. Privacy proof = the zero-knowledge proof of a private transfer."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)

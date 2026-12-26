@@ -24,19 +24,20 @@ final class WalletDeleteAllConfirmationCoordinator: NSObject {
         deleteAllHandler: @escaping () -> Void
     ) {
         let alert = UIAlertController(
-            title: String(localized: "Delete All Wallets?", comment: ""),
+            title: String(localized: "Delete All Wallets?", comment: "App launch › wallets found on this device: confirmation alert title before every stored wallet is deleted."),
             message: String(
                 localized: "This permanently removes all wallets, private keys, and recovery phrases stored by this app on this device. They can only be restored from backups. This cannot be undone.",
-                comment: ""),
+                comment: "App launch › wallets found on this device: message of the 'Delete All Wallets?' confirmation alert."),
             preferredStyle: .alert)
         alert.addAction(
             UIAlertAction(
-                title: String(localized: "Cancel", comment: ""),
+                title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                 style: .cancel,
                 handler: { _ in cancelHandler() }))
         alert.addAction(
             UIAlertAction(
-                title: String(localized: "Delete All", comment: ""),
+                title: String(localized: "Delete All",
+                    comment: "Alert about wallets stored on this device: destructive button, a verb phrase: delete every wallet stored on this device."),
                 style: .destructive,
                 handler: { _ in deleteAllHandler() }))
         host.present(alert, animated: true)
@@ -77,15 +78,17 @@ final class KeychainWalletRecoveryCoordinator: NSObject {
         completion: @escaping (Bool) -> Void
     ) {
         let alert = UIAlertController(
-            title: String(localized: "Wallets found on this device", comment: ""),
+            title: String(localized: "Wallets found on this device",
+                comment: "App launch: alert title after the app was reinstalled and wallet data from the previous installation was found."),
             message: String(
                 localized: "Wallet data from a previous installation is still stored on this device. Keep using these wallets, or delete all wallet data and start fresh? Make sure every recovery phrase is backed up before deleting.",
-                comment: ""),
+                comment: "App launch: message of the 'Wallets found on this device' alert after the app was reinstalled."),
             preferredStyle: .alert)
 
         alert.addAction(
             UIAlertAction(
-                title: String(localized: "Delete All", comment: ""),
+                title: String(localized: "Delete All",
+                    comment: "Alert about wallets stored on this device: destructive button, a verb phrase: delete every wallet stored on this device."),
                 style: .destructive,
                 handler: { _ in
                     WalletDeleteAllConfirmationCoordinator.present(
@@ -101,7 +104,8 @@ final class KeychainWalletRecoveryCoordinator: NSObject {
 
         alert.addAction(
             UIAlertAction(
-                title: String(localized: "Keep Wallets", comment: ""),
+                title: String(localized: "Keep Wallets",
+                    comment: "App launch › wallets found on this device: alert button, a verb phrase: keep the stored wallets and do not delete them."),
                 style: .default,
                 handler: { _ in
                     keepWallets(
@@ -151,21 +155,22 @@ final class KeychainWalletRecoveryCoordinator: NSObject {
         completion: @escaping (Bool) -> Void
     ) {
         let alert = UIAlertController(
-            title: String(localized: "Couldn’t Read Wallets", comment: ""),
+            title: String(localized: "Couldn’t Read Wallets", comment: "App launch › wallets found on this device: alert title when the stored wallets could not be read."),
             message: String(
                 localized: "The wallets stored on this device could not be verified. Nothing was deleted. Please try again.",
-                comment: ""),
+                comment: "Delete all wallets: alert message when the stored wallets could not be checked, so nothing was deleted."),
             preferredStyle: .alert)
 
         alert.addAction(
             UIAlertAction(
-                title: String(localized: "Keep Wallets", comment: ""),
+                title: String(localized: "Keep Wallets",
+                    comment: "App launch › wallets found on this device: alert button, a verb phrase: keep the stored wallets and do not delete them."),
                 style: .cancel,
                 handler: { _ in completion(true) }))
 
         alert.addAction(
             UIAlertAction(
-                title: String(localized: "Retry", comment: ""),
+                title: String(localized: "Retry", comment: "Button, a verb: try the failed action again."),
                 style: .default,
                 handler: { _ in
                     presentReinstallKeepOrDeleteChoice(

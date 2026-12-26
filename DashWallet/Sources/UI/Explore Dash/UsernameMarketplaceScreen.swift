@@ -558,12 +558,12 @@ struct UsernameMarketplaceScreen: View {
             }
         }
         .alert(
-            String(localized: "Error", comment: ""),
+            String(localized: "Error", comment: "Title of an error alert. Noun."),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } })
         ) {
-            Button(String(localized: "OK", comment: ""), role: .cancel) {}
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
@@ -1443,7 +1443,7 @@ private struct MarketplaceNameDetailSheet: View {
                     try await viewModel.service.purchase(name: label, expectedPriceCredits: expected)
                 }
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(localized: "You are buying from an independent user, not from Dash or this app. The price plus a small network fee is paid from your identity balance, and the name moves to your identity immediately.", comment: "Username marketplace: purchase confirmation body with seller clarity"))
         }
@@ -1463,7 +1463,7 @@ private struct MarketplaceNameDetailSheet: View {
                     try await viewModel.service.removeFromSale(name: label)
                 }
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {}
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {}
         } message: {
             Text(String(localized: "Removing the listing is a network transaction with a small fee, paid from your identity balance. You keep the name.", comment: "Username marketplace: delist confirmation body"))
         }
@@ -1635,7 +1635,7 @@ private struct SetNamePriceSheet: View {
                 Button {
                     dismiss()
                 } label: {
-                    Text(String(localized: "Cancel", comment: ""))
+                    Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.dash.blue)
                         .frame(maxWidth: .infinity)
@@ -1714,7 +1714,8 @@ private struct TransferNameSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                     } else {
-                        Text(String(localized: "Transfer", comment: "Username marketplace: confirm transfer button"))
+                        Text(String(localized: "Transfer",
+                            comment: "Button, a verb: send the entered amount (Coinbase, Uphold) or confirm a username transfer (Username marketplace)."))
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(Color.dash.whiteText)
                             .frame(maxWidth: .infinity)
@@ -1732,7 +1733,7 @@ private struct TransferNameSheet: View {
                 Button {
                     dismiss()
                 } label: {
-                    Text(String(localized: "Cancel", comment: ""))
+                    Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.dash.blue)
                         .frame(maxWidth: .infinity)
@@ -1868,7 +1869,7 @@ private struct RegisterNameSheet: View {
                 Button {
                     dismiss()
                 } label: {
-                    Text(String(localized: "Cancel", comment: ""))
+                    Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.dash.blue)
                         .frame(maxWidth: .infinity)

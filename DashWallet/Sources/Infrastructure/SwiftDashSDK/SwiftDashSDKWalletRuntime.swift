@@ -1460,7 +1460,8 @@ final class SwiftDashSDKWalletRuntime: NSObject {
             case .bindFailed:
                 return String(localized: "Switching wallet failed: the new wallet could not be loaded.", comment: "Wallet runtime error")
             case .switchInProgress:
-                return String(localized: "Another wallet operation is already in progress.", comment: "Wallet runtime error")
+                return String(localized: "Another wallet operation is already in progress.",
+                    comment: "Wallet switch, delete or wipe: error when another wallet operation is still running.")
             case .startFailed(let detail, _):
                 let base = String(
                     localized: "Switching networks failed: the runtime did not start.", comment: "Wallet runtime error")

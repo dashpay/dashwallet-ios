@@ -150,7 +150,7 @@ struct DashSpendPriceUpdatedDialog: View {
                            action: onPay)
                     .accessibilityLabel(payAccessibilityLabel)
 
-                DashButton(text: String(localized: "Cancel", comment: "DashSpend"), action: onCancel)
+                DashButton(text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), action: onCancel)
                     .overrideForegroundColor(.dash.primaryText)
                     .overrideBackgroundColor(.dash.gray300Alpha10)
             }

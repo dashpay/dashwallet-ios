@@ -198,7 +198,7 @@ struct UsernameFundingPrivacyScreen: View {
 
     private var continueButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Continue", comment: ""),
+            text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             isEnabled: selection != nil,
             fillsWidth: true,
             size: .large,

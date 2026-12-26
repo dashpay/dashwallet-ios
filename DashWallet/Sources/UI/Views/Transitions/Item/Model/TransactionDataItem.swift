@@ -114,7 +114,7 @@ extension TransactionDirection {
 extension TransactionDataItem {
     var formattedDashAmountWithDirectionalSymbol: String {
         guard dashAmount != UInt64.max else {
-            return String(localized: "Syncing...", comment: "Transaction/Amount")
+            return String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         }
 
         let formatted = dashAmount.formattedDashAmount
@@ -128,7 +128,8 @@ extension TransactionDataItem {
 
     func attributedDashAmount(with font: UIFont, color: UIColor = .dw_label()) -> NSAttributedString {
         guard dashAmount != UInt64.max else {
-            return NSAttributedString(string: String(localized: "Syncing...", comment: "Transaction/Amount"))
+            return NSAttributedString(string: String(localized: "Syncing...",
+                comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle."))
         }
 
         let formatted = formattedDashAmountWithDirectionalSymbol

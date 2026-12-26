@@ -446,12 +446,12 @@ struct CreateUsernameView: View {
         }
         .alert(String(localized: "Identity is still loading",
             comment: "DashPay › Create username: alert title when the wallet's identity (Dash network account) did not load in time."), isPresented: $identityLoadTimedOut) {
-            Button(String(localized: "Retry", comment: "Usernames")) {
+            Button(String(localized: "Retry", comment: "Button, a verb: try the failed action again.")) {
                 DWCurrentUserIdentityInfo.shared.retryNameRefresh()
                 viewModel.refreshRegistrationRecoveryState()
                 identityLoadAttempt += 1
             }
-            Button(String(localized: "Cancel", comment: "Usernames"), role: .cancel) { }
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
         } message: {
             Text(String(localized: "Wait for the wallet and network to finish loading, then retry. No registration has been sent.",
                 comment: "DashPay › Create username: text of the alert 'Identity is still loading'."))
@@ -573,7 +573,7 @@ struct CreateUsernameView: View {
                 // The purchase asks for the PIN; see `afterAlertDismissal`.
                 afterAlertDismissal { performPurchase() }
             }
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) { }
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) { }
         } message: {
             Text(String(localized: "“\(viewModel.username)” will be purchased for \(((viewModel.takenNameSalePriceCredits ?? 0) / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash. The price is paid from your wallet balance.",
                 comment: "DashPay › Create username › Buy username alert: message. First %@ = the username, second %@ = the price as a number (e.g. 0.25)."))
@@ -582,7 +582,7 @@ struct CreateUsernameView: View {
             String(localized: "Username request completed", comment: "DashPay › Create username: title of the alert after the user bought a listed username."),
             isPresented: $showPurchaseSuccess
         ) {
-            Button(String(localized: "OK", comment: "")) { finish() }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { finish() }
         } message: {
             Text(purchaseCompletionMessage ?? String(localized: "“\(purchasedUsername)” is now your username.",
                 comment: "DashPay › Create username: text of the alert after the user bought a listed username. %@ = the username."))
@@ -601,7 +601,7 @@ struct CreateUsernameView: View {
                 }
                 Button(String(localized: "Not now", comment: ""), role: .cancel) { finish() }
             } else {
-                Button(String(localized: "OK", comment: "")) { finish() }
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { finish() }
             }
         } message: {
             if viewModel.invitationInviterUsername != nil {
@@ -617,10 +617,10 @@ struct CreateUsernameView: View {
             isPresented: $showSourceQuestion,
             presenting: sourceQuestion
         ) { question in
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 abandonSubmission()
             }
-            Button(String(localized: "Continue", comment: "")) {
+            Button(String(localized: "Continue", comment: "Button, a verb: go on to the next step.")) {
                 afterAlertDismissal {
                     // The source the alert named, not the auto-pick, which may
                     // have moved while it was up; performSubmit checks it can pay.
@@ -639,7 +639,7 @@ struct CreateUsernameView: View {
             isPresented: $showPlainTopUp,
             presenting: pendingPlainTopUp
         ) { topUp in
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 pendingPlainTopUp = nil
                 abandonSubmission()
             }
@@ -660,7 +660,7 @@ struct CreateUsernameView: View {
             isPresented: $showUnfinishedTopUp,
             presenting: unfinishedTopUpContinuation
         ) { continuation in
-            Button(String(localized: "Cancel", comment: ""), role: .cancel) {
+            Button(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), role: .cancel) {
                 abandonSubmission()
             }
             Button(String(localized: "Continue anyway", comment: "DashPay › Create username: button in the alert 'A top-up hasn't finished': go on and pay again.")) {
@@ -684,7 +684,7 @@ struct CreateUsernameView: View {
             String(localized: "Username submitted", comment: "DashPay › Create username: title of the alert after a username was sent to a masternode vote."),
             isPresented: $showVotingSubmitted
         ) {
-            Button(String(localized: "OK", comment: "")) { finish() }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { finish() }
         } message: {
             Text(votingSubmittedMessage)
         }
@@ -696,7 +696,7 @@ struct CreateUsernameView: View {
                 set: { if !$0 { inviterContactErrorMessage = nil; finish() } }
             )
         ) {
-            Button(String(localized: "OK", comment: "")) {
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) {
                 inviterContactErrorMessage = nil
                 finish()
             }
@@ -717,7 +717,7 @@ struct CreateUsernameView: View {
                 }
             )
         ) {
-            Button(String(localized: "OK", comment: "")) {
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) {
                 registrationErrorMessage = nil
                 registrationRefusalTitle = nil
                 screenLockedAfterAuth = viewModel.purchaseSubmissionUnconfirmed
@@ -947,7 +947,7 @@ struct CreateUsernameView: View {
             return String(localized: "Buy for \((credits / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash",
                 comment: "DashPay › Create username: main button, a verb: buy the username its owner has listed for sale. %@ = the price in Dash (e.g. 0.5).")
         }
-        return String(localized: "Continue", comment: "")
+        return String(localized: "Continue", comment: "Button, a verb: go on to the next step.")
     }
 
     /// Deadline as "Today 20:33"-style text (DWDateFormatter's relative
@@ -1888,7 +1888,7 @@ private struct InstantUsernameForm: View {
                     .padding(.top, 20)
 
                 DashButton(
-                    text: String(localized: "Continue", comment: ""),
+                    text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                     isEnabled: temporaryField.check == .available,
                     action: onContinue
                 )

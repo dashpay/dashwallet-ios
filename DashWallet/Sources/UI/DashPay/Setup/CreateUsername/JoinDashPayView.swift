@@ -247,7 +247,7 @@ struct JoinDashPayCopy {
     var actionText: String {
         switch state {
         case .usernameRequired:
-            return String(localized: "Continue", comment: "DashPay registration recovery")
+            return String(localized: "Continue", comment: "Button, a verb: go on to the next step.")
         case .callToAction:
             return String(localized: "Upgrade",
                 comment: "Home and More › DashPay row: button, a verb: start upgrading the wallet to DashPay (register a username). Keep it short: a small button.")
@@ -257,7 +257,7 @@ struct JoinDashPayCopy {
         case .failed, .blocked, .contested, .creationFailed:
             return String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.")
         default:
-            return String(localized: "Retry", comment: "")
+            return String(localized: "Retry", comment: "Button, a verb: try the failed action again.")
         }
     }
 

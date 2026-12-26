@@ -139,7 +139,8 @@ struct AdvancedSecurityScreen: View {
         guard viewModel.descriptionShowsAmount, let amount = viewModel.spendingLimitAmount else {
             return sentence
         }
-        return sentence + Text(" ") + Text(amount.formattedDashAmount).foregroundColor(.dash.primaryText)
+        return sentence + Text(" ",
+            comment: "Not visible: a space between texts or an empty button title. Keep a single space.") + Text(amount.formattedDashAmount).foregroundColor(.dash.primaryText)
     }
 }
 

@@ -172,10 +172,10 @@ struct ShieldedActivityItem: Identifiable {
         case .received:
             return String(localized: "Received", comment: "")
         case .sent:
-            return String(localized: "Sent", comment: "")
+            return String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
         case .unshield, .withdrawal:
             return isExternalDestination
-                ? String(localized: "Sent", comment: "")
+                ? String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
                 : String(localized: "Unshielded", comment: "Shielded activity: funds moved out of the private shielded balance")
         case .identityCreate:
             return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
@@ -298,9 +298,10 @@ struct ShieldedActivityItem: Identifiable {
 
     var trailingStatusText: String? {
         switch status {
-        case .pending: return String(localized: "Pending", comment: "")
-        case .failed: return String(localized: "Failed", comment: "Home › shielded activity list: status of a shielded transfer that did not go through. An adjective.")
-        case .unknown: return String(localized: "Unknown", comment: "")
+        case .pending: return String(localized: "Pending", comment: "Home › transaction list / details: status of a transaction or swap that has not finished yet. Adjective.")
+        case .failed: return String(localized: "Failed",
+            comment: "Home › shielded activity list: status of a shielded transfer that did not go through. An adjective.")
+        case .unknown: return String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective.")
         case .confirmed: return nil
         }
     }
@@ -436,10 +437,10 @@ struct ShieldedActivityDetailsView: View {
                     copyableRow(String(localized: "Identity ID", comment: "Identities"), identityId)
                 }
                 infoRow(
-                    String(localized: "Date", comment: ""),
+                    String(localized: "Date", comment: "Transaction details: row title, the date and time of the transaction. Noun."),
                     item.hasKnownDate
                         ? DWDateFormatter.sharedInstance.longString(from: item.date)
-                        : String(localized: "Unknown", comment: "Restored shielded operation whose original date is not recoverable"))
+                        : String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective."))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -449,7 +450,8 @@ struct ShieldedActivityDetailsView: View {
             .padding(.top, 24)
 
             if item.kind == .shieldedSpend {
-                Text(String(localized: "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data.", comment: "Shielded activity"))
+                Text(String(localized: "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data.",
+                    comment: "Home › Shielded activity › details: note on an entry rebuilt after a wallet restore. Note = an encrypted Shielded payment record."))
                     .font(.caption)
                     .foregroundColor(.dash.tertiaryText)
                     .multilineTextAlignment(.center)

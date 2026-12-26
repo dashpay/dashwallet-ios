@@ -101,7 +101,8 @@ struct BuyReceiveView: View {
             Divider()
 
             copyableDetailRow(
-                title: String(localized: "URI", comment: "Dash DEX"),
+                title: String(localized: "URI",
+                    comment: "Dash DEX › Buy Dash › Deposit address screen: row title of the payment link with the address. URI = a link, technical term; usually kept as is."),
                 displayValue: addressDisplayValue,
                 copyValue: viewModel.copyText
             )

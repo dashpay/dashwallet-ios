@@ -42,7 +42,8 @@ enum RouteProvider {
         case .maya: return String(localized: "Maya",
             comment: "Name of the Maya swap service, a brand name: a screen title, a service in Buy & Sell Dash, and the network shown next to a coin in the Dash DEX coin list.")
         case .near: return String(localized: "NEAR", comment: "Name of the NEAR swap network, a brand name, shown next to a coin in the Dash DEX coin list.")
-        case .multiple: return String(localized: "Multiple", comment: "Swap route provider short")
+        case .multiple: return String(localized: "Multiple",
+            comment: "Dash DEX › coin list: shown instead of a swap service name when the coin is available through several services. Adjective.")
         }
     }
 }

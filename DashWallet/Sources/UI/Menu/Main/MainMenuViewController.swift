@@ -662,8 +662,8 @@ struct MainMenuScreen: View {
         )
         controller.completionHandler = { [weak navigationController] result in
             let message = result 
-                ? String(localized: "Username was successfully requested", comment: "Usernames")
-                : String(localized: "Your request was cancelled", comment: "Usernames")
+                ? String(localized: "Username was successfully requested", comment: "Toast after the user sent the request for a DashPay username.")
+                : String(localized: "Your request was cancelled", comment: "Toast after the user cancelled the DashPay username request.")
             
             // Find the root view controller to show HUD
             if let rootVC = navigationController?.viewControllers.first {

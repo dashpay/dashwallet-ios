@@ -109,7 +109,8 @@ struct TransferAmountView<ViewModel: TransferAmountViewModelProtocol>: View {
                 set: { viewModel.setInput($0) }
             ),
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Transfer", comment: "Coinbase"),
+            actionButtonText: String(localized: "Transfer",
+                comment: "Button, a verb: send the entered amount (Coinbase, Uphold) or confirm a username transfer (Username marketplace)."),
             actionEnabled: viewModel.canContinue,
             inProgress: viewModel.isProcessing,
             actionHandler: { viewModel.transfer() }

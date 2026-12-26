@@ -85,7 +85,7 @@ struct VotingFiltersSheet: View {
         DashUIKit.NavigationBar(
             leading: {
                 DashUIKit.DashButton(
-                    text: String(localized: "Cancel", comment: ""),
+                    text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     size: .small,
                     style: .plainBlack) { dismiss() }
             },

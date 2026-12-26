@@ -317,12 +317,12 @@ struct ContactsScreen: View {
                 ContactProfileSheet(contact: contact)
             }
             .alert(
-                String(localized: "Error", comment: ""),
+                String(localized: "Error", comment: "Title of an error alert. Noun."),
                 isPresented: Binding(
                     get: { viewModel.errorMessage != nil },
                     set: { if !$0 { viewModel.errorMessage = nil } })
             ) {
-                Button(String(localized: "OK", comment: ""), role: .cancel) {}
+                Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), role: .cancel) {}
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }
@@ -1050,7 +1050,7 @@ private struct EnableDashPayConfirmSheet: View {
             Button {
                 dismiss()
             } label: {
-                Text(String(localized: "Cancel", comment: ""))
+                Text(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."))
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.dash.blue)
                     .frame(maxWidth: .infinity)

@@ -17,8 +17,10 @@ enum PaymentsLandingTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .receive: return String(localized: "Receive", comment: "")
-        case .internalTransfer: return String(localized: "Internal", comment: "")
+        case .receive: return String(localized: "Receive",
+            comment: "Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.")
+        case .internalTransfer: return String(localized: "Internal",
+            comment: "Payments screen: tab label, moving Dash between the user's own balances (an internal transfer). Adjective. Keep it short: a tab label.")
         case .send: return String(localized: "Send", comment: "")
         }
     }

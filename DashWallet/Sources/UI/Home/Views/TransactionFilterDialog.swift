@@ -22,7 +22,8 @@ struct TransactionFilterDialog: View {
 
     private var filterOptions: [FilterOption] {
         var options = [
-            FilterOption(category: .sent, title: String(localized: "Sent", comment: ""), icon: .custom("tx.item.sent.icon")),
+            FilterOption(category: .sent, title: String(localized: "Sent",
+                comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle."), icon: .custom("tx.item.sent.icon")),
             FilterOption(category: .received, title: String(localized: "Received", comment: ""), icon: .custom("tx.item.received.icon"))
         ]
         if showRewards {

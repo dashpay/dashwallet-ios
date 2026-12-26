@@ -95,7 +95,8 @@ struct ExtendedPublicKeySheet: View {
                     }
                 }) {
                     Text(viewModel.keyValue.isEmpty
-                         ? String(localized: "Not available", comment: "")
+                         ? String(localized: "Not available",
+                             comment: "Tools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.")
                          : viewModel.keyValue)
                         .font(.system(size: 15))
                         .foregroundColor(.dash.secondaryText)

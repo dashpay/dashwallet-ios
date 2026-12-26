@@ -82,7 +82,7 @@ final class BuySellPortalViewController: UIViewController, NavigationBarDisplaya
                 
                 if isNeedToShowSignOutError {
                     DispatchQueue.main.asyncAfter(deadline: DispatchTime.now().advanced(by: .milliseconds(500))) {
-                        self.showAlert(with: String(localized: "Error", comment: ""),
+                        self.showAlert(with: String(localized: "Error", comment: "Title of an error alert. Noun."),
                                        message: Coinbase.Error.userSessionRevoked.localizedDescription,
                                        presentingViewController: self)
                     }
@@ -230,7 +230,7 @@ extension BuySellPortalViewController: DWLocationObserver {
             heading: String(localized: "Location",
                 comment: "Buy & Sell Dash: heading of the dialogs about the user's location and location access for the Coinbase features. A noun."),
             textBlock1: geoblockMessage,
-            positiveButtonText: String(localized: "Continue", comment: ""),
+            positiveButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             positiveButtonAction: { [weak self] in
                 self?.locationRequested = true
 
@@ -244,7 +244,7 @@ extension BuySellPortalViewController: DWLocationObserver {
                     DWLocationManager.shared.requestAuthorization()
                 }
             },
-            negativeButtonText: String(localized: "Cancel", comment: ""),
+            negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
             buttonsOrientation: .horizontal
         )
     }
@@ -260,7 +260,7 @@ extension BuySellPortalViewController: DWLocationObserver {
                 heading: title,
                 textBlock1: String(localized: "If you choose to grant permissions at a later time and you are not in the UK, you can use Coinbase",
                     comment: "Buy & Sell Dash: message of the dialog shown when location access was refused; Coinbase can be used later if access is given and the user is not in the UK."),
-                positiveButtonText: String(localized: "OK", comment: "")
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")
             )
         } else {
             showModalDialog(
@@ -268,7 +268,7 @@ extension BuySellPortalViewController: DWLocationObserver {
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: String(localized: "Due to regulatory constraints, you cannot use the Coinbase features while you are in the UK",
                     comment: "Buy & Sell Dash: heading of the dialog shown when the user is in the UK, so the Coinbase features cannot be used. UK = the United Kingdom."),
-                positiveButtonText: String(localized: "OK", comment: "")
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")
             )
         }
     }

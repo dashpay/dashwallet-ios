@@ -351,7 +351,7 @@ struct UsernameRequestStatusScreen: View {
                 get: { viewModel.verificationError != nil },
                 set: { if !$0 { viewModel.verificationError = nil } })
         ) {
-            Button(String(localized: "OK", comment: "")) { viewModel.verificationError = nil }
+            Button(String(localized: "OK", comment: "Button that closes an alert or message after the user has read it.")) { viewModel.verificationError = nil }
         } message: {
             Text(viewModel.verificationError ?? "")
         }

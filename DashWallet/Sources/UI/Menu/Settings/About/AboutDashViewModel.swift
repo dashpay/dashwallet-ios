@@ -160,7 +160,7 @@ final class AboutDashViewModel: ObservableObject {
             exploreStatus = String(localized: "Fetching Info",
                 comment: "Settings › About: state of the Explore Dash merchant data sync while the app asks the server about new data.")
         case .syncing:
-            exploreStatus = String(localized: "Syncing...", comment: "Explore Dash")
+            exploreStatus = String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         case .synced:
             exploreStatus = String(localized: "Synced", comment: "Settings › About: state of the Explore Dash merchant data sync when it is up to date. An adjective.")
         case .error:

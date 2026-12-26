@@ -61,7 +61,7 @@ final class BuyReceiveViewModel: ObservableObject {
     var title: String {
         let network = SwapCryptoCurrency.chainDisplayName(coin.chain)
         guard !network.isEmpty else {
-            return String(localized: "Send \(coinCode) to this address", comment: "Dash DEX")
+            return String(localized: "Send \(coinCode) to this address", comment: "Dash DEX › Buy Dash › Deposit address screen: title. %@ = the coin's ticker (e.g. BTC).")
         }
         return String(localized: "Send \(coinCode) (\(network)) to this address",
             comment: "Dash DEX › Buy Dash › Deposit address screen: title. First %@ = the coin's ticker (e.g. USDC), second %@ = the coin's network (e.g. Ethereum).")

@@ -17,7 +17,8 @@
 
 final class CoinJoinMixingTxSet: GroupedTransactions {
     var title: String {
-        String(localized: "Mixing Transactions", comment: "CoinJoin")
+        String(localized: "Mixing Transactions",
+            comment: "Home › transaction list: title of a row that groups CoinJoin mixing transactions. Mixing = mixing coins for privacy (CoinJoin).")
     }
     
     var iconName: String {
@@ -25,7 +26,8 @@ final class CoinJoinMixingTxSet: GroupedTransactions {
     }
     
     var infoText: String {
-        String(localized: "Your Dash was mixed using these transactions.", comment: "CoinJoin") // MO-720 BEF
+        String(localized: "Your Dash was mixed using these transactions.",
+            comment: "Home › CoinJoin mixing transactions group › details: description above the list of transactions.") // MO-720 BEF
     }
     
     var fiatAmount: String {

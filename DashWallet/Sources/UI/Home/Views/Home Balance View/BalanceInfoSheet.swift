@@ -29,13 +29,13 @@ struct BalanceInfoSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     pointsCard(
-                        title: String(localized: "Pros", comment: "Balance info sheet section"),
+                        title: String(localized: "Pros", comment: "Home › Balance info sheet: title of the list of advantages of this balance. Noun, the opposite of 'Cons'."),
                         points: info.pros,
                         symbol: "checkmark.circle.fill",
                         tint: .green)
 
                     pointsCard(
-                        title: String(localized: "Cons", comment: "Balance info sheet section"),
+                        title: String(localized: "Cons", comment: "Home › Balance info sheet: title of the list of disadvantages of this balance. Noun, the opposite of 'Pros'."),
                         points: info.cons,
                         symbol: "minus.circle.fill",
                         tint: .orange)
@@ -117,15 +117,20 @@ struct BalanceInfoSheet: View {
                 title: ChainNetwork.core.balanceName,
                 summary: String(
                     localized: "Your main Dash balance on the Core blockchain — what you send and receive with other wallets, exchanges, and merchants.",
-                    comment: "Balance info sheet"),
+                    comment: "Home › Balance info sheet: summary of the main Dash balance. Core = the main Dash blockchain, keep as is."),
                 pros: [
-                    String(localized: "Works with every Dash wallet, exchange, and merchant", comment: "Balance info sheet"),
-                    String(localized: "Payments confirm in seconds with InstantSend", comment: "Balance info sheet"),
-                    String(localized: "Low fees for everyday spending", comment: "Balance info sheet"),
+                    String(localized: "Works with every Dash wallet, exchange, and merchant",
+                        comment: "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage)."),
+                    String(localized: "Payments confirm in seconds with InstantSend",
+                        comment: "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage). InstantSend = a Dash feature, keep as is."),
+                    String(localized: "Low fees for everyday spending",
+                        comment: "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage)."),
                 ],
                 cons: [
-                    String(localized: "Amounts and addresses are public on the blockchain", comment: "Balance info sheet"),
-                    String(localized: "Anyone who knows an address can view its history", comment: "Balance info sheet"),
+                    String(localized: "Amounts and addresses are public on the blockchain",
+                        comment: "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Cons list (a disadvantage)."),
+                    String(localized: "Anyone who knows an address can view its history",
+                        comment: "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Cons list (a disadvantage)."),
                 ])
         case .platform:
             return BalanceInfo(
@@ -133,16 +138,18 @@ struct BalanceInfoSheet: View {
                 title: String(localized: "Platform", comment: "Dash Platform chain"),
                 summary: String(
                     localized: "A credit balance on Dash Platform used for instant payments between Platform addresses and for features like usernames.",
-                    comment: "Balance info sheet"),
+                    comment: "Home › Balance info sheet: summary of the Platform balance. Credit = Dash Platform's unit of balance, not a loan."),
                 pros: [
-                    String(localized: "Transfers to other platform addresses and shielded addresses are instant and final", comment: "Balance info sheet"),
-                    String(localized: "Very efficient with low fees", comment: "Balance info sheet"),
-                    String(localized: "Almost instantaneous to sync balances", comment: "Balance info sheet"),
+                    String(localized: "Transfers to other platform addresses and shielded addresses are instant and final",
+                        comment: "Home › Balance info sheet › Platform balance: an item in the Pros list (an advantage)."),
+                    String(localized: "Very efficient with low fees", comment: "Home › Balance info sheet › Platform balance: an item in the Pros list (an advantage)."),
+                    String(localized: "Almost instantaneous to sync balances", comment: "Home › Balance info sheet › Platform balance: an item in the Pros list (an advantage)."),
                 ],
                 cons: [
-                    String(localized: "Not widely accepted by merchants yet", comment: "Balance info sheet"),
-                    String(localized: "Activity is public but not easy to trace", comment: "Balance info sheet"),
-                    String(localized: "Transaction history isn't available", comment: "Balance info sheet"),
+                    String(localized: "Not widely accepted by merchants yet", comment: "Home › Balance info sheet › Platform balance: an item in the Cons list (a disadvantage)."),
+                    String(localized: "Activity is public but not easy to trace",
+                        comment: "Home › Balance info sheet › Platform balance: an item in the Cons list (a disadvantage)."),
+                    String(localized: "Transaction history isn't available", comment: "Home › Balance info sheet › Platform balance: an item in the Cons list (a disadvantage)."),
                 ])
         case .shielded:
             return BalanceInfo(
@@ -150,16 +157,21 @@ struct BalanceInfoSheet: View {
                 title: String(localized: "Shielded", comment: ""),
                 summary: String(
                     localized: "Your private balance. Amounts and addresses are encrypted on-chain, so your holdings and history stay confidential.",
-                    comment: "Balance info sheet"),
+                    comment: "Home › Balance info sheet: summary of the Shielded balance."),
                 pros: [
-                    String(localized: "Balances and transfers are not publicly visible", comment: "Balance info sheet"),
-                    String(localized: "The most private place to hold your Dash", comment: "Balance info sheet"),
-                    String(localized: "Uses one of the most audited and tested zero-knowledge libraries (Orchard)", comment: "Balance info sheet"),
+                    String(localized: "Balances and transfers are not publicly visible",
+                        comment: "Home › Balance info sheet › Shielded balance: an item in the Pros list (an advantage)."),
+                    String(localized: "The most private place to hold your Dash",
+                        comment: "Home › Balance info sheet › Shielded balance: an item in the Pros list (an advantage)."),
+                    String(localized: "Uses one of the most audited and tested zero-knowledge libraries (Orchard)",
+                        comment: "Home › Balance info sheet › Shielded balance: an item in the Pros list (an advantage). Orchard is a library's name, keep as is."),
                 ],
                 cons: [
-                    String(localized: "Transfers take longer — privacy proofs take time to build", comment: "Balance info sheet"),
-                    String(localized: "Not widely accepted by merchants", comment: "Balance info sheet"),
-                    String(localized: "Higher fees around 7 cents (still lower than other blockchains offering similar privacy)", comment: "Balance info sheet"),
+                    String(localized: "Transfers take longer — privacy proofs take time to build",
+                        comment: "Home › Balance info sheet › Shielded balance: an item in the Cons list (a disadvantage). Privacy proof = a zero-knowledge proof."),
+                    String(localized: "Not widely accepted by merchants", comment: "Home › Balance info sheet › Shielded balance: an item in the Cons list (a disadvantage)."),
+                    String(localized: "Higher fees around 7 cents (still lower than other blockchains offering similar privacy)",
+                        comment: "Home › Balance info sheet › Shielded balance: an item in the Cons list (a disadvantage). 7 cents = about 0.07 US dollars."),
                 ])
         }
     }

@@ -75,7 +75,8 @@ struct BuySellPortalScreen: View {
                 // Topper
                 VStack(spacing: 0) {
                     MenuItem(
-                        title: String(localized: "Topper", comment: "Buy Sell Dash"),
+                        title: String(localized: "Topper",
+                            comment: "Topper, a service for buying Dash: Buy & Sell Dash item and Home shortcut label. Brand name, keep as is. 24 characters max."),
                         subtitle: String(localized: "Buy Dash · No account needed",
                             comment: "Buy & Sell Dash screen: subtitle of the Topper service, which sells Dash without an account. Keep the middle dot as a separator."),
                         icon: .custom("service-topper", maxHeight: 30),
@@ -102,7 +103,7 @@ struct BuySellPortalScreen: View {
                 // Coinbase
                 VStack(spacing: 0) {
                     MenuItem(
-                        title: String(localized: "Coinbase", comment: "Buy Sell Dash"),
+                        title: String(localized: "Coinbase", comment: "Buy & Sell Dash and the Home shortcut bar: name of the Coinbase exchange service. Brand name, keep as is."),
                         subtitle: coinbaseSubtitle,
                         icon: .custom("service-coinbase", maxHeight: 30),
                         trailingView: serviceBalanceView(item: coinbaseItem),
@@ -115,7 +116,8 @@ struct BuySellPortalScreen: View {
                 // Uphold
                 VStack(spacing: 0) {
                     MenuItem(
-                        title: String(localized: "Uphold", comment: "Buy Sell Dash"),
+                        title: String(localized: "Uphold",
+                            comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max."),
                         subtitle: upholdSubtitle,
                         icon: .custom("service-uphold", maxHeight: 30),
                         trailingView: serviceBalanceView(item: upholdItem),
@@ -140,7 +142,7 @@ struct BuySellPortalScreen: View {
         }
         switch item.status {
         case .syncing:
-            return String(localized: "Syncing...", comment: "Buy Sell Dash")
+            return String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         case .authorized:
             return nil
         default:

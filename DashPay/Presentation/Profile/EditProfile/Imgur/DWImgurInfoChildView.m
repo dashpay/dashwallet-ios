@@ -83,7 +83,7 @@ NS_ASSUME_NONNULL_END
 
         DWBorderedActionButton *cancelButton = [[DWBorderedActionButton alloc] initWithFrame:CGRectZero];
         cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [cancelButton setTitle:NSLocalizedString(@"Cancel", nil) forState:UIControlStateNormal];
+        [cancelButton setTitle:NSLocalizedString(@"Cancel", @"Button, a verb: cancel the action and close the alert, sheet or screen.") forState:UIControlStateNormal];
         [cancelButton addTarget:self
                          action:@selector(cancelButtonAction)
                forControlEvents:UIControlEventTouchUpInside];

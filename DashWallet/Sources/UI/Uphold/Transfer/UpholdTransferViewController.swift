@@ -31,7 +31,8 @@ protocol UpholdTransferViewControllerDelegate: AnyObject {
 final class UpholdTransferViewController: BaseAmountViewController {
     @objc weak var delegate: UpholdTransferViewControllerDelegate?
 
-    override var actionButtonTitle: String? { String(localized: "Transfer", comment: "Uphold") }
+    override var actionButtonTitle: String? { String(localized: "Transfer",
+        comment: "Button, a verb: send the entered amount (Coinbase, Uphold) or confirm a username transfer (Username marketplace).") }
 
     var upholdAmountModel: UpholdAmountModel { model as! UpholdAmountModel }
     override var isMaxButtonHidden: Bool { true }
@@ -73,11 +74,17 @@ final class UpholdTransferViewController: BaseAmountViewController {
                 self.hideActivityIndicator()
             case .fail:
                 self.view.isUserInteractionEnabled = true
-                self.showAlert(with: String(localized: "Uphold", comment: "Uphold"), message: String(localized: "Something went wrong", comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings)."))
+                self.showAlert(with: String(localized: "Uphold",
+                    comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max."),
+                    message: String(localized: "Something went wrong",
+                        comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings)."))
 
             case .failInsufficientFunds:
                 self.view.isUserInteractionEnabled = true
-                self.showAlert(with: String(localized: "Uphold", comment: "Uphold"), message: String(localized: "Fee is greater than balance", comment: "Uphold › Transfer: alert message when the Uphold fee is larger than the available balance."))
+                self.showAlert(with: String(localized: "Uphold",
+                    comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max."),
+                    message: String(localized: "Fee is greater than balance",
+                        comment: "Uphold › Transfer: alert message when the Uphold fee is larger than the available balance."))
             case .otp:
                 self.requestOTP { otpToken in
                     if let token = otpToken {
