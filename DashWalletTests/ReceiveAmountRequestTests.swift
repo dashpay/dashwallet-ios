@@ -19,6 +19,8 @@
 
 import Combine
 import SwiftDashSDK
+import DashUIKit
+import SwiftUI
 import XCTest
 @testable import dashpay
 
@@ -129,7 +131,7 @@ final class ReceiveAmountRequestTests: XCTestCase {
             activeTab: .receive,
             coreAddress: "XyZ8kFqW3nR5tHmB2vJcL7pQaS4dEuG9wN",
             platformAddress: Self.platformMainnet,
-            shieldedAddress: try Self.shielded(hrp: "dash"))
+            shieldedState: .ready(.fresh(try Self.shielded(hrp: "dash"))))
         model.updateReceiveState(
             isAdvancedMode: true,
             identity: try XCTUnwrap(ReceiveIdentity(identityId: Self.identityId, username: "alice")))
@@ -142,7 +144,7 @@ final class ReceiveAmountRequestTests: XCTestCase {
 
     func testSpecifyAmountIsNotOfferedWithoutAnAddressOrId() {
         let model = PaymentsLandingViewModel.makeForPreview(
-            activeTab: .receive, coreAddress: nil, platformAddress: nil, shieldedAddress: nil)
+            activeTab: .receive, coreAddress: nil, platformAddress: nil, shieldedState: .ready(.notReady))
         model.updateReceiveState(isAdvancedMode: true, identity: nil)
 
         for option in ReceiveOption.allCases {
@@ -156,7 +158,7 @@ final class ReceiveAmountRequestTests: XCTestCase {
     func testLandingSendsTheRequestToTheSelectedOption() throws {
         let shielded = try Self.shielded(hrp: "dash")
         let model = PaymentsLandingViewModel.makeForPreview(
-            activeTab: .receive, platformAddress: Self.platformMainnet, shieldedAddress: shielded)
+            activeTab: .receive, platformAddress: Self.platformMainnet, shieldedState: .ready(.fresh(shielded)))
         model.updateReceiveState(
             isAdvancedMode: true,
             identity: try XCTUnwrap(ReceiveIdentity(identityId: Self.identityId, username: "alice")))
@@ -168,7 +170,30 @@ final class ReceiveAmountRequestTests: XCTestCase {
         ]
         for (option, address) in expected {
             model.network = option
-            XCTAssertEqual(model.amountRequestDestination, .option(option, address: address), "\(option)")
+            XCTAssertEqual(
+                model.amountRequestDestination,
+                .option(option, address: address, isShieldedFallback: false),
+                "\(option)")
+        }
+    }
+
+    /// The permanent shielded address is marked as such in the request's
+    /// destination, and only there: another option selected meanwhile is not.
+    func testOnlyTheShieldedFallbackMarksItsDestination() throws {
+        let shielded = try Self.shielded(hrp: "dash")
+        for (state, isFallback) in [
+            (ShieldedReceiveSessionState.ready(.fallback(shielded)), true),
+            (.ready(.fresh(shielded)), false),
+        ] {
+            for option in [ReceiveOption.shielded, .platform] {
+                let model = PaymentsLandingViewModel.makeForPreview(
+                    activeTab: .receive, network: option, platformAddress: Self.platformMainnet, shieldedState: state)
+                let address = option == .shielded ? shielded : Self.platformMainnet
+                XCTAssertEqual(
+                    model.amountRequestDestination,
+                    .option(option, address: address, isShieldedFallback: isFallback && option == .shielded),
+                    "\(option), fallback \(isFallback)")
+            }
         }
     }
 
@@ -184,7 +209,7 @@ final class ReceiveAmountRequestTests: XCTestCase {
     /// would become a Core request.
     func testAChangedOrLostDestinationDoesNotMatchTheOneCaptured() throws {
         let model = PaymentsLandingViewModel.makeForPreview(
-            activeTab: .receive, network: .shielded, shieldedAddress: try Self.shielded(hrp: "dash"))
+            activeTab: .receive, network: .shielded, shieldedState: .ready(.fresh(try Self.shielded(hrp: "dash"))))
         let captured = try XCTUnwrap(model.amountRequestDestination)
 
         model.network = .core
@@ -194,7 +219,7 @@ final class ReceiveAmountRequestTests: XCTestCase {
         XCTAssertNotEqual(model.amountRequestDestination, captured)
 
         let withoutAddress = PaymentsLandingViewModel.makeForPreview(
-            activeTab: .receive, network: .shielded, shieldedAddress: nil)
+            activeTab: .receive, network: .shielded, shieldedState: .ready(.notReady))
         XCTAssertNil(withoutAddress.amountRequestDestination)
     }
 
@@ -206,13 +231,19 @@ final class ReceiveAmountRequestTests: XCTestCase {
         let model = PaymentsLandingViewModel.makeForPreview(
             activeTab: .receive,
             platformAddress: Self.platformMainnet,
-            shieldedAddress: try Self.shielded(hrp: "dash"))
+            shieldedState: .ready(.fresh(try Self.shielded(hrp: "dash"))))
         model.updateReceiveState(
             isAdvancedMode: true,
             identity: try XCTUnwrap(ReceiveIdentity(identityId: Self.identityId, username: "alice")))
         model.network = option
         XCTAssertNotNil(model.amountRequestDestination, "\(option)")
 
+        let (landing, navigation, window) = try onScreen(model)
+        return (landing, navigation, model, window)
+    }
+
+    private func onScreen(_ model: PaymentsLandingViewModel) throws
+        -> (PaymentsLandingHostingController, UINavigationController, UIWindow) {
         let landing = PaymentsLandingHostingController(activeTab: .receive, viewModel: model)
         let navigation = UINavigationController(rootViewController: landing)
         // A window outside the app's scene is never drawn, so its push and pop
@@ -226,7 +257,7 @@ final class ReceiveAmountRequestTests: XCTestCase {
             window.isHidden = true
             previousKeyWindow?.makeKey()
         }
-        return (landing, navigation, model, window)
+        return (landing, navigation, window)
     }
 
     private func waitUntil(
@@ -463,6 +494,78 @@ final class ReceiveAmountRequestTests: XCTestCase {
         window.isHidden = true
     }
 
+    /// The request to the permanent shielded address opens with the card's
+    /// warning, and one to a fresh address without it.
+    func testTheRequestSheetCarriesTheFallbackWarning() async throws {
+        let shielded = try Self.shielded(hrp: "dash")
+        for (state, isFallback) in [
+            (ShieldedReceiveSessionState.ready(.fallback(shielded)), true),
+            (.ready(.fresh(shielded)), false),
+        ] {
+            let model = PaymentsLandingViewModel.makeForPreview(
+                activeTab: .receive, network: .shielded, shieldedState: state)
+            let (landing, navigation, window) = try onScreen(model)
+            try await openRequest(landing, navigation)
+            let sheet = try XCTUnwrap(navigation.presentedViewController as? RequestAmountHostingController)
+            XCTAssertEqual(sheet.showsShieldedFallbackWarning, isFallback)
+            window.isHidden = true
+        }
+    }
+
+    /// The sheet and the card draw the warning: it makes them taller, and on
+    /// the card it does not depend on the QR code.
+    func testTheWarningIsDrawnOnTheSheetAndOnTheCard() throws {
+        let shielded = try Self.shielded(hrp: "dash")
+        let size = CGSize(width: 375, height: CGFloat.greatestFiniteMagnitude)
+        func sheetHeight(_ warned: Bool) -> CGFloat {
+            UIHostingController(rootView: RequestAmountScreen(
+                amountDuffs: 100_000_000, fiatAmount: "$32.75", qrCodeImage: nil,
+                paymentAddress: shielded, showsShieldedFallbackWarning: warned,
+                onCopyAddress: {}, onCopyQRCode: {}, onShare: {})).sizeThatFits(in: size).height
+        }
+        func cardHeight(_ address: String, _ isFallback: Bool) -> CGFloat {
+            let model = PaymentsLandingViewModel.makeForPreview(
+                activeTab: .receive, network: .shielded,
+                shieldedState: .ready(isFallback ? .fallback(address) : .fresh(address)))
+            return UIHostingController(rootView: PaymentsReceiveContent(
+                viewModel: model, onCopyAddress: {}, onShareAddress: {}, onSpecifyAmount: {},
+                onViewTransaction: { _ in })).sizeThatFits(in: size).height
+        }
+        XCTAssertGreaterThan(sheetHeight(true), sheetHeight(false))
+        XCTAssertGreaterThan(cardHeight(shielded, true), cardHeight(shielded, false))
+
+        // Longer than a QR code can hold: the address row still offers it.
+        let noQR = String(repeating: "a", count: 10_000)
+        XCTAssertNil(QRCodeGenerator.image(for: noQR))
+        XCTAssertGreaterThan(cardHeight(noQR, true), cardHeight(noQR, false))
+    }
+
+    /// A request taller than the sheet, as with the warning on most phones, scrolls
+    /// inside the sheet, so Share stays reachable.
+    func testATallRequestScrollsInsideTheSheet() async throws {
+        // Long enough to overflow the sheet on the tallest phone too.
+        let address = try Self.shielded(hrp: "tdash") + String(repeating: "q", count: 900)
+        let model = PaymentsLandingViewModel.makeForPreview(
+            activeTab: .receive, network: .shielded, shieldedState: .ready(.fallback(address)))
+        let (landing, navigation, window) = try onScreen(model)
+        try await openRequest(landing, navigation)
+        let sheet = try XCTUnwrap(navigation.presentedViewController as? RequestAmountHostingController)
+        func scrollView(in view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        let scroll = try XCTUnwrap(scrollView(in: sheet.view))
+        let inWindow = { scroll.convert(scroll.bounds, to: window) }
+        try await waitUntil("content capped inside the sheet") {
+            inWindow().minY >= window.safeAreaInsets.top
+                && inWindow().maxY - scroll.adjustedContentInset.bottom
+                    <= window.bounds.height - window.safeAreaInsets.bottom + 0.5
+        }
+        XCTAssertGreaterThan(
+            scroll.contentSize.height + scroll.adjustedContentInset.bottom, scroll.bounds.height,
+            "taller than the sheet, so it scrolls")
+        window.isHidden = true
+    }
+
     /// Share presented over the request closes with it: a receipt or a changed
     /// destination leaves no request QR on screen.
     func testAModalOverTheRequestClosesWithIt() async throws {
@@ -529,13 +632,96 @@ final class ReceiveAmountRequestTests: XCTestCase {
         }
     }
 
+    // MARK: A fresh shielded address and the amount step
+
+    /// A new address for every session, as the SDK gives on Shielded.
+    private final class RotatingShieldedAddressSource: ShieldedReceiveAddressSource {
+        private(set) var count = 0
+
+        @MainActor
+        func receiveAddress(walletId: Data) -> ShieldedReceiveAddress {
+            count += 1
+            return .fresh("tdash1fresh-\(count)")
+        }
+    }
+
+    private func shieldedModel(_ source: RotatingShieldedAddressSource) -> PaymentsLandingViewModel {
+        PaymentsLandingViewModel(
+            activeTab: .receive, network: .shielded, shieldedAddressSource: source,
+            activeWalletId: { Data(repeating: 9, count: 32) },
+            shieldedRunning: Empty().eraseToAnyPublisher(),
+            shieldedBound: Empty().eraseToAnyPublisher())
+    }
+
+    /// Back from the amount step shows a new address, but the change comes
+    /// with the return: it is no dropped amount and raises no toast.
+    func testBackFromTheAmountStepShowsANewShieldedAddressWithoutAToast() async throws {
+        let source = RotatingShieldedAddressSource()
+        let model = shieldedModel(source)
+        let (landing, navigation, window) = try onScreen(model)
+        try await waitUntil("landing on screen") { landing.isSurfaceOnScreen }
+        let before = try XCTUnwrap(model.currentAddress)
+        let toasts = recordToasts(landing, model)
+
+        try await pushAmountStep(landing, navigation)
+        XCTAssertEqual(model.currentAddress, before)
+        navigation.popViewController(animated: true)
+        try await waitUntilBackOnLanding(landing, navigation, "back")
+        try await waitUntil("landing on screen again") { landing.isSurfaceOnScreen }
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertEqual(source.count, 2, "one session for the arrival, one for the return")
+        XCTAssertNotEqual(model.currentAddress, before)
+        XCTAssertEqual(toasts.landingOnScreen, [])
+        window.isHidden = true
+    }
+
+    /// A swipe back that is cancelled makes the landing appear and disappear
+    /// under the step: the address and the step stay.
+    func testACancelledSwipeBackKeepsTheAddressAndTheAmountStep() async throws {
+        let source = RotatingShieldedAddressSource()
+        let model = shieldedModel(source)
+        let (landing, navigation, window) = try onScreen(model)
+        try await pushAmountStep(landing, navigation)
+        let before = try XCTUnwrap(model.currentAddress)
+        let toasts = recordToasts(landing, model)
+
+        landing.beginAppearanceTransition(true, animated: false)
+        landing.beginAppearanceTransition(false, animated: false)
+        landing.endAppearanceTransition()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        XCTAssertEqual(model.currentAddress, before)
+        XCTAssertTrue(navigation.topViewController is SpecifyAmountViewController)
+        XCTAssertEqual(toasts.landingOnScreen, [])
+        window.isHidden = true
+    }
+
+    /// The request keeps the address it was opened for: closing its sheet is
+    /// no gain of focus for Receive.
+    func testClosingTheRequestSheetKeepsTheShieldedAddress() async throws {
+        let source = RotatingShieldedAddressSource()
+        let model = shieldedModel(source)
+        let (landing, navigation, window) = try onScreen(model)
+        try await openRequest(landing, navigation)
+        let before = try XCTUnwrap(model.currentAddress)
+
+        navigation.dismiss(animated: true)
+        try await waitUntil("sheet closed") { navigation.presentedViewController == nil }
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        XCTAssertEqual(model.currentAddress, before)
+        XCTAssertTrue(navigation.topViewController is SpecifyAmountViewController)
+        window.isHidden = true
+    }
+
     // MARK: No username before unlock
 
     /// Quick Receive runs before unlock: its Core request has no username to
     /// show, copy, put in the link or draw on the QR. The unlocked one has.
     func testCoreRequestCarriesTheUsernameOnlyAfterUnlock() throws {
         let options = DWGlobalOptions.sharedInstance()
-        // The header declares it for DASHPAY only, which this target does not define.
+        // The header declares it under `#ifdef DASHPAY`, so Swift here reaches it by key.
         let key = "dashpayUsername"
         let previous = options.value(forKey: key)
         addTeardownBlock { options.setValue(previous, forKey: key) }
