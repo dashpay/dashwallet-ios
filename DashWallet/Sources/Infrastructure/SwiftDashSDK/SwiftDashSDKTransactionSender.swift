@@ -96,6 +96,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// carry several outputs. Build + sign via the same `CoreTransactionBuilder`
     /// path as the single-recipient variant; broadcast is deferred to `broadcast(_:)`.
     static func buildAndSign(recipients: [(address: String, amountDuffs: UInt64)]) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: SendSigner) {
+        try refuseOutputsBelowMinimum(recipients.map(\.amountDuffs))
         logger.info("💸 TXSEND :: building+signing \(recipients.count, privacy: .public) recipient(s) via PlatformWalletManager.coreWallet")
 
         let build = { @MainActor () throws -> (tx: FinalizedCoreTransaction, signer: SendSigner) in
@@ -142,6 +143,18 @@ final class SwiftDashSDKTransactionSender: NSObject {
         return (tx, txHash, built.signer)
     }
 
+    /// Refuses a payment with an explicit output below `CoreTxConstants.minOutputAmount`.
+    /// Nodes drop such a transaction without answering, so the broadcast would
+    /// end with an unknown outcome instead of a refusal. Every Core send with
+    /// explicit amounts goes through here first; the CoinJoin and Core sweeps
+    /// compute their output in their own planning (`planCoinJoinMove`) and in
+    /// the SDK's drain selection.
+    static func refuseOutputsBelowMinimum(_ amountsDuffs: [UInt64]) throws {
+        guard let smallest = amountsDuffs.min(), smallest < CoreTxConstants.minOutputAmount else { return }
+        logger.info("💸 TXSEND :: refused — an output is below the dust minimum")
+        throw SendError.outputBelowMinimum
+    }
+
     /// Build + sign a MAYACHAIN-style swap deposit: vault payment at VOUT0, a zero-value
     /// OP_RETURN memo at VOUT1, and change returned to VIN0 when change exists.
     /// Nothing is broadcast — pass the result to `broadcast(_:)`.
@@ -150,6 +163,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
         amountDuffs: UInt64,
         memo: String
     ) throws -> (tx: FinalizedCoreTransaction, txHash: Data, signer: SendSigner) {
+        try refuseOutputsBelowMinimum([amountDuffs])
         let memoData = Data(memo.utf8)
         guard memoData.count <= Self.maxSwapMemoBytes else {
             throw SendError.invalidSwapMemo("Swap memo is too long. Please refresh and try again.")
@@ -1037,7 +1051,12 @@ final class SwiftDashSDKTransactionSender: NSObject {
     ///     transaction is refused with `SendError.signerChanged`, before it is submitted, if the
     ///     host's wallet instance, the running or selected network or the app's active wallet is
     ///     no longer the one it was signed with (a wallet or network switch while the confirmation or the PIN prompt
-    ///     was up). The check and the submit run in one main-actor operation.
+    ///     was up). The check and the wallet lookup run in one main-actor operation, and the submit goes
+    ///     through the core wallet that operation returned.
+    ///
+    /// The submit waits for the network to accept the transaction, up to dash-spv's acceptance
+    /// timeout (about a minute) when no peer answers. It runs on the calling thread: called off the
+    /// main thread, the wait leaves the UI live; called on the main thread, it holds the UI.
     /// - Returns: The SDK's authoritative network-acceptance outcome.
     @discardableResult
     static func broadcast(_ tx: FinalizedCoreTransaction, signedBy signer: SendSigner?) throws -> CoreTransactionBroadcastOutcome {
@@ -1045,7 +1064,7 @@ final class SwiftDashSDKTransactionSender: NSObject {
         let displayHash = computeTxHash(from: try tx.serializedData())
             .map { String(format: "%02x", $0) }.joined()
 
-        let submit = { @MainActor () throws -> CoreTransactionBroadcastOutcome in
+        let resolveCoreWallet = { @MainActor () throws -> ManagedCoreWallet in
             // Before the wallet guard: a torn-down host refuses a signed send as `signerChanged`,
             // the same answer `ensureSignerActive` gives before the prompt.
             if let signer {
@@ -1054,21 +1073,21 @@ final class SwiftDashSDKTransactionSender: NSObject {
             guard let wallet = SwiftDashSDKHost.shared.wallet else {
                 throw SendError.walletNotReady("PlatformWalletManager wallet is not available")
             }
-            let core = try wallet.coreWallet()
-            return try core.broadcastTransactionWithOutcome(tx)
+            return try wallet.coreWallet()
         }
 
-        let outcome: CoreTransactionBroadcastOutcome
+        let core: ManagedCoreWallet
         if Thread.isMainThread {
-            outcome = try MainActor.assumeIsolated { try submit() }
+            core = try MainActor.assumeIsolated { try resolveCoreWallet() }
         } else {
-            var captured: Result<CoreTransactionBroadcastOutcome, Error> =
+            var captured: Result<ManagedCoreWallet, Error> =
                 .failure(SendError.walletNotReady("uninitialized result"))
             DispatchQueue.main.sync {
-                captured = Result { try MainActor.assumeIsolated { try submit() } }
+                captured = Result { try MainActor.assumeIsolated { try resolveCoreWallet() } }
             }
-            outcome = try captured.get()
+            core = try captured.get()
         }
+        let outcome = try core.broadcastTransactionWithOutcome(tx)
 
         if case .accepted = outcome {
             logger.info(broadcastLine(outcome, displayHash: displayHash))
@@ -1285,6 +1304,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
         case coinJoinMoveQuoteStale
         /// The wallet or network the transaction was signed with is no longer the active one.
         case signerChanged
+        /// A payment output is below `CoreTxConstants.minOutputAmount`; nothing was signed.
+        case outputBelowMinimum
 
         var errorDescription: String? {
             switch self {
@@ -1304,6 +1325,8 @@ final class SwiftDashSDKTransactionSender: NSObject {
                 return String(
                     localized: "The active wallet or network changed after this payment was prepared. Nothing was sent; start the payment again.",
                     comment: "Send refused: another wallet or network became active between the confirmation and the broadcast")
+            case .outputBelowMinimum:
+                return CoreTxConstants.minimumOutputMessage
             }
         }
     }

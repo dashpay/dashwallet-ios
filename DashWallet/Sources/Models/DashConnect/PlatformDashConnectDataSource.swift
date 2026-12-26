@@ -1566,7 +1566,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
         // again.
         try await requireNotAnswered(uri.request, plan: plan, snapshot: snapshot, context: context)
         let request = uri.request
-        let signer = KeychainSigner(modelContainer: context.modelContainer)
+        let signer = KeychainSigner(modelContainer: context.modelContainer, network: context.network)
         // From here on the read the intent was made from: a fence reads again.
         let (intent, read) = try await newAppConnectIntent(
             request: request, plan: plan, consent: consent, snapshot: snapshot,
@@ -1977,7 +1977,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             let fenced = try await fenceAndDisable(
                 AppConnect.DisconnectPlan(fence: supersession.fence), identityId: context.identityId,
                 port: LiveDashConnectPlatform(source: self, context: context), context: context,
-                signer: KeychainSigner(modelContainer: context.modelContainer))
+                signer: KeychainSigner(modelContainer: context.modelContainer, network: context.network))
             if let failure = fenced.failure { throw failure }
             snapshot = try await identitySnapshot(context: context).snapshot
             let fencedSnapshot = snapshot
@@ -3079,7 +3079,7 @@ final class PlatformDashConnectDataSource: DashConnectDataSource {
             planned = try await disconnectPlan(appId: appId, port: port, intents: stores.intents)
         }
         let plan = planned.plan
-        let signer = context.map { KeychainSigner(modelContainer: $0.modelContainer) }
+        let signer = context.map { KeychainSigner(modelContainer: $0.modelContainer, network: $0.network) }
         var submission = DisconnectSubmission()
         if !plan.fence.isEmpty || !plan.disable.isEmpty {
             submission = try await fenceAndDisable(plan, identityId: identityId, port: port, context: context, signer: signer)

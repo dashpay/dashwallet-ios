@@ -208,7 +208,8 @@ actor CardsRelaySessionCoordinator {
     func signOutCount(for walletId: Data) -> Int { wallets[walletId]?.signOuts ?? 0 }
 
     /// Ends the wallet's session: held at once as ended and dropped, the record ended on the wallet's write chain
-    /// behind its earlier writes. A failed end is rethrown as `sessionStoreFailed`; the session stays ended in memory.
+    /// behind its earlier writes. A failed end is rethrown as `sessionStoreFailed`; the session stays ended in memory,
+    /// and the record is marked so a relaunch ends it (`markEndedRecord`).
     func signOut(_ walletId: Data) async throws {
         var state = wallets[walletId, default: WalletState()]
         state.pair = nil
@@ -219,6 +220,7 @@ actor CardsRelaySessionCoordinator {
             try await write(walletId) { [key = key(walletId)] in try await $0.end(key) }
         } catch {
             log("ending the session on sign-out failed, it is not used again in this run")
+            await markEndedRecord(walletId, signIn: state.signIn)
             throw CardsRelayError.sessionStoreFailed
         }
     }
@@ -282,13 +284,31 @@ actor CardsRelaySessionCoordinator {
             try await write(walletId) { [key = key(walletId)] in try await $0.end(key) }
         } catch {
             // Checked again: a sign-in or sign-out during the end now owns the record.
-            guard ownsReplacedRecord(walletId, signIn: signIn) else { return }
-            do {
-                try await write(walletId) { [key = key(walletId)] in try await $0.markRenewalStarted(for: key) }
-                log("removing the replaced session's record failed, it is marked so a relaunch ends it")
-            } catch {
-                log("removing the replaced session's record failed, and marking it failed too")
+            await markForRelaunchEnd(walletId, "removing the replaced session's record") {
+                self.ownsReplacedRecord(walletId, signIn: signIn)
             }
+        }
+    }
+
+    /// A session ended by a sign-out or by `endSession` whose record could not be ended must not be restored by a
+    /// relaunch: the record is marked as renewing, so loading it ends it, unless a new sign-in replaced the ended
+    /// session meanwhile (its save owns the record).
+    private func markEndedRecord(_ walletId: Data, signIn: Int) async {
+        await markForRelaunchEnd(walletId, "ending the session's record") {
+            guard let state = self.wallets[walletId] else { return false }
+            return state.ended && state.signIn == signIn
+        }
+    }
+
+    /// The fallback of every failed end of a record: marks it on the wallet's write chain when `stillOwns` holds right
+    /// before the mark is queued; only a store that takes neither write keeps a restorable record.
+    private func markForRelaunchEnd(_ walletId: Data, _ what: String, stillOwns: () -> Bool) async {
+        guard stillOwns() else { return }
+        do {
+            try await write(walletId) { [key = key(walletId)] in try await $0.markRenewalStarted(for: key) }
+            log("\(what) failed, it is marked so a relaunch ends it")
+        } catch {
+            log("\(what) failed, and marking it failed too")
         }
     }
 
@@ -475,6 +495,11 @@ actor CardsRelaySessionCoordinator {
             try await endSession(walletId)
             throw CardsRelayError.authInvalid
         }
+        if case .wait = error.kind {
+            // Every 429, whatever its code: CardsRelay limited the request before it looked at the credential.
+            await clearMark(walletId, after: refused)
+            throw error
+        }
         switch error {
         case .rateLimited, .invalidInput:
             // Not a presentation: CardsRelay refused before it looked at the credential.
@@ -596,6 +621,7 @@ actor CardsRelaySessionCoordinator {
             try await write(walletId) { [key = key(walletId)] in try await $0.end(key) }
         } catch {
             log("ending the session failed, it is not used again in this run")
+            await markEndedRecord(walletId, signIn: state.signIn)
         }
     }
 

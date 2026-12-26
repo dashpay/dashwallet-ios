@@ -43,6 +43,9 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Retains the BIP70 coordinator for the duration of an async fetch/confirm-and-send.
 @property (nullable, nonatomic, strong) id bip70Coordinator;
+/// The current payment's merchant-request fetch. Replaced or reset, the old one is cancelled
+/// (on release) and its late answer ignored.
+@property (nullable, nonatomic, strong) DWBIP70InteractiveCoordinator *fetchCoordinator;
 
 @property (nonatomic, assign) uint64_t amount;
 /// The app-side send carrier for a plain-dash: send, set on the URI path. C8 step 4.
@@ -77,7 +80,7 @@ static NSString *DWReversedHexString(NSData *data) {
     // case shows the amount screen (prefilled); everything else routes through the parsed URI
     // (BIP70 rURL / plain send → confirmPaymentIntent:). C8 step 4.
     if (paymentInput.paymentIntent) {
-        if ((paymentInput.source == DWPaymentInputSource_ScanQR || paymentInput.source == DWPaymentInputSource_DeepLink) && paymentInput.parsedURI.isValidDashPaymentIntent) {
+        if ((paymentInput.source == DWPaymentInputSource_ScanQR || paymentInput.source == DWPaymentInputSource_DeepLink) && paymentInput.parsedURI.isValidDashPaymentIntent && !paymentInput.parsedURI.hasInvalidAmount && !paymentInput.parsedURI.requiresRequest) {
             [self requestAmountForPaymentIntent:paymentInput.paymentIntent];
         }
         else {
@@ -164,11 +167,15 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
 
+    // Kept until the outcome: the screen that owns the delegate can go away while the send waits
+    // (a Face ID unlock releases the lock screen), and a failure must still be shown.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
         [preparedSend broadcastAndReturnError:&error];
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            (void)delegate;
             if (error) {
                 NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
                 if ([DWWalletSendService isBroadcastUnknownError:error]) {
@@ -202,7 +209,24 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
 
-    if (!parsed.isValidDashPaymentIntent) {
+    if (!parsed.isValidDashPaymentIntent && parsed.hasInvalidAmount) {
+        // The payer asked for an amount the wallet can't pay: say so, rather than send nothing silently.
+        NSString *title = NSLocalizedString(@"Invalid payment amount", nil);
+        NSError *error = [NSError errorWithDomain:@"DashWallet.PaymentProcessor"
+                                             code:-2
+                                         userInfo:@{NSLocalizedDescriptionKey : title}];
+        [self failedWithError:error title:title message:nil];
+    }
+    else if (!parsed.isValidDashPaymentIntent && (parsed.requiresRequest || parsed.hasUnsupportedRequirement)) {
+        // A required merchant request that can't be read (or was given twice), or a required parameter
+        // the wallet doesn't understand: nothing to verify, and the address alone may not be paid.
+        NSString *title = NSLocalizedString(@"Invalid Payment Request", nil);
+        NSError *error = [NSError errorWithDomain:@"DashWallet.PaymentProcessor"
+                                             code:-3
+                                         userInfo:@{NSLocalizedDescriptionKey : title}];
+        [self failedWithError:error title:title message:nil];
+    }
+    else if (!parsed.isValidDashPaymentIntent) {
         // Not a payable dash: intent and no BIP70 request URL → reject. (Paper-wallet sweep — the old
         // WIF/BIP38 arm here — was dropped in C8 step 5; it needs an arbitrary-address UTXO FFI to return.)
         [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address", nil) message:nil];
@@ -210,23 +234,26 @@ static NSString *DWReversedHexString(NSData *data) {
     else if (parsed.rURL != nil) { // payment protocol over HTTP (app-side BIP70)
         __weak typeof(self) weakSelf = self;
         DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
-        self.bip70Coordinator = coordinator;
+        __weak DWBIP70InteractiveCoordinator *weakCoordinator = coordinator;
+        DWPaymentIntent *intent = self.paymentInput.paymentIntent;
+        self.fetchCoordinator = coordinator;
         [coordinator fetchAndVerifyWithRequestURL:parsed.rURL
                                            scheme:parsed.scheme
                                    callbackScheme:self.paymentInput.callbackScheme
                                        completion:^(DWBIP70ConfirmationBox *_Nullable box, NSError *_Nullable error) {
                                            __strong typeof(weakSelf) strongSelf = weakSelf;
-                                           if (!strongSelf) {
+                                           DWBIP70InteractiveCoordinator *strongCoordinator = weakCoordinator;
+                                           if (!strongSelf || !strongCoordinator || strongSelf.fetchCoordinator != strongCoordinator) {
                                                return;
                                            }
-                                           strongSelf.bip70Coordinator = nil;
+                                           strongSelf.fetchCoordinator = nil;
 
                                            if (box) {
                                                [strongSelf confirmBIP70Output:box];
                                            }
-                                           else if (parsed.isAddressValidForCurrentNetwork) {
+                                           else if (parsed.isAddressValidForCurrentNetwork && !parsed.hasInvalidAmount && !parsed.requiresRequest && !parsed.hasUnsupportedRequirement) {
                                                // fetch failed but there's a valid fallback address → plain send (app-side, C8 step 4)
-                                               [strongSelf confirmPaymentIntent:strongSelf.paymentInput.paymentIntent];
+                                               [strongSelf confirmPaymentIntent:intent];
                                            }
                                            else {
                                                [strongSelf failedWithError:error
@@ -250,6 +277,15 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Authenticate (PIN / biometric), then build + broadcast + POST via the Swift orchestrator.
 - (void)broadcastBIP70PaymentOutput:(DWPaymentOutput *)paymentOutput {
+    // Another send is waiting for the network, or the wallet is stopping: refused before the PIN
+    // rather than after it.
+    NSError *refusal = DWSendInFlight.currentRefusal;
+    if (refusal) {
+        [self failedWithError:refusal
+                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                      message:refusal.localizedDescription];
+        return;
+    }
     // An unsigned request always asks for the PIN / biometric, even with spending confirmation
     // turned off: nothing vouches for its recipient. So does any request made while the wallet is
     // locked: before the PIN or biometric has been given this session (the first send after
@@ -281,14 +317,14 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 - (void)performBIP70Send:(DWPaymentOutput *)paymentOutput {
-    [self.delegate paymentProcessor:self showProgressHUDWithMessage:NSLocalizedString(@"Sending", nil)];
-
     DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
     self.bip70Coordinator = coordinator; // retain for the duration of the async send
+    // Kept until the outcome, as for a standard send.
+    id<DWPaymentProcessorDelegate> delegate = self.delegate;
 
     [coordinator confirmAndSend:paymentOutput.bip70Confirmation
                      completion:^(DWBIP70SendResultBox *_Nullable result, NSError *_Nullable error) {
-                         [self.delegate paymentInputProcessorHideProgressHUD:self];
+                         (void)delegate;
                          self.bip70Coordinator = nil;
 
                          // The built fee was above the one confirmed: nothing was sent, so the
@@ -374,8 +410,11 @@ static NSString *DWReversedHexString(NSData *data) {
                                                if (error || !preparedSend) {
                                                    // No PIN has been given yet, and on the lock screen the balance is
                                                    // hidden: the build's error text can carry wallet figures, so a
-                                                   // fixed message stands in for it there.
-                                                   NSString *message = self.onLockScreen
+                                                   // fixed message stands in for it there. A refusal below the
+                                                   // minimum names only the minimum, and unlocking cannot fix it.
+                                                   BOOL showsOwnText = !self.onLockScreen ||
+                                                                       (error && [DWWalletSendService isOutputBelowMinimumError:error]);
+                                                   NSString *message = !showsOwnText
                                                                            ? NSLocalizedString(@"The payment couldn't be prepared. Unlock the wallet and try again.",
                                                                                                @"Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures")
                                                                            : error.localizedDescription;
@@ -446,6 +485,7 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 - (void)reset {
+    self.fetchCoordinator = nil;
     self.paymentInput = nil;
     self.paymentIntent = nil;
     [self cancel];

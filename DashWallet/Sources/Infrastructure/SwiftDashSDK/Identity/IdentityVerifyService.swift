@@ -226,7 +226,7 @@ final class IdentityVerifyService {
             contractId: contractId,
             documentType: Self.documentType,
             propertiesJSON: propertiesJSON,
-            signer: KeychainSigner(modelContainer: container))
+            signer: KeychainSigner(modelContainer: container, network: network))
 
         Self.logger.info("🔗 IDENT-VERIFY :: published link for \(normalized, privacy: .public)")
         return url
