@@ -84,7 +84,8 @@ this section describes the flow as it works once all three are in.
   at spend); otherwise Send plans it again. Notes that
   moved between Confirm and the tap are refused by the SDK with nothing reserved: for a Max, Send
   failed says the maximum could not be confirmed and Send plans it again; a typed amount fails with
-  nothing sent.
+  nothing sent. The same goes for a Max that Confirm's Send cannot check again: funds short, a
+  risen or unreadable fee, or no answer within the preflight's 30 seconds.
 - **Callbacks:** a dash: link's `sender` is called back after a payment request only when another
   app opened the link ([ADR-0007](../../adr/0007-call-a-payment-links-sender-back-only-when-another-app-opened-the-link.md)).
 

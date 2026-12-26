@@ -3480,7 +3480,10 @@ final class ExternalSendExecutorTests: XCTestCase {
             let pending = LiveShieldedPlatformSend.maxRead(
                 CoordinatorError.shieldedSweepWaiting(5_000), route: route, isMax: true)
             XCTAssertTrue(isNotSent(SendOutcome(error: pending), "earlierPaymentPending"), "\(route)")
-            for reason in [NotSentReason.needsRecovery, .failed, .shieldedNeedsUpdate] {
+            let unread = LiveShieldedPlatformSend.maxRead(
+                ShieldedSpendPlanRefused(reason: .failed), route: route, isMax: true)
+            XCTAssertTrue(isNotSent(SendOutcome(error: unread), "balanceChanged"), "\(route)")
+            for reason in [NotSentReason.needsRecovery, .shieldedNeedsUpdate] {
                 let refused = LiveShieldedPlatformSend.maxRead(
                     ShieldedSpendPlanRefused(reason: reason), route: route, isMax: true)
                 XCTAssertTrue(isNotSent(SendOutcome(error: refused), reason.category), "\(route) \(reason)")
@@ -4594,9 +4597,43 @@ final class ExternalSendExecutorTests: XCTestCase {
         let prepared = try await prepare(executor, .platformToCore, isMax: true)
         platformFunding.withdrawal = .withdrawal(.answer(
             Self.amount * 1000, canWithdraw: true, feeCredits: (prepared.fee + 1) * 1000))
-        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
         XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
+    /// Whatever keeps Confirm's Send from checking a Max again ends it as a Max not confirmed, so Send plans it again.
+    func testAMaxThatCannotBeCheckedAgainIsAMaxNotConfirmed() async throws {
+        let executor = makeExecutor(preflightDeadline: .milliseconds(50))
+        balances.spendable = Self.amount * 10
+
+        var prepared = try await prepare(executor, .coreToIdentity, isMax: true)
+        fees.estimate = .unavailable
+        await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeUnread") == true, "\(loggedLines)")
+
+        fees.estimate = .fee(Self.twoStepFee, assetLockMinerFee: 500)
+        prepared = try await prepare(executor, .coreToIdentity, isMax: true)
+        balances.spendable = nil
+        await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=fundsUnread") == true, "\(loggedLines)")
+
+        balances.spendable = Self.amount * 10
+        prepared = try await prepare(executor, .platformToShielded, isMax: true)
+        var held: CheckedContinuation<Void, Never>?
+        credits.refusalSuspension = { await withCheckedContinuation { held = $0 } }
+        await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=preflightTimedOut") == true, "\(loggedLines)")
+        held?.resume()
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
+    /// The seam judges Platform to Shielded's capacity at Confirm; the funding step does not read it a second time.
+    func testConfirmLeavesPlatformToShieldedCapacityToTheSeam() async throws {
+        let executor = makeExecutor()
+        let prepared = try await prepare(executor, .platformToShielded)
+        platformFunding.capacity = nil
+        await assertAuthorized(executor, prepared)
     }
 
     /// The minimum refusal's line, written before the prompt, names the refusal.

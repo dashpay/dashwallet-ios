@@ -1080,27 +1080,31 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// Continue's pricing of a routed send (`routedQuote`) made again: the funds or a fee may have moved while
-    /// Confirm was open. A Max now short is a Max not confirmed (`.balanceChanged`, planned again behind Send failed);
-    /// a typed amount now short, or a quote that cannot be read, fail with nothing sent. A fee or lock miner fee above
-    /// the confirmed one refuses too: the prompt would not count it. A lower one passes. A Core to Identity send is
+    /// Confirm was open. Funds now short, a quote that cannot be read, and a fee or lock miner fee above the confirmed
+    /// one (the prompt would not count it) all refuse with nothing sent (`notConfirmed`). A lower one passes. A Core to Identity send is
     /// held to its Platform fee only: its miner fee is the wallet-wide estimate, which any new coin raises and the SDK
     /// is not held to (dashwallet-ios#1856).
     private func fundingRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
         guard isQuotedAgain(prepared) else { return nil }
         do {
-            let fresh = try await routedQuote(route: prepared.route, amount: prepared.amount, isMax: prepared.isMax)
-            guard heldFeesAreWithin(fresh, of: prepared) else {
-                return SendDecision(.notSent(.failed), cause: "feeRose")
-            }
+            // Platform to Shielded's capacity is the seam's to judge (`seamRefusal`, asked just before).
+            let fresh = try await routedQuote(
+                route: prepared.route, amount: prepared.amount, isMax: prepared.isMax, seamJudgedCapacity: true)
+            guard heldFeesAreWithin(fresh, of: prepared) else { return Self.notConfirmed(prepared, cause: "feeRose") }
             return nil
         } catch ExternalSendError.balanceNotEnough {
-            // The `.balanceChanged` words and re-plan are a Max's.
-            return SendDecision(.notSent(prepared.isMax ? .balanceChanged : .failed), cause: "fundsNotEnough")
+            return Self.notConfirmed(prepared, cause: "fundsNotEnough")
         } catch ExternalSendError.feeUnavailable {
-            return SendDecision(.notSent(.failed), cause: "feeUnread")
+            return Self.notConfirmed(prepared, cause: "feeUnread")
         } catch {
-            return SendDecision(.notSent(.failed), cause: "fundsUnread")
+            return Self.notConfirmed(prepared, cause: "fundsUnread")
         }
+    }
+
+    /// What Confirm's Send could not confirm again, with nothing sent: a Max ends `.balanceChanged`, so Send plans it
+    /// again behind Send failed; a typed amount fails.
+    private static func notConfirmed(_ prepared: PreparedExternalSend, cause: String) -> SendDecision {
+        SendDecision(.notSent(prepared.isMax ? .balanceChanged : .failed), cause: cause)
     }
 
     /// Whether the fees of `fresh` that Confirm's Send holds the send to are within the confirmed ones.
@@ -1147,7 +1151,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 try? await Task.sleep(for: deadline)
                 guard !Task.isCancelled else { return }
                 DWLogger.log("External send: the checks of Confirm's Send for \(prepared.route) did not answer in time")
-                race.finish(SendDecision(.notSent(.failed), cause: "preflightTimedOut"))
+                race.finish(Self.notConfirmed(prepared, cause: "preflightTimedOut"))
             }
         }
     }
@@ -1303,8 +1307,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     /// The fee of a routed amount from a Core, Platform or Identity source and the checks that it fits: the one
     /// pricing of Continue (`prepareRouted`) and of Confirm's Send (`fundingRefusal`).
-    private func routedQuote(route: SendRoute, amount: UInt64, isMax: Bool) async throws
-        -> (fee: UInt64, assetLockMinerFee: UInt64) {
+    /// `seamJudgedCapacity`: the seam's `refusalBeforeSend` has just judged Platform to Shielded's capacity, so it is
+    /// not read a second time.
+    private func routedQuote(route: SendRoute, amount: UInt64, isMax: Bool, seamJudgedCapacity: Bool = false)
+        async throws -> (fee: UInt64, assetLockMinerFee: UInt64) {
         let estimate: SendFeeEstimate
         if route.isDecidedBySDKPreflight {
             estimate = .fee(try await withdrawalPreflightFee(amountDuffs: amount))
@@ -1341,7 +1347,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             // one preflight (`withdrawalPreflightFee`) already gave the fee and the verdict.
             if !route.isDecidedBySDKPreflight {
                 try await requireFits(route: route, amount: amount, fee: fee, isMax: isMax)
-                try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)
+                if !(seamJudgedCapacity && route == .platformToShielded) {
+                    try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)
+                }
             }
         }
         return (fee, minerFee)
@@ -2500,8 +2508,12 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
     /// in `SendOutcome`). A Shielded Max runs its SDK sweep plan: a fresh sweep at send that selects other notes
     /// (`shieldedSweepChanged`), or notes that moved since (`shieldedPlanChanged`, when the wallet's delivery class reads
     /// the refusal as not sent), are a Max not confirmed too. A typed amount keeps its
-    /// own error.
+    /// own error. A Shielded sweep whose earlier spends or new plan cannot be read is not confirmed either.
     static func maxRead(_ failure: Error, route: SendRoute, isMax: Bool) -> Error {
+        if isMax, let refused = failure as? ShieldedSpendPlanRefused, case .failed = refused.reason {
+            DWLogger.log("External send refused: the Shielded Max could not be checked at send")
+            return MaxNotConfirmedAtSend(underlying: failure)
+        }
         guard isMax, let error = failure as? CoordinatorError else { return failure }
         if route.source == .shielded {
             // At spend the coordinator re-plans the sweep: another selection is a Max not confirmed.
