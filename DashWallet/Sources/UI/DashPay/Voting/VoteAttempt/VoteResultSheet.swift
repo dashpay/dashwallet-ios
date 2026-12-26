@@ -106,10 +106,10 @@ struct VoteResultSheet: View {
         switch report.choice {
         case .towards:
             format = String(localized: "%1$d of %2$d masternodes voted to approve %3$@.",
-                comment: "Username voting › Vote partly cast: summary. %1$d = votes that went through, %2$d = masternodes that voted, %3$@ = the username.")
+                comment: "Username voting › Vote partly cast: summary. %1$d = votes that went through, %2$d = all masternodes the vote was sent from, %3$@ = the username.")
         case .lock:
             format = String(localized: "%1$d of %2$d masternodes voted to block %3$@.",
-                comment: "Vote partly cast: summary. Block = vote against the name. %1$d = votes cast, %2$d = masternodes that voted, %3$@ = the username.")
+                comment: "Vote partly cast: summary. Block = vote against the name. %1$d = votes cast, %2$d = all masternodes the vote was sent from, %3$@ = the username.")
         case .abstain:
             format = String(localized: "%1$d of %2$d masternodes cancelled their vote on %3$@.",
                 comment: "Username voting › Vote partly cast: summary of taking a vote back. %1$d = masternodes it worked for, %2$d = masternodes in total, %3$@ = the username.")
