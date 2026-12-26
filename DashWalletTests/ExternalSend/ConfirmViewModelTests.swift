@@ -844,6 +844,25 @@ final class ConfirmViewModelTests: XCTestCase {
         }
     }
 
+    // MARK: - The sheet's bound
+
+    /// The sheet lowers its bound only for an overflow that lasts: the first report starts one wait, reports that keep
+    /// coming (every layout) do not restart it and only update the overflow it applies, and a report that the body
+    /// fits ends it.
+    func testTheSheetsOverflowWaitSettlesWhileReportsKeepComing() {
+        var settle = OverflowSettle()
+        XCTAssertEqual(settle.report(0), .keep, "fits: nothing to wait for")
+        XCTAssertEqual(settle.report(40), .start)
+        for overflow in [41, 42, 43] as [CGFloat] {
+            XCTAssertEqual(settle.report(overflow), .keep, "a later report never restarts the wait")
+        }
+        XCTAssertEqual(settle.fire(), 43, "the latest overflow is applied")
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(30), .start)
+        XCTAssertEqual(settle.report(0.2), .cancel, "the body came to fit")
+        XCTAssertNil(settle.fire())
+    }
+
     // MARK: - Cancel (ADR-0039)
 
     func testCancelDiscardsThePreparedSendAndReturnsToSendWithNothingSent() async {

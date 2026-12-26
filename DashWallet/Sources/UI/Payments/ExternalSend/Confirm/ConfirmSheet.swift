@@ -194,6 +194,7 @@ struct CappedSheetBody<Content: View>: View {
     @State private var contentHeight: CGFloat = 0
     @State private var fittedHeight: CGFloat?
     @State private var overflowCheck: Task<Void, Never>?
+    @State private var settle = OverflowSettle()
 
     /// How long an overflow must last before the bound is lowered: longer than the sheet's growth to its measured
     /// height.
@@ -210,12 +211,18 @@ struct CappedSheetBody<Content: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: height)
         .background(SheetOverflowReader(onOverflow: { overflow in
-            overflowCheck?.cancel()
-            guard overflow > 0.5 else { return }
-            overflowCheck = Task { @MainActor in
-                try? await Task.sleep(for: Self.overflowSettleDelay)
-                guard !Task.isCancelled else { return }
-                fittedHeight = max(0, height - overflow)
+            switch settle.report(overflow) {
+            case .start:
+                overflowCheck = Task { @MainActor in
+                    try? await Task.sleep(for: Self.overflowSettleDelay)
+                    guard !Task.isCancelled, let lasting = settle.fire() else { return }
+                    fittedHeight = max(0, min(contentHeight, fittedHeight ?? Self.maxHeight) - lasting)
+                }
+            case .cancel:
+                overflowCheck?.cancel()
+                overflowCheck = nil
+            case .keep:
+                break
             }
         }, onGrow: {
             // More room (an iPad rotation, a wider Split View): start again from DashUIKit's cap.
@@ -237,6 +244,38 @@ struct CappedSheetBody<Content: View>: View {
     /// `BottomSheet`'s 18-point grabber row and its titled `NavigationBar`, at least 74 points; the bar's buttons are
     /// 44 points and its title one line, so it stays at 74 with any text size.
     static var headerHeight: CGFloat { 18 + 74 }
+}
+
+/// The overflow a `CappedSheetBody` waits on before it lowers its bound. A report of an overflow starts one wait, and
+/// later reports while it waits only update the overflow it will apply, so reports that keep coming (every layout)
+/// never postpone it; a report that the body fits ends the wait.
+struct OverflowSettle: Equatable {
+    enum Action: Equatable {
+        /// Start waiting: no wait is running.
+        case start
+        /// A wait is running; it applies the latest overflow.
+        case keep
+        /// The body fits: end the wait.
+        case cancel
+    }
+
+    private(set) var pendingOverflow: CGFloat?
+
+    mutating func report(_ overflow: CGFloat) -> Action {
+        guard overflow > 0.5 else {
+            let wasWaiting = pendingOverflow != nil
+            pendingOverflow = nil
+            return wasWaiting ? .cancel : .keep
+        }
+        defer { pendingOverflow = overflow }
+        return pendingOverflow == nil ? .start : .keep
+    }
+
+    /// The overflow to apply when the wait ends, which also ends it; nil when the body came to fit meanwhile.
+    mutating func fire() -> CGFloat? {
+        defer { pendingOverflow = nil }
+        return pendingOverflow
+    }
 }
 
 /// Reports how far the view it backs reaches below the visible area of the sheet it is shown in: the presented
