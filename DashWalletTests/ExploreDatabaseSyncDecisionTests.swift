@@ -99,19 +99,27 @@ final class ExploreDatabaseSyncDecisionTests: XCTestCase {
     // MARK: An install that finishes late
 
     func testAnOlderCompletionOfTheInstalledArchiveIsStale() {
-        XCTAssertTrue(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: testnet, archive: testnet,
-                                                                   version: 100, installedVersion: 101))
-        XCTAssertTrue(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: testnet, archive: testnet,
-                                                                   version: 100, installedVersion: 100))
+        XCTAssertTrue(isStale(readable: true, installed: testnet, version: 100, installedVersion: 101))
+        XCTAssertTrue(isStale(readable: true, installed: testnet, version: 100, installedVersion: 100))
     }
 
     func testANewerCompletionOrAnotherArchiveIsNotStale() {
-        XCTAssertFalse(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: testnet, archive: testnet,
-                                                                    version: 101, installedVersion: 100))
-        XCTAssertFalse(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: mainnet, archive: testnet,
-                                                                    version: 100, installedVersion: 101))
-        XCTAssertFalse(ExploreDatabaseSyncManager.isStaleCompletion(installedArchive: nil, archive: testnet,
-                                                                    version: 100, installedVersion: 101))
+        XCTAssertFalse(isStale(readable: true, installed: testnet, version: 101, installedVersion: 100))
+        XCTAssertFalse(isStale(readable: true, installed: mainnet, version: 100, installedVersion: 101))
+        XCTAssertFalse(isStale(readable: true, installed: nil, version: 100, installedVersion: 101))
+    }
+
+    /// `syncDecision` asks for a download when the file is gone whatever the saved version says, so that
+    /// download must be installed, even at the saved version.
+    func testACompletionIsNeverStaleWhileTheFileIsMissingOrUnreadable() {
+        XCTAssertEqual(decision(exists: false, installed: testnet, server: 100, installedVersion: 100), .downloadMissingFile)
+        XCTAssertFalse(isStale(readable: false, installed: testnet, version: 100, installedVersion: 100))
+    }
+
+    private func isStale(readable: Bool, installed: String?, version: TimeInterval,
+                         installedVersion: TimeInterval) -> Bool {
+        ExploreDatabaseSyncManager.isStaleCompletion(localDatabaseIsReadable: readable, installedArchive: installed,
+                                                     archive: testnet, version: version, installedVersion: installedVersion)
     }
 
     // MARK: A file the app can read

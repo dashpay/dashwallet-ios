@@ -226,11 +226,12 @@ public class ExploreDatabaseSyncManager {
         return serverVersion > installedVersion ? .downloadNewerVersion : .upToDate
     }
 
-    /// Whether an install that finished is older than what is on disk: the same archive is installed, at
-    /// this version or a newer one.
-    static func isStaleCompletion(installedArchive: String?, archive: String,
+    /// Whether an install that finished is older than what is on disk: a readable file of the same archive
+    /// is installed, at this version or a newer one.
+    /// A missing or unreadable file is never kept: whatever finished must replace it.
+    static func isStaleCompletion(localDatabaseIsReadable: Bool, installedArchive: String?, archive: String,
                                   version: TimeInterval, installedVersion: TimeInterval) -> Bool {
-        installedArchive == archive && version <= installedVersion
+        localDatabaseIsReadable && installedArchive == archive && version <= installedVersion
     }
 
     deinit {
@@ -303,7 +304,10 @@ extension ExploreDatabaseSyncManager {
                             wSelf.commitInstall(staged: stagedURL, network: network, archive: archive,
                                                 version: timeIntervalMillesecond / 1000, syncTimestamp: now)
                         }
-                        if committed { wSelf.syncState = .synced(date) }
+                        switch committed {
+                        case .installed, .stale: wSelf.syncState = .synced(date)
+                        case .chainSwitched, .failed: break
+                        }
                     } catch {
                         logger.warning("ExploreDash: failed to open DB archive: \(error)")
                         self?.syncState = .error(Date(), error)
@@ -313,22 +317,34 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
+    enum InstallOutcome {
+        case installed
+        /// A readable file of this archive at this version or a newer one is installed; nothing touched.
+        case stale
+        /// The chain switched meanwhile; nothing touched.
+        case chainSwitched
+        /// The swap failed; the connection was reopened on what is on disk.
+        case failed
+    }
+
     /// Puts the staged file in place of `explore.db` and records it, in one step on the main thread, so
     /// that two installs never interleave. Order: the marker is dropped first (a kill from here on leaves
     /// "unknown archive", which downloads again), the connection lets go, the file is swapped atomically,
     /// then the version keys and the marker are written for the snapshotted network and the connection
-    /// opens again. Returns false, with nothing touched, when the chain switched meanwhile or a newer version of the
-    /// same archive is already installed; false after a failed swap.
+    /// opens again.
     @MainActor
     private func commitInstall(staged: URL, network: String, archive: String, version: TimeInterval,
-                               syncTimestamp: TimeInterval) -> Bool {
-        guard network == currentNetworkName else { return false }
+                               syncTimestamp: TimeInterval) -> InstallOutcome {
+        guard network == currentNetworkName else { return .chainSwitched }
 
         // Overlapping syncs of one archive can finish out of order. The one that finishes after a newer
         // archive was installed must not put its older file over it, nor lower the recorded version.
-        if Self.isStaleCompletion(installedArchive: installedDatabaseArchive, archive: archive,
-                                  version: version, installedVersion: exploreDatabaseLastVersion) {
-            return false
+        let liveURL = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
+        let liveIsReadable = FileManager.default.fileExists(atPath: liveURL.path)
+            && !ExploreDatabaseConnection.hasOutdatedSchema(at: liveURL)
+        if Self.isStaleCompletion(localDatabaseIsReadable: liveIsReadable, installedArchive: installedDatabaseArchive,
+                                  archive: archive, version: version, installedVersion: exploreDatabaseLastVersion) {
+            return .stale
         }
 
         let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
@@ -349,14 +365,14 @@ extension ExploreDatabaseSyncManager {
             syncState = .error(Date(), error)
             // Opens the connection on whatever is on disk again.
             NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
-            return false
+            return .failed
         }
 
         exploreDatabaseLastSyncTimestamp = syncTimestamp
         exploreDatabaseLastVersion = version
         installedDatabaseArchive = archive
         NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
-        return true
+        return .installed
     }
 
     enum ExploreDatabaseSyncError: Error {
