@@ -448,6 +448,8 @@ final class SendAmountViewModel: ObservableObject {
         if facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee),
            !(facts.confirmRefusal?.waitsForEarlierPayment == true && !isMax && amountDuffs > 0) { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
+        // A Core payment to a Platform address whose minimum output cannot be read is not checked, so it does not go.
+        if route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil { return .feeFailed }
         if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
         return isAffordable && facts.confirmRefusal?.blocksContinue != true ? .ready : .notEnough

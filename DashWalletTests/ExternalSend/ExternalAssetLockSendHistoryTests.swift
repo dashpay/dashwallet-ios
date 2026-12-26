@@ -413,6 +413,78 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                 .map(\.amountDuffs), [46_000])
     }
 
+    // MARK: - Pass 7
+
+    /// A successful identity top-up resume reads the lock consumed before its claim goes, as every other resume and
+    /// send does; one that did not finish leaves it pending.
+    @MainActor
+    func testASuccessfulIdentityTopUpResumeReadsTheLockConsumed() async throws {
+        for (outcome, consumed) in [(AssetLockRecoveryService.Outcome.completed, true), (.completionUnconfirmed, true),
+                                    (.submittedAwaitingSync, false)] {
+            let lookup = ShieldedTxLookup()
+            lookup.store([txidHex: identityLock(identityId, status: 2)])
+            let registry = ShieldedAssetLocksInFlight()
+            _ = try await AssetLockRecoveryService.claimingLock(
+                txidWire: txidWire, vout: 0, registry: registry, lookup: lookup,
+                consumed: AssetLockRecoveryService.consumesLock) { outcome }
+            XCTAssertEqual(lookup.identityFundingInfo(forTxidHex: txidHex)?.statusRaw, consumed ? 4 : 2, "\(outcome)")
+            XCTAssertFalse(registry.contains(.init(txidWire: txidWire, vout: 0), drainOperation: nil))
+        }
+    }
+
+    /// An identity the store has no row for is undecided, as `ShieldedTxLookup` reads it: a Shielded top-up of it
+    /// reads as the wallet's own (Internal Transfer), never as a payment to someone else.
+    @MainActor
+    func testAnIdentityWithoutARowIsUndecided() throws {
+        let schema = DashModelContainer.schema
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        XCTAssertNil(SwiftDashSDKWalletSource.isIdentity(identityAddress, ofWallet: walletId, in: container.mainContext))
+        XCTAssertEqual(SwiftDashSDKWalletSource.isIdentity("not-an-id", ofWallet: walletId, in: container.mainContext),
+                       false)
+    }
+
+    /// While a Core payment to someone else is pending in its lock, a new payment to the same recipient is not built:
+    /// an unbound top-up blocks its identity and no other, a Platform-address funding its paid address; once the lock
+    /// is finished (consumed) the block is gone.
+    @MainActor
+    func testAPendingExternalLockBlocksOnlyItsOwnRecipientUntilConsumed() {
+        let lookup = ShieldedTxLookup()
+        let platformTxid = String(repeating: "a7", count: 32)
+        var platform = platformLock(recorded: true, status: 1)
+        platform.paidPlatformAddress = Self.platformStorage
+        lookup.store([txidHex: identityLock(identityId, status: 2), platformTxid: platform])
+        let other = Data(repeating: 4, count: 32)
+        XCTAssertEqual(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                       HeldAssetLock(fundingTypeRaw: 2, txidWire: txidWire, vout: 0))
+        XCTAssertNil(lookup.pendingExternalLock(walletId: walletId, identityId: other, platformStorage: nil))
+        XCTAssertNil(lookup.pendingExternalLock(walletId: other, identityId: identityId, platformStorage: nil),
+                     "another wallet's lock")
+        XCTAssertEqual(
+            lookup.pendingExternalLock(walletId: walletId, identityId: nil, platformStorage: Self.platformStorage)?
+                .fundingTypeRaw, 4)
+        XCTAssertNil(lookup.pendingExternalLock(
+            walletId: walletId, identityId: nil, platformStorage: Data([0]) + Data(repeating: 0xEF, count: 20)))
+        lookup.markConsumed(txidWire: txidWire)
+        XCTAssertNil(lookup.pendingExternalLock(walletId: walletId, identityId: identityId, platformStorage: nil),
+                     "Finish consumed it")
+        // The executor reads the route's recipient the same way; other routes are not affected.
+        let held = ExternalSendExecutor.pendingLock(
+            route: .coreToIdentity, destination: Destination(type: .identityID, text: identityAddress)) {
+            lookup.pendingExternalLock(walletId: walletId, identityId: $0, platformStorage: $1)
+        }
+        XCTAssertNil(held, "consumed")
+        XCTAssertNotNil(ExternalSendExecutor.pendingLock(
+            route: .coreToPlatform, destination: Destination(type: .platformAddress, text: platformAddress)) {
+            lookup.pendingExternalLock(walletId: walletId, identityId: $0, platformStorage: $1)
+        })
+        XCTAssertNil(ExternalSendExecutor.pendingLock(
+            route: .shieldedToPlatform, destination: Destination(type: .platformAddress, text: platformAddress)) {
+            lookup.pendingExternalLock(walletId: walletId, identityId: $0, platformStorage: $1)
+        })
+    }
+
     /// A refresh still reading when its answers are reset (a wallet switch, a store change) publishes nothing: what it
     /// read belongs to the old wallet or store.
     @MainActor

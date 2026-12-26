@@ -2408,6 +2408,8 @@ final class ShieldedTxLookup {
         /// A Platform-address funding (type 4) that recorded its recipients, which the SDK does only for
         /// `fundFromAssetLockExternal`.
         var hasPlatformAddressRecipients: Bool = false
+        /// The address such a funding pays (storage bytes of its first explicit recipient), once read; nil otherwise.
+        var paidPlatformAddress: Data?
         /// Whose the recorded recipient is (`resolvingRecipients`). Nil for a
         /// lock without a recorded recipient (tracked before the SDK recorded
         /// it) and for other types, which keep the Internal Transfer reading.
@@ -2607,6 +2609,7 @@ final class ShieldedTxLookup {
             recipientRaw43: entry.recipientRaw43,
             identityRecipient: entry.identityRecipient,
             hasPlatformAddressRecipients: entry.hasPlatformAddressRecipients,
+            paidPlatformAddress: entry.paidPlatformAddress,
             recipient: entry.recipient)
     }
 
@@ -2759,7 +2762,7 @@ final class ShieldedTxLookup {
             return
         }
         let recorded = recordedPlatformRecipientsByOutPoint
-        let map = Self.resolvingIdentityAndPlatformRecipients(
+        var map = Self.resolvingIdentityAndPlatformRecipients(
             of: shieldedResolved,
             mainnet: mainnet,
             isOwnIdentity: { cachedOwnership($0, $1, source.isOwnIdentity) },
@@ -2769,6 +2772,9 @@ final class ShieldedTxLookup {
                 guard let display = Data(hex: txidHex), display.count == 32 else { return false }
                 return source.builtToPaySomeoneElse(info.walletId, Data(display.reversed()), info.vout)
             })
+        for (txidHex, info) in map where info.hasPlatformAddressRecipients {
+            map[txidHex]?.paidPlatformAddress = recorded["\(txidHex):\(info.vout)"]?.first
+        }
         store(map)
         let external = map.values.filter {
             if case .external? = $0.recipient { return true }
@@ -2913,6 +2919,29 @@ final class ShieldedTxLookup {
             }
         }
         return resolved
+    }
+
+    /// The pending lock (built and not consumed: Built, Broadcast, InstantSend- or ChainLocked) a Core payment of
+    /// `walletId` to someone else holds for this recipient: an unbound top-up recording `identityId`, or a
+    /// Platform-address funding recording `platformStorage` as its paid address. The resume pays exactly these
+    /// recorded recipients, so a new payment to the same one while it is pending could pay twice once it is finished.
+    /// Read from the snapshot the lookup builds off the main actor. Thread-safe.
+    func pendingExternalLock(walletId: Data, identityId: Data?, platformStorage: Data?) -> HeldAssetLock? {
+        let pending = AssetLockStatus.built.rawValue...AssetLockStatus.chainLocked.rawValue
+        lock.lock()
+        defer { lock.unlock() }
+        for (txidHex, entry) in infoByTxid where entry.walletId == walletId {
+            let info = overlaid(entry, key: txidHex)
+            guard pending.contains(info.statusRaw), let display = Data(hex: txidHex), display.count == 32 else { continue }
+            let pays = (info.fundingTypeRaw == Self.unboundIdentityTopUpFundingType && identityId != nil
+                            && info.identityRecipient == identityId)
+                || (info.fundingTypeRaw == Self.platformFundingType && platformStorage != nil
+                    && info.paidPlatformAddress == platformStorage)
+            if pays {
+                return HeldAssetLock(fundingTypeRaw: info.fundingTypeRaw, txidWire: Data(display.reversed()), vout: info.vout)
+            }
+        }
+        return nil
     }
 
     /// Drops every cached ownership answer and recorded-recipient read: at a wallet start or switch (which also

@@ -41,6 +41,21 @@ final class ExternalSendExecutorTests: XCTestCase {
     private static let coreFee: UInt64 = 226
     private static let twoStepFee: UInt64 = 4_100
 
+    /// Platform's minimum address-funds output as the SDK reads it (500,000 credits); a test that needs another
+    /// answer sets it.
+    private var savedMinOutput: (() -> UInt64?)?
+
+    override func setUp() {
+        super.setUp()
+        savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+    }
+
+    override func tearDown() {
+        if let savedMinOutput { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        super.tearDown()
+    }
+
     private let twoStepRoutes: [SendRoute] = [.coreToShielded, .coreToIdentity, .coreToPlatform]
 
     /// Routes the coordinator's `perform*` calls carry. A Platform-source Identity destination goes through the
@@ -442,6 +457,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// A Core lock's Max ceiling over the coins; `maxLockAnswer` answers instead when set.
     private var maxLockFee: UInt64 = 1_500
     private var maxLockAnswer: AssetLockFeeQuote.MaxAnswer?
+    /// The lock a Core payment to the recipient is still pending in, as the lookup answers it.
+    private var pendingLockAnswer: HeldAssetLock?
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
     private let shieldedPlans = FakeShieldedPlans()
     /// The published Shielded balance while an earlier spend confirms; nil when none waits.
@@ -487,7 +504,8 @@ final class ExternalSendExecutorTests: XCTestCase {
                 if let maxLockAnswer { return maxLockAnswer }
                 guard let spendable = balances.spendable, spendable > platformFee + maxLockFee else { return .cannotCover }
                 return .max(amountDuffs: spendable - platformFee - maxLockFee, feeDuffs: maxLockFee)
-            })
+            },
+            pendingLock: { [unowned self] _, _ in pendingLockAnswer })
     }
 
     private func destination(for route: SendRoute) -> Destination {
@@ -1016,6 +1034,44 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(twoStep.runs.isEmpty, "no lock is built")
         _ = await executor.send(try await prepare(executor, .coreToPlatform, amount: 500))
         XCTAssertEqual(twoStep.runs.count, 1, "the minimum itself goes")
+    }
+
+    /// Platform's minimum output that cannot be read lets no Core payment to a Platform address through: preparation
+    /// is a fee that cannot be read (Try again), and dispatch builds no lock.
+    func testACoreToPlatformPaymentWithoutAReadableMinimumBuildsNoLock() async throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        let executor = makeExecutor()
+        let prepared = try await prepare(executor, .coreToPlatform)
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        do {
+            _ = try await prepare(makeExecutor(), .coreToPlatform)
+            XCTFail("prepared without a minimum")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
+        }
+        guard case .notSent = await executor.send(prepared) else { return XCTFail("sent without a minimum") }
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    /// A Core payment to a recipient still pending in a lock is not prepared: Confirm hands on the lock-held Finish.
+    func testACorePaymentToARecipientPendingInALockIsNotPrepared() async throws {
+        let held = HeldAssetLock(fundingTypeRaw: 2, txidWire: Data(repeating: 0x71, count: 32), vout: 0)
+        pendingLockAnswer = held
+        defer { pendingLockAnswer = nil }
+        do {
+            _ = try await prepare(makeExecutor(), .coreToIdentity)
+            XCTFail("prepared while pending")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .pendingLock(held))
+        }
+        pendingLockAnswer = nil
+        let executor = makeExecutor()
+        let prepared = try await prepare(executor, .coreToIdentity)
+        pendingLockAnswer = held
+        guard case .lockHeld(held) = await executor.send(prepared) else { return XCTFail("the dispatch check") }
+        XCTAssertTrue(twoStep.runs.isEmpty)
     }
 
     /// The app's own refusal raised before its SDK call proves nothing was sent, wherever it is read: a Core lock

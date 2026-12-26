@@ -37,6 +37,9 @@ enum ExternalSendError: Error, Equatable {
     /// wallet, another wallet or network active): nothing was built for sending. Confirm reports it as the send's
     /// outcome, in its own words, as Confirm's Send did when the prompt came after it.
     case refused(NotSentReason)
+    /// A Core payment to this recipient is still pending in a lock that records it: no new one is built, and Send
+    /// offers to finish that one instead (`SendOutcome.lockHeld`), so the recipient is not paid twice.
+    case pendingLock(HeldAssetLock)
 }
 
 /// The Core standard send: builds and signs without broadcasting, then authenticates for the whole debit.
@@ -744,6 +747,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let lockQuote: @MainActor (UInt64) -> AssetLockFeeQuote.Answer
     /// A Core lock's Max after the given Platform fee (`AssetLockFeeQuote.maxLock` on the pooled coins now).
     private let maxLock: @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer
+    /// The pending lock a Core payment to someone else holds for this route's recipient
+    /// (`ShieldedTxLookup.pendingExternalLock`).
+    private let pendingLock: @MainActor (SendRoute, Destination) -> HeldAssetLock?
 
     init(
         standardSend: CoreStandardSending = LiveCoreStandardSend(),
@@ -776,10 +782,19 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         lockQuote: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.Answer = { AssetLockFeeQuote.quote(lockDuffs: $0) },
         maxLock: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer = {
             AssetLockFeeQuote.maxLock(coins: AssetLockFeeQuote.pooledCoins(), platformFeeDuffs: $0)
+        },
+        pendingLock: @escaping @MainActor (SendRoute, Destination) -> HeldAssetLock? = { route, destination in
+            SwiftDashSDKHost.shared.wallet.flatMap { wallet in
+                ExternalSendExecutor.pendingLock(route: route, destination: destination) {
+                    ShieldedTxLookup.shared.pendingExternalLock(
+                        walletId: wallet.walletId, identityId: $0, platformStorage: $1)
+                }
+            }
         }
     ) {
         self.lockQuote = lockQuote
         self.maxLock = maxLock
+        self.pendingLock = pendingLock
         self.standardSend = standardSend
         self.paymentRequestSend = paymentRequestSend
         self.twoStep = twoStep
@@ -809,6 +824,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     ) async throws -> PreparedExternalSend {
         if route.source == .core, isBlockedByInitialRestoreSync() {
             throw ExternalSendError.initialRestoreSync
+        }
+        if let held = pendingLock(route, destination) {
+            DWLogger.log("External send refused: a Core payment to this recipient is still pending in its lock")
+            throw ExternalSendError.pendingLock(held)
         }
         let context = currentContext()
         let sourceIdentityId = route.source == .identity ? currentIdentityId() : nil
@@ -1008,6 +1027,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func prepareRouted(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
+        // A Core payment to a Platform address is checked against Platform's minimum output; without it, Try again.
+        if route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil {
+            throw ExternalSendError.feeUnavailable
+        }
         // A withdrawal to Core carries credits within Platform's range, the exact sweep credits on a Shielded Max; Send
         // re-plans or re-checks an amount outside it (a dispatch refusal stays as the backstop).
         if let range = Self.withdrawalCreditsRange(route),
@@ -1293,6 +1316,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     /// The user authenticated on Continue, so the seam's own prompt is suppressed for the run.
     private func runRouted(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {
+        // Platform's minimum output could not be read, so the amount cannot be checked: no lock is built.
+        if prepared.route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil {
+            DWLogger.log("External send refused: Platform's minimum output could not be read")
+            return SendDecision(.notSent(.failed), cause: "minimumOutputUnreadable")
+        }
         if let refusal = Self.minimumAmountRefusal(prepared) {
             return .decided(by: refusal)
         }
@@ -1354,7 +1382,35 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return prepared.fee - prepared.assetLockMinerFee
     }
 
+    /// The pending lock a Core payment to someone else's identity or Platform address holds for `destination`'s
+    /// recipient, read by `lookup` (identity id, Platform address storage bytes); nil on every other route.
+    nonisolated static func pendingLock(
+        route: SendRoute, destination: Destination, lookup: (Data?, Data?) -> HeldAssetLock?
+    ) -> HeldAssetLock? {
+        switch route {
+        case .coreToIdentity:
+            guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else {
+                return nil
+            }
+            return lookup(identityId, nil)
+        case .coreToPlatform:
+            guard case .platform(false, let hash)? = DashAddressClassifier.decodeBech32m(destination.text)?.form else {
+                return nil
+            }
+            return lookup(nil, Data([0]) + hash)
+        case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            return nil
+        }
+    }
+
     private func runTwoStep(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {
+        // The same check at dispatch: a lock that became pending for this recipient since Continue.
+        if let held = pendingLock(prepared.route, destination) {
+            DWLogger.log("External send refused at send: a Core payment to this recipient is still pending")
+            return SendDecision(.lockHeld(held), cause: "pendingLockToRecipient")
+        }
         // The funding call waits for the lock's InstantSend proof, up to minutes when it is late; past the delay
         // the holder may leave Confirm and the send goes on.
         let delay = slowNetworkDelay

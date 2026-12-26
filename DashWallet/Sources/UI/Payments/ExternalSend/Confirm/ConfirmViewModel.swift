@@ -365,6 +365,11 @@ final class ConfirmViewModel: ObservableObject {
             guard !isClosed else { return }
             isClosed = true
             onOutcome?(.notSent(reason))
+        case .pendingLock(let held):
+            // Send offers to finish the payment still pending to this recipient, in the lock-held flow.
+            guard !isClosed else { return }
+            isClosed = true
+            onOutcome?(.lockHeld(held))
         }
     }
 

@@ -383,8 +383,18 @@ final class SendAmountViewModelTests: XCTestCase {
     private var continued: [SendAmountRequest] = []
     private var restoreSyncBlocks = false
 
+    private var savedMinOutput: (() -> UInt64?)?
+
+    override func tearDown() {
+        if let savedMinOutput { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        super.tearDown()
+    }
+
     override func setUp() {
         super.setUp()
+        // Platform's minimum address-funds output as the SDK reads it (500,000 credits).
+        savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
         balances.table = [.core: coreBalance, .shielded: shieldedBalance, .platform: platformBalance,
                           .identity: identityCredits]
         identity.current = SelectSourceIdentity(id: ownID, username: "alice")
@@ -823,6 +833,12 @@ final class SendAmountViewModelTests: XCTestCase {
         let max = await makeVM(key)
         await max.tapMax()
         XCTAssertEqual(max.state, .belowMinimum, "Max")
+
+        // A minimum that cannot be read lets nothing through: the fee failure, with Try again.
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        await vm.setAmountText(typed(600))
+        XCTAssertEqual(vm.state, .feeFailed)
+        XCTAssertFalse(vm.isContinueEnabled)
     }
 
     func testAnAmountAboveTheBalanceSaysTheBalanceIsNotEnough() async {
