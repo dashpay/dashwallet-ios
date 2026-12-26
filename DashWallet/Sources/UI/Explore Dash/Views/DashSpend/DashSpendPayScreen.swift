@@ -176,7 +176,8 @@ struct DashSpendPayScreen: View {
             LegacyModalDialog(
                 style: .warning,
                 icon: .system("exclamationmark.triangle.fill"),
-                heading: String(localized: "Confirmation pending", comment: "Gift card payment result unknown"),
+                heading: String(localized: "Confirmation pending",
+                    comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet."),
                 textBlock1: pendingPurchase.notice,
                 positiveButtonText: String(localized: "OK", comment: ""),
                 positiveButtonAction: {

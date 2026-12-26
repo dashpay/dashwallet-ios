@@ -109,18 +109,21 @@ struct VotingKeyInputContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     DashUIKit.TopIntroView(
-                        title: String(localized: "Enter voting key", comment: "Voting"),
+                        title: String(localized: "Enter voting key",
+                            comment: "Username voting › Enter voting key: screen title. Voting key = a masternode's private key that signs its votes."),
                         mainDescription: String(
                             localized: "Masternodes and evonodes vote on usernames. Enter a node's voting private key to vote with it from this wallet. The key is kept in this device's keychain.",
-                            comment: "Voting"),
+                            comment: "Username voting › Enter voting key: text under the title. Evonodes = a type of masternode; keychain = the iPhone's secure storage."),
                         descriptionColor: Color.dash.secondaryText)
 
                     // The field on a white card, its error under the card (design 3830:20305).
                     VStack(alignment: .leading, spacing: 10) {
                         DashUIKit.AddressFieldView(
                             text: $keyText,
-                            label: String(localized: "Masternode voting key", comment: "Voting"),
-                            placeholder: String(localized: "Paste or scan the key", comment: "Voting"),
+                            label: String(localized: "Masternode voting key",
+                                comment: "Username voting › Enter voting key: label of the field for the masternode's private voting key."),
+                            placeholder: String(localized: "Paste or scan the key",
+                                comment: "Username voting › Enter voting key: placeholder of the key field; the user pastes the key or scans its QR code."),
                             hasError: error != nil,
                             isDisabled: isVerifying,
                             onScanQR: onScanQR,
@@ -144,7 +147,7 @@ struct VotingKeyInputContent: View {
             .scrollBounceBehavior(.basedOnSize)
 
             DashUIKit.DashButton(
-                text: String(localized: "Verify", comment: "Voting"),
+                text: String(localized: "Verify", comment: "Voting › Enter voting key: button, a verb: check the pasted masternode voting key and add it to the wallet."),
                 isEnabled: canVerify,
                 isLoading: isVerifying,
                 fillsWidth: true,

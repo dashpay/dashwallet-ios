@@ -93,7 +93,7 @@ struct AcceptPillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(String(localized: "Accept", comment: "DashPay Contacts"))
+            Text(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(.dash.blue)
                 .frame(minWidth: 64)
@@ -120,7 +120,7 @@ struct IgnoreCircleButton: View {
                 .background(Circle().fill(Color.dash.gray300Alpha10))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Ignore", comment: "DashPay Contacts"))
+        .accessibilityLabel(String(localized: "Ignore", comment: "DashPay contacts: button, a verb: ignore (decline) a contact request."))
     }
 }
 

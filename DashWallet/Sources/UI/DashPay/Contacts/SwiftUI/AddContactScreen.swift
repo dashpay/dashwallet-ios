@@ -128,7 +128,8 @@ struct AddContactScreen: View {
                                         alignment: .top)
                                 } header: {
                                     ContactsSearchField(
-                                        placeholder: String(localized: "Search by username", comment: "DashPay Contacts"),
+                                        placeholder: String(localized: "Search by username",
+                                            comment: "DashPay › Add contact and Voting › Usernames: placeholder of the search field; the user types a username to find it."),
                                         text: $query,
                                         height: Layout.searchFieldHeight,
                                         focus: $isSearchFocused)
@@ -223,7 +224,8 @@ struct AddContactScreen: View {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 44))
                             .foregroundColor(.dashGreen)
-                        Text(String(localized: "Contact request sent to \(username)", comment: "DashPay Contacts: success card after sending a request"))
+                        Text(String(localized: "Contact request sent to \(username)",
+                            comment: "DashPay › Add contact: success message after a contact request was sent. %@ = the other user's username."))
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(.dash.primaryText)
                             .multilineTextAlignment(.center)
@@ -285,10 +287,10 @@ struct AddContactScreen: View {
                 .font(.system(size: 56, weight: .light))
                 .foregroundColor(.dash.blue)
                 .padding(.bottom, 14)
-            Text(String(localized: "Add a New Contact", comment: "DashPay Contacts"))
+            Text(String(localized: "Add a New Contact", comment: "DashPay › Add contact and Contacts: title of the empty state that invites the user to search for people to add."))
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(.dash.primaryText)
-            Text(String(localized: "Find a User", comment: "DashPay Contacts"))
+            Text(String(localized: "Find a User", comment: "DashPay › Add contact: subtitle of the empty search screen, under 'Add a New Contact'."))
                 .font(.system(size: 16))
                 .foregroundColor(.dash.secondaryText)
         }
@@ -302,12 +304,14 @@ struct AddContactScreen: View {
                 SwiftUI.ProgressView()
                     .padding(.top, 32)
             } else if results.isEmpty && trimmedQuery.count >= 2 {
-                Text(String(localized: "No usernames found", comment: "DashPay Contacts"))
+                Text(String(localized: "No usernames found",
+                    comment: "DashPay › Add contact, Contacts and Username marketplace: message when a username search returns no results."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 32)
             } else if trimmedQuery.count < 2 && !trimmedQuery.isEmpty {
-                Text(String(localized: "Type at least 2 characters to search usernames", comment: "DashPay Contacts"))
+                Text(String(localized: "Type at least 2 characters to search usernames",
+                    comment: "DashPay › Add contact and Username marketplace: hint under the search field while fewer than 2 characters are typed."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                     .padding(.top, 32)
@@ -396,11 +400,13 @@ struct AddContactScreen: View {
     private func collisionText(_ state: Collision) -> String? {
         switch state {
         case .none: return nil
-        case .established: return String(localized: "Already a contact", comment: "DashPay Contacts")
-        case .alreadyRequested: return String(localized: "Contact Request Pending", comment: "DashPay Contacts")
-        case .theyAskedUs: return String(localized: "Sent you a request", comment: "DashPay Contacts")
-        case .isSelf: return String(localized: "This is you", comment: "DashPay Contacts")
-        case .missingDashPayKeys: return String(localized: "Can't receive contact requests", comment: "DashPay Contacts")
+        case .established: return String(localized: "Already a contact", comment: "DashPay › Add contact: status of a found user who is already the user's contact.")
+        case .alreadyRequested: return String(localized: "Contact Request Pending",
+            comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet.")
+        case .theyAskedUs: return String(localized: "Sent you a request", comment: "DashPay › Add contact: status under a found user who has sent the user a contact request.")
+        case .isSelf: return String(localized: "This is you", comment: "DashPay › Add contact: status under a found user who is the user themselves.")
+        case .missingDashPayKeys: return String(localized: "Can't receive contact requests",
+            comment: "DashPay › Add contact: status of a found user whose account cannot receive contact requests yet.")
         }
     }
 
@@ -422,7 +428,8 @@ struct AddContactScreen: View {
                                 .fill(Color.dash.blue.opacity(0.1)))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Send Contact Request", comment: "DashPay Contacts"))
+                .accessibilityLabel(String(localized: "Send Contact Request",
+                    comment: "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user."))
             case .theyAskedUs:
                 AcceptPillButton { accept(candidate(result)) }
             case .established:
@@ -507,7 +514,8 @@ struct AddContactScreen: View {
                 let ownerId = try await service.resolveUsername(link.username)
                 guard !Task.isCancelled else { return }
                 guard ownerId == link.identityId else {
-                    errorMessage = String(localized: "\(link.username) couldn't be verified on the Dash network. The QR code may be outdated.", comment: "DashPay Contacts: scanned username doesn't resolve to the scanned identity")
+                    errorMessage = String(localized: "\(link.username) couldn't be verified on the Dash network. The QR code may be outdated.",
+                        comment: "DashPay › Add contact: error after scanning a user's QR code whose username does not match its account. %@ = the scanned username.")
                     return
                 }
                 checkEligibilityIfNeeded(id: link.identityId)
@@ -605,7 +613,7 @@ struct AddContactScreen: View {
             case .missingDashPayKeys:
                 errorMessage = String(
                     localized: "This user hasn't set up the keys needed to receive contact requests yet.",
-                    comment: "DashPay Contacts")
+                    comment: "DashPay › Add contact: explanation, and an error after a tap, for a user whose account cannot receive contact requests yet.")
             default:
                 return
             }
@@ -741,15 +749,20 @@ struct AddContactPreviewSheet: View {
     private var rationale: String {
         switch collision {
         case .none, .alreadyRequested:
-            return String(localized: "Add \(username) as a contact to pay them directly by username and keep a shared history of your payments.", comment: "DashPay Contacts")
+            return String(localized: "Add \(username) as a contact to pay them directly by username and keep a shared history of your payments.",
+                comment: "DashPay › Add contact › user preview sheet: explanation. %@ = the other user's username.")
         case .theyAskedUs:
-            return String(localized: "\(username) wants to connect. Accept to pay each other directly by username.", comment: "DashPay Contacts")
+            return String(localized: "\(username) wants to connect. Accept to pay each other directly by username.",
+                comment: "DashPay › Add contact › user preview sheet: explanation when this user has sent a contact request. %@ = the other user's username.")
         case .established:
-            return String(localized: "You're already connected — you can pay each other directly by username.", comment: "DashPay Contacts")
+            return String(localized: "You're already connected — you can pay each other directly by username.",
+                comment: "DashPay › Add contact › user preview sheet: explanation when the user is already a contact.")
         case .isSelf:
-            return String(localized: "This is your own identity.", comment: "DashPay Contacts")
+            return String(localized: "This is your own identity.",
+                comment: "DashPay › Add contact › user preview sheet: explanation when the found user is the user themselves. Identity = the user's account on the Dash network.")
         case .missingDashPayKeys:
-            return String(localized: "This user hasn't set up the keys needed to receive contact requests yet.", comment: "DashPay Contacts")
+            return String(localized: "This user hasn't set up the keys needed to receive contact requests yet.",
+                comment: "DashPay › Add contact: explanation, and an error after a tap, for a user whose account cannot receive contact requests yet.")
         }
     }
 
@@ -757,21 +770,25 @@ struct AddContactPreviewSheet: View {
     private var cta: some View {
         switch collision {
         case .none:
-            primaryButton(String(localized: "Send Contact Request", comment: "DashPay Contacts"), color: .dash.blue) {
+            primaryButton(String(localized: "Send Contact Request",
+                comment: "DashPay › Add contact: button, and VoiceOver label of the add icon in a result: send a contact request to this user."), color: .dash.blue) {
                 onSend()
             }
         case .theyAskedUs:
-            primaryButton(String(localized: "Accept", comment: "DashPay Contacts"), color: .dashGreen) {
+            primaryButton(String(localized: "Accept", comment: "DashPay › Contacts: button, a verb: accept the other user's contact request."), color: .dashGreen) {
                 onAccept()
             }
         case .alreadyRequested:
-            statusLabel(String(localized: "Contact Request Pending", comment: "DashPay Contacts"), systemImage: "hourglass", color: .dashGolden)
+            statusLabel(String(localized: "Contact Request Pending",
+                comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."), systemImage: "hourglass", color: .dashGolden)
         case .established:
-            statusLabel(String(localized: "Already a contact", comment: "DashPay Contacts"), systemImage: "checkmark.circle.fill", color: .dashGreen)
+            statusLabel(String(localized: "Already a contact",
+                comment: "DashPay › Add contact: status of a found user who is already the user's contact."), systemImage: "checkmark.circle.fill", color: .dashGreen)
         case .isSelf:
             EmptyView()
         case .missingDashPayKeys:
-            statusLabel(String(localized: "Can't receive contact requests", comment: "DashPay Contacts"), systemImage: "lock.slash", color: .dash.tertiaryText)
+            statusLabel(String(localized: "Can't receive contact requests",
+                comment: "DashPay › Add contact: status of a found user whose account cannot receive contact requests yet."), systemImage: "lock.slash", color: .dash.tertiaryText)
         }
     }
 

@@ -134,10 +134,11 @@ private struct VotingKeysScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     DashUIKit.TopIntroView(
-                        title: String(localized: "Add your voting keys", comment: "Voting"),
+                        title: String(localized: "Add your voting keys",
+                            comment: "Username voting › Add your voting keys: screen title. Voting keys = the masternode keys that sign votes."),
                         mainDescription: String(
                             localized: "The IP address(es) below are associated with this wallet. Tick the ones that should vote.",
-                            comment: "Voting"),
+                            comment: "Username voting › Add your voting keys: text under the title. IP address(es) = network addresses of the masternodes listed below."),
                         descriptionColor: Color.dash.secondaryText)
 
                     if let importNotice {
@@ -161,13 +162,14 @@ private struct VotingKeysScreen: View {
                         VotingBanner(
                             text: String(
                                 localized: "Voting with several masternodes at once publicly links them to each other.",
-                                comment: "Voting"),
+                                comment: "Username voting › Add your voting keys: warning shown when more than one masternode is ticked."),
                             tone: .warning,
                             isRounded: true)
                     }
 
                     DashUIKit.DashButton(
-                        text: String(localized: "Add masternode voting key", comment: "Voting"),
+                        text: String(localized: "Add masternode voting key",
+                            comment: "Username voting › Add your voting keys: button that opens the screen to enter another masternode's voting key."),
                         leadingIcon: .system("plus"),
                         size: .medium,
                         style: .plainBlue,
@@ -185,14 +187,16 @@ private struct VotingKeysScreen: View {
                         : String(localized: "Approve", comment: "Voting"),
                     style: choice == .lock ? .filledRed : .filledBlue)
             } else if keys.mode == .quickVoting {
-                voteButton(title: String(localized: "Vote for all", comment: "Voting"), style: .filledBlue)
+                voteButton(title: String(localized: "Vote for all",
+                    comment: "Username voting › Quick voting: button that casts approve votes on all the listed usernames at once."), style: .filledBlue)
             }
         }
         .background(Color.dash.primaryBackground)
         .navigationBarHidden(true)
         .onChange(of: keys.rowsState) { keys.rowsChanged() }
         .confirmationDialog(
-            String(localized: "Remove voting key", comment: "Voting"),
+            String(localized: "Remove voting key",
+                comment: "Username voting › Add your voting keys: title of the confirmation to remove a voting key the user added, and VoiceOver label of the trash button."),
             isPresented: Binding(
                 get: { nodePendingRemoval != nil },
                 set: { if !$0 { nodePendingRemoval = nil } }),
@@ -206,7 +210,7 @@ private struct VotingKeysScreen: View {
         } message: { _ in
             Text(String(
                 localized: "This node will no longer vote from this wallet. You can add its voting key again at any time.",
-                comment: "Voting"))
+                comment: "Username voting › Add your voting keys › Remove voting key: confirmation message. Node = masternode."))
         }
     }
 
@@ -255,7 +259,8 @@ private struct VotingKeysScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "Remove voting key", comment: "Voting"))
+                .accessibilityLabel(String(localized: "Remove voting key",
+                    comment: "Username voting › Add your voting keys: title of the confirmation to remove a voting key the user added, and VoiceOver label of the trash button."))
                 .padding(.trailing, 6)
             }
         }
@@ -267,9 +272,11 @@ private struct VotingKeysScreen: View {
         let origin: String
         switch node.keySource {
         case .trackedVault:
-            origin = String(localized: "Added by you", comment: "Voting")
+            origin = String(localized: "Added by you",
+                comment: "Username voting › Add your voting keys: where a masternode's key comes from, after its name: the user entered the key.")
         case .walletIndex:
-            origin = String(localized: "From this wallet", comment: "Voting")
+            origin = String(localized: "From this wallet",
+                comment: "Username voting › Add your voting keys: where a masternode's key comes from, after its name: the key belongs to this wallet.")
         }
         return "\(node.displayName) · \(origin)"
     }

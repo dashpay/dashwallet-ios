@@ -400,7 +400,7 @@ extension MasternodeKeyRole {
         switch self {
         case .owner: return String(localized: "Owner",
             comment: "Masternodes › masternode keys: key type name, also in “Matches this node's … key”. Owner = the key of the masternode's owner.")
-        case .voting: return String(localized: "Voting", comment: "Masternodes")
+        case .voting: return String(localized: "Voting", comment: "Masternodes: name of a masternode key type, an adjective: the voting key (the key that signs votes).")
         case .operator: return String(localized: "Operator",
             comment: "Masternodes › masternode keys: key type name, also in “Matches this node's … key”. Operator = the key of who runs the server.")
         case .platformNode: return String(localized: "Platform node",

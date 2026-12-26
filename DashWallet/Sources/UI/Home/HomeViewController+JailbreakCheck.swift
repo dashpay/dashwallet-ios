@@ -41,7 +41,8 @@ extension HomeViewController {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         if let mainAction = mainAction {
             alert.addAction(mainAction)
-            alert.addAction(UIAlertAction(title: String(localized: "Ignore", comment: ""), style: .cancel, handler: nil))
+            alert.addAction(UIAlertAction(title: String(localized: "Ignore",
+                comment: "Device security alert (jailbroken iPhone): button, a verb: dismiss the warning and keep using the app."), style: .cancel, handler: nil))
         } else {
             alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel, handler: nil))
         }

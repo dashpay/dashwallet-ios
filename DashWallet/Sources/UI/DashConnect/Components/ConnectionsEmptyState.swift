@@ -100,7 +100,8 @@ struct ConnectionsEmptyState: View {
         case let .noUsername(onCreateUsername):
             if let onCreateUsername {
                 DashUIKit.DashButton(
-                    text: String(localized: "Create username", comment: "Usernames"),
+                    text: String(localized: "Create username",
+                        comment: "DashPay › Create username: screen title and button that starts creating a DashPay username. Create is a verb."),
                     fillsWidth: true, size: .large, style: .filledBlue, action: onCreateUsername)
                     .frame(maxWidth: 200)
             }

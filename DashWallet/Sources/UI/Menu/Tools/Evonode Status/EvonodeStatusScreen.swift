@@ -141,7 +141,7 @@ struct EvonodeStatusScreen: View {
 
             if viewModel.address != nil {
                 DashButton(
-                    text: String(localized: "Try again", comment: ""),
+                    text: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                     style: .filled,
                     stretch: false,
                     action: { Task { await viewModel.request() } })

@@ -32,21 +32,22 @@ struct VerifyIdentityOfferSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(String(
                 localized: "Verify your identity to enhance your chances of getting your requested username",
-                comment: "Usernames"))
+                comment: "Create username › Verify identity offer: sheet title. Verify = publish a link proving the name is yours."))
                 .dashFont(.title1)
                 .foregroundStyle(Color.dash.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(String(
                 localized: "If somebody else requests the same username as you, we will let the network decide whom to give this username",
-                comment: "Usernames"))
+                comment: "Create username › Verify identity offer: text under the title. The network = masternode owners, who vote."))
                 .dashFont(.subhead)
                 .foregroundStyle(Color.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
 
             DashUIKit.DashButton(
-                text: String(localized: "Verify", comment: ""),
+                text: String(localized: "Verify",
+                    comment: "DashPay › Create username › Verify identity offer: button, a verb: go on to prove who you are to the voting masternodes."),
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue,

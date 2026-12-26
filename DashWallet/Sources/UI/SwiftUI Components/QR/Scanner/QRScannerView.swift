@@ -125,7 +125,8 @@ struct QRScannerView: View {
             card {
                 SwiftUI.ProgressView()
                     .padding(.bottom, 8)
-                Text(String(localized: "Please Wait", comment: ""))
+                Text(String(localized: "Please Wait",
+                    comment: "Status title shown with a spinner while an action is in progress (uploading a profile photo, connecting the QR scanner)."))
                     .font(.title3)
                     .foregroundColor(.dash.primaryText)
                 Text(String(localized: "Connecting to payment server", comment: ""))

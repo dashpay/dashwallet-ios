@@ -115,7 +115,8 @@ NS_ASSUME_NONNULL_END
 
         DWActionButton *retryButton = [[DWActionButton alloc] init];
         retryButton.translatesAutoresizingMaskIntoConstraints = NO;
-        [retryButton setTitle:NSLocalizedString(@"Try again", nil) forState:UIControlStateNormal];
+        [retryButton setTitle:NSLocalizedString(@"Try again",
+            @"Button, a verb: repeat the action that just failed. Shown under an error on many screens.") forState:UIControlStateNormal];
         [retryButton addTarget:self
                         action:@selector(retryButtonAction:)
               forControlEvents:UIControlEventTouchUpInside];
@@ -185,8 +186,10 @@ NS_ASSUME_NONNULL_END
                       with:^(typeof(self) self, id value) {
                           switch (self.model.state) {
                               case DWUploadAvatarModelState_Loading:
-                                  self.titleLabel.text = NSLocalizedString(@"Please Wait", nil);
-                                  self.subtitleLabel.text = NSLocalizedString(@"Uploading your picture to the network", nil);
+                                  self.titleLabel.text = NSLocalizedString(@"Please Wait",
+                                      @"Status title shown with a spinner while an action is in progress (uploading a profile photo, connecting the QR scanner).");
+                                  self.subtitleLabel.text = NSLocalizedString(@"Uploading your picture to the network",
+                                      @"DashPay › Edit profile › Upload photo: status text under 'Please Wait' while the profile photo is uploading.");
                                   self.retryButton.hidden = YES;
                                   self.cancelButton.hidden = NO;
                                   self.errorImageView.hidden = YES;
@@ -201,9 +204,11 @@ NS_ASSUME_NONNULL_END
                                   // the user on a failure they cannot clear.
                                   const BOOL retryable = self.model.failureIsRetryable;
                                   NSString *reason = self.model.failureMessage;
-                                  self.titleLabel.text = NSLocalizedString(@"Upload Error", nil);
+                                  self.titleLabel.text = NSLocalizedString(@"Upload Error",
+                                      @"DashPay › Edit profile › Upload photo: title shown when the profile photo could not be uploaded.");
                                   self.subtitleLabel.text = reason
-                                                                ?: NSLocalizedString(@"Unable to upload your picture. Please try again.", nil);
+                                                                ?: NSLocalizedString(@"Unable to upload your picture. Please try again.",
+                                                                    @"DashPay › Edit profile › Upload photo: error when the photo could not be uploaded and no reason is known.");
                                   self.retryButton.hidden = !retryable;
                                   self.cancelButton.hidden = NO;
                                   self.errorImageView.hidden = NO;

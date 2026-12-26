@@ -59,7 +59,7 @@ struct SyncingHeaderView: View {
             }
             
             DashButton(
-                text: String(localized: "Filter", comment: ""),
+                text: String(localized: "Filter", comment: "Home › transaction history header: button, a verb: filter the list of transactions. Keep it short: a small button."),
                 trailingIcon: .custom("icon_filter_button"),
                 style: .plain,
                 size: .small,

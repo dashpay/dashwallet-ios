@@ -23,7 +23,8 @@
 @implementation DWLengthUsernameValidationRule
 
 - (NSString *)title {
-    return [NSString stringWithFormat:NSLocalizedString(@"Between %ld and %ld characters", @"Validation rule: Between 3 and 24 characters"), DW_MIN_USERNAME_LENGTH, DW_MAX_USERNAME_LENGTH];
+    return [NSString stringWithFormat:NSLocalizedString(@"Between %ld and %ld characters",
+        @"DashPay › Create username: length rule. First %ld = the minimum length (3), second %ld = the maximum (23)."), DW_MIN_USERNAME_LENGTH, DW_MAX_USERNAME_LENGTH];
 }
 
 - (void)validateText:(NSString *)text {

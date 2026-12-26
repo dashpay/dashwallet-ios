@@ -66,7 +66,8 @@ struct MerchantFiltersView: View {
                 },
                 trailing: {
                     DashUIKit.DashButton(
-                        text: String(localized: "Apply", comment: ""),
+                        text: String(localized: "Apply",
+                            comment: "Explore Dash › Merchants and ATMs › Filters: button, a verb: apply the chosen filters. Keep it short: a small bar button."),
                         isEnabled: viewModel.canApply,
                         size: .small,
                         style: .plainBlue
@@ -81,7 +82,8 @@ struct MerchantFiltersView: View {
                 VStack(spacing: 0) {
                     // Sort By Section - Only show if there are multipele options
                     if shouldShowSortOptions {
-                        FilterSection(title: String(localized: "Sort by", comment: "Explore Dash/Merchants/Filters")) {
+                        FilterSection(title: String(localized: "Sort by",
+                            comment: "Explore Dash › Merchants and ATMs › Filters: title of the section with the list's sort order.")) {
                             RadioButtonRow(
                                 title: String(localized: "Name", comment: "Explore Dash › Merchants › Filters › Sort by: option, a noun: sort the merchants by their name."),
                                 isSelected: viewModel.sortByName

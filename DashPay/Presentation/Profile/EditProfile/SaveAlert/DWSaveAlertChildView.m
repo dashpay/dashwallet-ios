@@ -56,7 +56,7 @@ NS_ASSUME_NONNULL_END
         titleLabel.textAlignment = NSTextAlignmentCenter;
         titleLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleHeadline];
         titleLabel.textColor = [UIColor dw_darkTitleColor];
-        titleLabel.text = NSLocalizedString(@"Save Changes", nil);
+        titleLabel.text = NSLocalizedString(@"Save Changes", @"DashPay › Edit profile: title of the prompt shown when the user leaves the screen with unsaved changes.");
         [self addSubview:titleLabel];
         _titleLabel = titleLabel;
 
@@ -66,7 +66,8 @@ NS_ASSUME_NONNULL_END
         subtitleLabel.textAlignment = NSTextAlignmentCenter;
         subtitleLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleSubheadline];
         subtitleLabel.textColor = [UIColor dw_secondaryTextColor];
-        subtitleLabel.text = NSLocalizedString(@"Would you like to save the changes you made to your profile?", nil);
+        subtitleLabel.text = NSLocalizedString(@"Would you like to save the changes you made to your profile?",
+            @"DashPay › Edit profile: text of the prompt shown when the user leaves the screen with unsaved changes.");
         [self addSubview:subtitleLabel];
         _subtitleLabel = subtitleLabel;
 

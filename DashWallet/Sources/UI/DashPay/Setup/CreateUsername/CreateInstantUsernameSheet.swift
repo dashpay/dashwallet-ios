@@ -33,7 +33,8 @@ struct CreateInstantUsernameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Create an instant username", comment: "Usernames"))
+                Text(String(localized: "Create an instant username",
+                    comment: "DashPay › Create username: title of the instant username offer, a second name registered at once without a masternode vote."))
                     .dashFont(.title1)
                     .foregroundStyle(Color.dash.primaryText)
 
@@ -51,7 +52,8 @@ struct CreateInstantUsernameSheet: View {
 
             VStack(spacing: 20) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Create instant username", comment: "Usernames"),
+                    text: String(localized: "Create instant username",
+                        comment: "DashPay › Create username › Instant username offer: button, a verb: also register an instant username, one that needs no vote."),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue,
@@ -59,7 +61,8 @@ struct CreateInstantUsernameSheet: View {
                 )
 
                 DashUIKit.DashButton(
-                    text: String(localized: "No, thanks", comment: "Usernames"),
+                    text: String(localized: "No, thanks",
+                        comment: "DashPay › Create username › Instant username offer: button that declines the instant username and continues with the requested one only."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray,

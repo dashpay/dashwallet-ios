@@ -220,7 +220,8 @@ class MainMenuViewModel: ObservableObject {
         // wallet is in. Behind Settings → "Enable Voting".
         if VotingPrefs.shared.votingEnabled {
             allItems.append(MenuItemModel(
-                title: String(localized: "Voting", comment: ""),
+                title: String(localized: "Voting",
+                    comment: "More menu: row title, a noun: opens Username voting, where masternode owners vote on requested usernames. Keep it short: a menu row."),
                 icon: .custom(DashIcon.Menu.voting.rawValue, bundle: .dashUIKit, maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .voting

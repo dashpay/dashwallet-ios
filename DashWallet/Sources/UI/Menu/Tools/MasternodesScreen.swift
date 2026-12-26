@@ -679,10 +679,12 @@ struct MasternodeDetailScreen: View {
                 }
             }
 
-            Section(String(localized: "Key ownership", comment: "Masternodes › node details: section title: which of the masternode's keys this wallet holds.")) {
+            Section(String(localized: "Key ownership",
+                comment: "Masternodes › node details: section title: which of the masternode's keys this wallet holds.")) {
                 MasternodeDetailRow(label: String(localized: "Owner",
-                    comment: "Masternodes › node details: row in Key ownership: the owner key; the value says if this wallet has it."), value: ownerOwnership)
-                MasternodeDetailRow(label: String(localized: "Voting", comment: "Masternodes"), value: votingOwnership)
+                comment: "Masternodes › node details: row in Key ownership: the owner key; the value says if this wallet has it."), value: ownerOwnership)
+                MasternodeDetailRow(label: String(localized: "Voting",
+                    comment: "Masternodes: name of a masternode key type, an adjective: the voting key (the key that signs votes)."), value: votingOwnership)
                 if masternode.operatorPublicKey != nil {
                     MasternodeDetailRow(
                         label: String(localized: "Operator",

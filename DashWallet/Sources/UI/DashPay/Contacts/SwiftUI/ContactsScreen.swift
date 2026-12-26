@@ -154,7 +154,8 @@ final class ContactsViewModel: ObservableObject {
     var enableDashPayEstimatedCostText: String {
         let duffs = SwiftDashSDKContactsService.enableDashPayEstimatedFeeDuffs(
             missingKeyCount: missingDashPayKeyCount)
-        return String(localized: "~\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))", comment: "DashPay: estimated network fee — DASH amount, then its local-currency equivalent")
+        return String(localized: "~\(duffs.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))",
+            comment: "DashPay: estimated network fee. First %@ = amount in Dash (e.g. 0.0001), second %@ = the same in local currency. ~ = about.")
     }
 
     /// True right after a successful enable — drives the one-off success
@@ -376,7 +377,8 @@ struct ContactsScreen: View {
     private var dashPayBanner: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(String(localized: "Contacts", comment: "DashPay Contacts"))
+                Text(String(localized: "Contacts",
+                    comment: "Main tab bar label and the Contacts screen title: the user's DashPay contacts, a noun. Keep it short: a tab bar label."))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundColor(.white)
                 Spacer()
@@ -389,7 +391,8 @@ struct ContactsScreen: View {
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(Color.white.opacity(0.18)))
                 }
-                .accessibilityLabel(String(localized: "Add a New Contact", comment: "DashPay Contacts"))
+                .accessibilityLabel(String(localized: "Add a New Contact",
+                    comment: "DashPay › Add contact and Contacts: title of the empty state that invites the user to search for people to add."))
             }
             .padding(.bottom, 8)
 
@@ -454,7 +457,8 @@ struct ContactsScreen: View {
 
                 if !filteredIncoming.isEmpty {
                     sectionHeader(
-                        String(format: String(localized: "Contact Requests (%d)", comment: "DashPay Contacts"), filteredIncoming.count),
+                        String(format: String(localized: "Contact Requests (%d)",
+                            comment: "DashPay › Contacts: header of the section with contact requests the user received. %d = the number of requests."), filteredIncoming.count),
                         size: 15)
                     ForEach(entries(filteredIncoming, section: .incoming)) { entry in
                         let item = entry.item
@@ -471,7 +475,7 @@ struct ContactsScreen: View {
                 }
 
                 if !filteredContacts.isEmpty {
-                    sectionHeader(String(localized: "My Contacts", comment: "DashPay Contacts"), size: 17)
+                    sectionHeader(String(localized: "My Contacts", comment: "DashPay › Contacts: header of the section with the user's accepted contacts."), size: 17)
                     ForEach(entries(filteredContacts, section: .established)) { entry in
                         let item = entry.item
                         cardRow {
@@ -482,7 +486,8 @@ struct ContactsScreen: View {
                 }
 
                 if !filteredOutgoing.isEmpty {
-                    sectionHeader(String(localized: "Pending Requests", comment: "DashPay Contacts"), size: 15)
+                    sectionHeader(String(localized: "Pending Requests",
+                        comment: "DashPay › Contacts: header of the section with contact requests the user sent that the other person has not accepted yet."), size: 15)
                     ForEach(entries(filteredOutgoing, section: .outgoing)) { entry in
                         let item = entry.item
                         cardRow {
@@ -494,7 +499,8 @@ struct ContactsScreen: View {
                 }
 
                 if !filteredHidden.isEmpty {
-                    sectionHeader(String(localized: "Hidden", comment: "DashPay Contacts"), size: 15)
+                    sectionHeader(String(localized: "Hidden",
+                        comment: "DashPay › Contacts: header of the section with contacts the user has hidden from the list. Adjective, plural."), size: 15)
                     ForEach(entries(filteredHidden, section: .hidden)) { entry in
                         let item = entry.item
                         cardRow {
@@ -530,7 +536,8 @@ struct ContactsScreen: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
             } else if viewModel.networkSearchResults.isEmpty {
-                Text(String(localized: "No usernames found", comment: "DashPay Contacts"))
+                Text(String(localized: "No usernames found",
+                    comment: "DashPay › Add contact, Contacts and Username marketplace: message when a username search returns no results."))
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .frame(maxWidth: .infinity)
@@ -608,10 +615,11 @@ struct ContactsScreen: View {
                 .font(.system(size: 72, weight: .light))
                 .foregroundColor(.dash.blue)
                 .padding(.bottom, 12)
-            Text(String(localized: "Add a New Contact", comment: "DashPay Contacts"))
+            Text(String(localized: "Add a New Contact", comment: "DashPay › Add contact and Contacts: title of the empty state that invites the user to search for people to add."))
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(.dash.primaryText)
-            Text(String(localized: "Find a user and add them to your contacts.", comment: "DashPay Contacts"))
+            Text(String(localized: "Find a user and add them to your contacts.",
+                comment: "DashPay › Contacts: text of the empty state under 'Add a New Contact', shown when the user has no contacts yet."))
                 .font(.system(size: 16))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -681,7 +689,7 @@ private struct DashPayIntroView: View {
                         .background(Circle().fill(Color.dash.blue.opacity(0.08)))
                         .padding(.top, 12)
 
-                    Text(String(localized: "Pay people, not addresses", comment: "DashPay intro: headline"))
+                    Text(String(localized: "Pay people, not addresses", comment: "DashPay › Contacts › DashPay intro: headline of the screen that introduces DashPay."))
                         .font(.system(size: 22, weight: .bold))
                         .foregroundColor(.dash.primaryText)
                         .multilineTextAlignment(.center)
@@ -689,7 +697,7 @@ private struct DashPayIntroView: View {
 
                     Text(String(
                         localized: "DashPay replaces long cryptic addresses with usernames. Add friends as contacts, send money to a name, and keep every payment organized by person.",
-                        comment: "DashPay intro: pitch paragraph"))
+                        comment: "DashPay › Contacts › DashPay intro: text under the headline 'Pay people, not addresses'."))
                         .font(.system(size: 15))
                         .foregroundColor(.dash.secondaryText)
                         .multilineTextAlignment(.center)
@@ -700,20 +708,26 @@ private struct DashPayIntroView: View {
                     VStack(spacing: 14) {
                         featureRow(
                             icon: "at",
-                            title: String(localized: "Usernames, not addresses", comment: "DashPay intro: feature title"),
-                            body: String(localized: "Send to a username you can actually remember and verify.", comment: "DashPay intro: feature body"))
+                            title: String(localized: "Usernames, not addresses", comment: "DashPay › Contacts › DashPay intro: title of a feature in the list."),
+                            body: String(localized: "Send to a username you can actually remember and verify.",
+                                comment: "DashPay › Contacts › DashPay intro: text under the feature title 'Usernames, not addresses'."))
                         featureRow(
                             icon: "lock.shield.fill",
-                            title: String(localized: "Private payments", comment: "DashPay intro: feature title"),
-                            body: String(localized: "Private payment addresses are exchanged between you and your contacts. Only you and your contact know the recipient and sender of payments between yourselves.", comment: "DashPay intro: feature body"))
+                            title: String(localized: "Private payments", comment: "DashPay › Contacts › DashPay intro: title of a feature in the list."),
+                            body: String(localized: "Private payment addresses are exchanged between you and your contacts. Only you and your contact know the recipient and sender of payments between yourselves.",
+                                comment: "DashPay › Contacts › DashPay intro: text under the feature title 'Private payments'."))
                         featureRow(
                             icon: "clock.arrow.circlepath",
-                            title: String(localized: "Your history, organized", comment: "DashPay intro: feature title"),
-                            body: String(localized: "Payments with each contact are grouped in one place, with names and profiles instead of raw transactions.", comment: "DashPay intro: feature body"))
+                            title: String(localized: "Your history, organized",
+                                comment: "DashPay › Contacts › DashPay intro: title of a feature in the list; the payment history grouped by contact."),
+                            body: String(localized: "Payments with each contact are grouped in one place, with names and profiles instead of raw transactions.",
+                                comment: "DashPay › Contacts › DashPay intro: text under the feature title 'Your history, organized'."))
                         featureRow(
                             icon: "sparkles",
-                            title: String(localized: "Coming soon", comment: "DashPay intro: feature title"),
-                            body: String(localized: "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet.", comment: "DashPay intro: coming-soon body"))
+                            title: String(localized: "Coming soon",
+                                comment: "DashPay › Contacts › DashPay intro: title of the list item about features that are not available yet."),
+                            body: String(localized: "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet.",
+                                comment: "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name."))
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 20)
@@ -796,56 +810,58 @@ private struct DashPayFAQSheet: View {
     private var items: [Item] {
         [
             Item(
-                question: String(localized: "What is DashPay?", comment: "DashPay FAQ"),
+                question: String(localized: "What is DashPay?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
                     localized: "DashPay is Dash's social payments experience, built on Dash Platform. You register a username, add other users as contacts, and pay them by name — no more copying addresses.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to 'What is DashPay?'. Dash Platform is a product name.")),
             Item(
-                question: String(localized: "Why do I need to enable it?", comment: "DashPay FAQ"),
+                question: String(localized: "Why do I need to enable it?", comment: "DashPay › About DashPay: question in the FAQ list; it = DashPay."),
                 answer: String(
                     localized: "Your identity needs an encryption and a decryption key so contact requests can be encrypted between you and other users. Enabling adds whichever of them are missing with a single network transaction. This is a one time event.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to 'Why do I need to enable it?'. Identity = the user's account on the Dash network.")),
             Item(
-                question: String(localized: "How private is DashPay?", comment: "DashPay FAQ"),
+                question: String(localized: "How private is DashPay?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
                     localized: "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Shielded DashPay is a feature name.")),
             Item(
-                question: String(localized: "When will contact requests become private?", comment: "DashPay FAQ"),
+                question: String(localized: "When will contact requests become private?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
                     localized: "Private contact requests are in development and expected around September–October 2026. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted. Once private contact requests ship, you will have the choice of having your friendship be public or private.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to 'When will contact requests become private?'. Friendship = being each other's contacts.")),
             Item(
-                question: String(localized: "How does this compare to Bitcoin in terms of privacy?", comment: "DashPay FAQ"),
+                question: String(localized: "How does this compare to Bitcoin in terms of privacy?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
                     localized: "On Bitcoin there is no name layer, so people share and reuse addresses out in the open — once an address is known, everything it ever received is linkable to its owner. With DashPay your username is public, but it never points at a payment address: addresses are exchanged privately per contact and rotate, so paying by name doesn't publish where your money goes. Both are transparent chains, so chain analysis still applies to the coins themselves.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to 'How does this compare to Bitcoin in terms of privacy?'.")),
             Item(
-                question: String(localized: "How does this compare to Ethereum Accounts in terms of privacy?", comment: "DashPay FAQ"),
+                question: String(localized: "How does this compare to Ethereum Accounts in terms of privacy?",
+                    comment: "DashPay › About DashPay: question in the FAQ list. Ethereum Accounts is a technical term of Ethereum."),
                 answer: String(
                     localized: "An Ethereum account is one reusable address: your entire balance and payment history sit publicly under it, and a name (like an ENS domain) typically points straight at that address for anyone to resolve. DashPay is the opposite shape — the name resolves to an identity, not a payment address, and actual payment addresses stay inside encrypted contact exchanges, fresh for each contact.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to the question about Ethereum. ENS = Ethereum Name Service.")),
             Item(
-                question: String(localized: "What about Unstoppable Domains and similar name services?", comment: "DashPay FAQ"),
+                question: String(localized: "What about Unstoppable Domains and similar name services?",
+                    comment: "DashPay › About DashPay: question in the FAQ list. Unstoppable Domains is a product name, do not translate."),
                 answer: String(
                     localized: "Name services like Unstoppable Domains map a human-readable name to a fixed public address on-chain. Anyone can resolve the name and see every payment ever made to it. A DashPay username never publicly resolves to a payment address — addresses are revealed only inside the encrypted exchange with each contact, so your name and your money stay unlinked to outside observers.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to the question about Unstoppable Domains, a product name.")),
             Item(
-                question: String(localized: "What does it cost?", comment: "DashPay FAQ"),
+                question: String(localized: "What does it cost?", comment: "DashPay › About DashPay: question in the FAQ list; it = enabling DashPay."),
                 answer: String(
                     localized: "Enabling DashPay costs a small one-time network fee, paid from your identity's credit balance. The exact estimate is shown before you confirm. Sending contact requests and payments costs the usual network fees.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to 'What does it cost?'. Credits pay Dash Platform fees.")),
             Item(
-                question: String(localized: "What's coming next?", comment: "DashPay FAQ"),
+                question: String(localized: "What's coming next?", comment: "DashPay › About DashPay: question in the FAQ list."),
                 answer: String(
                     localized: "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon.",
-                    comment: "DashPay FAQ")),
+                    comment: "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.")),
         ]
     }
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "About DashPay", comment: "DashPay FAQ title"),
+            title: String(localized: "About DashPay", comment: "DashPay › Contacts › DashPay intro › Learn More: title of the sheet with questions and answers about DashPay."),
             showBackButton: .constant(false)
         ) {
             ScrollView {
@@ -1073,7 +1089,8 @@ struct ContactRow: View {
             }
             Spacer()
             if showPendingBadge {
-                Text(String(localized: "Contact Request Pending", comment: "DashPay Contacts"))
+                Text(String(localized: "Contact Request Pending",
+                    comment: "DashPay › Contacts, Add contact: status; the user sent a contact request that is not accepted yet."))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.dashGolden)
                     .padding(.trailing, 12)
@@ -1123,7 +1140,8 @@ struct IncomingRequestRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: "hourglass")
                         .font(.system(size: 12))
-                    Text(String(localized: "Accepting", comment: "DashPay Contacts"))
+                    Text(String(localized: "Accepting",
+                        comment: "DashPay › Contacts and Notifications: status next to an hourglass while a contact request is being accepted. Verb form: in progress."))
                         .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundColor(.dashGolden)

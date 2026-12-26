@@ -292,7 +292,7 @@ private struct IdentityRowView: View {
             }
             if row.pendingContestedName != nil {
                 IdentityBadge(
-                    text: String(localized: "Voting", comment: "Usernames"),
+                    text: String(localized: "Voting", comment: "Identities: status badge, a noun: masternode owners are voting on who gets this requested username."),
                     icon: "clock",
                     color: .orange)
             }
@@ -595,7 +595,8 @@ struct IdentityDetailScreen: View {
     /// persists it via `IdentitiesViewModel.setMainName`.
     private var namesCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Usernames", comment: "Identities"))
+            Text(String(localized: "Usernames",
+                comment: "More › Identities › identity details: title of the card listing the identity's usernames; the checked one is the name shown to others."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
             ForEach(currentRow.dpnsNames, id: \.self) { name in
@@ -679,7 +680,7 @@ struct IdentityDetailScreen: View {
                     .foregroundColor(.dash.primaryText)
                 Spacer()
                 IdentityBadge(
-                    text: String(localized: "Voting", comment: "Usernames"),
+                    text: String(localized: "Voting", comment: "Identities: status badge, a noun: masternode owners are voting on who gets this requested username."),
                     icon: "clock",
                     color: .orange)
             }

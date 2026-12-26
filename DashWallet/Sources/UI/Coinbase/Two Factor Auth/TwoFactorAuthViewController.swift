@@ -91,7 +91,7 @@ final class TwoFactorAuthViewController: ActionButtonViewController {
     }
 
     override var actionButtonTitle: String? {
-        String(localized: "Verify", comment: "Coinbase")
+        String(localized: "Verify", comment: "Coinbase › Two-factor authentication: button, a verb: check the code the user typed.")
     }
 
     override func actionButtonAction(sender: UIView) {

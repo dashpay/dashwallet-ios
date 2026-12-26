@@ -135,7 +135,7 @@ struct CoreCoinConsolidationSheet: View {
             ButtonsGroup(
                 orientation: .horizontal,
                 size: .large,
-                positiveButtonText: String(localized: "Try again", comment: ""),
+                positiveButtonText: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                 positiveButtonAction: combine,
                 negativeButtonText: String(localized: "Close", comment: ""),
                 negativeButtonAction: onClose)

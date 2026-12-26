@@ -221,7 +221,8 @@ struct ShieldedSyncInfoScreen: View {
                 counterBadge(label: String(localized: "Scanned",
                     comment: "Sync Info › Shielded Sync Info › Queries Since Launch: counter of notes scanned. Note = a piece of the shielded balance. A participle."),
                              count: monitor.totalScanned, color: .blue)
-                counterBadge(label: String(localized: "New", comment: "Sync diagnostics"),
+                counterBadge(label: String(localized: "New",
+                    comment: "More › Sync info › Shielded sync: label of a counter, the number of new private notes found. Adjective. Keep it short: a small badge."),
                              count: monitor.totalNewNotes, color: .purple)
                 counterBadge(label: String(localized: "Spent",
                     comment: "Menu › Sync Info › Shielded Sync Info: label of a counter, an adjective: how many of the wallet's shielded notes were found spent. Keep it short."),

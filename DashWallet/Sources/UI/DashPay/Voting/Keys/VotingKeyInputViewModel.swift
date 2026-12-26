@@ -98,7 +98,8 @@ final class VotingKeyInputViewModel: ObservableObject {
         if let problem = VotingKeyFormat.problem(with: key, isMainnet: isMainnet) {
             // The case only, never the text entered.
             DWLogger.log("Voting: voting key refused: \(problem)")
-            error = String(localized: "You have entered an invalid key", comment: "Voting")
+            error = String(localized: "You have entered an invalid key",
+                comment: "Username voting › Enter voting key: error under the field when the entered text is not a valid voting key.")
             return .failed
         }
 
@@ -119,9 +120,10 @@ final class VotingKeyInputViewModel: ObservableObject {
             case .masternodeListUnavailable:
                 error = String(
                     localized: "The masternode list is still syncing. Try again in a moment.",
-                    comment: "Voting")
+                    comment: "Username voting: error that the list of masternodes is still being downloaded, so the key or filter cannot be checked yet.")
             case .invalidParameter:
-                error = String(localized: "You have entered an invalid key", comment: "Voting")
+                error = String(localized: "You have entered an invalid key",
+                    comment: "Username voting › Enter voting key: error under the field when the entered text is not a valid voting key.")
             default:
                 error = sdkError.errorDescription ?? sdkError.localizedDescription
             }
@@ -139,7 +141,7 @@ final class VotingKeyInputViewModel: ObservableObject {
         guard !votingMatches.isEmpty else {
             error = String(
                 localized: "You have entered a key that is not associated to an active Masternode",
-                comment: "Voting")
+                comment: "Username voting › Enter voting key: error under the field when the key is valid but no active masternode votes with it.")
             return .failed
         }
 
@@ -153,10 +155,11 @@ final class VotingKeyInputViewModel: ObservableObject {
         let walletOwnedCount = notYetVotable.count - addable.count
         guard !addable.isEmpty else {
             error = notYetVotable.isEmpty
-                ? String(localized: "You have already entered this masternode key", comment: "Voting")
+                ? String(localized: "You have already entered this masternode key",
+                    comment: "Username voting › Enter voting key: error under the field when this masternode's voting key was already added.")
                 : String(
                     localized: "This masternode is registered to a wallet in this app. Its voting key cannot be added separately.",
-                    comment: "Voting")
+                    comment: "Username voting › Enter voting key: error when the masternode belongs to a wallet already in this app, so its voting key is used from there.")
             return .failed
         }
 
@@ -187,7 +190,7 @@ final class VotingKeyInputViewModel: ObservableObject {
                 }
                 failure = String(
                     localized: "Could not save a key to the keychain. Nothing was lost — try again.",
-                    comment: "Add masternode")
+                    comment: "Voting key entry and Tools › Add masternode: error when the key could not be saved in the iPhone's keychain (secure storage); nothing changed.")
                 break
             }
             added += 1
@@ -203,9 +206,10 @@ final class VotingKeyInputViewModel: ObservableObject {
         case 1:
             walletOwnedNote = String(
                 localized: "One masternode that votes with this key is registered to a wallet in this app and was not added. Its voting key cannot be added separately.",
-                comment: "Voting")
+                comment: "Username voting › Add your voting keys: notice after adding a key; one of its masternodes belongs to a wallet already in this app and was skipped.")
         default:
-            walletOwnedNote = String(localized: "\(walletOwnedCount) masternodes that vote with this key are registered to a wallet in this app and were not added. Their voting key cannot be added separately.", comment: "Voting")
+            walletOwnedNote = String(localized: "\(walletOwnedCount) masternodes that vote with this key are registered to a wallet in this app and were not added. Their voting key cannot be added separately.",
+                comment: "Username voting › Add your voting keys: notice after adding a key. %lld = the number of masternodes skipped (2 or more).")
         }
 
         var retryPart: [String] = []
@@ -217,7 +221,8 @@ final class VotingKeyInputViewModel: ObservableObject {
             // Counted against `addable` only, so "the rest" is exactly what a
             // retry can add.
             retryPart = [
-                String(localized: "Added \(added) of \(addable.count) masternodes that vote with this key. Enter the key again to add the rest.", comment: "Voting"),
+                String(localized: "Added \(added) of \(addable.count) masternodes that vote with this key. Enter the key again to add the rest.",
+                    comment: "Username voting › Add your voting keys: notice. First %lld = masternodes added, second %lld = masternodes that could be added."),
                 failure,
             ]
         }

@@ -54,11 +54,12 @@ public struct JoinDashPayScreen: View {
                 .frame(maxHeight: 20)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Create username", comment: ""))
+                Text(String(localized: "Create username", comment: "DashPay › Create username: screen title and button that starts creating a DashPay username. Create is a verb."))
                     .dashFont(.title1)
                     .foregroundStyle(Color.dash.primaryText)
 
-                Text(String(localized: "Forget about long crypto addresses, create the username, find friends and add them to your contacts", comment: ""))
+                Text(String(localized: "Forget about long crypto addresses, create the username, find friends and add them to your contacts",
+                    comment: "DashPay › Join DashPay sheet: text under the title 'Create username'."))
                     .dashFont(.body)
                     .foregroundStyle(Color.dash.secondaryText)
             }
@@ -67,18 +68,21 @@ public struct JoinDashPayScreen: View {
 
             VStack(alignment: .leading, spacing: 16) {
                 SheetFeature(
-                    title: String(localized: "Pay to usernames", comment: ""),
-                    description: String(localized: "No more alphanumeric addresses", comment: ""),
+                    title: String(localized: "Pay to usernames",
+                        comment: "DashPay › Join DashPay sheet: title of a feature in the list; the user can send Dash to a username instead of an address."),
+                    description: String(localized: "No more alphanumeric addresses", comment: "DashPay › Join DashPay sheet: text under the feature title 'Pay to usernames'."),
                     icon: DashIcon.Features.username.source
                 )
                 SheetFeature(
-                    title: String(localized: "Add your friends & family", comment: ""),
-                    description: String(localized: "Invite your family, find your friends by searching their usernames", comment: ""),
+                    title: String(localized: "Add your friends & family", comment: "DashPay › Join DashPay sheet: title of a feature in the list."),
+                    description: String(localized: "Invite your family, find your friends by searching their usernames",
+                        comment: "DashPay › Join DashPay sheet: text under the feature title 'Add your friends & family'."),
                     icon: DashIcon.Features.friends.source
                 )
                 SheetFeature(
-                    title: String(localized: "Personalize profile", comment: ""),
-                    description: String(localized: "Upload your picture, personalize your identity", comment: ""),
+                    title: String(localized: "Personalize profile", comment: "DashPay › Join DashPay sheet: title of a feature in the list. Personalize is a verb."),
+                    description: String(localized: "Upload your picture, personalize your identity",
+                        comment: "DashPay › Join DashPay sheet: text under the feature title 'Personalize profile'. Identity = the user's account on the Dash network."),
                     icon: DashIcon.Features.profile.source
                 )
             }
@@ -104,7 +108,8 @@ public struct JoinDashPayScreen: View {
                     // "not yet" rather than promising a registration.
                     DashUIKit.DashButton(
                         text: canProceed
-                            ? String(localized: "Create username", comment: "")
+                            ? String(localized: "Create username",
+                                comment: "DashPay › Create username: screen title and button that starts creating a DashPay username. Create is a verb.")
                             : String(localized: "Continue", comment: ""),
                         isEnabled: canProceed,
                         fillsWidth: true,
@@ -118,7 +123,8 @@ public struct JoinDashPayScreen: View {
                     // out.
                     if let onClaimInvitation {
                         DashUIKit.DashButton(
-                            text: String(localized: "Scan invitation QR", comment: ""),
+                            text: String(localized: "Scan invitation QR",
+                                comment: "DashPay › Join DashPay sheet: button, a verb: open the camera to scan the QR code of a DashPay invitation."),
                             fillsWidth: true,
                             size: .large,
                             style: .tintedBlue,
@@ -175,16 +181,19 @@ public struct JoinDashPayScreen: View {
             shieldedOnlyFunding: viewModel.shieldedOnlyFunding)
         switch note {
         case .minimum:
-            return String(localized: "You should have at least \(viewModel.minimumRequiredBalance) Dash to create a username", comment: "Usernames")
+            return String(localized: "You should have at least \(viewModel.minimumRequiredBalance) Dash to create a username",
+                comment: "DashPay › Join DashPay sheet: note under the buttons when the balance is too low. %@ = the minimum amount in Dash (e.g. 0.01).")
         case .shielded(let matureDuffs):
-            return String(localized: "You have \(matureDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash in Shielded (enough for a standard username).\nSome usernames cost up to \(viewModel.recommendedBalance) Dash.", comment: "Usernames")
+            return String(localized: "You have \(matureDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash in Shielded (enough for a standard username).\nSome usernames cost up to \(viewModel.recommendedBalance) Dash.",
+                comment: "DashPay › Join DashPay: note. First %@ = the user's Shielded (private) balance, second %@ = the top username price, in Dash. Keep the line break.")
         case .dashBalance:
             // "available", not "you have": the figure is what can actually be
             // spent — `coreSpendableDuffs`, i.e. confirmed inputs less the
             // miner fee an ordinary send still needs. Home's header shows the
             // total, so without saying which is which the two numbers read as
             // a bug (0.25 in the header, 0.24999661 here).
-            return String(localized: "You have \(viewModel.balance) Dash available (network fee reserved).\nSome usernames cost up to \(viewModel.recommendedBalance) Dash.", comment: "Usernames")
+            return String(localized: "You have \(viewModel.balance) Dash available (network fee reserved).\nSome usernames cost up to \(viewModel.recommendedBalance) Dash.",
+                comment: "DashPay › Join DashPay: note. First %@ = the user's spendable Dash, second %@ = the top username price, in Dash. Keep the line break.")
         case nil:
             return nil
         }

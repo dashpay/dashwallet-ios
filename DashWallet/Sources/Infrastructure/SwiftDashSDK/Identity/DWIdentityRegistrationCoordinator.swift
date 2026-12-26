@@ -762,11 +762,14 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
             case .topUpExceedsConfirmed(let neededDuffs, let confirmedDuffs):
                 return String(localized: "Registering this name now needs \(neededDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your wallet, more than the \(confirmedDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH you confirmed. Nothing was sent. Try again to confirm the new amount.", comment: "DashPay: existing identity top-up before a username")
             case .invitationOtherIdentity, .invitationKeysTaken:
-                return String(localized: "You cannot claim this invite since this wallet already has a Dash identity", comment: "DashPay Invitations")
+                return String(localized: "You cannot claim this invite since this wallet already has a Dash identity",
+                    comment: "DashPay › Invitation: error when this wallet already has a DashPay identity (the user's account on the Dash network).")
             case .invitationRegistrationPending:
-                return String(localized: "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it.", comment: "DashPay Invitations")
+                return String(localized: "This wallet has a paid registration that hasn't finished yet. Finish it first; the invitation can't be used for it.",
+                    comment: "DashPay › Invitation: error when the user opens an invitation link while an already paid username registration is unfinished.")
             case .invitationUndetermined:
-                return String(localized: "Couldn't verify the invitation. Check your connection and try again.", comment: "DashPay Invitations")
+                return String(localized: "Couldn't verify the invitation. Check your connection and try again.",
+                    comment: "DashPay › Invitation: error when the app could not check the invitation with the Dash network.")
             case .invitationNotSynced:
                 return String(localized: "The wallet is still syncing with the network. Try again in a few minutes.", comment: "DashPay Invitations")
             case .invitationOwnClaimRecorded:

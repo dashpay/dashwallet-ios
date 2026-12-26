@@ -258,7 +258,7 @@ final class AddMasternodeViewModel: ObservableObject {
             guard vault.store(text, for: record.proTxHash, role: role) else {
                 trackError = String(
                     localized: "Could not save a key to the keychain. Nothing was lost — try again.",
-                    comment: "Add masternode")
+                    comment: "Voting key entry and Tools › Add masternode: error when the key could not be saved in the iPhone's keychain (secure storage); nothing changed.")
                 return false
             }
         }

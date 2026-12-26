@@ -324,8 +324,10 @@ struct CreateUsernameView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         DashUIKit.TopIntroView(
-                            title: String(localized: "Create username", comment: "Usernames"),
-                            mainDescription: String(localized: "Please note that you will not be able to change it in the future", comment: "Usernames"))
+                            title: String(localized: "Create username",
+                                comment: "DashPay › Create username: screen title and button that starts creating a DashPay username. Create is a verb."),
+                            mainDescription: String(localized: "Please note that you will not be able to change it in the future",
+                                comment: "DashPay › Create username: text under the screen title; it = the username."))
                             .padding(.top, 12)
 
                         usernameCard
@@ -341,7 +343,8 @@ struct CreateUsernameView: View {
                         }
 
                         if viewModel.isIdentityLoading {
-                            SwiftUI.ProgressView(String(localized: "Loading identity…", comment: "DashPay registration recovery"))
+                            SwiftUI.ProgressView(String(localized: "Loading identity…",
+                                comment: "DashPay › Create username and the username banner on Home: status while the wallet's identity (account) loads."))
                                 .padding(.top, 20)
                         } else if viewModel.hasPendingRegistrationRecovery {
                             registrationRecoveryBanner
@@ -441,7 +444,8 @@ struct CreateUsernameView: View {
             }
             identityLoadTimedOut = viewModel.isIdentityLoading
         }
-        .alert(String(localized: "Identity is still loading", comment: "Identity recovery"), isPresented: $identityLoadTimedOut) {
+        .alert(String(localized: "Identity is still loading",
+            comment: "DashPay › Create username: alert title when the wallet's identity (Dash network account) did not load in time."), isPresented: $identityLoadTimedOut) {
             Button(String(localized: "Retry", comment: "Usernames")) {
                 DWCurrentUserIdentityInfo.shared.retryNameRefresh()
                 viewModel.refreshRegistrationRecoveryState()
@@ -449,7 +453,8 @@ struct CreateUsernameView: View {
             }
             Button(String(localized: "Cancel", comment: "Usernames"), role: .cancel) { }
         } message: {
-            Text(String(localized: "Wait for the wallet and network to finish loading, then retry. No registration has been sent.", comment: "Identity recovery"))
+            Text(String(localized: "Wait for the wallet and network to finish loading, then retry. No registration has been sent.",
+                comment: "DashPay › Create username: text of the alert 'Identity is still loading'."))
         }
         .onChange(of: viewModel.hasMinimumRequiredCoreBalance) { _ in
             syncFundingSourceToViableSource()
@@ -560,7 +565,8 @@ struct CreateUsernameView: View {
             }
         }
         .alert(
-            String(localized: "Buy username", comment: "Usernames"),
+            String(localized: "Buy username",
+                comment: "DashPay › Create username: title of the alert that asks the user to confirm buying a username another user has listed for sale."),
             isPresented: $showPurchaseConfirmation
         ) {
             Button(String(localized: "Buy", comment: "Create username › Buy username alert: confirm button, a verb: buy this username from its owner.")) {
@@ -572,22 +578,24 @@ struct CreateUsernameView: View {
             Text(String(localized: "“\(viewModel.username)” will be purchased for \(((viewModel.takenNameSalePriceCredits ?? 0) / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash. The price is paid from your wallet balance.", comment: "Usernames"))
         }
         .alert(
-            String(localized: "Username request completed", comment: "Usernames"),
+            String(localized: "Username request completed", comment: "DashPay › Create username: title of the alert after the user bought a listed username."),
             isPresented: $showPurchaseSuccess
         ) {
             Button(String(localized: "OK", comment: "")) { finish() }
         } message: {
-            Text(purchaseCompletionMessage ?? String(localized: "“\(purchasedUsername)” is now your username.", comment: "Usernames"))
+            Text(purchaseCompletionMessage ?? String(localized: "“\(purchasedUsername)” is now your username.",
+                comment: "DashPay › Create username: text of the alert after the user bought a listed username. %@ = the username."))
         }
         .alert(
-            String(localized: "Username registered", comment: "Usernames"),
+            String(localized: "Username registered", comment: "DashPay › Create username: title of the alert after a username was registered."),
             isPresented: $showSuccess
         ) {
             if let inviter = viewModel.invitationInviterUsername {
                 // Invitation claim with a known inviter: offer the
                 // contact-bootstrap (mirrors Android, where the request
                 // is sent after registration; here the user opts in).
-                Button(String(localized: "Add \(inviter) as a contact", comment: "DashPay Invitations")) {
+                Button(String(localized: "Add \(inviter) as a contact",
+                    comment: "DashPay › Create username › Username registered: button; send a contact request to the inviter. %@ = the inviter's username.")) {
                     sendInviterContactRequest(inviter)
                 }
                 Button(String(localized: "Not now", comment: ""), role: .cancel) { finish() }
@@ -596,9 +604,11 @@ struct CreateUsernameView: View {
             }
         } message: {
             if viewModel.invitationInviterUsername != nil {
-                Text(String(localized: "“\(viewModel.username)” has been registered. Send a contact request to the person who invited you?", comment: "DashPay Invitations"))
+                Text(String(localized: "“\(viewModel.username)” has been registered. Send a contact request to the person who invited you?",
+                    comment: "DashPay › Create username: text of the alert 'Username registered' after using an invitation. %@ = the new username."))
             } else {
-                Text(String(localized: "“\(viewModel.username)” has been registered.", comment: "Usernames"))
+                Text(String(localized: "“\(viewModel.username)” has been registered.",
+                    comment: "DashPay › Create username: text of the alert 'Username registered'. %@ = the new username."))
             }
         }
         .alert(
@@ -640,17 +650,19 @@ struct CreateUsernameView: View {
                 afterAlertDismissal { performSubmit(agreedSource: topUp.source) }
             }
         } message: { topUp in
-            Text(String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(topUp.duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(topUp.source)) to your identity’s credits.", comment: "Usernames: plain name on an existing identity"))
+            Text(String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(topUp.duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(topUp.source)) to your identity’s credits.",
+                comment: "DashPay › Create username › Top up alert: text. First %@ = the username, second %@ = an amount in Dash, third %@ = the source balance's name."))
         }
         .alert(
-            String(localized: "A top-up hasn't finished", comment: "Usernames: unfinished identity top-up"),
+            String(localized: "A top-up hasn't finished",
+                comment: "DashPay › Create username: title of the alert when an earlier payment of credits to the user's identity has not arrived yet. Top-up = adding credits."),
             isPresented: $showUnfinishedTopUp,
             presenting: unfinishedTopUpContinuation
         ) { continuation in
             Button(String(localized: "Cancel", comment: ""), role: .cancel) {
                 abandonSubmission()
             }
-            Button(String(localized: "Continue anyway", comment: "Usernames: unfinished identity top-up")) {
+            Button(String(localized: "Continue anyway", comment: "DashPay › Create username: button in the alert 'A top-up hasn't finished': go on and pay again.")) {
                 acknowledgedUnfinishedTopUp = true
                 afterAlertDismissal {
                     switch continuation {
@@ -665,10 +677,10 @@ struct CreateUsernameView: View {
         } message: { _ in
             Text(String(
                 localized: "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first.",
-                comment: "Usernames: unfinished identity top-up"))
+                comment: "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform."))
         }
         .alert(
-            String(localized: "Username submitted", comment: "Usernames"),
+            String(localized: "Username submitted", comment: "DashPay › Create username: title of the alert after a username was sent to a masternode vote."),
             isPresented: $showVotingSubmitted
         ) {
             Button(String(localized: "OK", comment: "")) { finish() }
@@ -676,7 +688,8 @@ struct CreateUsernameView: View {
             Text(votingSubmittedMessage)
         }
         .alert(
-            String(localized: "Contact request failed", comment: "DashPay Invitations"),
+            String(localized: "Contact request failed",
+                comment: "DashPay › Create username: title of the error when the contact request to the person who sent the invitation could not be sent."),
             isPresented: Binding(
                 get: { inviterContactErrorMessage != nil },
                 set: { if !$0 { inviterContactErrorMessage = nil; finish() } }
@@ -690,7 +703,8 @@ struct CreateUsernameView: View {
             Text(inviterContactErrorMessage ?? "")
         }
         .alert(
-            registrationRefusalTitle ?? String(localized: "Registration failed", comment: "Usernames"),
+            registrationRefusalTitle ?? String(localized: "Registration failed",
+                comment: "DashPay › Create username: title of the error when the username could not be registered."),
             isPresented: Binding(
                 get: { registrationErrorMessage != nil },
                 set: { newValue in
@@ -726,7 +740,7 @@ struct CreateUsernameView: View {
             DashUIKit.AddressFieldView(
                 text: $viewModel.username,
                 label: String(localized: "Username", comment: "Usernames"),
-                placeholder: String(localized: "Enter a username", comment: "Usernames"),
+                placeholder: String(localized: "Enter a username", comment: "DashPay › Create username: placeholder of the username text field."),
                 hasError: hasUsernameError,
                 isDisabled: screenLockedAfterAuth,
                 // No `onScanQR`: a username has no QR form, and the field draws
@@ -824,12 +838,13 @@ struct CreateUsernameView: View {
 
         add(
             id: "length",
-            text: String(localized: "Between 3 and 23 characters", comment: "Usernames"),
+            text: String(localized: "Between 3 and 23 characters", comment: "DashPay › Create username: rule in the checklist under the username field, about the name's length."),
             rule: viewModel.uiState.lengthRule)
 
         add(
             id: "characters",
-            text: String(localized: "Letter, numbers and hyphens only", comment: "Usernames"),
+            text: String(localized: "Letter, numbers and hyphens only",
+                comment: "DashPay › Create username: rule in the checklist under the username field; the name may contain only letters, digits and hyphens."),
             rule: viewModel.uiState.allowedCharactersRule)
 
         // A non-contested-only invitation: either rule makes a name
@@ -837,11 +852,13 @@ struct CreateUsernameView: View {
         // both drop out once it is met.
         add(
             id: "noncontested-length",
-            text: String(localized: "Between 20 and 23 characters", comment: "DashPay Invitations"),
+            text: String(localized: "Between 20 and 23 characters",
+                comment: "DashPay › Create username with an invitation: rule in the checklist; a name of this length needs no masternode vote."),
             rule: viewModel.nonContestedRule)
         add(
             id: "noncontested-digits",
-            text: String(localized: "Numbers 2-9", comment: "DashPay Invitations"),
+            text: String(localized: "Numbers 2-9",
+                comment: "DashPay › Create username with an invitation: rule in the checklist; a name that contains a digit from 2 to 9 needs no masternode vote."),
             rule: viewModel.nonContestedRule)
 
         if viewModel.uiState.costRule == .invalid, let blocker = viewModel.shieldedCostBlocker {
@@ -897,12 +914,14 @@ struct CreateUsernameView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(
                     localized: "Finish your registration",
-                    comment: "DashPay registration recovery"))
+                    comment: "DashPay › Create username: title of the box shown when an earlier, already paid registration can be finished."))
                     .font(.subheadline.bold())
                     .foregroundColor(.dash.primaryText)
                 Text(viewModel.isResumingUsername
-                    ? String(localized: "Your identity is ready. Finish registering a username using its existing credits.", comment: "DashPay registration recovery")
-                    : String(localized: "Your previous payment was found. Continue to finish creating the identity and username without paying again.", comment: "DashPay registration recovery"))
+                    ? String(localized: "Your identity is ready. Finish registering a username using its existing credits.",
+                        comment: "DashPay › Create username: text of the box 'Finish your registration'. Credits = the identity's Dash Platform credits.")
+                    : String(localized: "Your previous payment was found. Continue to finish creating the identity and username without paying again.",
+                        comment: "DashPay › Create username: text of the box 'Finish your registration'. Identity = the user's account on the Dash network."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -918,11 +937,13 @@ struct CreateUsernameView: View {
     /// purchase (priced) > plain Continue.
     private var primaryButtonText: String {
         if viewModel.hasPendingRegistrationRecovery {
-            return String(localized: "Finish registration", comment: "DashPay registration recovery")
+            return String(localized: "Finish registration",
+                comment: "DashPay › Create username and Home invitation card: button, a verb: finish a username registration that was already paid for.")
         }
         if viewModel.canPurchaseListedNameDirectly,
            let credits = viewModel.takenNameSalePriceCredits {
-            return String(localized: "Buy for \((credits / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash", comment: "Usernames")
+            return String(localized: "Buy for \((credits / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash",
+                comment: "DashPay › Create username: main button, a verb: buy the username its owner has listed for sale. %@ = the price in Dash (e.g. 0.5).")
         }
         return String(localized: "Continue", comment: "")
     }
@@ -1009,40 +1030,49 @@ struct CreateUsernameView: View {
         var isWarning = false
 
         if voteInProgress, viewModel.activeContestHasEnded {
-            title = String(localized: "Vote ended", comment: "Usernames")
+            title = String(localized: "Vote ended",
+                comment: "DashPay › Create username: title of the callout under the username field when the masternode vote on this name has ended.")
             body = String(
                 localized: "The masternode vote for this name has ended and the result is being finalized. Check back soon.",
-                comment: "Usernames")
+                comment: "DashPay › Create username: text of the callout under the username field 'Vote ended'.")
             isWarning = true
         } else if voteInProgress, let endsAt = viewModel.activeContestEndsAt, viewModel.activeContestJoinClosed {
-            title = String(localized: "Vote in progress", comment: "Usernames")
-            body = String(localized: "A masternode vote for this name is in progress — voting ends around \(Self.contestDeadlineText(endsAt)). New contenders can no longer join this vote.", comment: "Usernames")
+            title = String(localized: "Vote in progress",
+                comment: "DashPay › Create username: title of the callout under the username field while masternodes are voting on who gets this name.")
+            body = String(localized: "A masternode vote for this name is in progress — voting ends around \(Self.contestDeadlineText(endsAt)). New contenders can no longer join this vote.",
+                comment: "DashPay › Create username: callout 'Vote in progress'. %@ = the date and time voting ends. Contenders = users who asked for the same name.")
             isWarning = true
         } else if voteInProgress, let endsAt = viewModel.activeContestEndsAt {
-            title = String(localized: "Vote in progress", comment: "Usernames")
-            body = String(localized: "A masternode vote for this name is already in progress — voting ends around \(Self.contestDeadlineText(endsAt)). Submitting a request joins the vote as a contender.", comment: "Usernames")
+            title = String(localized: "Vote in progress",
+                comment: "DashPay › Create username: title of the callout under the username field while masternodes are voting on who gets this name.")
+            body = String(localized: "A masternode vote for this name is already in progress — voting ends around \(Self.contestDeadlineText(endsAt)). Submitting a request joins the vote as a contender.",
+                comment: "DashPay › Create username: callout 'Vote in progress'. %@ = the date and time voting ends. Contender = a user asking for the same name.")
         } else if voteInProgress {
-            title = String(localized: "Vote in progress", comment: "Usernames")
+            title = String(localized: "Vote in progress",
+                comment: "DashPay › Create username: title of the callout under the username field while masternodes are voting on who gets this name.")
             body = String(
                 localized: "A masternode vote for this name is already in progress. Submitting a request joins the vote as a contender.",
-                comment: "Usernames")
+                comment: "DashPay › Create username: text of the callout under the username field 'Vote in progress'. Contender = one of the users who asked for the same name.")
         } else if viewModel.isLockedContestedName {
             // The vote already happened and went to nobody. Everything below
             // projects a deadline for a vote that has yet to run, which for a
             // locked name promised a future result the network can never
             // deliver — and an invented date to go with it.
-            title = String(localized: "This name is locked", comment: "Usernames")
+            title = String(localized: "This name is locked",
+                comment: "DashPay › Create username: callout title; a masternode vote locked the name and nobody can register it. Adjective.")
             body = String(
                 localized: "A masternode vote ended with this username locked, so nobody can register it. Choose a different one.",
-                comment: "Usernames")
+                comment: "DashPay › Create username: text of the callout under the username field 'This name is locked'.")
             isWarning = true
         } else if let resultsBy = Self.projectedVotingDeadlineText() {
             // One sentence in the title slot, as designed — there is no
             // heading over it, the statement IS the message.
-            title = String(localized: "The Dash network will vote on this username. Results by \(resultsBy).", comment: "Usernames")
+            title = String(localized: "The Dash network will vote on this username. Results by \(resultsBy).",
+                comment: "DashPay › Create username: callout under the username field for a sought-after name. %@ = the date, or the date and time, the result is expected.")
             body = nil
         } else {
-            title = String(localized: "The Dash network will vote on this username.", comment: "Usernames")
+            title = String(localized: "The Dash network will vote on this username.",
+                comment: "DashPay › Create username: callout under the username field for a sought-after name, when the result date is unknown.")
             body = nil
         }
 
@@ -1053,7 +1083,8 @@ struct CreateUsernameView: View {
                 ? DashIcon.SystemMessage.warningTriangle.source
                 : DashIcon.SystemMessage.infoRectSmall.source,
             backgroundColor: isWarning ? Color.dash.orangeAlpha10 : Color.dash.blueAlpha5,
-            buttonName: String(localized: "See details", comment: "Usernames"),
+            buttonName: String(localized: "See details",
+                comment: "DashPay › Create username: button in the callout under the username field that opens the explanation of username voting."),
             onAction: { showVotingInfo = true },
             // A link, not a call to action: the message is not asking to be
             // acted on, it points at an explanation.
@@ -1090,11 +1121,14 @@ struct CreateUsernameView: View {
         let priceText = (priceCredits / 1_000).dashAmount.formattedDashAmountWithoutCurrencySymbol
         let body: String
         if viewModel.canPurchaseListedNameDirectly {
-            body = String(localized: "The owner of this username has listed it for \(priceText) Dash. You can buy it right now — the price is paid from your wallet balance.", comment: "Usernames")
+            body = String(localized: "The owner of this username has listed it for \(priceText) Dash. You can buy it right now — the price is paid from your wallet balance.",
+                comment: "DashPay › Create username: callout for a username that is taken but for sale. %@ = the price in Dash (e.g. 0.5).")
         } else if viewModel.listedNameExceedsDirectPurchaseLimit {
-            body = String(localized: "The owner of this username has listed it for \(priceText) Dash. Purchases over \(CreateUsernameViewModel.directPurchaseMaxDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash must be made from the Username Marketplace — choose another username for now; you can decide on buying this one later.", comment: "Usernames")
+            body = String(localized: "The owner of this username has listed it for \(priceText) Dash. Purchases over \(CreateUsernameViewModel.directPurchaseMaxDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) Dash must be made from the Username Marketplace — choose another username for now; you can decide on buying this one later.",
+                comment: "DashPay › Create username: callout. First %@ = the name's price in Dash, second %@ = the largest price payable here, in Dash.")
         } else {
-            body = String(localized: "The owner of this username has listed it in the Username Marketplace for \(priceText) Dash. You can buy it there instead.", comment: "Usernames")
+            body = String(localized: "The owner of this username has listed it in the Username Marketplace for \(priceText) Dash. You can buy it there instead.",
+                comment: "DashPay › Create username: callout for a taken username for sale. %@ = the price in Dash. Username Marketplace is a screen's name.")
         }
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: "tag.fill")
@@ -1120,7 +1154,8 @@ struct CreateUsernameView: View {
     /// control (Android: `invite_only_noncontested` + `UsernameTypesDialog`).
     private var nonContestedInvitationNote: some View {
         HStack(alignment: .top, spacing: 8) {
-            Text(String(localized: "You can only create a non-contested username using this invitation", comment: "DashPay Invitations"))
+            Text(String(localized: "You can only create a non-contested username using this invitation",
+                comment: "DashPay › Create username with an invitation: hint and error. Non-contested = a name registered without a masternode vote."))
                 .dashFont(.footnote)
                 .foregroundColor(.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1133,7 +1168,8 @@ struct CreateUsernameView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "What are contested and non-contested usernames?", comment: "DashPay Invitations"))
+            .accessibilityLabel(String(localized: "What are contested and non-contested usernames?",
+                comment: "DashPay › Create username: link and sheet title. Contested = names that go to a masternode vote; non-contested = the rest."))
         }
         .sheet(isPresented: $showUsernameTypesInfo) {
             DashUIKit.BottomSheet.selfSizing(
@@ -1151,7 +1187,8 @@ struct CreateUsernameView: View {
             Image(systemName: "envelope.open")
                 .foregroundColor(.dash.blue)
                 .font(.system(size: 20))
-            Text(String(localized: "Your invitation pays the registration fee for this username.", comment: "DashPay Invitations"))
+            Text(String(localized: "Your invitation pays the registration fee for this username.",
+                comment: "DashPay › Create username with an invitation: note under the username field."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1201,7 +1238,8 @@ struct CreateUsernameView: View {
                 break
             case .submittedUnconfirmed(let message):
                 screenLockedAfterAuth = true
-                registrationRefusalTitle = String(localized: "Confirmation pending", comment: "Username purchase result unknown")
+                registrationRefusalTitle = String(localized: "Confirmation pending",
+                    comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet.")
                 registrationErrorMessage = message
             case .failure(let message):
                 viewModel.refreshRegistrationRecoveryState()
@@ -1361,11 +1399,14 @@ struct CreateUsernameView: View {
     /// A source as the privacy page names it.
     private static func sourceName(_ source: DWIdentityFundingSource) -> String {
         switch source {
-        case .core: return String(localized: "Dash balance", comment: "Usernames")
+        case .core: return String(localized: "Dash balance",
+            comment: "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance.")
         case .platformPayment: return String(localized: "Platform balance", comment: "Usernames")
         case .shielded: return String(localized: "Shielded balance", comment: "Usernames")
-        case .invitation: return String(localized: "Dash balance", comment: "Usernames")
-        @unknown default: return String(localized: "Dash balance", comment: "Usernames")
+        case .invitation: return String(localized: "Dash balance",
+            comment: "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance.")
+        @unknown default: return String(localized: "Dash balance",
+            comment: "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance.")
         }
     }
 
@@ -1592,7 +1633,8 @@ struct CreateUsernameView: View {
                 break // user backed out of the PIN — stay on screen, allow retry
             case .submittedUnconfirmed(let message):
                 screenLockedAfterAuth = true
-                registrationRefusalTitle = String(localized: "Confirmation pending", comment: "Username purchase result unknown")
+                registrationRefusalTitle = String(localized: "Confirmation pending",
+                    comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet.")
                 registrationErrorMessage = message
             case .failure(let message):
                 viewModel.refreshRegistrationRecoveryState()
@@ -1613,18 +1655,22 @@ struct CreateUsernameView: View {
     private var votingSubmittedMessage: String {
         var message: String
         if let endTime = DWContestedNameStatusService.shared.pendingVotingEndTime {
-            message = String(localized: "“\(viewModel.username)” has been submitted for voting. It is not registered to you yet. Voting ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: endTime)) — we will notify you with the result.", comment: "Usernames")
+            message = String(localized: "“\(viewModel.username)” has been submitted for voting. It is not registered to you yet. Voting ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: endTime)) — we will notify you with the result.",
+                comment: "DashPay › Create username: text of the alert 'Username submitted'. First %@ = the requested username, second %@ = the date and time voting ends.")
         } else {
-            message = String(localized: "“\(viewModel.username)” has been submitted for voting. It is not registered to you yet. We will notify you when voting ends.", comment: "Usernames")
+            message = String(localized: "“\(viewModel.username)” has been submitted for voting. It is not registered to you yet. We will notify you when voting ends.",
+                comment: "DashPay › Create username: text of the alert 'Username submitted'. %@ = the requested username.")
         }
         // Companion-name outcome from the same flow: registered (the
         // user is reachable right away, and keeps the name past the
         // vote) or requested-but-failed (partial outcome — the contested
         // submission itself succeeded).
         if let temporary = registeredTemporaryUsername {
-            message += " " + String(localized: "In the meantime you are reachable at “\(temporary)”, which is yours to keep. If the vote awards you “\(viewModel.username)”, you will be reachable at both usernames.", comment: "Usernames")
+            message += " " + String(localized: "In the meantime you are reachable at “\(temporary)”, which is yours to keep. If the vote awards you “\(viewModel.username)”, you will be reachable at both usernames.",
+                comment: "DashPay › Create username › Username submitted: second sentence. First %@ = the instant username, second %@ = the requested one.")
         } else if let failed = failedTemporaryUsername {
-            message += " " + String(localized: "Your temporary username “\(failed)” could not be registered. You can register another username later.", comment: "Usernames")
+            message += " " + String(localized: "Your temporary username “\(failed)” could not be registered. You can register another username later.",
+                comment: "DashPay › Create username: second sentence of the alert 'Username submitted'. %@ = the instant username that failed.")
         }
         return message
     }
@@ -1685,9 +1731,11 @@ struct CreateUsernameView: View {
         // so translations stay unified.
         switch viewModel.uiState.usernameBlockedRule {
         case .loading:
-            return String(localized: "Validating username…", comment: "Usernames")
+            return String(localized: "Validating username…",
+                comment: "DashPay › Create username: status in the checklist under the username field while the app checks whether the name is free.")
         case .valid:
-            return String(localized: "Username available", comment: "Usernames")
+            return String(localized: "Username available",
+                comment: "DashPay › Create username: status in the checklist under the username field; nobody has registered this name yet.")
         case .invalidCritical:
             // A locked contest is not "taken" — nobody owns the name, and
             // nobody can. Saying "taken" would send the user off to wait for
@@ -1695,7 +1743,7 @@ struct CreateUsernameView: View {
             if viewModel.isLockedContestedName {
                 return String(
                     localized: "Username locked by masternode vote — it cannot be registered",
-                    comment: "Usernames")
+                    comment: "DashPay › Create username: status in the checklist under the username field for a name a masternode vote has locked.")
             }
             // Mid-vote with the join window closed — also not "taken":
             // the vote decides the owner, and no request can be made
@@ -1703,15 +1751,17 @@ struct CreateUsernameView: View {
             if viewModel.activeContestContenders != nil {
                 return String(
                     localized: "Username is in a network vote — new contenders can no longer join",
-                    comment: "Usernames")
+                    comment: "DashPay › Create username: status in the checklist under the username field. Contenders = users who asked for the same name.")
             }
-            return String(localized: "Username taken", comment: "Usernames")
+            return String(localized: "Username taken", comment: "DashPay › Create username: status in the checklist under the username field; someone else already owns this name.")
         case .error:
-            return String(localized: "Validating username failed", comment: "Usernames")
+            return String(localized: "Validating username failed",
+                comment: "DashPay › Create username: status in the checklist under the username field when the check whether the name is free could not finish.")
         case .warning:
             // The user's own contested submission — taken on-chain while
             // masternode voting decides the owner.
-            return String(localized: "Username is in voting. You will be notified when voting ends.", comment: "Usernames")
+            return String(localized: "Username is in voting. You will be notified when voting ends.",
+                comment: "DashPay › Create username: status in the checklist under the username field for the name the user already sent to a vote.")
         case .empty, .invalid, .hidden:
             return "" // rule row is hidden for these states
         }
@@ -1736,8 +1786,9 @@ struct TemporaryUsernameField: View {
         VStack(alignment: .leading, spacing: 0) {
             DashUIKit.AddressFieldView(
                 text: $model.text,
-                label: String(localized: "Temporary username", comment: "Usernames"),
-                placeholder: String(localized: "Enter a username", comment: "Usernames"),
+                label: String(localized: "Temporary username",
+                    comment: "DashPay › Create username › Instant username: label of the text field for the second username, one registered at once without a vote."),
+                placeholder: String(localized: "Enter a username", comment: "DashPay › Create username: placeholder of the username text field."),
                 hasError: ruleResult == .invalid || ruleResult == .invalidCritical || ruleResult == .error)
 
             if ruleResult != .hidden {
@@ -1787,21 +1838,25 @@ struct TemporaryUsernameField: View {
         case .empty:
             return ""
         case .invalidLength:
-            return String(localized: "Between 3 and 23 characters", comment: "Usernames")
+            return String(localized: "Between 3 and 23 characters", comment: "DashPay › Create username: rule in the checklist under the username field, about the name's length.")
         case .invalidCharacters:
-            return String(localized: "Letter, numbers and hyphens only", comment: "Usernames")
+            return String(localized: "Letter, numbers and hyphens only",
+                comment: "DashPay › Create username: rule in the checklist under the username field; the name may contain only letters, digits and hyphens.")
         case .stillContested:
             return String(
                 localized: "This username would also require voting — try adding a digit between 2 and 9",
-                comment: "Usernames")
+                comment: "DashPay › Create username › Instant username: rule in the checklist; the typed name is also sought-after and needs a vote.")
         case .checking:
-            return String(localized: "Validating username…", comment: "Usernames")
+            return String(localized: "Validating username…",
+                comment: "DashPay › Create username: status in the checklist under the username field while the app checks whether the name is free.")
         case .available:
-            return String(localized: "Username available", comment: "Usernames")
+            return String(localized: "Username available",
+                comment: "DashPay › Create username: status in the checklist under the username field; nobody has registered this name yet.")
         case .taken:
-            return String(localized: "Username taken", comment: "Usernames")
+            return String(localized: "Username taken", comment: "DashPay › Create username: status in the checklist under the username field; someone else already owns this name.")
         case .error:
-            return String(localized: "Validating username failed", comment: "Usernames")
+            return String(localized: "Validating username failed",
+                comment: "DashPay › Create username: status in the checklist under the username field when the check whether the name is free could not finish.")
         }
     }
 }
@@ -1821,8 +1876,10 @@ private struct InstantUsernameForm: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 DashUIKit.TopIntroView(
-                    title: String(localized: "Create an instant username", comment: "Usernames"),
-                    mainDescription: String(localized: "While “\(requestedUsername)” is out for a vote it does not belong to you yet and other users cannot find you by it. This username works right away and stays yours whatever the vote decides.", comment: "Usernames"))
+                    title: String(localized: "Create an instant username",
+                        comment: "DashPay › Create username: title of the instant username offer, a second name registered at once without a masternode vote."),
+                    mainDescription: String(localized: "While “\(requestedUsername)” is out for a vote it does not belong to you yet and other users cannot find you by it. This username works right away and stays yours whatever the vote decides.",
+                        comment: "DashPay › Create username › Instant username: text under the title. %@ = the requested username that goes to the vote."))
                     .padding(.top, 12)
 
                 TemporaryUsernameField(model: temporaryField)
@@ -1859,14 +1916,17 @@ extension CreateUsernameViewModel.ShieldedCostBlocker {
         case .resting(let readyAt):
             let time = DWDateFormatter.sharedInstance.timeOnly(from: readyAt)
             let format = calendar.isDate(readyAt, inSameDayAs: now) || readyAt < now
-                ? String(localized: "Your recently shielded Dash can be used for this username at %@", comment: "Usernames")
-                : String(localized: "Your recently shielded Dash can be used for this username tomorrow at %@", comment: "Usernames")
+                ? String(localized: "Your recently shielded Dash can be used for this username at %@",
+                    comment: "DashPay › Create username: requirement; recently shielded (private) Dash is not usable yet. %@ = a time today (e.g. 14:30).")
+                : String(localized: "Your recently shielded Dash can be used for this username tomorrow at %@",
+                    comment: "DashPay › Create username: requirement; recently shielded (private) Dash is not usable yet. %@ = a time tomorrow (e.g. 09:15).")
             return (String.localizedStringWithFormat(format, time), .pending)
 
         case .short(let shortfallDuffs):
             let amount = shortfallDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
             let format = String(
-                localized: "Add %@ Dash to your Shielded balance to create this username", comment: "Usernames")
+                localized: "Add %@ Dash to your Shielded balance to create this username",
+                    comment: "DashPay › Create username: requirement in the checklist when the private Shielded balance is too low. %@ = the missing amount in Dash (e.g. 0.05).")
             return (String.localizedStringWithFormat(format, amount), .failed)
 
         case .poolTooSmall(let current):

@@ -87,7 +87,8 @@ struct ConfirmUsernameRequestSheet: View {
             }
 
             if let identityPaidContestFeeDuffs {
-                Text(String(localized: "Added to your identity’s credits, which pay the \(identityPaidContestFeeDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH contest fee.", comment: "Usernames: confirmation of a top-up for an existing identity"))
+                Text(String(localized: "Added to your identity’s credits, which pay the \(identityPaidContestFeeDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH contest fee.",
+                    comment: "DashPay › Create username › Confirm sheet: note. %@ = the contest fee in Dash. Contest = the masternode vote on a name."))
                     .dashFont(.footnote)
                     .foregroundStyle(Color.dash.secondaryText)
                     .multilineTextAlignment(.center)
@@ -99,7 +100,7 @@ struct ConfirmUsernameRequestSheet: View {
             if showsContestFeeNote {
                 Text(String(
                     localized: "The contest fee is spent when you submit and is not returned, even if you do not win the name.",
-                    comment: "Usernames"))
+                    comment: "DashPay › Create username › Confirm sheet: note under the amount for a username that goes to a masternode vote (a contest)."))
                     .dashFont(.footnote)
                     .foregroundStyle(Color.dash.secondaryText)
                     .multilineTextAlignment(.center)
@@ -129,18 +130,22 @@ struct ConfirmUsernameRequestSheet: View {
     private var title: String {
         switch kind {
         case .requested:
-            return String(localized: "Confirm username request", comment: "Usernames")
+            return String(localized: "Confirm username request",
+                comment: "DashPay › Create username › Confirm sheet: title when the user confirms a username that will go to a masternode vote.")
         case .instant:
-            return String(localized: "Confirm instant username", comment: "Usernames")
+            return String(localized: "Confirm instant username",
+                comment: "DashPay › Create username › Confirm sheet: title when the user confirms an instant username, one registered at once without a vote.")
         }
     }
 
     private var message: String {
         switch kind {
         case .requested:
-            return String(localized: "You have chosen “\(username)” as your username. Please note that the username can NOT be changed once it is registered.", comment: "Usernames")
+            return String(localized: "You have chosen “\(username)” as your username. Please note that the username can NOT be changed once it is registered.",
+                comment: "DashPay › Create username › Confirm sheet: text for a username that goes to a vote. %@ = the chosen username. NOT is stressed.")
         case .instant:
-            return String(localized: "You chose \(username) as an instant username. Please note that the username can NOT be changed once it is registered.", comment: "Usernames")
+            return String(localized: "You chose \(username) as an instant username. Please note that the username can NOT be changed once it is registered.",
+                comment: "DashPay › Create username › Confirm sheet: text for an instant username (no vote). %@ = the chosen username. NOT is stressed.")
         }
     }
 

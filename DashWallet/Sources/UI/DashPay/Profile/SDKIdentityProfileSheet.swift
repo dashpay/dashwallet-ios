@@ -86,7 +86,8 @@ struct SDKIdentityProfileSheet: View {
                         }
                     } else if hasIdentity {
                         if dpnsNames.isEmpty && loadedUsername == nil && pendingContestedName == nil {
-                            Button(String(localized: "Finish username registration", comment: "DashPay registration recovery")) {
+                            Button(String(localized: "Finish username registration",
+                                comment: "DashPay row and identity profile: title/button that resumes registering a username for an identity that has none yet.")) {
                                 showingUsernameRecovery = true
                             }
                             .buttonStyle(.borderedProminent)
@@ -252,12 +253,14 @@ struct SDKIdentityProfileSheet: View {
             if pendingContestedName != nil {
                 VStack(spacing: 2) {
                     Label(
-                        String(localized: "Voting in progress", comment: "Usernames"),
+                        String(localized: "Voting in progress",
+                            comment: "User's username request: status that masternode owners are still voting on who gets the requested username."),
                         systemImage: "clock")
                         .font(.caption)
                         .foregroundColor(.orange)
                     if let pendingVotingEndTime {
-                        Text(String(localized: "Ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: pendingVotingEndTime))", comment: "Usernames"))
+                        Text(String(localized: "Ends around \(DWDateFormatter.sharedInstance.dateAndTime(from: pendingVotingEndTime))",
+                            comment: "DashPay › My profile: text under 'Voting in progress'. %@ = the date and time the vote is expected to end."))
                             .font(.caption2)
                             .foregroundColor(.dash.secondaryText)
                     }
@@ -273,7 +276,7 @@ struct SDKIdentityProfileSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             infoRow(
                 title: String(localized: "Identity ID", comment: "SDK identity profile sheet"),
-                value: identityIdHex ?? String(localized: "Loading…", comment: ""),
+                value: identityIdHex ?? String(localized: "Loading…", comment: "DashPay › My profile: value shown in a row (identity ID, credit balance) while it is loading."),
                 monospaced: true,
                 copyable: identityIdHex != nil
             )
@@ -454,7 +457,7 @@ struct SDKIdentityProfileSheet: View {
 
     private var identityBalanceFormatted: String {
         guard let credits = identityBalanceCredits else {
-            return String(localized: "Loading…", comment: "")
+            return String(localized: "Loading…", comment: "DashPay › My profile: value shown in a row (identity ID, credit balance) while it is loading.")
         }
         let duffs = credits / 1000
         if duffs == 0 {
@@ -747,7 +750,8 @@ final class IdentityTopUpViewModel: ObservableObject {
             noteFailure(error, source: source)
             let text: String
             if case .insufficient(let required, let available) = error {
-                text = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.", comment: "Identity top-up sheet — insufficient funding source")
+                text = String(localized: "Not enough funds in this balance: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed, \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available.",
+                    comment: "DashPay › My profile › Top up credits: error. First %@ = the amount needed, second %@ = the amount available, in Dash.")
             } else {
                 text = error.localizedDescription
             }
@@ -1081,7 +1085,8 @@ struct IdentityTopUpSheet: View {
         .interactiveDismissDisabled(viewModel.isProcessing)
         .alert(
             viewModel.mayHaveSent
-                ? String(localized: "Confirmation pending", comment: "Identity transfer result unknown")
+                ? String(localized: "Confirmation pending",
+                    comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet.")
                 : String(localized: "Error", comment: ""),
             isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
@@ -1139,7 +1144,8 @@ struct IdentityTopUpSheet: View {
             return "—"
         }
         let duffs = credits / 1000
-        return String(localized: "~\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))", comment: "DashPay: estimated network fee — DASH amount, then its local-currency equivalent")
+        return String(localized: "~\(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH (≈ \(CurrencyExchanger.shared.fiatAmountString(for: duffs.dashAmount)))",
+            comment: "DashPay: estimated network fee. First %@ = amount in Dash (e.g. 0.0001), second %@ = the same in local currency. ~ = about.")
     }
 
     private func confirm() {

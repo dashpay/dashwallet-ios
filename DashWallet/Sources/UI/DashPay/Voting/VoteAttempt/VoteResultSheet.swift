@@ -37,7 +37,8 @@ struct VoteResultSheet: View {
         DashUIKit.BottomSheet(showBackButton: .constant(false), showsCloseButton: false) {
             VStack(alignment: .leading, spacing: 20) {
                 DashUIKit.TopIntroView(
-                    title: String(localized: "Vote partly cast", comment: "Voting"),
+                    title: String(localized: "Vote partly cast",
+                        comment: "Username voting: title of the sheet when a vote went through for some of the user's masternodes but not all."),
                     mainDescription: Self.summary(of: report, username: username),
                     descriptionColor: Color.dash.secondaryText)
 
@@ -65,7 +66,7 @@ struct VoteResultSheet: View {
                     // Not while every failed masternode has no vote left: a retry cannot land.
                     if report.offersTryAgain {
                         DashUIKit.DashButton(
-                            text: String(localized: "Try again", comment: "Voting"),
+                            text: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                             isLoading: isRetrying,
                             fillsWidth: true,
                             size: .large,
@@ -104,26 +105,30 @@ struct VoteResultSheet: View {
         let format: String
         switch report.choice {
         case .towards:
-            format = String(localized: "%1$d of %2$d masternodes voted to approve %3$@.", comment: "Voting")
+            format = String(localized: "%1$d of %2$d masternodes voted to approve %3$@.",
+                comment: "Username voting › Vote partly cast: summary. %1$d = votes that went through, %2$d = all masternodes the vote was sent from, %3$@ = the username.")
         case .lock:
-            format = String(localized: "%1$d of %2$d masternodes voted to block %3$@.", comment: "Voting")
+            format = String(localized: "%1$d of %2$d masternodes voted to block %3$@.",
+                comment: "Vote partly cast: summary. Block = vote against the name. %1$d = votes cast, %2$d = all masternodes the vote was sent from, %3$@ = the username.")
         case .abstain:
-            format = String(localized: "%1$d of %2$d masternodes cancelled their vote on %3$@.", comment: "Voting")
+            format = String(localized: "%1$d of %2$d masternodes cancelled their vote on %3$@.",
+                comment: "Username voting › Vote partly cast: summary of taking a vote back. %1$d = masternodes it worked for, %2$d = masternodes in total, %3$@ = the username.")
         }
         let landedSentence = String(format: format, landed, total, username)
         let notCastCount = report.failed.filter { !$0.mayHaveLanded }.count
         guard notCastCount > 0 else { return landedSentence }
         let notCast = notCastCount == 1
-            ? String(localized: "The other vote was not cast.", comment: "Voting")
-            : String(localized: "The other \(notCastCount) votes were not cast.", comment: "Voting")
+            ? String(localized: "The other vote was not cast.", comment: "Username voting › Vote partly cast: sentence after the summary when one vote failed.")
+            : String(localized: "The other \(notCastCount) votes were not cast.",
+                comment: "Username voting › Vote partly cast: sentence after the summary. %lld = the number of votes that failed (2 or more).")
         return landedSentence + " " + notCast
     }
 
     /// "✓ Voted", "Not cast — <reason>", "Result not confirmed" for a vote
     /// that may have landed, or "Sending…" while Try again runs.
     static func status(of outcome: VoteOutcome, isRetrying: Bool) -> String {
-        if outcome.succeeded { return String(localized: "✓ Voted", comment: "Voting") }
-        if isRetrying { return String(localized: "Sending…", comment: "Voting") }
+        if outcome.succeeded { return String(localized: "✓ Voted", comment: "Username voting › vote result: status of a masternode whose vote went through. Keep the check mark.") }
+        if isRetrying { return String(localized: "Sending…", comment: "Username voting › vote result: status of a masternode's vote while it is being sent again.") }
         if outcome.mayHaveLanded { return outcome.failure ?? "" }
         return String(localized: "Not cast — \(outcome.failure ?? "")", comment: "Voting")
     }
@@ -152,7 +157,7 @@ struct QuickVotingResultSheet: View {
         DashUIKit.BottomSheet(showBackButton: .constant(false), showsCloseButton: false) {
             VStack(alignment: .leading, spacing: 20) {
                 DashUIKit.TopIntroView(
-                    title: String(localized: "Quick voting partly done", comment: "Voting"),
+                    title: String(localized: "Quick voting partly done", comment: "Username voting: title of the sheet when Quick voting cast only some of its votes."),
                     mainDescription: Self.description(of: run),
                     descriptionColor: Color.dash.secondaryText)
 
@@ -178,7 +183,7 @@ struct QuickVotingResultSheet: View {
                     // Not while every failed vote has no vote left: a retry cannot land.
                     if run.offersTryAgain {
                         DashUIKit.DashButton(
-                            text: String(localized: "Try again", comment: "Voting"),
+                            text: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                             isLoading: isRetrying,
                             fillsWidth: true,
                             size: .large,
@@ -214,8 +219,10 @@ struct QuickVotingResultSheet: View {
     /// Not "were not voted for" while some vote may have landed.
     static func description(of run: QuickVoteRunReport) -> String {
         run.reports.contains { $0.failed.contains(where: \.mayHaveLanded) }
-            ? String(localized: "Some votes were not cast or their result is not confirmed:", comment: "Voting")
-            : String(localized: "Some votes were not cast. These usernames were not voted for:", comment: "Voting")
+            ? String(localized: "Some votes were not cast or their result is not confirmed:",
+                comment: "Username voting › Quick voting partly done: text above the list of usernames whose votes failed or are unconfirmed.")
+            : String(localized: "Some votes were not cast. These usernames were not voted for:",
+                comment: "Username voting › Quick voting partly done: text above the list of usernames whose votes failed.")
     }
 
     /// The status of a name's first failed vote, as on the single vote's sheet.
