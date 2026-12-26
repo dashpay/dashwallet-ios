@@ -795,6 +795,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// The Core asset-lock routes' own refusals that need no PIN and read nothing over the network
     /// (`LiveCoreTwoStepSend.lockRefusal`): route, amount, the Platform fee the lock carries, Max.
     private let assetLockRefusal: @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error?
+    /// The app's offline check (`WalletSendService.ensureOnline`), for the routes whose plan carries none.
+    private let ensureOnline: @MainActor () throws -> Void
     /// How long the reads of `preflight` may take before the send is refused (`preflightTimedOut`).
     private let preflightDeadline: Duration
 
@@ -830,11 +832,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         assetLockRefusal: @escaping @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error? = {
             LiveCoreTwoStepSend.lockRefusal(route: $0, amount: $1, platformFeeDuffs: $2, isMax: $3)
         },
+        ensureOnline: @escaping @MainActor () throws -> Void = { try WalletSendService.ensureOnline() },
         // As long as the app's other network reads wait (`PaymentProtocolTransport.timeout`).
         preflightDeadline: Duration = .seconds(30)
     ) {
         self.lockMinerFee = lockMinerFee
         self.assetLockRefusal = assetLockRefusal
+        self.ensureOnline = ensureOnline
         self.preflightDeadline = preflightDeadline
         self.standardSend = standardSend
         self.paymentRequestSend = paymentRequestSend
@@ -883,7 +887,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// its own miner fee quote (`lockMinerFee`), which Send's estimate does not use: Send marks such an amount. Read by
     /// `SendAmountViewModel.confirmReportedNotEnough`, which carries only refusals before anything is sent:
     /// preparation's `balanceNotEnough`, Confirm's Identity reserve check, and a Max not confirmed at send
-    /// (`.notSent(.balanceChanged)`). A typed amount refused at send is a Send failed outcome and never reaches it.
+    /// (`.notSent(.balanceChanged)`, which Confirm's funding checks also end in for a typed amount).
     nonisolated static func preparationChecksAsSendDoes(_ route: SendRoute) -> Bool {
         switch route {
         case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
@@ -1013,8 +1017,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// The refusals that need no await: the wallet, network or Current identity changed; the plan is gone; the plan's
-    /// own checks (`checkSendable`); an amount below the minimum; and on the Core asset-lock routes their own refusals
-    /// (`assetLockRefusal`).
+    /// own checks (`checkSendable`); an amount below the minimum; on the Core asset-lock routes their own refusals
+    /// (`assetLockRefusal`); and offline on every other routed send.
     private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
         guard isStillPreparedFor(prepared) else { return SendDecision(.notSent(.failed), cause: "contextChanged") }
         guard prepared.holdsPlan else { return SendDecision(.notSent(.failed), cause: "noPlan") }
@@ -1030,10 +1034,17 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 prepared.route, prepared.amount, Self.twoStepBindingFee(prepared), prepared.isMax) {
                 return Self.refusalBeforeAnythingRan(refusal)
             }
-        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+        // `checkSendable` checked it.
+        case .coreToCore:
+            break
+        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
              .identityToPlatform, .identityToIdentity:
-            break
+            do {
+                try ensureOnline()
+            } catch {
+                return Self.refusalBeforeAnythingRan(error)
+            }
         }
         return nil
     }
@@ -1046,8 +1057,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return SendDecision(.notSent(reason), cause: SendDecision.errorName(error))
     }
 
-    /// The refusals read over the network: a Max no longer confirmed (Platform to Core, an Identity source), then the
-    /// seam's own (`refusalBeforeSend`), whose error keeps the class it reads as.
+    /// The refusals read over the network: a Max no longer confirmed (Platform to Core, an Identity source), the
+    /// seam's own (`refusalBeforeSend`), whose error keeps the class it reads as, then the funds Continue checked
+    /// (`fundingRefusal`).
     private func readRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
         if let outcome = await platformMaxRefusal(prepared) {
             return SendDecision(outcome, cause: "platformMaxNotConfirmed")
@@ -1056,7 +1068,32 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return SendDecision(outcome, cause: "identityMaxNotConfirmed")
         }
         if let error = await seamRefusal(prepared) { return .decided(by: error) }
-        return nil
+        return await fundingRefusal(prepared)
+    }
+
+    /// Continue's balance and funding checks of a routed send, made again by the same readers: the funds may have
+    /// gone while Confirm was open. Funds now short send the holder back to plan the amount again
+    /// (`.balanceChanged`); funds that cannot be read refuse as not sent. Left out, as Continue leaves them: a Shielded
+    /// source (the SDK's plan of its notes) and the two Maxes their own reads confirm (the drain's preview, the
+    /// Platform maximum).
+    private func fundingRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
+        let route = prepared.route
+        guard route != .coreToCore, route.source != .shielded,
+              !(prepared.isMax && (route == .coreToShielded || route == .platformToCore)) else { return nil }
+        do {
+            if route.isDecidedBySDKPreflight {
+                _ = try await withdrawalPreflightFee(amountDuffs: prepared.amount)
+            } else {
+                try await requireFits(route: route, amount: prepared.amount, fee: prepared.fee, isMax: prepared.isMax)
+                try await requireFundable(
+                    route: route, amount: prepared.amount, fee: prepared.fee, isMax: prepared.isMax)
+            }
+            return nil
+        } catch ExternalSendError.balanceNotEnough {
+            return SendDecision(.notSent(.balanceChanged), cause: "fundsNotEnough")
+        } catch {
+            return SendDecision(.notSent(.failed), cause: "fundsUnread")
+        }
     }
 
     /// `readRefusal`, refused as not sent (`preflightTimedOut`) when it has not answered within `preflightDeadline`.

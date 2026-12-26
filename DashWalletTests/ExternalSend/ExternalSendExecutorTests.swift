@@ -471,6 +471,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var logged: [SendOutcome] = []
     private var loggedLines: [String] = []
     private var restoreSyncBlocks = false
+    private var isOffline = false
     /// The lock miner fee `AssetLockFeeQuote` gives; nil uses the fee estimate's miner fee.
     private var lockFeeQuote: UInt64?
     /// `AssetLockFeeQuote` has no fee: the coins cannot cover the lock.
@@ -521,6 +522,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 return nil
             },
             assetLockRefusal: { [unowned self] _, _, _, _ in lockRefusals.isEmpty ? nil : lockRefusals.removeFirst() },
+            ensureOnline: { [unowned self] in if isOffline { throw walletSendError(offlineCode) } },
             preflightDeadline: preflightDeadline)
     }
 
@@ -4440,6 +4442,62 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
         XCTAssertTrue(twoStep.runs.isEmpty)
         XCTAssertTrue(credits.runs.isEmpty)
+    }
+
+    func testARoutedSendPreparedOnlineRefusesOfflineBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        for route in shieldedCoordinatorRoutes + platformCoordinatorRoutes + identityTopUpRoutes + identityRoutes {
+            isOffline = false
+            if route.source == .identity { scriptIdentity() } else { balances.spendable = Self.amount * 10 }
+            let prepared = try await prepare(
+                executor, route, amount: route.source == .identity ? Self.identityAmount : Self.amount)
+            isOffline = true
+            await assertRefusedBeforeThePrompt(executor, prepared, "offline")
+        }
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+        XCTAssertTrue(credits.runs.isEmpty)
+        XCTAssertTrue(identityTopUp.runs.isEmpty)
+        XCTAssertTrue(identityCredits.runs.isEmpty)
+    }
+
+    /// The funds Continue checked are checked again: gone while Confirm was open, the send is planned again without a
+    /// PIN.
+    func testFundsGoneSinceContinueRefuseBeforeThePromptOnEveryCheckedRoute() async throws {
+        let executor = makeExecutor()
+        let routes: [SendRoute] = [.coreToShielded, .coreToIdentity, .platformToShielded, .platformToPlatform,
+                                   .platformToIdentity] + identityRoutes
+        for route in routes {
+            if route.source == .identity { scriptIdentity() } else { balances.spendable = Self.amount * 10 }
+            let prepared = try await prepare(
+                executor, route, amount: route.source == .identity ? Self.identityAmount : Self.amount)
+            balances.spendable = 0
+            await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
+        }
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+        XCTAssertTrue(twoStep.runs.isEmpty)
+        XCTAssertTrue(credits.runs.isEmpty)
+        XCTAssertTrue(identityTopUp.runs.isEmpty)
+        XCTAssertTrue(identityCredits.runs.isEmpty)
+    }
+
+    /// The route's own funding step, not only the aggregate balance, refuses before the prompt.
+    func testAPlatformFundingStepNoLongerMetRefusesBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        balances.spendable = Self.amount * 10
+
+        let transfer = try await prepare(executor, .platformToPlatform)
+        platformFunding.transfer = .notFundable
+        await assertRefusedBeforeThePrompt(executor, transfer, "balanceChanged")
+
+        let topUp = try await prepare(executor, .platformToIdentity)
+        platformFunding.identity = .unknown
+        await assertRefusedBeforeThePrompt(executor, topUp, "failed")
+
+        let withdrawal = try await prepare(executor, .platformToCore)
+        platformFunding.withdrawal = .notFundable
+        await assertRefusedBeforeThePrompt(executor, withdrawal, "balanceChanged")
+
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
     }
 
     /// The minimum refusal's line, written before the prompt, names the refusal.
