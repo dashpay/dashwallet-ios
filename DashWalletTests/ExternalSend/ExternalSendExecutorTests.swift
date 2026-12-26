@@ -4575,6 +4575,19 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(prompt.spendAmounts, [Self.amount + Self.twoStepFee])
     }
 
+    /// A lower miner fee does not hide a higher pool fee: the SDK builds up to the confirmed ceiling.
+    func testAHigherPoolFeeUnderALowerMinerQuoteRefusesBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        fees.estimate = .fee(Self.twoStepFee, assetLockMinerFee: 500)
+        lockFeeQuote = 500
+        let prepared = try await prepare(executor, .coreToShielded)
+        fees.estimate = .fee(Self.twoStepFee + 100, assetLockMinerFee: 500)
+        lockFeeQuote = 300
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+    }
+
     func testAPlatformMaxWhoseFeeRoseRefusesBeforeThePrompt() async throws {
         let executor = makeExecutor()
         platformFunding.withdrawableMax = Self.amount

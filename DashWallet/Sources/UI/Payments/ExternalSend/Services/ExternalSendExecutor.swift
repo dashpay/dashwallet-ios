@@ -1104,14 +1104,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func heldFeesAreWithin(
         _ fresh: (fee: UInt64, assetLockMinerFee: UInt64), of prepared: PreparedExternalSend
     ) -> Bool {
+        let platformFee = fresh.fee - min(fresh.fee, fresh.assetLockMinerFee)
+        let confirmedPlatformFee = prepared.fee - min(prepared.fee, prepared.assetLockMinerFee)
+        guard platformFee <= confirmedPlatformFee else { return false }
         switch prepared.route {
         case .coreToIdentity:
-            return fresh.fee - min(fresh.fee, fresh.assetLockMinerFee)
-                <= prepared.fee - min(prepared.fee, prepared.assetLockMinerFee)
+            return true
         case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
-            return fresh.fee <= prepared.fee && fresh.assetLockMinerFee <= prepared.assetLockMinerFee
+            return fresh.assetLockMinerFee <= prepared.assetLockMinerFee
         }
     }
 
@@ -1495,6 +1497,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func platformMaxRefusal(_ prepared: PreparedExternalSend) async -> SendOutcome? {
         guard prepared.route == .platformToCore, prepared.isMax else { return nil }
         let probe = await platformFunding.withdrawalMaxProbe()
+        // The deadline passed: the send was refused already, so a late answer logs nothing.
+        guard !Task.isCancelled else { return nil }
         guard let maximum = probe.maxDuffs, maximum == prepared.amount else {
             switch probe {
             case .answered(let check) where check.maxWithdrawableCredits != nil:
@@ -1516,8 +1520,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// Platform does not report refuses the Max too.
     private func identityMaxRefusal(_ prepared: PreparedExternalSend) async -> SendOutcome? {
         guard prepared.route.source == .identity, prepared.isMax else { return nil }
-        guard let identityId = prepared.sourceIdentityId,
-              let balance = await identityNetworkBalance.networkBalanceCredits(identityId: identityId),
+        let balance: UInt64?
+        if let identityId = prepared.sourceIdentityId {
+            balance = await identityNetworkBalance.networkBalanceCredits(identityId: identityId)
+        } else {
+            balance = nil
+        }
+        // As for the Platform Max: a late answer logs nothing.
+        guard !Task.isCancelled else { return nil }
+        guard let balance,
               AmountRules.check(amount: prepared.amount, source: .identity, balance: balance, fee: prepared.fee) == .ok
         else {
             DWLogger.log("External send refused: the Identity Max could not be confirmed (balance unread or short)")

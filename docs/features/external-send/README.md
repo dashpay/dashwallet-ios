@@ -39,7 +39,8 @@ this section describes the flow as it works once all three are in.
   Core to Shielded Max drain's preview, and Continue's pricing again, with its balance and funding
   checks (every route but Core to Core, a Shielded source and that drain): a typed amount now short, or a
   fee above the confirmed one, fails as not sent (a Core to Identity miner fee is not held: it is a
-  wallet-wide estimate, dashwallet-ios#1856). Some refusals still come after the prompt
+  wallet-wide estimate, dashwallet-ios#1856). Some refusals still come after the prompt:
+  those the SDK decides inside the spend (dashpay/platform#7449) and those not asked earlier yet
   (dashwallet-ios#1857). They run in one place (`ExternalSendExecutor.preflight`)
   within 30 seconds; meanwhile Confirm is in progress (Send busy, no Cancel, no swipe), and a close
   of the flow ends them without a prompt. The send runs them all again after the prompt. A
