@@ -331,16 +331,23 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     /// The recorded recipient of an asset lock, in its display form, when it
-    /// is proven someone else's. Nil for an own recipient, one whose owner
-    /// cannot be told now (it reads as an own lock), a lock that recorded
+    /// is proven someone else's ("Someone else" when this app's record says so
+    /// and the recipient cannot be read now). Nil for an own recipient, one whose
+    /// owner cannot be told now (it reads as an own lock), a lock that recorded
     /// none, and every other transaction. The one read that takes any asset
     /// lock out of its own-transfer reading: the direction, the route, the
     /// title, the recipient pill, the details' To row and the tax report.
     var assetLockRecipientAddress: String? {
         switch assetLockRecipient {
         case .external(let address)?: return address
+        case .externalUnnamed?: return Self.unnamedRecipientText
         case .own?, .undecided?, nil: return nil
         }
+    }
+
+    /// The recipient of a lock this app built to pay someone else, whose address cannot be read now.
+    static var unnamedRecipientText: String {
+        String(localized: "Someone else", comment: "Recipient of a payment whose address cannot be read now")
     }
 
     /// The lock pays someone else, proven: what makes it a send in
@@ -713,7 +720,7 @@ class Transaction: TransactionDataItem, Identifiable {
         // recipient, so "Sent" waits for the lock to be complete. An undecided
         // owner reads as an own lock.
         switch assetLockRecipient {
-        case .external?:
+        case .external?, .externalUnnamed?:
             // The one terminal predicate: consumed, or a proven Max drain (DrainCompleted).
             let lock = shieldedLockInfo ?? platformFundingLockInfo ?? identityFundingLockInfo
             return lock.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true

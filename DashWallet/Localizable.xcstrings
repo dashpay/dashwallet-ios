@@ -494739,6 +494739,9 @@
         }
       }
     },
+    "Someone else" : {
+      "comment" : "Recipient of a payment whose address cannot be read now"
+    },
     "Something went wrong" : {
       "comment" : "Uphold",
       "localizations" : {

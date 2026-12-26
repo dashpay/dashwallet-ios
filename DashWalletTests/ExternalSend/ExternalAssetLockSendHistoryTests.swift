@@ -125,6 +125,38 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         }
     }
 
+    /// A lock this app built to pay someone else whose recipient cannot be read now (recipients unreadable, or none
+    /// recorded) is still a send, to someone unnamed, on every reader: the title, the direction, the pill, the
+    /// details' To row and the tax report. Without the app's record it keeps no answer, as before.
+    @MainActor
+    func testALockThisAppBuiltToPaySomeoneElseIsASendEvenWhenItsRecipientCannotBeRead() {
+        let unreadable: [(Info, [Data]?)] = [(platformLock(recorded: true), nil), (platformLock(recorded: false), nil),
+                                             (identityLock(nil), [Self.platformStorage])]
+        for (info, platform) in unreadable {
+            for built in [true, false] {
+                let recipients = platform
+                let map = ShieldedTxLookup.resolvingIdentityAndPlatformRecipients(
+                    of: [txidHex: info], mainnet: false,
+                    isOwnIdentity: { _, _ in nil },
+                    platformRecipients: { _, _ in recipients },
+                    isOwnPlatformAddress: { _, _ in nil },
+                    builtToPaySomeoneElse: { _, _ in built })
+                let resolvedInfo = map[txidHex] ?? info
+                XCTAssertEqual(resolvedInfo.recipient, built ? .externalUnnamed : nil, "\(info.fundingTypeRaw) \(built)")
+                guard built else { continue }
+                withLock(resolvedInfo) { tx in
+                    XCTAssertEqual(tx.assetLockRecipientAddress, Transaction.unnamedRecipientText)
+                    XCTAssertTrue(tx.isExternalAssetLockSend)
+                    XCTAssertNil(tx.internalTransferRoute)
+                    XCTAssertEqual(tx.direction, .sent)
+                    XCTAssertEqual(tx.stateTitle, String(localized: "Sent", comment: ""))
+                    XCTAssertTrue(TaxReportGenerator.isReported(tx))
+                    XCTAssertEqual(HomeTransactionRoute.details(of: tx), Transaction.unnamedRecipientText)
+                }
+            }
+        }
+    }
+
     /// Platform credits the recipient when it consumes the lock: until then the payment is sending.
     @MainActor
     func testAPaymentWhoseLockIsNotConsumedReadsAsSending() {
@@ -238,6 +270,7 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                 case .external: XCTAssertTrue(built, "\(info.fundingTypeRaw)")
                 case .undecided: XCTAssertFalse(built, "\(info.fundingTypeRaw)")
                 case .own: XCTFail("a missing row is never own")
+                case .externalUnnamed: XCTFail("the recipient was read")
                 }
             }
         }

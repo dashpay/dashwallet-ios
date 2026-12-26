@@ -1303,7 +1303,7 @@ enum HomeTransactionRoute {
         // identity, proven, names where the money went, as the Shielded
         // history's Sent rows do; an own or undecided recipient keeps the route.
         if let recipient = txItem.assetLockRecipientAddress {
-            return ShieldedActivityItem.shortAddress(recipient)
+            return txItem.assetLockRecipient == .externalUnnamed ? recipient : ShieldedActivityItem.shortAddress(recipient)
         }
         switch txItem.internalTransferRoute {
         case .coreToShielded:

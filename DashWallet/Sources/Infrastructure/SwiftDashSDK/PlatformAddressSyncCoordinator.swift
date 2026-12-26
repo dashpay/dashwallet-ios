@@ -2420,6 +2420,9 @@ final class ShieldedTxLookup {
         enum Recipient: Equatable, Sendable {
             case own
             case external(address: String)
+            /// Someone else's by this app's record (`ExternalAssetLockRecords`), whose recipient cannot be read now
+            /// (the lock records none, or its recorded recipients cannot be read): a send to someone unnamed.
+            case externalUnnamed
             case undecided(address: String)
         }
     }
@@ -2771,8 +2774,10 @@ final class ShieldedTxLookup {
             })
         store(map)
         let external = map.values.filter {
-            if case .external? = $0.recipient { return true }
-            return false
+            switch $0.recipient {
+            case .external?, .externalUnnamed?: return true
+            case .own?, .undecided?, nil: return false
+            }
         }.count
         DWLogger.log(
             "🛡️ SHIELD-TX-REFRESH [\(refreshID)] finish in \(elapsedMS)ms reason=\(reason) "
@@ -2882,7 +2887,8 @@ final class ShieldedTxLookup {
     /// The same rule as `resolvingRecipients` for the other locks that record whom they pay: an unbound identity
     /// top-up (type 2) and a Platform-address funding that recorded its recipients (type 4, the address with the
     /// explicit amount). Own, someone else's or undecided by the wallet's answer; a lock whose recipient was not
-    /// recorded, or whose recorded Platform recipients cannot be read now, keeps no answer.
+    /// recorded, or whose recorded Platform recipients cannot be read now, is someone else's unnamed when this app built
+    /// it to pay someone else, and keeps no answer otherwise.
     @MainActor
     static func resolvingIdentityAndPlatformRecipients(
         of map: [String: ShieldedLockInfo],
@@ -2910,6 +2916,10 @@ final class ShieldedTxLookup {
                           .flatMap({ Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: mainnet), data: $0) }) {
                 resolved[txidHex]?.recipient = recipient(
                     address: address, isOwn: decided(isOwnPlatformAddress(info.walletId, storage), txidHex, info))
+            } else if info.fundingTypeRaw == unboundIdentityTopUpFundingType || info.fundingTypeRaw == platformFundingType,
+                      builtToPaySomeoneElse(txidHex, info) {
+                // This app built the lock to pay someone else, and whom cannot be read now: still a send, never own.
+                resolved[txidHex]?.recipient = .externalUnnamed
             }
         }
         return resolved
