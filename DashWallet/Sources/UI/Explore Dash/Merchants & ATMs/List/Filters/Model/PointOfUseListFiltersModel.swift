@@ -21,11 +21,11 @@ extension PointOfUseListFilters.SortBy {
     var filterLocalizedString: String {
         switch self {
         case .distance:
-            return String(localized: "Sorted by distance", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by distance", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
         case .name:
-            return String(localized: "Sorted by name", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by name", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
         case .discount:
-            return String(localized: "Sorted by discount", comment: "Explore Dash/Filters")
+            return String(localized: "Sorted by discount", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
         }
     }
 }
@@ -45,15 +45,15 @@ struct PointOfUseListFilters: Equatable {
         var filterLocalizedString: String {
             switch self {
             case .dash:
-                return String(localized: "Pay with Dash", comment: "Explore Dash/Filters")
+                return String(localized: "Pay with Dash", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
             case .ctx:
-                return String(localized: "CTX gift card", comment: "Explore Dash/Filters")
+                return String(localized: "CTX gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
             #if PIGGYCARDS_ENABLED
             case .piggyCards:
-                return String(localized: "PiggyCards gift card", comment: "Explore Dash/Filters")
+                return String(localized: "PiggyCards gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
             #endif
             case .cardsRelay:
-                return String(localized: "CardsRelay gift card", comment: "Explore Dash/Filters")
+                return String(localized: "CardsRelay gift card", comment: "Explore Dash: filter summary chip naming the CardsRelay gift card option")
             }
         }
 

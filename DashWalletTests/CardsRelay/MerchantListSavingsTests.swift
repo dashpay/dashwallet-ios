@@ -1,5 +1,5 @@
 //
-//  MerchantItemCellLabelTests.swift
+//  MerchantListSavingsTests.swift
 //  DashWalletTests
 //
 //  Copyright © 2026 Dash Core Group. All rights reserved.
@@ -20,7 +20,7 @@
 import XCTest
 
 /// The list label rule (AC-01, AC-04, AC-11): the best positive savings among the enabled entries, in basis points.
-final class MerchantItemCellLabelTests: XCTestCase {
+final class MerchantListSavingsTests: XCTestCase {
     private typealias Info = ExplorePointOfUse.Merchant.GiftCardProviderInfo
 
     private func entry(_ id: String, _ basisPoints: Int, enabled: Bool?) -> Info {
