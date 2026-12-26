@@ -323161,7 +323161,7 @@
       }
     },
     "Network error. Please check your connection and try again." : {
-      "comment" : "DashPay › Create username: error when the network fee for a contested username could not be read from the network.\nDashSpend (gift cards): error when the gift card service could not be reached because of a network problem.\nError message when a request to the network failed; the user should check the internet connection.",
+      "comment" : "DashPay › Create username: error when the app does not yet know which Platform protocol version this network runs, so it cannot state what a contested username pays into its contest; nothing was sent.\nDashSpend (gift cards): error when the gift card service could not be reached because of a network problem.\nError message when a request to the network failed; the user should check the internet connection.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
