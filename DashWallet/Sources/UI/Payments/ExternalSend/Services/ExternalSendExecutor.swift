@@ -1427,6 +1427,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             guard amountDuffs < minimum else { return nil }
             return MinimumAmountRefusal(minimumCredits: minimum * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         }
+        // Platform refuses an address-funds output below its minimum after the lock is broadcast, and the lock records
+        // that recipient, so such an amount never builds one.
+        if route == .coreToPlatform {
+            guard let minimum = ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs(), amountDuffs < minimum
+            else { return nil }
+            return MinimumAmountRefusal(minimumCredits: minimum * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        }
         // An Identity source's amount is credits, checked against the same minimum where it is spent
         // (`LiveIdentityCreditsSend`).
         guard route.source != .identity, let minimum = minimumWithdrawalCredits(route) else { return nil }

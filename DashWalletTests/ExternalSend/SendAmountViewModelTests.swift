@@ -804,6 +804,27 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(platform.state, .ready, "Platform to Identity")
     }
 
+    /// A Core payment to a Platform address below Platform's minimum address-funds output (`min_output_amount`, as the
+    /// SDK reads it: 500,000 credits) is refused on Send, typed or Max, before any lock is built.
+    func testACoreToPlatformAmountBelowPlatformsMinimumOutputIsBelowMinimumOnSend() async {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        let key = Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false)
+        let vm = await makeVM(key)
+        XCTAssertEqual(vm.route, .coreToPlatform)
+        await vm.setAmountText(typed(499))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(UInt64(500).formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(500))
+        XCTAssertEqual(vm.state, .ready, "the minimum itself")
+        planner.table[.coreToPlatform] = 499
+        let max = await makeVM(key)
+        await max.tapMax()
+        XCTAssertEqual(max.state, .belowMinimum, "Max")
+    }
+
     func testAnAmountAboveTheBalanceSaysTheBalanceIsNotEnough() async {
         let vm = await makeVM()
         await vm.setAmountText("6")

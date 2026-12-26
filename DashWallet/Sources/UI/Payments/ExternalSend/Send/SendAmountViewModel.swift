@@ -931,10 +931,12 @@ final class SendAmountViewModel: ObservableObject {
 
     /// The smallest amount the send path takes on `route`, in duffs: a Core output's minimum (the build refuses one
     /// below it, `SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum`), a Core top-up's floor, Platform's minimum
+    /// address-funds output for a Core payment to a Platform address, Platform's minimum
     /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
     private static func minimumDuffs(_ route: SendRoute) -> UInt64? {
         if route == .coreToCore { return CoreTxConstants.minOutputAmount }
         if route == .coreToIdentity { return ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() }
+        if route == .coreToPlatform { return ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() }
         return ExternalSendExecutor.minimumWithdrawalCredits(route).map(PlatformWithdrawalAmountPolicy.minimumDuffs)
     }
 

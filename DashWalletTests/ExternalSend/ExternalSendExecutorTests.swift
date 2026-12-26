@@ -1004,6 +1004,53 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// A Core payment to a Platform address below Platform's minimum output is refused at send, before the lock is
+    /// built, and reads not sent.
+    func testACoreToPlatformAmountBelowTheMinimumOutputBuildsNoLock() async throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        let executor = makeExecutor()
+        let outcome = await executor.send(try await prepare(executor, .coreToPlatform, amount: 499))
+        guard case .notSent = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(twoStep.runs.isEmpty, "no lock is built")
+        _ = await executor.send(try await prepare(executor, .coreToPlatform, amount: 500))
+        XCTAssertEqual(twoStep.runs.count, 1, "the minimum itself goes")
+    }
+
+    /// The app's own refusal raised before its SDK call proves nothing was sent, wherever it is read: a Core lock
+    /// route reads it as Send failed, never as a lock that may exist. One raised by a signer inside the call does not.
+    func testAnAppRefusalBeforeTheSDKCallIsNeverInFlight() {
+        typealias SendError = PlatformAddressSyncCoordinator.SendError
+        for refusal in [SendError.coordinatorNotReady, .noPlatformReceiveAddress, .addressesUnreadable, .invalidAmount,
+                        .recordedRecipientsUnreadable, .externalLockWithoutRecipients] {
+            XCTAssertTrue(SpendFailureProof.sentNothing(refusal, afterSpendCall: true), "\(refusal)")
+            XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(after: refusal), "\(refusal)")
+        }
+        XCTAssertFalse(SpendFailureProof.sentNothing(SendError.mnemonicUnavailable, afterSpendCall: true))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: SendError.keyDecodeFailed("x")))
+    }
+
+    /// One consumer per lock: an identity top-up resume holds the lock's claim while it runs, so a second resume of
+    /// the same lock (Send's Finish, the details' Retry, Sync Info's recover-all) is refused as in progress.
+    @MainActor
+    func testAnIdentityTopUpResumeHoldsTheLocksClaim() async throws {
+        let registry = ShieldedAssetLocksInFlight()
+        let txid = Data(repeating: 0x51, count: 32)
+        let key = ShieldedAssetLocksInFlight.OutPoint(txidWire: txid, vout: 0)
+        let held = try await AssetLockRecoveryService.claimingLock(txidWire: txid, vout: 0, registry: registry) { () async throws -> Bool in
+            XCTAssertTrue(registry.contains(key, drainOperation: nil))
+            do {
+                _ = try await AssetLockRecoveryService.claimingLock(txidWire: txid, vout: 0, registry: registry) { true }
+                return false
+            } catch AssetLockRecoveryService.RecoveryError.inProgress {
+                return true
+            }
+        }
+        XCTAssertTrue(held, "a second resume is refused while the first runs")
+        XCTAssertFalse(registry.contains(key, drainOperation: nil), "the claim ends with the resume")
+    }
+
     /// A Core → Platform resume never pays a recipient the lock was not built for: recorded recipients are paid; a read
     /// that could not be made, or a lock known to pay someone else that records none, is refused before anything is
     /// sent; only a lock nothing marks as external is an own funding.

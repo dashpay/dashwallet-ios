@@ -500,7 +500,9 @@ enum AssetLockFeeQuote {
 /// (`PlatformPaymentDelivery` other than `.notSent`) never does, whenever it
 /// came: Rust's class outranks the app's own reading of where the attempt was.
 /// Otherwise, before the spend call nothing can have. After it, only the class
-/// Rust gave the failure proves it (`.notSent`), never a list of error cases;
+/// Rust gave the failure proves it (`.notSent`), never a list of error cases,
+/// or the app's own refusal raised before its SDK call
+/// (`PlatformAddressSyncCoordinator.SendError.isRaisedBeforeItsSDKCall`);
 /// an unclassified failure may have sent. Neither does a not-sent refusal that
 /// another payment may have caused (`PlatformWalletError.mayBeBlockedByAnotherPayment`):
 /// that payment may be this same one and may still pay the recipient, so every
@@ -514,6 +516,9 @@ enum SpendFailureProof {
             return refusal.delivery == .notSent && !refusal.mayBeBlockedByAnotherPayment
         case let refusal as AssetLockInputLimit.TooManyInputsError:
             return refusal.delivery == .notSent
+        // The app's own refusal, raised before its SDK call (an unready coordinator, an address it cannot resolve).
+        case let refusal as PlatformAddressSyncCoordinator.SendError:
+            return refusal.isRaisedBeforeItsSDKCall
         default:
             return false
         }

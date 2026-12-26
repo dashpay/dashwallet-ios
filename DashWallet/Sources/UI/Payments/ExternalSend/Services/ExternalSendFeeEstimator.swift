@@ -148,6 +148,19 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
     /// does not charge goes to the identity too: the identity receives at least the amount.
     nonisolated static let coreTopUpPlatformFeeDuffs = DWIdentityRegistrationCoordinator.minimumCoreTopUpDuffs
 
+    /// The smallest Core → Platform address amount Platform credits: its minimum for one address-funds output
+    /// (`min_output_amount`, read from the SDK), in whole duffs; nil while it cannot be read. Send and the dispatch
+    /// check both read it, so an amount Platform would refuse never builds a lock.
+    @MainActor
+    static func minimumCoreToPlatformAmountDuffs() -> UInt64? {
+        minOutputCredits().map { duffs($0) }
+    }
+
+    /// Where `minimumCoreToPlatformAmountDuffs` reads the SDK's minimum; tests answer for the SDK.
+    @MainActor static var minOutputCredits: () -> UInt64? = {
+        PlatformAddressSyncCoordinator.shared.minOutputAmountCredits
+    }
+
     /// The smallest Core → Identity amount the SDK accepts. Its minimum (`minimumCoreTopUpDuffs`) applies to the lock,
     /// which carries `platformFeeDuffs` on top of the amount, so the amount's own floor is what the fee leaves of the
     /// minimum, and at least one duff. Send and the dispatch check both read it.

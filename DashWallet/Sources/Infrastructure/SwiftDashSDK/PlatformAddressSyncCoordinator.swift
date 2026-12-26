@@ -177,6 +177,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// The wallet the `derivedAddresses` snapshot was read for, set with it; nil while it is empty.
     private(set) var derivedAddressesWalletId: Data?
     private var platformAddressWallet: ManagedPlatformAddressWallet?
+
+    /// Platform's minimum credits for one output of an address-funds transition (`min_output_amount`), from the SDK
+    /// at the wallet's protocol version; nil while no address wallet runs.
+    var minOutputAmountCredits: UInt64? { try? platformAddressWallet?.minOutputAmount() }
     private var modelContainer: ModelContainer?
 
     public var swiftDataContainer: ModelContainer? { modelContainer }
