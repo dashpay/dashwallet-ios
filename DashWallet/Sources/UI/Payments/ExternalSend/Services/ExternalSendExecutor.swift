@@ -1072,7 +1072,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if let outcome = await identityMaxRefusal(prepared) {
             return SendDecision(outcome, cause: "identityMaxNotConfirmed")
         }
+        // Past the deadline the send is refused already: no further reads.
+        guard !Task.isCancelled else { return nil }
         if let error = await seamRefusal(prepared) { return .decided(by: error) }
+        guard !Task.isCancelled else { return nil }
         return await fundingRefusal(prepared)
     }
 
