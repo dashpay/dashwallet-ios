@@ -213,29 +213,40 @@ final class SendLockHeldViewModel: ObservableObject {
     }
 
     /// A refusal no later Finish can change: the lock's recorded recipient refuses the resume (the app's or the SDK's
-    /// check, wrapped or not), a drain whose recipient is unknown, a lock the store has no row for now (the sheet sends the holder to the
-    /// transaction details, which can try again once a restore wrote it) or the wallet does
-    /// not track, or a route the recovery has no resume for. Anything that can change (the wallet reloading, another
-    /// attempt on the lock, a failed read, a failed submission) keeps Try again.
+    /// check, wrapped or not), a lock that pays someone else and records no recipient now (an unbound top-up without
+    /// its identity, a Platform funding without its recipients), a drain whose recipient is unknown, a lock the store
+    /// has no row for now (the sheet sends the holder to the transaction details, which can try again once a restore
+    /// wrote it) or the wallet does not track, or a route the recovery has no resume for. Read the same whether the
+    /// recovery wraps it (`RecoveryError.failed`) or throws it as it is (an identity top-up resume). Anything that can
+    /// change (the wallet reloading, another attempt on the lock, a failed read, a failed submission) keeps Try again.
     static func isFinal(_ error: Error) -> Bool {
-        guard let recoveryError = error as? AssetLockRecoveryService.RecoveryError else { return false }
+        guard let recoveryError = error as? AssetLockRecoveryService.RecoveryError else {
+            return isFinalRefusal(AssetLockInputLimit.innermost(error))
+        }
         switch recoveryError {
         case .unsupportedRoute:
             return true
         case .notReady, .noIdentity, .inProgress, .failed(_, nil):
             return false
         case .failed(_, let underlying?):
-            switch AssetLockInputLimit.innermost(underlying) {
-            case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
-                return isFinal(coordinatorError)
-            // The SDK's own refusals no later call changes (dashpay/platform `PlatformWalletError`). An allow-list:
-            // its other cases (a wide union of every wallet failure) and any other error type keep Try again, which
-            // never ends the sheet wrongly; a new final refusal is added here by name.
-            case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked:
-                return true
-            default:
-                return false
-            }
+            return isFinalRefusal(AssetLockInputLimit.innermost(underlying))
+        }
+    }
+
+    private static func isFinalRefusal(_ error: Error) -> Bool {
+        switch error {
+        case let coordinatorError as ShieldedTransferCoordinator.CoordinatorError:
+            return isFinal(coordinatorError)
+        // The SDK's own refusals no later call changes (dashpay/platform `PlatformWalletError`). An allow-list: its
+        // other cases (a wide union of every wallet failure) and any other error type keep Try again, which never ends
+        // the sheet wrongly; a new final refusal is added here by name.
+        case PlatformWalletError.assetLockRecipientMismatch, PlatformWalletError.assetLockNotTracked,
+             PlatformWalletError.assetLockRecipientUnknown:
+            return true
+        case PlatformAddressSyncCoordinator.SendError.externalLockWithoutRecipients:
+            return true
+        default:
+            return false
         }
     }
 
