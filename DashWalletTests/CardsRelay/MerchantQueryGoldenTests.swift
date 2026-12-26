@@ -151,7 +151,6 @@ final class MerchantQueryGoldenTests: XCTestCase {
             merchant("dash-only", type: "both", paymentMethod: "dash"),
             merchant("no-provider", type: "online"),
             merchant("unknown-provider", type: "online"),
-            merchant("url-redeemed", type: "online", redeemType: "url"),
             merchant("ctx-disabled", type: "both"),
         ]
         for row in merchants {
@@ -170,7 +169,6 @@ final class MerchantQueryGoldenTests: XCTestCase {
             .init(merchantId: "piggy-cr", provider: "PiggyCards", savingsBasisPoints: 300),
             .init(merchantId: "piggy-cr", provider: "CardsRelay", savingsBasisPoints: 400),
             .init(merchantId: "unknown-provider", provider: "SomeoneElse", savingsBasisPoints: 100),
-            .init(merchantId: "url-redeemed", provider: "CTX", savingsBasisPoints: 500),
             .init(merchantId: "ctx-disabled", provider: "CTX", savingsBasisPoints: 500, active: false),
         ]
         for provider in providers {

@@ -165,7 +165,9 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         XCTAssertEqual(providerIds(merchant), ["CTX"])
     }
 
-    func testUrlRedeemedMerchantIsHiddenForEveryProvider() throws {
+    /// develop shows url-redeemed merchants (they open in an in-app browser, #1541), so only the
+    /// offered-provider rule hides one.
+    func testUrlRedeemedMerchantIsNotHiddenForItsRedeemType() throws {
         try addMerchant("url-ctx", redeemType: "url")
         try add("url-ctx", "CTX", savings: 500)
         try addMerchant("url-piggy", redeemType: "url")
@@ -173,12 +175,14 @@ final class MerchantDAOOfferedProvidersTests: XCTestCase {
         try addMerchant("url-cr", redeemType: "url")
         try add("url-cr", "CardsRelay", savings: 400)
 
-        for network in [WalletEnvironment.NetworkKind.testnet, .mainnet] {
-            let listed = try merchants(dao(network))
-            XCTAssertNil(listed["url-ctx"], "\(network)")
-            XCTAssertNil(listed["url-piggy"], "\(network)")
-            XCTAssertNil(listed["url-cr"], "\(network)")
-        }
+        let testnet = try merchants(dao(.testnet))
+        XCTAssertNotNil(testnet["url-ctx"])
+        XCTAssertNotNil(testnet["url-piggy"])
+        XCTAssertNotNil(testnet["url-cr"])
+
+        let mainnet = try merchants(dao(.mainnet))
+        XCTAssertNotNil(mainnet["url-ctx"])
+        XCTAssertNil(mainnet["url-cr"], "CardsRelay is not offered on mainnet")
     }
 
     // MARK: Enrichment (enabled mark, row-id order)
