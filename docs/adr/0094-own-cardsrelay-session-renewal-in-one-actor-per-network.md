@@ -43,7 +43,7 @@ starts a new one.
 | The renewal-started mark could not be written, so nothing is sent | no | kept | nothing |
 | The session store cannot be read, or the network is not supported: nothing is sent | no | kept | nothing |
 | 429 of any code or with no readable body, `RATE_LIMITED` on another status, or an invalid-input refusal: refused before CardsRelay looked at the credential | no | kept; the mark is cleared (see below) | nothing |
-| An unfinished renewal mark found when the credential is next loaded | no | ends, nothing is sent | **Your session expired** |
+| An unfinished renewal mark found when the credential is next loaded | no | ends, nothing is sent | **Your session expired** when the merchant details check loads it first; nothing when a signed-in call does (see below) |
 | Anything else: a 503, a dropped connection after the send, an unreadable answer on another status, any other refusal | yes, one | repeated at once while fewer than two are counted and the first was sent at most 60 seconds ago; otherwise the session ends | nothing while it is repeated; **Your session expired** when it ends |
 
 The last row is what this ADR's Context calls a temporary failure: the coordinator cannot tell whether
