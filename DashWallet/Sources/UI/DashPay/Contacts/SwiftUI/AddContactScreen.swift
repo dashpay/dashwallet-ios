@@ -255,7 +255,7 @@ struct AddContactScreen: View {
                 }
             }
             qrActionButton(
-                String(localized: "Scan QR", comment: ""),
+                String(localized: "Scan QR", comment: "DashPay › Add contact: button, a verb: open the camera to scan another user's contact QR code."),
                 systemImage: "qrcode.viewfinder") {
                 showScanner = true
             }

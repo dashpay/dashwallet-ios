@@ -32,7 +32,7 @@ final class CoinJoinMixingTxSet: GroupedTransactions {
     
     var fiatAmount: String {
         (try? CurrencyExchanger.shared.convertDash(amount: (UInt64(abs(amount))).dashAmount, to: App.fiatCurrency).formattedFiatAmount) ??
-            String(localized: "Updating Price", comment: "Updating Price")
+            String(localized: "Updating Price", comment: "Home › CoinJoin mixing group: shown in place of the local-currency amount while exchange rates are still loading.")
     }
     
     private let amountQueue = DispatchQueue(label: "CoinJoinMixingSet.amount", qos: .utility)

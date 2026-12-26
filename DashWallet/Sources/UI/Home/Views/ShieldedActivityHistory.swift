@@ -170,7 +170,8 @@ struct ShieldedActivityItem: Identifiable {
                 localized: "Shielded (activity type)", defaultValue: "Shielded",
                 comment: "Shielded activity: the title of a row whose funds moved into the private shielded balance")
         case .received:
-            return String(localized: "Received", comment: "")
+            return String(localized: "Received",
+                comment: "Home › Shielded activity: title of a row for funds that came into the private Shielded balance. Adjective, past tense: money that was received.")
         case .sent:
             return String(localized: "Sent", comment: "Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.")
         case .unshield, .withdrawal:
@@ -200,7 +201,8 @@ struct ShieldedActivityItem: Identifiable {
                 if let address = destinationAddress {
                     return String(address.prefix(6)) + "…" + String(address.suffix(6))
                 }
-                return String(localized: "Shielded", comment: "The private shielded balance")
+                return String(localized: "Shielded",
+                    comment: "Home › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.")
             }
             switch kind {
             case .unshield:
@@ -209,10 +211,12 @@ struct ShieldedActivityItem: Identifiable {
                 return String(localized: "Shielded → Core", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
             default:
                 // A Sent row whose recipient couldn't be decoded.
-                return String(localized: "Shielded", comment: "The private shielded balance")
+                return String(localized: "Shielded",
+                    comment: "Home › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.")
             }
         case .received, .identityCreate, .shieldedSpend:
-            return String(localized: "Shielded", comment: "The private shielded balance")
+            return String(localized: "Shielded",
+                comment: "Home › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.")
         }
     }
 
@@ -402,11 +406,12 @@ struct ShieldedActivityDetailsView: View {
                 // an old own-shield resurfaces as plain "Received").
                 // Saying From/To here is therefore a guarantee, not a guess.
                 if let route = item.internalMoveRoute {
-                    infoRow(String(localized: "From", comment: ""), route.source)
+                    infoRow(String(localized: "From", comment: "Home › Shielded activity › details: row label, a preposition: the balance the funds moved from."), route.source)
                     if item.isExternalDestination, let address = item.destinationAddress {
-                        copyableRow(String(localized: "To", comment: ""), address)
+                        copyableRow(String(localized: "To", comment: "Home › Shielded activity › details: row label, a preposition: the address the funds were sent to."), address)
                     } else {
-                        infoRow(String(localized: "To", comment: ""), route.destination)
+                        infoRow(String(localized: "To",
+                            comment: "Home › Shielded activity › details: row label, a preposition: the balance the funds moved to."), route.destination)
                     }
                     // Internal unshields still name the exact receiving
                     // address (the counterparty the SDK recorded), not
@@ -417,7 +422,7 @@ struct ShieldedActivityDetailsView: View {
                     }
                 }
                 infoRow(
-                    String(localized: "Status", comment: ""),
+                    String(localized: "Status", comment: "Home › Shielded activity › details: row label, a noun: the state of the operation (e.g. Confirmed)."),
                     item.trailingStatusText ?? String(localized: "Confirmed",
                         comment: "Home › Shielded activity › operation details: value of the Status row when the operation is final on the network. An adjective."))
                 if let height = item.blockHeight {
@@ -425,7 +430,7 @@ struct ShieldedActivityDetailsView: View {
                 }
                 if let fee = item.feeDuffs, fee > 0 {
                     HStack {
-                        Text(String(localized: "Network fee", comment: ""))
+                        Text(String(localized: "Network fee", comment: "Home › Shielded activity › details: row label: the fee paid to the network for this operation."))
                             .font(.footnote)
                             .foregroundColor(.dash.tertiaryText)
                         Spacer()
@@ -434,7 +439,8 @@ struct ShieldedActivityDetailsView: View {
                     .padding(.vertical, 10)
                 }
                 if let identityId = item.createdIdentityIdHex {
-                    copyableRow(String(localized: "Identity ID", comment: "Identities"), identityId)
+                    copyableRow(String(localized: "Identity ID",
+                        comment: "Home › Shielded activity › details: row label: the ID of the DashPay identity (account on Dash Platform) this operation created."), identityId)
                 }
                 infoRow(
                     String(localized: "Date", comment: "Transaction details: row title, the date and time of the transaction. Noun."),

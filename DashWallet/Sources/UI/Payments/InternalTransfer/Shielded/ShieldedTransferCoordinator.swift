@@ -397,33 +397,38 @@ final class ShieldedTransferCoordinator: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready for transfer", comment: "InternalTransfer")
+                return String(localized: "Wallet is not ready for transfer", comment: "Internal transfer: error when the wallet is not loaded yet, so the transfer cannot start.")
             case .noNetwork:
-                return String(localized: "Network is not configured", comment: "InternalTransfer")
+                return String(localized: "Network is not configured", comment: "Internal transfer: error when the app has no Dash network (mainnet or testnet) set up.")
             case .noModelContainer:
-                return String(localized: "Storage is not configured", comment: "InternalTransfer")
+                return String(localized: "Storage is not configured", comment: "Internal transfer: error when the app's local data storage is not set up.")
             case .noManager:
-                return String(localized: "Platform wallet manager unavailable", comment: "InternalTransfer")
+                return String(localized: "Platform wallet manager unavailable",
+                    comment: "Internal transfer: error when the part of the app that manages Dash Platform wallets is not available.")
             case .noShieldedAddress:
-                return String(localized: "Shielded address is not bound for this wallet", comment: "InternalTransfer")
+                return String(localized: "Shielded address is not bound for this wallet",
+                    comment: "Internal transfer: error when this wallet has no private (shielded) address set up yet.")
             case .noReceiveAddress:
-                return String(localized: "Could not resolve a destination wallet address", comment: "InternalTransfer")
+                return String(localized: "Could not resolve a destination wallet address",
+                    comment: "Internal transfer: error when the wallet could not find its own address to send the funds to.")
             case .noPlatformAddress:
-                return String(localized: "Could not resolve a destination Platform Payment address", comment: "InternalTransfer")
+                return String(localized: "Could not resolve a destination Platform Payment address",
+                    comment: "Internal transfer: error when the wallet could not find its own Dash Platform address to send the funds to.")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "InternalTransfer")
+                return String(localized: "Authentication cancelled",
+                    comment: "Error message when the user cancelled the PIN or Face ID / Touch ID prompt, so the action did not run.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "InternalTransfer")
+                return String(localized: "Authentication failed", comment: "Error message when the PIN or Face ID / Touch ID check failed, so the action did not run.")
             case .shieldedBalanceUnavailable:
                 return String(localized: "Shielded balance is unavailable. Try again after syncing.", comment: "Shielded transfer requires a known balance")
             case .shieldedPoolFeeUnavailable:
                 return String(
                     localized: "There was an error, please try again later",
-                    comment: "Core to Shielded pool fee estimate unavailable")
+                    comment: "Internal transfer: error when the network fee for moving Core funds to the Shielded balance could not be calculated.")
             case .addressFundingFeeUnavailable:
                 return String(
                     localized: "There was an error, please try again later",
-                    comment: "Core to Platform funding fee estimate unavailable")
+                    comment: "Internal transfer: error when the network fee for moving Core funds to the Platform balance could not be calculated.")
             case .platformShieldCapacityChanged(let maxShieldableCredits):
                 guard let maxShieldableCredits else {
                     return String(
@@ -432,17 +437,20 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 }
                 let maximum = (maxShieldableCredits / 1000)
                     .formattedDashAmountWithoutCurrencySymbol
-                return String(localized: "Your available Platform balance changed. The new maximum is \(maximum) DASH. Review and confirm the transfer again.", comment: "Platform Shield capacity changed before authorization")
+                return String(localized: "Your available Platform balance changed. The new maximum is \(maximum) DASH. Review and confirm the transfer again.",
+                    comment: "Internal transfer › Confirm: error when the available Platform balance changed before authorization. %@ = the new maximum, a number of Dash.")
             case .shieldedSweepWaiting(let credits):
                 let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-                return String(localized: "\(formatted) DASH is still confirming. Try again once it settles.", comment: "Shielded sweep pending change")
+                return String(localized: "\(formatted) DASH is still confirming. Try again once it settles.",
+                    comment: "Internal transfer: error when some private (Shielded) funds are not confirmed yet. %@ = their amount, a number of Dash.")
             case .shieldedSweepChanged:
                 return String(
                     localized: "Your Shielded balance changed. Close this confirmation and tap Max again.",
                     comment: "Shielded sweep changed before submit")
             case .shieldedAmountExceedsBundle(let ceiling):
                 let formatted = (ceiling / 1000).formattedDashAmountWithoutCurrencySymbol
-                return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.", comment: "Shielded amount above the single-transaction ceiling")
+                return String(localized: "Your Shielded balance is split across notes, and at most \(formatted) DASH of it can be sent in one transaction.",
+                    comment: "Internal transfer › Confirm: error, amount above one Shielded transaction's limit; notes = pieces of the balance. %@ = maximum (Dash).")
             case .coinJoinDrainRequiresSync:
                 return String(
                     localized: "Your wallet is still syncing. Moving your mixed coins to Shielded will be available once it finishes.",
@@ -458,7 +466,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                     localized: "This transfer was started by a Max operation this app can no longer identify, so it cannot be finished from here. Your funds remain locked and safe.",
                     comment: "InternalTransfer recovery: drain recipient unknown")
             case .drainRecipientUnavailable:
-                return String(localized: "Wallet unavailable. Try again.", comment: "Core drain")
+                return String(localized: "Wallet unavailable. Try again.", comment: "Internal transfer: error when the wallet that should receive the funds is not available.")
             case .resumeRecipientMismatch:
                 return String(
                     localized: "This transfer can only be finished to the recipient it was started with. Nothing was sent. Your funds remain locked and safe.",
@@ -471,7 +479,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
                 let fee = feeDuffs.formattedDashAmountWithoutCurrencySymbol
                 return String(
                     localized: "The network fee for this transfer is now \(fee) DASH. Nothing was sent. Review the transfer and confirm it again.",
-                    comment: "Core-funded transfer: the asset lock's miner fee rose above the confirmed one")
+                    comment: "Internal transfer › Confirm: error when the network fee rose after the user confirmed, so nothing was sent. %@ = the new fee, a number of Dash.")
             case .transferFailed(let underlying):
                 return underlying.localizedDescription
             }

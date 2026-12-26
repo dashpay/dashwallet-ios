@@ -228,7 +228,7 @@ private struct AccountRowView: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text(String(localized: "Total", comment: "Wallet accounts"))
+                Text(String(localized: "Total", comment: "Settings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed."))
                     .font(.caption)
                     .foregroundColor(.dash.secondaryText)
                 Text((row.confirmed + row.unconfirmed).formattedDashAmount)

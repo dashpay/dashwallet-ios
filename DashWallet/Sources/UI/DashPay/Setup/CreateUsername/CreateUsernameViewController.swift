@@ -480,7 +480,7 @@ struct CreateUsernameView: View {
             ) {
                 VotingInfoScreen(
                     action: { showVotingInfo = false },
-                    buttonLabel: String(localized: "Close", comment: ""))
+                    buttonLabel: String(localized: "Close", comment: "DashPay › Create username › Voting info sheet: button that closes the sheet. Verb."))
             }
         }
         .sheet(isPresented: $showVerifyOffer, onDismiss: runSheetFollowUp) {
@@ -643,7 +643,7 @@ struct CreateUsernameView: View {
                 pendingPlainTopUp = nil
                 abandonSubmission()
             }
-            Button(String(localized: "Confirm", comment: "")) {
+            Button(String(localized: "Confirm", comment: "DashPay › Create username: button in the alert that agrees to move Dash to the identity before registering. Verb.")) {
                 viewModel.captureConfirmedTopUp(shownDuffs: topUp.duffs, isCompanionPass: false)
                 pendingPlainTopUp = nil
                 // The alert named the source; agreeing to it is the answer to
@@ -1403,8 +1403,10 @@ struct CreateUsernameView: View {
         switch source {
         case .core: return String(localized: "Dash balance",
             comment: "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance.")
-        case .platformPayment: return String(localized: "Platform balance", comment: "Usernames")
-        case .shielded: return String(localized: "Shielded balance", comment: "Usernames")
+        case .platformPayment: return String(localized: "Platform balance",
+            comment: "DashPay › Create username: name of the Platform balance, inserted into a sentence ('moves 0.1 DASH from your Platform balance').")
+        case .shielded: return String(localized: "Shielded balance",
+            comment: "DashPay › Create username: name of the private Shielded balance, inserted into a sentence ('moves 0.1 DASH from your Shielded balance to your identity').")
         case .invitation: return String(localized: "Dash balance",
             comment: "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance.")
         @unknown default: return String(localized: "Dash balance",

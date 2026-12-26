@@ -58,7 +58,7 @@ struct VoteResultSheet: View {
 
                 HStack(spacing: 10) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Close", comment: ""),
+                        text: String(localized: "Close", comment: "DashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,
@@ -176,7 +176,7 @@ struct QuickVotingResultSheet: View {
 
                 HStack(spacing: 10) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Close", comment: ""),
+                        text: String(localized: "Close", comment: "DashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,

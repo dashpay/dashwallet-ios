@@ -72,19 +72,24 @@ struct UsernameMarketplaceService {
         var errorDescription: String? {
             switch self {
             case .noIdentity:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
+                return String(localized: "No DashPay identity is registered",
+                    comment: "DashPay error message: the wallet has no DashPay identity (the user's account on Dash Platform) yet.")
             case .noNetwork:
-                return String(localized: "Network is not configured", comment: "DashPay")
+                return String(localized: "Network is not configured",
+                    comment: "DashPay error message: no network is selected or set up for Dash Platform, so the action cannot run.")
             case .contestedName:
-                return String(localized: "Short names are decided by a network vote — use Request Username instead.", comment: "Username marketplace")
+                return String(localized: "Short names are decided by a network vote — use Request Username instead.",
+                    comment: "Explore › Username marketplace: error when buying a short name; masternodes vote on short names. Request Username is a button name.")
             case .invalidRecipient:
-                return String(localized: "The recipient identity couldn't be resolved.", comment: "Username marketplace")
+                return String(localized: "The recipient identity couldn't be resolved.",
+                    comment: "Explore › Username marketplace: error when the identity (the account on Dash Platform) the name should go to could not be found.")
             case .invalidPrice:
                 return String(localized: "This price is too high to list.", comment: "Username marketplace: listing price exceeds the representable maximum")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay")
+                return String(localized: "Authentication cancelled",
+                    comment: "DashPay error message: the user cancelled the PIN or Face ID / Touch ID prompt, so nothing was done.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "DashPay")
+                return String(localized: "Authentication failed", comment: "DashPay error message: the PIN or Face ID / Touch ID check failed, so nothing was done.")
             }
         }
     }
@@ -596,11 +601,14 @@ struct UsernameMarketplaceService {
                 return String(localized: "This username is not for sale.",
                     comment: "DashPay › Username marketplace and Create username: error when the user tries to buy a username that its owner has not listed for sale.")
             case .priceChanged:
-                return String(localized: "The seller changed the price before your purchase was accepted. Review the new price and try again.", comment: "Username marketplace")
+                return String(localized: "The seller changed the price before your purchase was accepted. Review the new price and try again.",
+                    comment: "Explore › Username marketplace: error when buying a name whose seller changed the price in the meantime.")
             case let .insufficientIdentityCredits(_, required, available, _):
-                return String(localized: "Your identity balance can't cover this purchase: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed (including a fee reserve), \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available. Top up your identity balance and try again.", comment: "Username marketplace")
+                return String(localized: "Your identity balance can't cover this purchase: \((required / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH needed (including a fee reserve), \((available / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH available. Top up your identity balance and try again.",
+                    comment: "Explore › Username marketplace: error, identity balance too small to buy. First %@ = Dash needed, second %@ = Dash available (numbers).")
             case .contestedNameNotTradable:
-                return String(localized: "This name is in an active network vote and can't be traded until the contest ends.", comment: "Username marketplace")
+                return String(localized: "This name is in an active network vote and can't be traded until the contest ends.",
+                    comment: "Explore › Username marketplace: error when the name is in a running masternode vote (a contest) and cannot be bought or sold yet.")
             default:
                 break
             }

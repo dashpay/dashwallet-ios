@@ -45,21 +45,24 @@ final class AdvancedModeInfoSheetViewModel: ObservableObject {
 
     let features: [Feature] = [
         Feature(
-            title: String(localized: "Shielded", comment: "Settings: advanced mode"),
+            title: String(localized: "Shielded",
+                comment: "Settings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name."),
             description: String(
                 localized: "Move Dash into a private, encrypted balance that can't be traced.",
                 comment: "Settings › Advanced mode info sheet: description of the Shielded feature, a private balance whose payments cannot be traced."),
             icon: .custom("feature-shield-purple", bundle: .dashUIKit),
             iconColor: nil),
         Feature(
-            title: String(localized: "Identity", comment: "Settings: advanced mode"),
+            title: String(localized: "Identity",
+                comment: "Settings › Advanced mode info sheet: title of the feature about the Dash Platform identity. Identity = the user's account on Dash Platform."),
             description: String(
                 localized: "Fund your identity to create a username and use Dash Platform",
                 comment: "Settings › Advanced mode info sheet: description of the Identity feature. An identity is the Dash Platform account behind a username."),
             icon: .custom("feature-identity", bundle: .dashUIKit),
             iconColor: Color.dash.purple),
         Feature(
-            title: String(localized: "Platform", comment: "Settings: advanced mode"),
+            title: String(localized: "Platform",
+                comment: "Settings › Advanced mode info sheet: title of the feature about the Platform balance. Platform = Dash Platform, a proper name."),
             description: String(
                 localized: "Keep credits to pay for on-chain actions and Platform apps",
                 comment: "Settings › Advanced mode info sheet: description of the Platform feature. Credits = the unit of balance on Dash Platform."),

@@ -38,7 +38,7 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (NSString *)actionButtonTitle {
-    return NSLocalizedString(@"Done", nil);
+    return NSLocalizedString(@"Done", @"Settings › Security › View recovery phrase: button that closes the recovery phrase screen.");
 }
 
 - (void)viewDidLoad {

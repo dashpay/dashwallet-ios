@@ -151,7 +151,8 @@ extension BuyDashViewController {
             title = String(localized: "You don’t have enough balance", comment: "Coinbase › Buy Dash: title of the alert when the Coinbase balance is too low for the purchase.")
             message = String(localized: "Would you like to make a deposit for your purchase using a linked bank account?",
                 comment: "Coinbase › Buy Dash: message of the alert when the Coinbase balance is too low; it offers to pay from a linked bank account.")
-            action = UIAlertAction(title: String(localized: "Confirm", comment: "Coinbase"), style: .default) { [weak self] _ in
+            action = UIAlertAction(title: String(localized: "Confirm",
+                comment: "Coinbase › Buy Dash: alert button, a verb: pay for the purchase with a deposit from the linked bank account."), style: .default) { [weak self] _ in
                 self?.handleBuy(retryWithDeposit: true)
             }
         default:

@@ -47,7 +47,7 @@ struct PlatformAddressActivityItem: Identifiable {
     var id: String { "platform-activity-\(recordId)" }
 
     var title: String {
-        String(localized: "Received", comment: "")
+        String(localized: "Received", comment: "Home › transaction list: title of a payment received to a Platform address. Adjective, the payment was received.")
     }
 
     /// Row pill: the receiving address, shortened — mirrors the external
@@ -108,9 +108,11 @@ struct PlatformAddressActivityDetailsView: View {
 
             VStack(spacing: 0) {
                 infoRow(
-                    String(localized: "Type", comment: "Home › Platform activity › transfer details: row title; the value is the kind of transfer (Platform). A noun."),
-                    String(localized: "Platform", comment: ""))
-                copyableRow(String(localized: "To", comment: ""), item.address)
+                    String(localized: "Type",
+                        comment: "Home › Platform activity › transfer details: row title; the value is the kind of transfer (Platform). A noun."),
+                    String(localized: "Platform", comment: "Home › Platform payment details: value of the Type row. Platform = Dash Platform, a proper name."))
+                copyableRow(String(localized: "To",
+                    comment: "Home › Platform payment details: label of the row with the receiving address. Preposition, where the money went."), item.address)
                 HStack(alignment: .firstTextBaseline) {
                     Text(String(localized: "Balance after", comment: "Home › Platform address payment detail: label of the address's balance after this payment."))
                         .font(.footnote)

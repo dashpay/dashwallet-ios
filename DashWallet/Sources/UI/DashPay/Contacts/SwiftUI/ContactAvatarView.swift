@@ -229,7 +229,8 @@ struct ContactIdentityIdView: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(String(localized: "Identity ID", comment: "DashPay Contacts"))
+            Text(String(localized: "Identity ID",
+                comment: "DashPay › Contact profile: label above the contact's identity ID, a long code. Identity = an account on Dash Platform."))
                 .font(.system(size: 12))
                 .foregroundColor(.dash.tertiaryText)
             HStack(alignment: .firstTextBaseline, spacing: 6) {

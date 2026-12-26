@@ -55,7 +55,7 @@ struct SwapTransactionSuccessView: View {
 
             VStack(spacing: 20) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Done", comment: ""),
+                    text: String(localized: "Done", comment: "Dash DEX › swap success screen: button that closes the screen."),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue

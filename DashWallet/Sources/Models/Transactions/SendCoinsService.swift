@@ -127,7 +127,8 @@ public final class SendCoinsService: NSObject {
         // callback cannot be met here, and an optional one is ignored.
         guard let uri = BIP70URI(paymentUrlString), uri.scheme == "dash", !uri.hasUnsupportedRequirement,
               !uri.requiredFields.contains("sender"), let requestURL = uri.r else {
-            throw DashSpendError.paymentProcessingError(String(localized: "Invalid payment request", comment: "DashSpend"))
+            throw DashSpendError.paymentProcessingError(String(localized: "Invalid payment request",
+                comment: "DashSpend › buy a gift card: error when the payment link from the gift card provider is not a valid payment request."))
         }
 
         let network = try PaymentNetworkResolver.current()

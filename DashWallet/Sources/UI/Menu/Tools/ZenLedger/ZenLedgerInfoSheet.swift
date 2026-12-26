@@ -101,10 +101,11 @@ struct ZenLedgerInfoSheet: View {
     private func resolveAlert() -> Alert {
         if errorAlert {
             Alert(
-                title: Text(String(localized: "Error", comment: "Title of an error alert. Noun.")),
+                title: Text(String(localized: "Error",
+                    comment: "Title of an error alert. Noun.")),
                 message: Text(String(localized: "There was an error when exporting your transaction history to ZenLedger",
                     comment: "Menu › Tools › ZenLedger: alert message when sending the transaction history to ZenLedger failed. ZenLedger is a product name, do not translate.")),
-                dismissButton: .cancel(Text(String(localized: "Close", comment: "ZenLedger"))) {
+                dismissButton: .cancel(Text(String(localized: "Close", comment: "Tools › ZenLedger: button that closes the error alert."))) {
                     errorAlert = false
                 }
             )
@@ -114,7 +115,7 @@ struct ZenLedgerInfoSheet: View {
                     comment: "Menu › Tools › ZenLedger: alert title when the wallet has not finished syncing with the Dash network.")),
                 message: Text(String(localized: "Wait until the chain is fully synced, so we can review your transaction history.",
                     comment: "Menu › Tools › ZenLedger: alert message when the wallet has not finished syncing; the export needs the full transaction history.")),
-                dismissButton: .cancel(Text(String(localized: "Close", comment: "ZenLedger")))
+                dismissButton: .cancel(Text(String(localized: "Close", comment: "Tools › ZenLedger: button that closes the alert saying the chain is still syncing.")))
             )
         } else {
             Alert(

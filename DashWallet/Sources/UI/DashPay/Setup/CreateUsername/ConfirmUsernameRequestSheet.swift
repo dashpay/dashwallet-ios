@@ -114,7 +114,7 @@ struct ConfirmUsernameRequestSheet: View {
                 .frame(maxWidth: .infinity)
 
             DashUIKit.DashButton(
-                text: String(localized: "Confirm", comment: ""),
+                text: String(localized: "Confirm", comment: "DashPay › Create username › confirm request sheet: button, a verb: confirm and submit the username request."),
                 isEnabled: hasAccepted,
                 fillsWidth: true,
                 size: .large,

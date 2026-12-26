@@ -49,20 +49,20 @@ struct PaymentsSendCard: View {
                 if showsSendToUsername {
                     PaymentsActionRow(
                         iconSystemName: DashIcon.Menu.sendAccount.rawValue,
-                        title: String(localized: "Send to username", comment: "Payments"),
+                        title: String(localized: "Send to username", comment: "Payments › Send: menu row that opens sending to a DashPay username."),
                         action: onSendToUsername
                     )
                 }
 
                 PaymentsActionRow(
                     iconSystemName: DashIcon.Menu.sendAddress.rawValue,
-                    title: String(localized: "Send to Dash address", comment: "Payments"),
+                    title: String(localized: "Send to Dash address", comment: "Payments › Send: menu row that opens sending to a Dash address."),
                     action: onSendToAddress
                 )
 
                 PaymentsActionRow(
                     iconSystemName: DashIcon.Menu.scanQR.rawValue,
-                    title: String(localized: "Scan Dash QR", comment: "Payments"),
+                    title: String(localized: "Scan Dash QR", comment: "Payments › Send: menu row that opens the camera to scan a Dash payment QR code."),
                     action: onScanQR
                 )
             }
@@ -71,7 +71,7 @@ struct PaymentsSendCard: View {
                 PaymentsActionCard {
                     PaymentsActionRow(
                         iconSystemName: DashIcon.Menu.swapDashCoin.rawValue,
-                        title: String(localized: "Swap to other crypto", comment: "Payments"),
+                        title: String(localized: "Swap to other crypto", comment: "Payments › Send: menu row that opens swapping Dash into another cryptocurrency."),
                         action: onSwapToCrypto
                     )
                 }

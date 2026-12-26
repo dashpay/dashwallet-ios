@@ -148,7 +148,7 @@ struct UsernameFundingPrivacyScreen: View {
             // Absent when privacy was declined: an option that cannot be taken.
             if canPayFromShielded {
                 DashUIKit.SimpleSelect(
-                    title: String(localized: "Shielded balance", comment: "Usernames"),
+                    title: String(localized: "Shielded balance", comment: "DashPay › Create username › Pay for username screen: option to pay from the private Shielded balance."),
                     description: String(localized: "Keeps your username private",
                         comment: "Join DashPay › Make your username private: description under the 'Shielded balance' option, the private way to pay."),
                     isSelected: selection == .shielded,
@@ -165,7 +165,8 @@ struct UsernameFundingPrivacyScreen: View {
 
             if offersPlatformBalance {
                 DashUIKit.SimpleSelect(
-                    title: String(localized: "Platform balance", comment: "Usernames"),
+                    title: String(localized: "Platform balance",
+                        comment: "DashPay › Create username › Pay for username screen: option to pay from the Platform balance. Platform = Dash Platform."),
                     // With the amount: this is the one balance the user cannot
                     // see anywhere but the advanced-mode breakdown, so "is
                     // there enough in it" is not a question the row can leave
@@ -260,7 +261,7 @@ struct UsernameFundingPrivacyScreen: View {
             return String(localized: "Not enough shielded funds",
                 comment: "Join DashPay › Make your username private: title of the info box when the shielded (private) balance is not enough to pay for the username.")
         default:
-            return String(localized: "Privacy tip", comment: "Usernames")
+            return String(localized: "Privacy tip", comment: "DashPay › Create username › Pay for username screen: title of the tip box about keeping the username private.")
         }
     }
 

@@ -46,7 +46,7 @@ struct ShortcutCustomizeBannerView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(String(localized: "Close", comment: "Accessibility"))
+            .accessibilityLabel(String(localized: "Close", comment: "Home › shortcuts customize banner: VoiceOver label of the X button that hides the banner."))
             .accessibilityIdentifier("shortcut_banner_dismiss")
         }
         .padding(.horizontal, 18)

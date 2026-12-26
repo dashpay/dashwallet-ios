@@ -49,7 +49,7 @@ enum ConvertCryptoOrderItem: PreviewOrderItem {
         case .feeAmount:
             return String(localized: "Coinbase Fee", comment: "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.")
         case .totalAmount:
-            return String(localized: "Total", comment: "Coinbase/Buy Dash")
+            return String(localized: "Total", comment: "Coinbase › Convert crypto › Order preview: row title, the total amount, fees included.")
         }
     }
 

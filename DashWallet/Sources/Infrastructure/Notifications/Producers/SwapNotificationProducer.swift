@@ -150,16 +150,19 @@ final class SwapNotificationProducer {
         let pair = "\(SwapOrderMetadataProvider.shortSymbol(from: order.fromAsset))/\(SwapOrderMetadataProvider.shortSymbol(from: order.toAsset))"
         switch order.status {
         case .completed:
-            return String(localized: "Your \(pair) swap is complete", comment: "Dash DEX")
+            return String(localized: "Your \(pair) swap is complete",
+                comment: "Dash DEX: text of the notification when a swap finished. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).")
         case .refunded:
-            return String(localized: "Your \(pair) swap was refunded", comment: "Dash DEX")
+            return String(localized: "Your \(pair) swap was refunded",
+                comment: "Dash DEX: text of the notification when a swap was refunded. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).")
         case .failed:
             return String(localized: "Your \(pair) swap failed",
                 comment: "Dash DEX: title of the notification when a swap failed. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).")
         case .expired:
             // Neutral by design: the 24 h age-out is "we stopped tracking",
             // not a failure — funds may well have arrived.
-            return String(localized: "The status of your \(pair) swap could not be confirmed", comment: "Dash DEX")
+            return String(localized: "The status of your \(pair) swap could not be confirmed",
+                comment: "Dash DEX: text of the notification when the app stopped tracking a swap. %@ = the two coin tickers joined by a slash (e.g. DASH/BTC).")
         case .notStarted, .pending, .swapping, .unknown:
             return nil
         }

@@ -364,7 +364,7 @@ enum InvitationClaimFailure: Equatable {
             // names the outcome, so this does not.
             return String(
                 localized: "This invitation couldn't be used. Check it on the Home screen.",
-                comment: "DashPay Invitations")
+                comment: "DashPay › Invitations: error when an invitation could not be used; the Home screen shows a card with its status.")
         case .stillConfirming:
             return String(
                 localized: "The invitation is still confirming on the network. Try again in a few minutes.",

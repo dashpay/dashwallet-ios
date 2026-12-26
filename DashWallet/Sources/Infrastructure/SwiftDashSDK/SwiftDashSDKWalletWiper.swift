@@ -90,19 +90,19 @@ enum SwiftDashSDKWalletDeletionError: LocalizedError {
         case .invalidMnemonic:
             return String(
                 localized: "The wallet recovery phrase is invalid. Please try again.",
-                comment: "Wallets")
+                comment: "Settings › Security › Wallets: error when the wallet's recovery phrase (the secret list of words) is not valid.")
         case .managerUnavailable:
             return String(
                 localized: "The wallet manager is not available. Please try again.",
-                comment: "Wallets")
+                comment: "Settings › Security › Wallets: error when the part of the app that manages wallets is not available.")
         case .unrecognizedWalletNetwork:
             return String(
                 localized: "The wallet network could not be determined. Please try again.",
-                comment: "Wallets")
+                comment: "Settings › Security › Wallets: error when the app could not tell which network (Mainnet or Testnet) the wallet belongs to.")
         case .walletDeletionIncomplete:
             return String(
                 localized: "The wallet could not be fully removed. Please try again.",
-                comment: "Wallets")
+                comment: "Settings › Security › Wallets: error when a wallet could not be fully deleted from the device.")
         }
     }
 }

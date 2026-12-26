@@ -51,7 +51,7 @@ final class CoinJoinWithdrawalTxSet: GroupedTransactions {
 
     var fiatAmount: String {
         (try? CurrencyExchanger.shared.convertDash(amount: UInt64(abs(amount)).dashAmount, to: App.fiatCurrency).formattedFiatAmount) ??
-            String(localized: "Updating Price", comment: "Updating Price")
+            String(localized: "Updating Price", comment: "Home › CoinJoin group: shown in place of the local-currency amount while exchange rates are still loading.")
     }
 
     /// The day this group sorts under on the home screen (latest included tx).

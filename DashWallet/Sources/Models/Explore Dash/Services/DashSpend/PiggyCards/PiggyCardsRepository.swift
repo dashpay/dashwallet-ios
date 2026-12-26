@@ -504,7 +504,8 @@ class PiggyCardsRepository: DashSpendRepository {
         }
 
         guard amount > 0 else {
-            throw DashSpendError.customError(String(localized: "Invalid payment amount", comment: "DashSpend"))
+            throw DashSpendError.customError(String(localized: "Invalid payment amount",
+                comment: "DashSpend › buy a gift card: error when the payment request from the gift card provider has no valid amount."))
         }
 
         return (address: address, amount: amount)

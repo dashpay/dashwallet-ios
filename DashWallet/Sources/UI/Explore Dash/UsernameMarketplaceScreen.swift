@@ -1764,7 +1764,8 @@ private struct TransferNameSheet: View {
             return
         }
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
-            resolveError = String(localized: "Wallet is not ready", comment: "DashPay")
+            resolveError = String(localized: "Wallet is not ready",
+                comment: "Explore › Username marketplace: error when the wallet is not loaded yet, so the recipient cannot be looked up.")
             return
         }
         isResolving = true

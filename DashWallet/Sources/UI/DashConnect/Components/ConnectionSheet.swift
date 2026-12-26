@@ -166,7 +166,7 @@ struct ConnectionSheet: View {
 
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(String(localized: "Status", comment: "DashConnect connection sheet"))
+            Text(String(localized: "Status", comment: "DashConnect › connection details sheet: label above the connection's status (e.g. active). Status is a noun."))
                 .dashFont(.caption1)
                 .foregroundColor(Color.dash.tertiaryText)
             HStack(spacing: 6) {
@@ -197,7 +197,8 @@ struct ConnectionSheet: View {
             }
             if let identityId = details?.identityId {
                 DashConnectDetailLine(
-                    title: String(localized: "Identity", comment: "DashConnect connection sheet"),
+                    title: String(localized: "Identity",
+                        comment: "DashConnect › connection details sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform."),
                     value: DashConnectIdentifierFormatting.truncateMiddle(identityId))
             }
         }

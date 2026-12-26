@@ -86,7 +86,8 @@ final class EvonodeEpochBlocksService: EvonodeEpochBlocksProviding {
             case .malformedEntry: return String(localized: "Unexpected proposer tally format", comment: "Evonode status: epoch blocks error")
             case .pageLimitReached: return String(localized: "Proposer list too long to scan", comment: "Evonode status: epoch blocks error")
             case let .currentEpochUnavailable(reason):
-                return String(localized: "Current epoch unavailable: \(reason)", comment: "Evonode status: epoch blocks error")
+                return String(localized: "Current epoch unavailable: \(reason)",
+                    comment: "Tools › Evonode status: error when the current epoch (a fixed period of Platform blocks) could not be read. %@ = the technical reason, in English.")
             }
         }
     }

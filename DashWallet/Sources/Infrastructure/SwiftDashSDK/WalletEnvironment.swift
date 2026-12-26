@@ -96,8 +96,8 @@ public final class WalletEnvironment: NSObject {
     /// Every screen that names a network uses this, so the names stay one set of keys.
     public static func displayName(of kind: NetworkKind) -> String {
         switch kind {
-        case .mainnet: return String(localized: "Mainnet", comment: "Wallet network")
-        case .testnet: return String(localized: "Testnet", comment: "Wallet network")
+        case .mainnet: return String(localized: "Mainnet", comment: "Name of the main Dash network, shown wherever the app names the current network.")
+        case .testnet: return String(localized: "Testnet", comment: "Name of the Dash test network, shown wherever the app names the current network.")
         case .devnet: return String(localized: "Devnet",
             comment: "Name of a network the wallet can use: a devnet, a developer test network (next to Mainnet and Testnet). Usually kept as the term Devnet.")
         }
@@ -110,7 +110,7 @@ public final class WalletEnvironment: NSObject {
         case .mainnet: return displayName(of: NetworkKind.mainnet)
         case .testnet: return displayName(of: NetworkKind.testnet)
         case .devnet: return displayName(of: NetworkKind.devnet)
-        case .regtest: return String(localized: "Regtest", comment: "Wallet network")
+        case .regtest: return String(localized: "Regtest", comment: "Name of the local regression test network for developers, shown wherever the app names the network.")
         }
     }
 

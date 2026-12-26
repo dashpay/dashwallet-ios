@@ -88,7 +88,7 @@ struct InternalTransferConfirmSheet: View {
         // grow greedily — no `Spacer`, no `maxHeight: .infinity` — or the
         // measurement expands to whatever the sheet was offered.
         DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Confirm", comment: "Payments"),
+            title: String(localized: "Confirm", comment: "Payments › Internal transfer › Confirm sheet: sheet title, a verb: check and confirm the transfer."),
             showBackButton: .constant(false)
         ) {
             VStack(spacing: 0) {
@@ -127,7 +127,7 @@ struct InternalTransferConfirmSheet: View {
                     )
 
                     DashUIKit.DashButton(
-                        text: String(localized: "Confirm", comment: "Payments"),
+                        text: String(localized: "Confirm", comment: "Payments › Internal transfer › Confirm sheet: button, a verb: confirm and start the transfer."),
                         isLoading: isSubmitting,
                         fillsWidth: true,
                         size: .large,

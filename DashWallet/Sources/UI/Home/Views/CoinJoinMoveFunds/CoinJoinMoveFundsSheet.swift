@@ -92,7 +92,8 @@ struct CoinJoinMoveFundsSheet: View {
                             action: { Task { await viewModel.moveToWallet() } })
                         destinationCard(
                             icon: "shield.fill",
-                            title: String(localized: "Shielded balance", comment: "CoinJoin"),
+                            title: String(localized: "Shielded balance",
+                                comment: "Home › Move your mixed coins (CoinJoin): title of the option that moves the coins to the private Shielded balance."),
                             subtitle: String(
                                 localized: "Keep these coins private. Network and privacy fees apply.",
                                 comment: "Home › Move your mixed coins sheet: description of the Shielded balance option, a balance whose amounts are encrypted."),
@@ -177,11 +178,15 @@ struct CoinJoinMoveFundsSheet: View {
                 // consolidated first, which adds a step ahead of the lock.
                 ShieldedTransferStepList(
                     labels: [
-                        String(localized: "Authorizing", comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."),
-                        String(localized: "Preparing your coins", comment: "Home › Move your mixed coins: progress step label, the coins are combined before they move."),
-                        String(localized: "Locking funds", comment: "Shielded transfer progress checklist: step label, the coins are locked on the Core blockchain first."),
-                        String(localized: "Generating proof", comment: ""),
-                        String(localized: "Broadcasting", comment: ""),
+                        String(localized: "Authorizing",
+                            comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."),
+                        String(localized: "Preparing your coins",
+                            comment: "Home › Move your mixed coins: progress step label, the coins are combined before they move."),
+                        String(localized: "Locking funds",
+                            comment: "Shielded transfer progress checklist: step label, the coins are locked on the Core blockchain first."),
+                        String(localized: "Generating proof",
+                            comment: "Progress step list, a step of a private (Shielded) transfer: the privacy proof is being created. Keep it short."),
+                        String(localized: "Broadcasting", comment: "Progress step of a private (Shielded) transfer: the transaction is being sent to the network. Keep it short."),
                     ],
                     currentIndex: viewModel.preparedChecklistIndex)
             } else {
@@ -194,8 +199,10 @@ struct CoinJoinMoveFundsSheet: View {
                             comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."), phase: .signing),
                         .init(label: String(localized: "Locking funds",
                             comment: "Shielded transfer progress checklist: step label, the coins are locked on the Core blockchain first."), phase: .locking),
-                        .init(label: String(localized: "Generating proof", comment: ""), phase: .proving),
-                        .init(label: String(localized: "Broadcasting", comment: ""), phase: .broadcasting),
+                        .init(label: String(localized: "Generating proof",
+                            comment: "Progress step list, a step of a private (Shielded) transfer: the privacy proof is being created. Keep it short."), phase: .proving),
+                        .init(label: String(localized: "Broadcasting",
+                            comment: "Progress step of a private (Shielded) transfer: the transaction is being sent to the network. Keep it short."), phase: .broadcasting),
                     ])
             }
 
@@ -244,7 +251,8 @@ struct CoinJoinMoveFundsSheet: View {
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Done", comment: ""),
+                text: String(localized: "Done",
+                    comment: "Home › Move your mixed coins (CoinJoin) › success: button, a noun/adjective: closes the sheet after the coins were moved."),
                 style: .filled,
                 stretch: true,
                 action: onDismiss)
@@ -289,13 +297,13 @@ struct CoinJoinMoveFundsSheet: View {
                     size: .large,
                     positiveButtonText: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                     positiveButtonAction: { retry(destination) },
-                    negativeButtonText: String(localized: "Close", comment: ""),
+                    negativeButtonText: String(localized: "Close", comment: "Home › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying."),
                     negativeButtonAction: onDismiss)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
             } else {
                 DashButton(
-                    text: String(localized: "Close", comment: ""),
+                    text: String(localized: "Close", comment: "Home › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet."),
                     style: .filled,
                     stretch: true,
                     action: onDismiss)

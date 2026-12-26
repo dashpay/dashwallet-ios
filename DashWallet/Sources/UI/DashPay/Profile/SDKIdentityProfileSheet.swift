@@ -276,8 +276,10 @@ struct SDKIdentityProfileSheet: View {
     private var infoSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             infoRow(
-                title: String(localized: "Identity ID", comment: "SDK identity profile sheet"),
-                value: identityIdHex ?? String(localized: "Loading…", comment: "DashPay › My profile: value shown in a row (identity ID, credit balance) while it is loading."),
+                title: String(localized: "Identity ID",
+                    comment: "DashPay › Identity profile sheet: label of the row with the identity's ID, a long code. Identity = the user's account on Dash Platform."),
+                value: identityIdHex ?? String(localized: "Loading…",
+                    comment: "DashPay › My profile: value shown in a row (identity ID, credit balance) while it is loading."),
                 monospaced: true,
                 copyable: identityIdHex != nil
             )
@@ -519,8 +521,10 @@ final class IdentityTopUpViewModel: ObservableObject {
 
         var title: String {
             switch self {
-            case .shielded: return String(localized: "Shielded", comment: "The private shielded balance")
-            case .platform: return String(localized: "Platform", comment: "Identity top-up sheet — the DIP-17 Platform address balance")
+            case .shielded: return String(localized: "Shielded",
+                comment: "DashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.")
+            case .platform: return String(localized: "Platform",
+                comment: "DashPay › Identity profile › Top up: name of the Platform address balance the top-up can be paid from. Platform = Dash Platform, a proper name.")
             case .transparent: return String(localized: "Core",
                 comment: "DashPay › Identity top-up sheet: option for the source of the top-up: the wallet's balance on the main Dash chain (Dash Core). Keep it short.")
             }
@@ -666,7 +670,8 @@ final class IdentityTopUpViewModel: ObservableObject {
         secondLegCalled = false
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "DashPay › Identity profile › Top up: error when the wallet is not loaded yet and the top-up cannot start.")
             failureSentNothing = true
             return nil
         }
@@ -999,7 +1004,8 @@ struct IdentityTopUpSheet: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(.dash.secondaryText)
                         } else if !customText.isEmpty {
-                            Text(String(localized: "Enter at least \(IdentityTopUpViewModel.customMinimumDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Identity top-up sheet — custom amount below the floor"))
+                            Text(String(localized: "Enter at least \(IdentityTopUpViewModel.customMinimumDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH",
+                                comment: "DashPay › Identity profile › Top up: error, custom amount below the minimum. %@ = the minimum Dash amount, no sign (e.g. 0.001)."))
                                 .font(.system(size: 12))
                                 .foregroundColor(.orange)
                         }

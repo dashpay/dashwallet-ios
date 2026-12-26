@@ -315,7 +315,8 @@ struct UsernameRequestStatusScreen: View {
             ) {
                 VotingInfoScreen(
                     action: { showVotingInfo = false },
-                    buttonLabel: String(localized: "Close", comment: ""))
+                    buttonLabel: String(localized: "Close",
+                        comment: "DashPay › Username request status › Voting info sheet: button that closes the explainer about username voting."))
             }
         }
         .task {
@@ -412,7 +413,8 @@ struct UsernameRequestStatusScreen: View {
                 linkValue
             }
 
-            detailRow(String(localized: "Identity", comment: "Usernames")) {
+            detailRow(String(localized: "Identity",
+                comment: "DashPay › Username request status: row title above the identity ID that requested the username. Identity = an account on Dash Platform.")) {
                 Text(identityText)
                     .lineLimit(1)
                     .truncationMode(.middle)

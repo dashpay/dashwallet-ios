@@ -115,7 +115,7 @@ public struct VotingInfoScreen: View {
 #Preview("Voting info — explainer") {
     VotingInfoScreen(
         action: {},
-        buttonLabel: String(localized: "Close", comment: ""))
+        buttonLabel: String(localized: "Close", comment: "DashPay › Voting info screen: button that closes the explainer about username voting."))
         .background(Color.dash.primaryBackground)
 }
 

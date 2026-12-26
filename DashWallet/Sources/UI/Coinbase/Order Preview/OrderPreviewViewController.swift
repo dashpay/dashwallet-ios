@@ -223,7 +223,7 @@ extension OrderPreviewViewController {
 
         actionButton = ActionButton()
         actionButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButton.setTitle(String(localized: "Confirm", comment: "Coinbase/Buy Dash/Confirm Order"), for: .normal)
+        actionButton.setTitle(String(localized: "Confirm", comment: "Coinbase › Buy Dash › Order preview: button, a verb: confirm and place the order."), for: .normal)
         actionButton.addTarget(self, action: #selector(confirmAction), for: .touchUpInside)
         actionButton.isHidden = model.showCountdown
         buttonsStackView.addArrangedSubview(actionButton)

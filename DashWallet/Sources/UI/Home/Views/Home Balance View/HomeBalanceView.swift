@@ -132,7 +132,8 @@ struct HomeBalanceView: View {
                             Text(verbatim: "—")
                                 .font(.largeTitle)
                                 .foregroundColor(Color.dash.whiteText)
-                            Text(String(localized: "Balance unavailable", comment: "Balance not restored"))
+                            Text(String(localized: "Balance unavailable",
+                                comment: "Home › balance: text under a dash when the wallet balance cannot be shown (it was not loaded yet)."))
                                 .font(.subhead)
                                 .foregroundColor(Color.dash.whiteText)
                         }
@@ -304,7 +305,8 @@ struct HomeBalanceView: View {
                             ? String(localized: "Syncing",
                                 comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle.")
                             : duffs.map { viewModel.fiatString(forDuffs: $0) }
-                                ?? String(localized: "Balance unavailable", comment: "Balance not restored")
+                                ?? String(localized: "Balance unavailable",
+                                    comment: "Home › Shielded balance: shown in place of the local-currency amount when the balance is not known.")
                     )
                         .font(.caption2)
                         .foregroundColor(.white.opacity(0.7))

@@ -224,7 +224,7 @@ struct EvonodeWithdrawalScreen: View {
             if viewModel.canChooseDestination {
                 AddressFieldView(
                     text: $viewModel.destinationText,
-                    label: String(localized: "Dash address", comment: "Evonode withdrawal"),
+                    label: String(localized: "Dash address", comment: "Tools › Evonode withdrawal: label of the field for the Dash address the withdrawn funds go to."),
                     placeholder: String(localized: "Enter a Dash address",
                         comment: "Masternodes › Withdraw: placeholder of the field for the Dash address that receives the withdrawal."),
                     hasError: viewModel.destinationErrorMessage != nil,
@@ -470,7 +470,8 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 ButtonsGroup(
                     orientation: .horizontal,
                     size: .large,
-                    positiveButtonText: String(localized: "Confirm", comment: ""),
+                    positiveButtonText: String(localized: "Confirm",
+                        comment: "Tools › Evonode withdrawal › Confirm withdrawal: button, a verb: confirms and sends the withdrawal."),
                     positiveButtonAction: { Task { await viewModel.submit() } },
                     negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onCancel)
@@ -483,7 +484,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
                     size: .large,
                     positiveButtonText: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                     positiveButtonAction: { viewModel.resetAfterFailure() },
-                    negativeButtonText: String(localized: "Close", comment: ""),
+                    negativeButtonText: String(localized: "Close", comment: "Tools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying."),
                     negativeButtonAction: onCancel)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -544,7 +545,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Close", comment: ""),
+                text: String(localized: "Close", comment: "Tools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet."),
                 style: .filled,
                 stretch: true,
                 action: onUnconfirmedAcknowledged)
@@ -589,7 +590,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Done", comment: ""),
+                text: String(localized: "Done", comment: "Tools › Evonode withdrawal › success: button, a noun/adjective: closes the sheet after the withdrawal."),
                 style: .filled,
                 stretch: true,
                 action: { onCompleted(remainingCredits) })
@@ -603,12 +604,12 @@ struct EvonodeWithdrawalConfirmSheet: View {
     private var summaryCard: some View {
         VStack(spacing: 0) {
             summaryRow(
-                label: String(localized: "From", comment: ""),
+                label: String(localized: "From", comment: "Tools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: where the funds come from."),
                 value: String(localized: "\(viewModel.masternode.displayTitle) · Platform balance",
                     comment: "Masternodes › Withdraw › confirmation: value of the From row. %@ = the evonode's name (e.g. Evonode 2); paid from its Platform balance."))
             divider
             summaryRow(
-                label: String(localized: "To", comment: ""),
+                label: String(localized: "To", comment: "Tools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: the address the funds go to."),
                 value: destinationValue,
                 monospaced: true)
             divider
@@ -618,7 +619,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 value: viewModel.signingKeyLabel)
             divider
             summaryRow(
-                label: String(localized: "Network fee", comment: "Evonode withdrawal"),
+                label: String(localized: "Network fee", comment: "Tools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network."),
                 value: "≈ " + viewModel.estimatedFeeDashFormatted + " DASH")
         }
         .background(Color.dash.secondaryBackground)

@@ -19,8 +19,8 @@ enum ChainNetwork: String, CaseIterable, Identifiable {
         switch self {
         case .core: return String(localized: "Core",
             comment: "Send and balance screens: option of the switch between the two Dash chains: Core = the main Dash payment chain (as opposed to Platform). Keep it short.")
-        case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
-        case .shielded: return String(localized: "Shielded", comment: "")
+        case .platform: return String(localized: "Platform", comment: "Send and Receive: option of the network switch for Dash Platform. Proper name. Keep it short.")
+        case .shielded: return String(localized: "Shielded", comment: "Receive: option of the network switch for the private Shielded balance. Adjective. Keep it short.")
         }
     }
 
@@ -44,9 +44,11 @@ enum ChainNetwork: String, CaseIterable, Identifiable {
             return DWGlobalOptions.sharedInstance().advancedModeEnabled
                 ? String(localized: "Core",
                     comment: "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.")
-                : String(localized: "Dash Wallet", comment: "Send › balance picker in simple mode: name of the main Dash balance (on the Core blockchain), as opposed to Platform.")
-        case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
-        case .shielded: return String(localized: "Shielded", comment: "")
+                : String(localized: "Dash Wallet",
+                    comment: "Send › balance picker in simple mode: name of the main Dash balance (on the Core blockchain), as opposed to Platform.")
+        case .platform: return String(localized: "Platform",
+            comment: "Name of the Platform balance in balance lists and messages (e.g. Home balance breakdown). Platform = Dash Platform.")
+        case .shielded: return String(localized: "Shielded", comment: "Name of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).")
         }
     }
 }

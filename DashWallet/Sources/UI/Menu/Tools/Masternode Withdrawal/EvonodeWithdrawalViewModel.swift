@@ -417,7 +417,8 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
             return
         case .failed, .timedOut:
             OwnerWithdrawalRefusal.logNotStarted("authentication \(outcome)", screen: "wallet")
-            phase = .failed(String(localized: "Authentication failed", comment: ""))
+            phase = .failed(String(localized: "Authentication failed",
+                comment: "Tools › Masternode withdrawal: error when the PIN or biometric check before the withdrawal failed."))
             return
         }
 

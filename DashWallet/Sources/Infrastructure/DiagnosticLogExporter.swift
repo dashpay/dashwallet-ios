@@ -67,9 +67,10 @@ enum DiagnosticLogExportError: LocalizedError {
         case .noLogsFound:
             return String(
                 localized: "No diagnostic logs were found on this device. Logs are written from the next launch onward.",
-                comment: "Log export")
+                comment: "Wallet preparation screen › Export Logs: error when the device has no diagnostic log files to export yet.")
         case .zipFailed(let reason):
-            return String(localized: "Could not create the log archive: \(reason)", comment: "Log export")
+            return String(localized: "Could not create the log archive: \(reason)",
+                comment: "Wallet preparation screen › Export Logs: error when the log files could not be packed into a zip file. %@ = the technical reason, in English.")
         }
     }
 }

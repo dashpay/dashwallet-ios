@@ -480,7 +480,7 @@ final class RecoveryPhraseFlowViewModel: ObservableObject {
             case .failed, .timedOut:
                 retryRequest = request
                 alertState = AlertState(
-                    title: String(localized: "Authentication failed", comment: ""),
+                    title: String(localized: "Authentication failed", comment: "Settings › Security › View recovery phrase: alert title when the PIN or biometric check failed."),
                     message: String(localized: "Please try again",
                         comment: "Error description under a failure title (sync failed, authentication failed), asking the user to try again."))
             }

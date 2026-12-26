@@ -217,7 +217,7 @@ extension ShortcutActionType {
                                      comment: "Translate it as short as possible! (24 symbols max)")
         case .scanToPay:
             return String(localized: "Scan QR",
-                                     comment: "Translate it as short as possible! (24 symbols max)")
+                                     comment: "Home › shortcut bar: button, a verb phrase: open the camera to scan a QR code. Very short, 24 characters max.")
         case .payToAddress:
             return String(localized: "Send to Address",
                                      comment: "Translate it as short as possible! (24 symbols max)")
@@ -253,7 +253,7 @@ extension ShortcutActionType {
         case .spend:
             return String(localized: "Spend", comment: "Translate it as short as possible! (24 symbols max)")
         case .send:
-            return String(localized: "Send", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Send", comment: "Home › shortcut bar: button, a verb: send Dash. Translate it as short as possible (24 characters max).")
         case .atm:
             return String(localized: "ATM", comment: "Translate it as short as possible! (24 symbols max)")
         case .sendToContact:
