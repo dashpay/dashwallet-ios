@@ -8,8 +8,9 @@
 
 A session the wallet user signed out of, or of a removed or wiped wallet, must never be used again, also
 after a relaunch and after the same wallet is restored, and the wallet retries its removal at each launch
-(spec AC-11, AC-12, clarify 2026-12-10). The MO-1198 client guarantees «never used again» for the current
-app run only (in memory). A Keychain delete fails mostly when the Keychain cannot be used (for example
+(spec AC-11, AC-12, clarify 2026-12-10). The MO-1198 client keeps «never used again» in memory for the current
+app run. After a failed end it also asks the store to mark the record (`markRenewalStarted`), so that a relaunch
+ends it, but a store that cannot write that mark still needs its own record of the retirement. A Keychain delete fails mostly when the Keychain cannot be used (for example
 while the device is locked), and then any other Keychain write fails too. Keychain items also outlive an
 uninstall of the app, while its UserDefaults do not.
 
@@ -32,7 +33,8 @@ uninstall of the app, while its UserDefaults do not.
 **Chosen:** Option 1. A UserDefaults write does not fail for the reason a Keychain delete fails, so the
 retirement is recorded exactly when it is needed; the list holds no secret (random ids only). Option 2
 fails in the same moment as the delete it backs up, so it protects no better than the client's in-memory
-state.
+state or its own renewal mark. Against this store that mark is a no-op on a retired record (it reads as
+missing), because the retired list already covers it.
 
 Rules:
 
