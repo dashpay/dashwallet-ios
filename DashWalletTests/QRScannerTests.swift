@@ -988,6 +988,16 @@ final class QRScannerTests: XCTestCase {
         processor.processPaymentInput(DWPaymentInputBuilder().paymentInput(withParsedURI: parsed, source: .pasteboard))
         XCTAssertFalse(delegate.confirmed)
         XCTAssertEqual(delegate.failure?.title, String(localized: "Invalid Payment Request"))
+
+        // An address field refuses it too, with an address beside the request: the request is required.
+        for code in [link, "dash:\(Self.address)?req-r=https%3A%2F%2F%2Fpr"] {
+            for expects in [true, false] {
+                let (field, fieldRecorder) = makeScanner(.addressInput(expectsDashAddress: expects))
+                field.didDetectCodes([code])
+                XCTAssertTrue(fieldRecorder.results.isEmpty, "\(code) expects=\(expects)")
+                XCTAssertTrue(isInvalid(field.status), "\(code) expects=\(expects)")
+            }
+        }
     }
 
     /// An addressless link refused by its own terms reaches the processor from

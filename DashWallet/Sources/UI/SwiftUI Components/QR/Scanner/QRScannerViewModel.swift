@@ -204,8 +204,10 @@ final class QRScannerViewModel: ObservableObject {
                     // The field wants a bare Dash address; unwrap it from
                     // the payment URI instead of pasting the whole URI.
                     finish(.text(address))
-                } else if parsed.hasUnsupportedRequirement
+                } else if parsed.hasUnsupportedRequirement || parsed.hasMalformedRequiredRequest
+                            || (parsed.requiresRequest && parsed.rURL == nil)
                             || (expectsDashAddress && parsed.rURL == nil && parsed.address != nil && !parsed.isValidDashPaymentIntent) {
+                    // A link that requires a request it cannot use is no address for a field either.
                     showInvalid(message: invalidQRMessage(for: parsed))
                 } else if expectsDashAddress, parsed.address != nil, !parsed.isAddressValidForCurrentNetwork {
                     // A Platform or Shielded address in a Core-only field:
