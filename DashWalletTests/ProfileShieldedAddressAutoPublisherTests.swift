@@ -296,6 +296,56 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 3)
     }
 
+    // MARK: - The one retry rule
+
+    func testTheRetryRuleGivesEachReasonItsWait() {
+        typealias Publisher = ProfileShieldedAddressAutoPublisher
+        XCTAssertEqual(Publisher.retryDelay(.readFailed), 60)
+        XCTAssertEqual(Publisher.retryDelay(.notDelivered), 60)
+        XCTAssertEqual(Publisher.retryDelay(.unsupported), 60 * 60)
+        for count in 1...5 {
+            XCTAssertEqual(Publisher.retryDelay(.readBack(count: count)), 60, "read back \(count)")
+        }
+        XCTAssertEqual(Publisher.retryDelay(.readBack(count: 6)), 60 * 60)
+        XCTAssertEqual(Publisher.retryDelay(.readBack(count: 40)), 60 * 60)
+    }
+
+    func testAWriteThatIsNotDeliveredIsTriedAgainAfterSixtySeconds() async {
+        _ = ready()
+        store.outcomes = [.notSent(.notDelivered), .published]
+        await tick()
+        await pass(59)
+        XCTAssertEqual(store.executions.count, 1)
+        await pass(1)
+        XCTAssertEqual(store.executions.count, 2)
+    }
+
+    func testReadBacksWaitSixtySecondsFiveTimesThenAnHour() async {
+        _ = ready()
+        store.outcomes = [.notConfirmed]
+        reader.fallback = .reading(ShieldedAddressReading(address: .none, profileExists: true, hasOtherFields: true))
+        await tick()
+        for _ in 1...5 { await pass(60) }
+        XCTAssertEqual(reader.reads.count, 5, "the first five read backs wait 60 s each")
+        await pass(60)
+        await pass(30 * 60)
+        XCTAssertEqual(reader.reads.count, 5, "the sixth read back waits an hour")
+        await pass(30 * 60)
+        XCTAssertEqual(reader.reads.count, 6)
+        XCTAssertEqual(store.executions.count, 1, "a read back never writes again")
+    }
+
+    func testOneIdentitysLongWaitDoesNotHoldUpAnothersShortOne() async {
+        let a = ready(scope(identity: 5)), b = scope(identity: 6)
+        store.outcomes = [.notSent(.unsupported), .notSent(.readFailed), .published]
+        await tick()
+        store.scope = b
+        await tick()
+        XCTAssertEqual(store.executions, [a, b])
+        await pass(60)
+        XCTAssertEqual(store.executions, [a, b, b], "b's 60 s retry waited for a's hour")
+    }
+
     func testANetworkThatCannotHoldTheAddressIsAskedAgainOnlyAfterAnHour() async {
         _ = ready()
         store.outcomes = [.notSent(.unsupported), .published]

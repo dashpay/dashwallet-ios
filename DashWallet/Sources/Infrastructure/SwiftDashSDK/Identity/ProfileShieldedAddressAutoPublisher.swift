@@ -126,11 +126,35 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         let isOtherWriteInFlight: @MainActor () -> Bool
     }
 
-    /// How long a failed read or a read back waits before the next.
+    /// The short wait before a read is made again.
     static let retryInterval: TimeInterval = 60
-    /// How long a network proved not to hold the address waits before it is asked again: a protocol upgrade can add
-    /// the field while the app runs, but not within minutes.
-    static let unsupportedRetryInterval: TimeInterval = 60 * 60
+    /// The long wait: for a network proved not to hold the address (a protocol upgrade can add the field while the
+    /// app runs, but not within minutes), and for a read back that still does not show the address after the short
+    /// ones.
+    static let longRetryInterval: TimeInterval = 60 * 60
+    /// How many read backs after a write whose outcome is not known wait the short time before they wait the long one.
+    static let shortReadBacks = 5
+
+    /// Why a read has to be made again.
+    enum RetryReason: Equatable {
+        /// The fresh read before a write failed or did not finish in time.
+        case readFailed
+        /// The write never left the wallet, as the SDK classed it.
+        case notDelivered
+        /// The network's profiles cannot hold the address.
+        case unsupported
+        /// A read back after a write whose outcome is not known, the `count`th one (from 1).
+        case readBack(count: Int)
+    }
+
+    /// The one rule for how long every read that has to be made again waits.
+    static func retryDelay(_ reason: RetryReason) -> TimeInterval {
+        switch reason {
+        case .readFailed, .notDelivered: retryInterval
+        case .unsupported: longRetryInterval
+        case .readBack(let count): count <= shortReadBacks ? retryInterval : longRetryInterval
+        }
+    }
 
     /// An attempt runs: from the fresh read before its write until its outcome. An Edit Profile save waits for it.
     @Published private(set) var isPublishing = false
@@ -159,11 +183,14 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private var readBackPending: Set<AttemptKey> = []
     /// When the next read may be made, after a read that has to be made again.
     private var nextReadAt: [AttemptKey: Date] = [:]
+    /// The read backs scheduled since the write whose outcome is not known.
+    private var readBacks: [AttemptKey: Int] = [:]
     private var isRunning = false
     /// A tick met the publisher's own operation (an attempt or a read back), so its decision is taken again when
     /// that operation ends.
     private var tickMetOperation = false
-    private var retryTimer: Task<Void, Never>?
+    /// One timer per identity and network: one identity's long wait never holds up another's short one.
+    private var retryTimers: [AttemptKey: Task<Void, Never>] = [:]
     private var lastLogged: Decision.Result?
 
     init(store: ProfileShieldedAutoPublishStore, reader: ProfileShieldedAddressStateReading,
@@ -295,7 +322,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             log("refused kind=other")
         case .notConfirmed:
             readBackPending.insert(key)
-            readEnded(key)
+            readBacks[key] = 0
+            readBackEnded(key)
             log("notConfirmed")
         }
     }
@@ -308,19 +336,21 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         }
     }
 
-    /// Nothing was signed: the attempt is given back. A failed read is made again after 60 s; a network proved not to
-    /// hold the address is asked again only after an hour.
+    /// Nothing was signed: the attempt is given back; a read that has to be made again waits as `retryDelay` says.
     private func notSent(_ reason: ProfileShieldedAutomaticNotSentReason, key: AttemptKey) {
         usedAttempts.remove(key)
         switch reason {
         case .scopeChanged:
             log("skipped reason=scopeChanged")
         case .unsupported:
-            readEnded(key, after: Self.unsupportedRetryInterval)
+            readEnded(key, .unsupported)
             log("waiting reason=retryNotDue unsupported")
-        case .readFailed, .notDelivered:
-            readEnded(key)
-            log("waiting reason=retryNotDue \(Self.name(retried: reason))")
+        case .readFailed:
+            readEnded(key, .readFailed)
+            log("waiting reason=retryNotDue readFailed")
+        case .notDelivered:
+            readEnded(key, .notDelivered)
+            log("waiting reason=retryNotDue notDelivered")
         case .notReady:
             log("waiting reason=notReady")
         case .writing, .anotherWriteInFlight:
@@ -348,43 +378,39 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
                 readBackPending.remove(key)
                 log("readBack result=another")
             case .none:
-                readEnded(key)
+                readBackEnded(key)
                 log("readBack result=none")
             }
         case .notKnown, .unsupported, .notReady:
-            readEnded(key)
+            readBackEnded(key)
             log("readBack result=failed")
         }
     }
 
-    /// A read that has to be made again: not before `after` seconds (60 by default), then by the timer or the next
-    /// tick.
-    private func readEnded(_ key: AttemptKey, after interval: TimeInterval = retryInterval) {
-        nextReadAt[key] = clock.now.addingTimeInterval(interval)
-        retryTimer?.cancel()
-        retryTimer = nil
+    /// The next read back of `key`: counted, and timed by `retryDelay`.
+    private func readBackEnded(_ key: AttemptKey) {
+        let count = (readBacks[key] ?? 0) + 1
+        readBacks[key] = count
+        readEnded(key, .readBack(count: count))
+    }
+
+    /// A read that has to be made again: not before `retryDelay(reason)`, then by the key's timer or the next tick.
+    private func readEnded(_ key: AttemptKey, _ reason: RetryReason) {
+        nextReadAt[key] = clock.now.addingTimeInterval(Self.retryDelay(reason))
+        retryTimers[key]?.cancel()
+        retryTimers[key] = nil
         scheduleRetry(key)
     }
 
-    /// One timer at most, and only while a read is due later; it ticks when it ends.
+    /// One timer per key at most, and only while its read is due later; it ticks when it ends.
     private func scheduleRetry(_ key: AttemptKey) {
-        guard retryTimer == nil, let next = nextReadAt[key] else { return }
+        guard retryTimers[key] == nil, let next = nextReadAt[key] else { return }
         let remaining = max(0, next.timeIntervalSince(clock.now))
-        retryTimer = Task { @MainActor [weak self, clock] in
+        retryTimers[key] = Task { @MainActor [weak self, clock] in
             await clock.sleep(seconds: remaining)
             guard !Task.isCancelled, let self else { return }
-            self.retryTimer = nil
+            self.retryTimers[key] = nil
             self.tick()
-        }
-    }
-
-    private static func name(retried reason: ProfileShieldedAutomaticNotSentReason) -> String {
-        switch reason {
-        case .readFailed: "readFailed"
-        case .unsupported: "unsupported"
-        case .notDelivered: "notDelivered"
-        case .writing, .scopeChanged, .notReady, .anotherWriteInFlight, .profileOpen, .unconfirmedMark, .marked:
-            "other"
         }
     }
 
