@@ -85,13 +85,16 @@ final class ShieldedWithdrawalStore {
 
     /// Record what the Core address `address` receives (`recipientCredits`) from a withdrawal that submits
     /// `submittedCredits`, the amount the SDK's activity row stores (the recipient's amount plus the Core fee), under
-    /// `walletIdHex`'s wallet, the active one when nil. History shows it in place of the row's amount
-    /// (`recipientCredits(walletIdHex:)`). A later withdrawal of the same amount to the same address replaces it.
+    /// the spending wallet `walletIdHex`. History shows it in place of the row's amount
+    /// (`recipientCredits(walletIdHex:)`). A later withdrawal of the same amount to the same address replaces it:
+    /// the recipient amount is the SDK's quote for that submitted amount at the Core fee rate both pay
+    /// (`WithdrawalCoreFee.ratePerByte`), so the two records are equal unless a protocol upgrade changed the quote
+    /// between them.
     /// Thread-safe.
-    func recordRecipient(address: String, submittedCredits: UInt64, recipientCredits: UInt64, walletIdHex: String? = nil) {
+    func recordRecipient(address: String, submittedCredits: UInt64, recipientCredits: UInt64, walletIdHex: String) {
         guard !address.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
-        let key = walletIdHex.map { "\(recipientKeyPrefix)_\($0)" } ?? resolvedKey(prefix: recipientKeyPrefix)
+        let key = "\(recipientKeyPrefix)_\(walletIdHex)"
         var stored = (defaults.dictionary(forKey: key) as? [String: UInt64]) ?? [:]
         stored[Self.recipientEntry(address: address, submittedCredits: submittedCredits)] = recipientCredits
         defaults.set(stored, forKey: key)

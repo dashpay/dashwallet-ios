@@ -1885,9 +1885,12 @@ final class ShieldedTransferCoordinator: ObservableObject {
         spendCalled = true
         // The SDK's activity row stores the submitted amount, which carries the Core fee; History shows what the
         // recipient receives, recorded here before the spend: the plan's quote, or without a plan `amountCredits`.
+        // Filed under the wallet that spends (`env.walletId`), not whichever wallet is active by now: History reads it
+        // under the row's own wallet.
         ShieldedWithdrawalStore.shared.recordRecipient(
             address: coreAddress, submittedCredits: submittedAmount,
-            recipientCredits: plan?.recipientAmount ?? amountCredits)
+            recipientCredits: plan?.recipientAmount ?? amountCredits,
+            walletIdHex: env.walletId.map { String(format: "%02x", $0) }.joined())
 
         do {
             if let plan {
