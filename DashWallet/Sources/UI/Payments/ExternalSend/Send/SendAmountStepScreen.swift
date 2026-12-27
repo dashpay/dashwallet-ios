@@ -378,9 +378,8 @@ private let previewOwnRecipient = IdentityRecipient(id: previewIdentityID, usern
 }
 
 #Preview("Source changed notice") {
-    previewScreen(Destination(type: .identityID, text: previewIdentityID), source: .shielded,
-                  recipient: IdentityRecipient(id: previewIdentityID, username: "bob", isOwnCurrentIdentity: false),
-                  changedNotice: "Core can't pay someone else's identity, so the source was changed to Shielded.")
+    previewScreen(Destination(type: .platformAddress, text: "tdash1script", isScriptForm: true), source: .shielded,
+                  changedNotice: "Core can't pay this kind of Platform address, so the source was changed to Shielded.")
 }
 
 #Preview("Long text, large Dynamic Type") {

@@ -390,6 +390,7 @@ struct UnconfirmedTransactionRemover {
         }
 
         // App caches that mirror the deleted rows.
+        ShieldedTxLookup.shared.resetCachedAnswers()
         await ShieldedTxLookup.shared.refresh(reason: "transaction-removal-completed")
         return outcome
     }

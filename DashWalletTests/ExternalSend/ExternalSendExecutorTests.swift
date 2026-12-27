@@ -42,7 +42,22 @@ final class ExternalSendExecutorTests: XCTestCase {
     private static let coreFee: UInt64 = 226
     private static let twoStepFee: UInt64 = 4_100
 
-    private let twoStepRoutes: [SendRoute] = [.coreToShielded, .coreToIdentity]
+    /// Platform's minimum address-funds output as the SDK reads it (500,000 credits); a test that needs another
+    /// answer sets it.
+    private var savedMinOutput: (() -> UInt64?)?
+
+    override func setUp() {
+        super.setUp()
+        savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+    }
+
+    override func tearDown() {
+        if let savedMinOutput { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        super.tearDown()
+    }
+
+    private let twoStepRoutes: [SendRoute] = [.coreToShielded, .coreToIdentity, .coreToPlatform]
 
     /// Routes the coordinator's `perform*` calls carry. A Platform-source Identity destination goes through the
     /// identity top-up.
@@ -126,6 +141,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             let fee: UInt64
             let isMax: Bool
             var lockMinerFee: UInt64 = 0
+            var paysCurrentIdentity = false
         }
 
         var result: CoreTwoStepResult = .completed
@@ -136,10 +152,10 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         func run(
             route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64,
-            lockMinerFeeDuffs: UInt64, isMax: Bool
+            lockMinerFeeDuffs: UInt64, isMax: Bool, paysCurrentIdentity: Bool
         ) async -> CoreTwoStepResult {
             runs.append(Run(route: route, destination: destination, amount: amount, fee: bindingFeeDuffs, isMax: isMax,
-                            lockMinerFee: lockMinerFeeDuffs))
+                            lockMinerFee: lockMinerFeeDuffs, paysCurrentIdentity: paysCurrentIdentity))
             sawPreauthorized.append(DWIdentityAuthorizer.isPreauthorized)
             await suspension?()
             return result
@@ -474,8 +490,11 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var isOffline = false
     /// The lock miner fee `AssetLockFeeQuote` gives; nil uses the fee estimate's miner fee.
     private var lockFeeQuote: UInt64?
-    /// `AssetLockFeeQuote` has no fee: the coins cannot cover the lock.
-    private var lockFeeQuoteUnavailable = false
+    /// `AssetLockFeeQuote`'s answer when it is not a price.
+    private var lockQuoteAnswer: AssetLockFeeQuote.Answer?
+    /// A Core lock's Max ceiling over the coins; `maxLockAnswer` answers instead when set.
+    private var maxLockFee: UInt64 = 1_500
+    private var maxLockAnswer: AssetLockFeeQuote.MaxAnswer?
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
     private let shieldedPlans = FakeShieldedPlans()
     /// The published Shielded balance while an earlier spend confirms; nil when none waits.
@@ -485,6 +504,9 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var newDrainOffered = true
     private static let identityA = Data(repeating: 0xA1, count: 32)
     private var currentIdentityId: Data? = identityA
+    private var identityContextReady = true
+    /// The Current identity's snapshot is still loading: with no identity named yet, not known yet.
+    private var identityLoading = false
     /// What the Core asset-lock routes' own refusal answers (`LiveCoreTwoStepSend.lockRefusal`), one per call; none
     /// left (or nil) is no refusal.
     private var lockRefusals: [Error?] = []
@@ -512,14 +534,23 @@ final class ExternalSendExecutorTests: XCTestCase {
             isBlockedByInitialRestoreSync: { [unowned self] in restoreSyncBlocks },
             currentContext: { [unowned self] in context },
             currentIdentityId: { [unowned self] in currentIdentityId },
+            topUpIdentityRead: { [unowned self] in
+                DWCurrentUserIdentityInfo.knownCurrentIdentity(
+                    contextReady: identityContextReady, isLoading: identityLoading, identityId: currentIdentityId)
+            },
             logOutcome: { [unowned self] in logged.append($0); loggedLines.append($1) },
             slowNetworkDelay: slowNetworkDelay,
             paymentNetwork: { paymentNetwork },
-            lockMinerFee: { [unowned self] _ in
-                if lockFeeQuoteUnavailable { return nil }
-                if let lockFeeQuote { return lockFeeQuote }
-                if case .fee(_, let minerFee) = fees.estimate { return minerFee }
-                return nil
+            lockQuote: { [unowned self] _ in
+                if let lockQuoteAnswer { return lockQuoteAnswer }
+                if let lockFeeQuote { return .priced(feeDuffs: lockFeeQuote) }
+                if case .fee(_, let minerFee) = fees.estimate { return .priced(feeDuffs: minerFee) }
+                return .unreadable
+            },
+            maxLock: { [unowned self] platformFee in
+                if let maxLockAnswer { return maxLockAnswer }
+                guard let spendable = balances.spendable, spendable > platformFee + maxLockFee else { return .cannotCover }
+                return .max(amountDuffs: spendable - platformFee - maxLockFee, feeDuffs: maxLockFee)
             },
             assetLockRefusal: { [unowned self] _, _, _, _ in lockRefusals.isEmpty ? nil : lockRefusals.removeFirst() },
             ensureOnline: { [unowned self] in if isOffline { throw walletSendError(offlineCode) } },
@@ -530,7 +561,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         switch route {
         case .coreToShielded, .shieldedToShielded, .platformToShielded:
             return Destination(type: .shieldedAddress, text: "dash1-shielded-recipient")
-        case .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
+        case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
             return Destination(type: .platformAddress, text: "dash1-platform-recipient")
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "identity-id-recipient")
@@ -539,10 +570,22 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// The Max Send plans for a Core lock to an identity or a Platform address on the fakes as they are (`maxLock`):
+    /// only that very Max is prepared.
+    private func plannedLockMax() -> UInt64 {
+        if case let .max(amount, _)? = maxLockAnswer { return amount }
+        guard case let .fee(fee, minerFee) = fees.estimate, let spendable = balances.spendable,
+              spendable > fee - min(fee, minerFee) + maxLockFee else { return Self.amount }
+        return spendable - (fee - min(fee, minerFee)) - maxLockFee
+    }
+
+    /// `amount`: nil is the test amount, and on a Core lock's Max the Max Send plans (`plannedLockMax`).
     private func prepare(
-        _ executor: ExternalSendExecutor, _ route: SendRoute, amount: UInt64 = amount, isMax: Bool = false,
+        _ executor: ExternalSendExecutor, _ route: SendRoute, amount: UInt64? = nil, isMax: Bool = false,
         sweepCredits: UInt64? = nil
     ) async throws -> PreparedExternalSend {
+        let isLockMax = isMax && (route == .coreToIdentity || route == .coreToPlatform)
+        let amount = amount ?? (isLockMax ? plannedLockMax() : Self.amount)
         // A Shielded Max carries its plan's credits, as Send hands them on.
         let isSweep = isMax && ExternalSendExecutor.shieldedFeeKind(route) != nil
         let credits = sweepCredits ?? (isSweep ? amount * 1000 : nil)
@@ -1134,6 +1177,34 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(isNotSent(SendOutcome(error: pending), "earlierPaymentPending"), "\(SendOutcome(error: pending))")
     }
 
+    /// A Core payment to someone else's identity or Platform address holds its money in the lock only when the wallet
+    /// classes the failure lock held at the outpoint the SDK reported as built; the held lock resumes as the route's
+    /// own type. Any other failure reads as the route's other failures do.
+    func testACorePaymentToSomeoneElseIsLockHeldOnlyAtTheLockItBuilt() throws {
+        let built = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0x31, count: 32) + Data([1, 0, 0, 0])))
+        let other = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0x32, count: 32) + Data([1, 0, 0, 0])))
+        func held(at outPoint: AssetLockBuiltOutPoint) -> Error {
+            PlatformWalletError.walletOperation(
+                "held", payment: PlatformPaymentClass(delivery: .lockHeld(outPoint), isRetryable: false))
+        }
+        for type in [LiveCoreTwoStepSend.unboundIdentityTopUpFundingType, LiveCoreTwoStepSend.platformAddressFundingType] {
+            guard case let .lockHeld(lock, _)? = LiveCoreTwoStepSend.externalLockHeld(
+                after: held(at: built), built: built, fundingTypeRaw: type) else {
+                return XCTFail("type \(type): the lock it built is held")
+            }
+            XCTAssertEqual(lock, HeldAssetLock(fundingTypeRaw: type, txidWire: built.txid, vout: built.vout))
+            XCTAssertNil(LiveCoreTwoStepSend.externalLockHeld(after: held(at: other), built: built, fundingTypeRaw: type),
+                         "a lock this send did not build is not its own")
+            XCTAssertNil(LiveCoreTwoStepSend.externalLockHeld(after: held(at: built), built: nil, fundingTypeRaw: type),
+                         "no lock reported as built")
+            XCTAssertNil(LiveCoreTwoStepSend.externalLockHeld(
+                after: PlatformWalletError.walletOperation("maybe", payment: .maybeSent), built: built,
+                fundingTypeRaw: type), "a maybe-sent failure is not a held lock")
+        }
+        XCTAssertEqual(LiveCoreTwoStepSend.unboundIdentityTopUpFundingType, 2)
+        XCTAssertEqual(LiveCoreTwoStepSend.platformAddressFundingType, 4)
+    }
+
     /// The identity top-up from credits: the wallet that changed and the missing Platform address are raised before
     /// any SDK call (not sent); the shielded route's second leg is in progress whatever follows.
     func testAnIdentityTopUpFromCreditsReadsItsOwnErrors() {
@@ -1148,6 +1219,283 @@ final class ExternalSendExecutorTests: XCTestCase {
     /// A typed Core to Shielded lock is confirmed with the miner fee `AssetLockFeeQuote` gives for that lock (the
     /// amount plus the pool fee) from the final coins, the ceiling the SDK holds the build to; without a quote (the
     /// coins cannot cover the lock) it is not prepared.
+    /// The lock a Core payment to someone else builds is claimed in the registry and recorded as external the moment
+    /// the SDK reports it: no resume (details, Send, the recovery list) can claim it while the send runs. The claim ends
+    /// when the route returns; the record stays for every later resume.
+    @MainActor
+    func testALockToSomeoneElseIsClaimedWhileItsSendRunsAndRecordedAsExternal() throws {
+        let registry = ShieldedAssetLocksInFlight()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "external-locks-\(UUID().uuidString)"))
+        let records = ExternalAssetLockRecords(defaults: defaults)
+        let walletId = Data(repeating: 5, count: 32)
+        let claim = LiveCoreTwoStepSend.BuiltLockClaim(walletId: walletId, registry: registry, records: records)
+        let built = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: Data(repeating: 0x41, count: 32) + Data([0, 0, 0, 0])))
+        let key = ShieldedAssetLocksInFlight.OutPoint(txidWire: built.txid, vout: built.vout)
+        claim.finish(consumed: false) // nothing built yet: nothing to end
+        claim.handler(built)
+        XCTAssertTrue(registry.contains(key, drainOperation: nil))
+        XCTAssertEqual(registry.admitResume(key, drainOperation: nil), .claimedElsewhere)
+        XCTAssertTrue(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout))
+        claim.finish(consumed: false)
+        XCTAssertFalse(registry.contains(key, drainOperation: nil))
+        XCTAssertTrue(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout))
+        XCTAssertFalse(records.contains(walletId: Data(repeating: 6, count: 32), txidWire: built.txid, vout: built.vout))
+        records.resetForWipe()
+        XCTAssertFalse(records.contains(walletId: walletId, txidWire: built.txid, vout: built.vout), "a full wipe clears it")
+    }
+
+    /// The claim ends once: a lock its call consumed reads consumed before the claim goes, as the coordinator ends a
+    /// successful build, so no surface offers to finish it in between; a failed one only drops the claim.
+    @MainActor
+    func testALockToSomeoneElseReadsConsumedBeforeItsClaimGoesOnSuccessOnly() throws {
+        let txidWire = Data(repeating: 0x42, count: 32)
+        let txidHex = Transaction.displayHex(txidWire).lowercased()
+        let built = try XCTUnwrap(AssetLockBuiltOutPoint(rawBytes: txidWire + Data([0, 0, 0, 0])))
+        let pending = ShieldedTxLookup.ShieldedLockInfo(
+            amountDuffs: 1_000, statusRaw: 2, vout: 0, fundingTypeRaw: 4, walletId: Data(repeating: 5, count: 32),
+            drainOperation: nil)
+        for consumed in [true, false] {
+            let registry = ShieldedAssetLocksInFlight()
+            let lookup = ShieldedTxLookup()
+            lookup.store([txidHex: pending])
+            let records = ExternalAssetLockRecords(
+                defaults: try XCTUnwrap(UserDefaults(suiteName: "external-locks-\(UUID().uuidString)")))
+            let claim = LiveCoreTwoStepSend.BuiltLockClaim(
+                walletId: Data(repeating: 5, count: 32), registry: registry, records: records, lookup: lookup)
+            claim.handler(built)
+            claim.finish(consumed: consumed)
+            XCTAssertFalse(registry.contains(.init(txidWire: txidWire, vout: 0), drainOperation: nil))
+            XCTAssertEqual(lookup.platformFundingInfo(forTxidHex: txidHex)?.statusRaw, consumed ? 4 : 2)
+        }
+    }
+
+    /// A Core payment to a Platform address below Platform's minimum output is refused by Confirm's Send before the
+    /// prompt, before the lock is built, and reads not sent.
+    func testACoreToPlatformAmountBelowTheMinimumOutputBuildsNoLock() async throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        let executor = makeExecutor()
+        await assertRefusedBeforeThePrompt(
+            executor, try await prepare(executor, .coreToPlatform, amount: 499), "belowMinimum")
+        XCTAssertTrue(twoStep.runs.isEmpty, "no lock is built")
+        _ = await confirmSend(executor, try await prepare(executor, .coreToPlatform, amount: 500))
+        XCTAssertEqual(twoStep.runs.count, 1, "the minimum itself goes")
+    }
+
+    /// Platform's minimum output that cannot be read lets no Core payment to a Platform address through: preparation
+    /// is a fee that cannot be read (Try again), and Confirm's Send refuses before the prompt and builds no lock.
+    func testACoreToPlatformPaymentWithoutAReadableMinimumBuildsNoLock() async throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        let executor = makeExecutor()
+        let prepared = try await prepare(executor, .coreToPlatform)
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        do {
+            _ = try await prepare(makeExecutor(), .coreToPlatform)
+            XCTFail("prepared without a minimum")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .feeUnavailable)
+        }
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=minimumOutputUnreadable") == true, "\(loggedLines)")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty, "no prompt opens")
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    /// The minimum read again by `send` after the prompt: one that became unreadable while the prompt was up still
+    /// builds no lock.
+    func testACoreToPlatformMinimumUnreadableAfterThePromptBuildsNoLock() async throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        let executor = makeExecutor()
+        let prepared = try await prepare(executor, .coreToPlatform)
+        await assertAuthorized(executor, prepared)
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        let outcome = await executor.send(prepared)
+        XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=minimumOutputUnreadable") == true, "\(loggedLines)")
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    /// The app's record of a Shielded → identity send: written only when the identity is proven someone else's (the
+    /// screen said so, or the store holds it under another wallet); an own identity or an owner that cannot be told
+    /// writes nothing.
+    @MainActor
+    func testAShieldedPaymentIsRecordedOnlyToAnIdentityProvenSomeoneElses() throws {
+        let suite = "ShieldedIdentityPayments-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let records = ExternalAssetLockRecords(defaults: defaults)
+        let walletId = Data(repeating: 1, count: 32)
+        let stranger = Data(repeating: 7, count: 32)
+        let unknown = Data(repeating: 6, count: 32)
+        let foreign = Data(repeating: 5, count: 32)
+        let own = Data(repeating: 8, count: 32)
+        let container = try DashModelContainer.inMemoryWithoutCloudKit()
+        let otherWallet = PersistentWallet(walletId: Data(repeating: 2, count: 32))
+        container.mainContext.insert(otherWallet)
+        let foreignIdentity = PersistentIdentity(identityId: foreign, network: .testnet)
+        foreignIdentity.wallet = otherWallet
+        container.mainContext.insert(foreignIdentity)
+        try container.mainContext.save()
+        let destination = { (id: Data) in Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(id)) }
+        for (id, owner) in [(stranger, CreditSendDestinationOwner.someoneElse), (own, .spendingWallet(walletId)),
+                            (unknown, .unknownToSite), (foreign, .unknownToSite)] {
+            ExternalSendExecutor.recordShieldedIdentityPayment(
+                destination: destination(id), walletId: walletId, destinationOwner: owner,
+                modelContainer: container, records: records)
+        }
+        XCTAssertTrue(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: stranger))
+        XCTAssertTrue(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: foreign), "another wallet's row")
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: own))
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: unknown), "unknown owner")
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: Data(repeating: 2, count: 32), identityId: stranger))
+        records.resetForWipe()
+        XCTAssertFalse(records.paidIdentityAsSomeoneElse(walletId: walletId, identityId: stranger), "the full wipe")
+    }
+
+    /// The app's own refusal raised before its SDK call proves nothing was sent, wherever it is read: a Core lock
+    /// route reads it as Send failed, never as a lock that may exist. One raised by a signer inside the call does not.
+    func testAnAppRefusalBeforeTheSDKCallIsNeverInFlight() {
+        typealias SendError = PlatformAddressSyncCoordinator.SendError
+        for refusal in [SendError.coordinatorNotReady, .noPlatformReceiveAddress, .addressesUnreadable, .invalidAmount,
+                        .recordedRecipientsUnreadable, .externalLockWithoutRecipients] {
+            XCTAssertTrue(SpendFailureProof.sentNothing(refusal, afterSpendCall: true), "\(refusal)")
+            XCTAssertFalse(LiveCoreTwoStepSend.lockMayExist(after: refusal), "\(refusal)")
+        }
+        XCTAssertFalse(SpendFailureProof.sentNothing(SendError.mnemonicUnavailable, afterSpendCall: true))
+        XCTAssertTrue(LiveCoreTwoStepSend.lockMayExist(after: SendError.keyDecodeFailed("x")))
+    }
+
+    /// One consumer per lock: an identity top-up resume holds the lock's claim while it runs, so a second resume of
+    /// the same lock (Send's Finish, the details' Retry, Sync Info's recover-all) is refused as in progress.
+    @MainActor
+    func testAnIdentityTopUpResumeHoldsTheLocksClaim() async throws {
+        let registry = ShieldedAssetLocksInFlight()
+        let txid = Data(repeating: 0x51, count: 32)
+        let key = ShieldedAssetLocksInFlight.OutPoint(txidWire: txid, vout: 0)
+        let held = try await AssetLockRecoveryService.claimingLock(txidWire: txid, vout: 0, registry: registry) { () async throws -> Bool in
+            XCTAssertTrue(registry.contains(key, drainOperation: nil))
+            do {
+                _ = try await AssetLockRecoveryService.claimingLock(txidWire: txid, vout: 0, registry: registry) { true }
+                return false
+            } catch AssetLockRecoveryService.RecoveryError.inProgress {
+                return true
+            }
+        }
+        XCTAssertTrue(held, "a second resume is refused while the first runs")
+        XCTAssertFalse(registry.contains(key, drainOperation: nil), "the claim ends with the resume")
+    }
+
+    /// A Core → Platform resume never pays a recipient the lock was not built for: recorded recipients are paid; a read
+    /// that could not be made, or a lock known to pay someone else that records none, is refused before anything is
+    /// sent; only a lock nothing marks as external is an own funding.
+    func testACoreToPlatformResumePaysOnlyTheRecipientsTheLockWasBuiltFor() throws {
+        typealias Coordinator = PlatformAddressSyncCoordinator
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: .recorded, knownExternal: false), .recordedRecipients)
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: .recorded, knownExternal: true), .recordedRecipients)
+        XCTAssertEqual(try Coordinator.fundResumeTarget(recorded: .none, knownExternal: false), .ownAddresses)
+        for (recorded, known) in [(.unreadable, false), (.unreadable, true), (.none, true)]
+            as [(Coordinator.RecordedRecipients, Bool)] {
+            XCTAssertThrowsError(try Coordinator.fundResumeTarget(recorded: recorded, knownExternal: known)) { error in
+                guard let refusal = error as? Coordinator.SendError else { return XCTFail("\(error)") }
+                XCTAssertTrue(refusal.isRaisedBeforeItsSDKCall, "nothing was sent")
+                XCTAssertTrue(isNotSent(SendOutcome(error: refusal), "failed"), "\(refusal)")
+            }
+        }
+    }
+
+    /// The wallet's answer about a lock's recipients keeps what cannot be read apart from a lock that records none: a
+    /// throw, or the SDK's nil or empty answer while the lock's row records recipients (or cannot be read), is
+    /// unreadable (the resume is refused with Try again), never "records none". Only a row that records none too
+    /// records none, which is final for a lock marked external and an own funding otherwise.
+    func testAnUnreadableRecipientsReadIsNeverRecordsNone() throws {
+        struct ReadFailed: Error {}
+        typealias Coordinator = PlatformAddressSyncCoordinator
+        let paid = [PlatformAddressDestinationFunding(destination: .init(storageBytes: Data(count: 21)), credits: 1)]
+        for row in [true, false, nil] as [Bool?] {
+            XCTAssertEqual(Coordinator.recordedRecipients(rowRecordsRecipients: row) { throw ReadFailed() }, .unreadable)
+            XCTAssertEqual(Coordinator.recordedRecipients(rowRecordsRecipients: row) { paid }, .recorded)
+            for answer in [nil, []] as [[PlatformAddressDestinationFunding]?] {
+                let read = Coordinator.recordedRecipients(rowRecordsRecipients: row) { answer }
+                XCTAssertEqual(read, row == false ? .none : .unreadable, "\(String(describing: row))")
+            }
+        }
+        // The SDK has no record while the row records recipients: not ready, never the final refusal.
+        let notFound = Coordinator.recordedRecipients(rowRecordsRecipients: true) { nil }
+        XCTAssertThrowsError(try Coordinator.fundResumeTarget(recorded: notFound, knownExternal: true)) { error in
+            guard case .recordedRecipientsUnreadable? = error as? Coordinator.SendError else {
+                return XCTFail("\(error)")
+            }
+            XCTAssertFalse(SendLockHeldViewModel.isFinal(AssetLockRecoveryService.RecoveryError.failed("x", underlying: error)))
+        }
+    }
+
+    /// A typed lock to someone else's identity or Platform address is confirmed with its own miner fee quote too, and
+    /// that fee is the ceiling the seam holds the lock to; a Max keeps the pool-sized estimate it was planned with,
+    /// which is the ceiling then.
+    func testACoreLockToSomeoneElseIsHeldToTheMinerFeeConfirmShowed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            fees.estimate = .fee(Self.twoStepFee + 500, assetLockMinerFee: 500)
+            lockFeeQuote = 2_300
+            let executor = makeExecutor()
+            let typed = try await prepare(executor, route)
+            XCTAssertEqual(typed.assetLockMinerFee, 2_300, "\(route)")
+            XCTAssertEqual(typed.fee, Self.twoStepFee + 2_300, "\(route)")
+            _ = await confirmSend(executor, typed)
+            XCTAssertEqual(twoStep.runs.last?.lockMinerFee, 2_300, "\(route): the ceiling is the fee Confirm showed")
+            XCTAssertFalse(ExternalSendExecutor.quotesItsLockMinerFee(route, isMax: true), "\(route)")
+            XCTAssertTrue(ExternalSendExecutor.quotesItsLockMinerFee(route, isMax: false), "\(route)")
+
+            // A Max: the lock's own ceiling over the coins (`AssetLockFeeQuote.maxLock`), shown on Confirm and passed
+            // to the SDK; the pool estimate's miner fee is no part of it.
+            let maxExecutor = makeExecutor()
+            let max = try await prepare(maxExecutor, route, isMax: true)
+            XCTAssertEqual(max.assetLockMinerFee, maxLockFee, "\(route)")
+            XCTAssertEqual(max.fee, Self.twoStepFee + maxLockFee, "\(route)")
+            _ = await confirmSend(maxExecutor, max)
+            XCTAssertEqual(twoStep.runs.last?.lockMinerFee, maxLockFee, "\(route)")
+
+            // Coins that turned non-final since Send planned the Max are still confirming; only a pool that cannot be
+            // read is a fee that cannot be read.
+            for (answer, expected) in [
+                (AssetLockFeeQuote.MaxAnswer.coversOnceFinal(confirmingDuffs: 7, nothingUsableYet: true),
+                 ExternalSendError.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: true)),
+                (.unreadable, .feeUnavailable)] {
+                maxLockAnswer = answer
+                do {
+                    _ = try await prepare(makeExecutor(), route, isMax: true)
+                    XCTFail("\(route) \(answer) was prepared")
+                } catch {
+                    XCTAssertEqual(error as? ExternalSendError, expected, "\(route) \(answer)")
+                }
+            }
+            maxLockAnswer = nil
+        }
+    }
+
+    /// A lock refused for a miner fee above the confirmed one sent nothing and carries the fee the SDK reported, as
+    /// the coordinator's Core routes read it.
+    @MainActor
+    func testAFeeAboveTheCeilingIsNotSentAndKeepsTheReportedFee() {
+        let refusal = PlatformWalletError.assetLockFeeAboveCeiling(
+            feeDuffs: 3_100, maxFeeDuffs: 2_300,
+            payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false))
+        guard case let .failed(error, recorded)? = LiveCoreTwoStepSend.feeAboveCeiling(after: refusal, lockDuffs: 1_000)
+        else { return XCTFail("a fee-ceiling refusal") }
+        XCTAssertFalse(recorded)
+        guard case ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(let fee) = error else {
+            return XCTFail("\(error)")
+        }
+        XCTAssertEqual(fee, 3_100)
+        XCTAssertTrue(isNotSent(SendOutcome(error: error), "failed"))
+        XCTAssertNil(LiveCoreTwoStepSend.feeAboveCeiling(
+            after: PlatformWalletError.walletOperation("x", payment: .maybeSent), lockDuffs: 1_000))
+    }
+
     func testACoreToShieldedLockIsConfirmedWithItsOwnMinerFee() async throws {
         fees.estimate = .fee(Self.twoStepFee + 500, assetLockMinerFee: 500)
         lockFeeQuote = 2_300
@@ -1158,12 +1506,56 @@ final class ExternalSendExecutorTests: XCTestCase {
         _ = await confirmSend(executor, prepared)
         XCTAssertEqual(twoStep.runs.last?.lockMinerFee, 2_300, "the ceiling the SDK holds the lock to")
 
-        lockFeeQuoteUnavailable = true
-        do {
-            _ = try await prepare(makeExecutor(), .coreToShielded)
-            XCTFail("a lock the coins cannot cover was prepared")
-        } catch {
-            XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough)
+        // Only coins that cannot fund the lock are "not enough"; coins still confirming say so; only an unread quote
+        // is a fee that cannot be read now.
+        for (answer, expected) in [(AssetLockFeeQuote.Answer.cannotCover, ExternalSendError.balanceNotEnough),
+                                   (.coversOnceFinal(confirmingDuffs: 7),
+                                    .fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: false)),
+                                   (.unreadable, .feeUnavailable)] {
+            lockQuoteAnswer = answer
+            for route in [SendRoute.coreToShielded, .coreToIdentity, .coreToPlatform] {
+                do {
+                    _ = try await prepare(makeExecutor(), route)
+                    XCTFail("\(route) \(answer) was prepared")
+                } catch {
+                    XCTAssertEqual(error as? ExternalSendError, expected, "\(route) \(answer)")
+                }
+            }
+        }
+    }
+
+    /// A Max to someone else's identity or Platform address whose lock now costs more than Confirm showed sent nothing
+    /// and is a Max not confirmed, so Send plans it again at the reported fee; a typed amount keeps its own outcome.
+    func testAMaxWhoseLockFeeRoseIsAMaxNotConfirmed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            twoStep.result = .failed(
+                ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 3_100), assetLockRecorded: false)
+            maxLockAnswer = nil
+            let executor = makeExecutor()
+            let max = try await prepare(executor, route, isMax: true)
+            // The coins changed since Confirm's checks: the replan gives another Max, so Send plans it again.
+            maxLockAnswer = .max(amountDuffs: max.amount + 10, feeDuffs: maxLockFee)
+            let maxOutcome = await confirmSend(executor, max)
+            XCTAssertTrue(isNotSent(maxOutcome, "balanceChanged"), "\(route): \(maxOutcome)")
+            let typedExecutor = makeExecutor()
+            let typed = try await prepare(typedExecutor, route)
+            let typedOutcome = await confirmSend(typedExecutor, typed)
+            XCTAssertTrue(isNotSent(typedOutcome, "failed"), "\(route): \(typedOutcome)")
+        }
+        maxLockAnswer = nil
+    }
+
+    /// No loop: a Max refused for its fee whose replan, on coins that did not change, would be the same Max at the same
+    /// ceiling is not offered again; Send failed says it was not sent.
+    func testAMaxRefusedForItsFeeOnUnchangedCoinsIsNotOfferedAgain() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            twoStep.result = .failed(
+                ShieldedTransferCoordinator.CoordinatorError.assetLockFeeRose(feeDuffs: 3_100), assetLockRecorded: false)
+            let executor = makeExecutor()
+            let planned = try XCTUnwrap(balances.spendable) - Self.twoStepFee - maxLockFee
+            let max = try await prepare(executor, route, amount: planned, isMax: true)
+            let outcome = await confirmSend(executor, max)
+            XCTAssertTrue(isNotSent(outcome, "failed"), "\(route): \(outcome)")
         }
     }
 
@@ -1203,19 +1595,18 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// Every route but Core to Core, Core to Shielded and a Shielded source is refused at preparation only by checks
-    /// Send makes too; Core to Core builds and signs the transaction, whose binding fee Send never sees, a Core to
-    /// Shielded lock is priced by its own miner fee quote, and a Shielded source is refused by the SDK's plan of its
-    /// notes. Pinned per route.
-    func testPreparationChecksAsSendDoesOnEveryRouteButCoreToCoreAndAShieldedSource() {
+    /// Every route but a Core and a Shielded source is refused at preparation only by checks Send makes too; Core to
+    /// Core builds and signs the transaction, whose binding fee Send never sees, a typed Core asset lock is priced by
+    /// its own miner fee quote, and a Shielded source is refused by the SDK's plan of its notes. Pinned per route.
+    func testPreparationChecksAsSendDoesOnEveryRouteButACoreAndAShieldedSource() {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-            .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-            .identityToCore, .identityToPlatform, .identityToIdentity,
+            .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
+            .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform,
+            .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity,
         ]
         for route in routes {
             XCTAssertEqual(ExternalSendExecutor.preparationChecksAsSendDoes(route),
-                           ![.coreToCore, .coreToShielded].contains(route) && route.source != .shielded, "\(route)")
+                           route.source != .core && route.source != .shielded, "\(route)")
         }
     }
 
@@ -3652,7 +4043,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         let balance: UInt64 = 5_000_000
         balances.spendable = balance
         fees.estimate = .fee(platformFee + minerFee, assetLockMinerFee: minerFee)
-        let max = balance - platformFee - minerFee
+        let max = balance - platformFee - maxLockFee
         let executor = makeExecutor()
 
         for (amount, isMax) in [(Self.amount, false), (Self.amount, false), (max, true)] {
@@ -3665,7 +4056,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 amount + platformFee)
         }
         XCTAssertEqual(twoStep.runs.count, 3)
-        XCTAssertEqual(max + platformFee + minerFee, balance, "Max leaves nothing behind but the miner fee's estimate")
+        XCTAssertEqual(max + platformFee + maxLockFee, balance, "Max leaves nothing behind but the lock's fee ceiling")
     }
 
     func testACoreToIdentityLockWhoseAmountPlusFeeOverflowsIsNotBuilt() {
@@ -3800,8 +4191,10 @@ final class ExternalSendExecutorTests: XCTestCase {
         drainPreview.preview = CoreDrainPreview(candidateDuffs: spendable, recipientDuffs: max)
         let executor = makeExecutor()
         for route in creditRoutes + twoStepRoutes {
-            let prepared = try await prepare(executor, route, amount: max, isMax: true)
-            XCTAssertEqual(prepared.amount, max, "\(route)")
+            // A Core lock to an Identity or Platform address keeps its own fee ceiling.
+            let margin = [.coreToIdentity, .coreToPlatform].contains(route) ? maxLockFee : 0
+            let prepared = try await prepare(executor, route, amount: max - margin, isMax: true)
+            XCTAssertEqual(prepared.amount, max - margin, "\(route)")
             XCTAssertTrue(prepared.isMax, "\(route)")
         }
     }
@@ -4174,7 +4567,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         for isMax in [false, true] {
             let result = await live.run(
                 route: .coreToShielded, destination: notShielded, amount: Self.amount, bindingFeeDuffs: 1,
-                lockMinerFeeDuffs: 0, isMax: isMax)
+                lockMinerFeeDuffs: 0, isMax: isMax, paysCurrentIdentity: false)
             let refused = isFailure(result, matching: isNoShieldedAddress, recorded: false)
             XCTAssertTrue(refused, "isMax \(isMax): \(result)")
         }
@@ -4189,7 +4582,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
         let result = await LiveCoreTwoStepSend().run(
             route: .coreToIdentity, destination: destination(for: .coreToIdentity), amount: Self.amount,
-            bindingFeeDuffs: Self.twoStepFee, lockMinerFeeDuffs: 0, isMax: false)
+            bindingFeeDuffs: Self.twoStepFee, lockMinerFeeDuffs: 0, isMax: false, paysCurrentIdentity: true)
         registry.endRemoval()
 
         let refused = isFailure(result, matching: {
@@ -4250,7 +4643,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             fees: fees, balances: balances, drainPreview: drainPreview, platformFunding: platformFunding,
             shieldedPlans: shieldedPlans, isNewDrainOffered: { true }, prompt: prompt,
             logOutcome: { [unowned self] in logged.append($0); loggedLines.append($1) },
-            lockMinerFee: { _ in 500 }, assetLockRefusal: { _, _, _, _ in nil })
+            lockQuote: { _ in .priced(feeDuffs: 500) }, assetLockRefusal: { _, _, _, _ in nil })
         let notShielded = Destination(type: .shieldedAddress, text: Self.coreAddress)
         let cases: [(SendRoute, Bool)] = [
             (.coreToShielded, false), (.coreToShielded, true), (.platformToShielded, false),
@@ -4398,7 +4791,8 @@ final class ExternalSendExecutorTests: XCTestCase {
         let other = Destination(type: .shieldedAddress, text: try shieldedText(mainnet: !running))
         for isMax in [false, true] {
             let result = await twoStep.run(
-                route: .coreToShielded, destination: other, amount: Self.amount, bindingFeeDuffs: 0, lockMinerFeeDuffs: 0, isMax: isMax)
+                route: .coreToShielded, destination: other, amount: Self.amount, bindingFeeDuffs: 0, lockMinerFeeDuffs: 0, isMax: isMax,
+                paysCurrentIdentity: false)
             guard case .failed(_, let recorded) = result else { return XCTFail("\(result)") }
             XCTAssertFalse(recorded)
         }
@@ -4511,7 +4905,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     func testCoinsThatNoLongerCoverTheShieldedLockRefuseBeforeThePrompt() async throws {
         let executor = makeExecutor()
         let prepared = try await prepare(executor, .coreToShielded)
-        lockFeeQuoteUnavailable = true
+        lockQuoteAnswer = .cannotCover
         await assertRefusedBeforeThePrompt(executor, prepared, "failed")
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
         XCTAssertTrue(twoStep.runs.isEmpty)
@@ -4567,15 +4961,275 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
     }
 
-    /// The wallet-wide miner estimate of a Core to Identity send rises with any new coin, so it refuses nothing.
-    func testARisenMinerEstimateDoesNotRefuseACoreToIdentitySend() async throws {
+    /// The wallet-wide miner estimate of the Current identity's own Core top-up rises with any new coin, and the SDK
+    /// holds that top-up to no ceiling, so it refuses nothing.
+    func testARisenMinerEstimateDoesNotRefuseACoreTopUpOfTheCurrentIdentity() async throws {
         let executor = makeExecutor()
         balances.spendable = Self.amount * 10
         fees.estimate = .fee(Self.twoStepFee, assetLockMinerFee: 500)
-        let prepared = try await prepare(executor, .coreToIdentity)
+        let prepared = try await prepareTopUp(executor, of: Self.identityA)
         fees.estimate = .fee(Self.twoStepFee + 100, assetLockMinerFee: 600)
         await assertAuthorized(executor, prepared)
         XCTAssertEqual(prompt.spendAmounts, [Self.amount + Self.twoStepFee])
+    }
+
+    /// Someone else's identity is topped up through a lock the SDK holds to the confirmed miner fee
+    /// (`toOtherIdentity`): a fee that rose since Continue refuses before the prompt, as on the other held routes. Which
+    /// one it is, is Send's read (`destinationOwner`), verified at Continue.
+    func testACoreTopUpOfSomeoneElsesIdentityWhoseMinerFeeRoseRefusesBeforeThePrompt() async throws {
+        let executor = makeExecutor()
+        balances.spendable = Self.amount * 10
+        lockFeeQuote = 500
+        let prepared = try await prepareTopUp(executor, of: Self.identityB)
+        lockFeeQuote = 501
+        await assertRefusedBeforeThePrompt(executor, prepared, "failed")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
+        XCTAssertTrue(prompt.spendAmounts.isEmpty)
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    /// Send's read of whose the identity is (`destinationOwner`) is the send's one decision: the prepared send and the
+    /// seam's branch (own top-up or `toOtherIdentity`) follow it, typed and Max alike.
+    func testTheCoreTopUpSeamTakesTheBranchSendRead() async throws {
+        balances.spendable = Self.amount * 10
+        for isMax in [false, true] {
+            for (identityId, own) in [(Self.identityA, true), (Self.identityB, false)] {
+                let executor = makeExecutor()
+                let prepared = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                XCTAssertEqual(prepared.paysCurrentIdentity, own, "max \(isMax)")
+                _ = await confirmSend(executor, prepared)
+                XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, own, "max \(isMax) own \(own)")
+            }
+        }
+        // Only Core to Identity carries the decision.
+        _ = await confirmSend(makeExecutor(), try await prepare(makeExecutor(), .coreToPlatform))
+        XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, false)
+    }
+
+    /// Continue verifies Send's read against the live Current identity and refuses with nothing prepared
+    /// (`identityUnverified`) when they disagree, either way: the Current identity named someone else's, or an
+    /// identity named the Current one that is not it now.
+    func testContinueRefusesACoreTopUpWhoseOwnerDisagreesWithTheLiveRead() async {
+        await assertTopUpUnverified(of: Self.identityA, owner: .someoneElse)
+        await assertTopUpUnverified(of: Self.identityB, owner: .spendingWallet(Self.walletId))
+        currentIdentityId = nil
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
+        currentIdentityId = Self.identityA
+    }
+
+    /// Unknown never sends: while the identity context is not ready, or the snapshot is still loading and names no
+    /// identity, whatever Send named, and when Send named the Current identity of another wallet or no owner at all.
+    func testContinueRefusesACoreTopUpWhoseOwnerCannotBeConfirmed() async {
+        identityContextReady = false
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
+        await assertTopUpUnverified(of: Self.identityB, owner: .someoneElse)
+        identityContextReady = true
+        identityLoading = true
+        currentIdentityId = nil
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
+        await assertTopUpUnverified(of: Self.identityB, owner: .someoneElse)
+        identityLoading = false
+        currentIdentityId = Self.identityA
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Data([9])))
+        await assertTopUpUnverified(of: Self.identityA, owner: .unknownToSite)
+        await assertTopUpUnverified(of: Self.identityB, owner: .unknownToSite)
+    }
+
+    /// The identity context stopped being ready, or the snapshot is loading again with no identity named, after
+    /// Continue: Confirm's Send
+    /// refuses with the identity line (`identityUnverified`, Send's Try again) before the prompt, and after it as the
+    /// last check before the seam; a Max too. Nothing runs.
+    func testACoreTopUpWhoseIdentityContextStoppedBeingReadyIsNotSent() async throws {
+        balances.spendable = Self.amount * 10
+        for identityId in [Self.identityA, Self.identityB] {
+            let executor = makeExecutor()
+            for isMax in [false, true] {
+                let before = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                identityContextReady = false
+                await assertRefusedBeforeThePrompt(executor, before, "identityUnverified")
+                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=ownerUnverified") == true, "\(loggedLines)")
+                identityContextReady = true
+
+                let after = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                await assertAuthorized(executor, after)
+                identityContextReady = false
+                let outcome = await executor.send(after)
+                XCTAssertTrue(isNotSent(outcome, "identityUnverified"), "\(outcome)")
+                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=ownerUnverified") == true, "\(loggedLines)")
+                identityContextReady = true
+
+                // Context ready, the snapshot loading and naming no identity: not known either.
+                let loading = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                identityLoading = true
+                currentIdentityId = nil
+                await assertRefusedBeforeThePrompt(executor, loading, "identityUnverified")
+                identityLoading = false
+                currentIdentityId = Self.identityA
+            }
+        }
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    /// The Current identity switched after Confirm's prompt: what Continue verified no longer holds, so the send is
+    /// refused with the identity line, nothing runs; also before the prompt. Typed and Max, own and someone else's.
+    func testACoreTopUpWhoseCurrentIdentitySwitchedIsNotSent() async throws {
+        balances.spendable = Self.amount * 10
+        for isMax in [false, true] {
+            for identityId in [Self.identityA, Self.identityB] {
+                currentIdentityId = Self.identityA
+                let executor = makeExecutor()
+                let prepared = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                await assertAuthorized(executor, prepared)
+                currentIdentityId = Data(repeating: 0xC3, count: 32)
+                let outcome = await executor.send(prepared)
+                XCTAssertTrue(isNotSent(outcome, "identityUnverified"), "\(outcome)")
+                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=ownerUnverified") == true, "\(loggedLines)")
+
+                currentIdentityId = Self.identityA
+                let before = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                currentIdentityId = nil
+                await assertRefusedBeforeThePrompt(executor, before, "identityUnverified")
+            }
+        }
+        XCTAssertTrue(twoStep.runs.isEmpty)
+        currentIdentityId = Self.identityA
+    }
+
+    /// The Current identity is unknown only while the network context is not ready or the snapshot is loading without
+    /// an identity; no identity once loaded is known none, whether or not identity recovery settled (dashwallet-ios#1861).
+    func testTheCurrentIdentityIsUnknownOnlyWhileTheContextOrTheSnapshotLoads() {
+        let id = Data(repeating: 7, count: 32)
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: false, isLoading: false, identityId: id),
+                       .unknown)
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: true, isLoading: true, identityId: nil),
+                       .unknown)
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: true, isLoading: false, identityId: nil),
+                       KnownCurrentIdentity.none, "no identity while recovery has not settled is none")
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: true, isLoading: true, identityId: id),
+                       .identity(id))
+    }
+
+    /// With no Current identity known (recovery pending reads as none), a Core payment to someone else's identity goes.
+    func testACoreTopUpOfSomeoneElsesIdentityGoesWithNoCurrentIdentity() async throws {
+        currentIdentityId = nil
+        defer { currentIdentityId = Self.identityA }
+        balances.spendable = Self.amount * 10
+        let executor = makeExecutor()
+        let prepared = try await prepareTopUp(executor, of: Self.identityB)
+        let outcome = await confirmSend(executor, prepared)
+        guard case .sent = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, false)
+    }
+
+    private static let identityB = Data(repeating: 0xB2, count: 32)
+    private static let walletId = Data([1])
+
+    /// A Core top-up as Send hands it on: the Current identity is the spending wallet's own, any other someone else's.
+    private func prepareTopUp(
+        _ executor: ExternalSendExecutor, of identityId: Data, isMax: Bool = false
+    ) async throws -> PreparedExternalSend {
+        try await executor.prepare(
+            route: .coreToIdentity,
+            destination: Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId)),
+            amount: isMax ? plannedLockMax() : Self.amount, isMax: isMax, sweepCredits: nil,
+            destinationOwner: identityId == Self.identityA ? .spendingWallet(Self.walletId) : .someoneElse)
+    }
+
+    private func assertTopUpUnverified(
+        of identityId: Data, owner: CreditSendDestinationOwner, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        do {
+            _ = try await makeExecutor().prepare(
+                route: .coreToIdentity,
+                destination: Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId)),
+                amount: Self.amount, isMax: false, sweepCredits: nil, destinationOwner: owner)
+            XCTFail("prepared for \(owner)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .identityUnverified, "\(owner)", file: file, line: line)
+        }
+        XCTAssertTrue(fees.calls.isEmpty, "nothing was priced", file: file, line: line)
+    }
+
+    /// A Core lock's Max goes only while it is still the very Max Send planned: one that grew (a new coin) or shrank
+    /// since is a Max not confirmed, so Send plans it again, never sending the old amount.
+    func testACoreLockMaxThatChangedSinceContinueIsAMaxNotConfirmed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            for change in [Int64(1_000), -1_000] {
+                balances.spendable = Self.amount * 10
+                let executor = makeExecutor()
+                let planned = Self.amount * 10 - Self.twoStepFee - maxLockFee
+                let max = try await prepare(executor, route, amount: planned, isMax: true)
+                balances.spendable = UInt64(Int64(Self.amount * 10) + change)
+                await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+                XCTAssertTrue(prompt.spendAmounts.isEmpty, "\(route) \(change)")
+                XCTAssertTrue(twoStep.runs.isEmpty, "\(route) \(change)")
+            }
+        }
+    }
+
+    /// A Core lock's Max whose coins went over the input budget since Continue is a Max not confirmed before the
+    /// prompt (Send plans it again and says why), never a refusal for its inputs after it.
+    func testACoreLockMaxOverTheInputBudgetIsAMaxNotConfirmed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            balances.spendable = Self.amount * 10
+            let executor = makeExecutor()
+            let max = try await prepare(executor, route, isMax: true)
+            maxLockAnswer = .tooManyInputs
+            await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+            maxLockAnswer = nil
+            XCTAssertTrue(twoStep.runs.isEmpty, "\(route)")
+        }
+    }
+
+    /// A Max whose lock the input check refuses at Confirm's Send (the coins moved since Continue) is a Max not
+    /// confirmed, never a plain failure; a typed amount keeps the failure.
+    func testACoreLockMaxTheInputCheckRefusesIsAMaxNotConfirmed() async throws {
+        let check = AssetLockInputLimit.Check(amountDuffs: Self.amount, inputBudget: 1)
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            balances.spendable = Self.amount * 10
+            let executor = makeExecutor()
+            let max = try await prepare(executor, route, isMax: true)
+            lockRefusals = [AssetLockInputLimit.TooManyInputsError(check: check)]
+            await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+            XCTAssertTrue(loggedLines.last?.hasSuffix("cause=maxOverInputLimit") == true, "\(route) \(loggedLines)")
+            XCTAssertTrue(twoStep.runs.isEmpty, "\(route)")
+        }
+        let executor = makeExecutor()
+        let typed = try await prepare(executor, .coreToPlatform)
+        lockRefusals = [AssetLockInputLimit.TooManyInputsError(check: check)]
+        await assertRefusedBeforeThePrompt(executor, typed, "failed")
+    }
+
+    /// A minimum that stops Confirm's Send from passing a Max ends it as a Max not confirmed, so Send plans it again;
+    /// a typed amount keeps its own refusal.
+    func testAMaxThatTheMinimumStopsIsAMaxNotConfirmed() async throws {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        balances.spendable = Self.amount * 10
+        let planned = Self.amount * 10 - Self.twoStepFee - maxLockFee
+        let executor = makeExecutor()
+
+        var max = try await prepare(executor, .coreToPlatform, amount: planned, isMax: true)
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=minimumOutputUnreadable") == true, "\(loggedLines)")
+
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        max = try await prepare(executor, .coreToPlatform, amount: planned, isMax: true)
+        ExternalSendFeeEstimator.minOutputCredits = { (planned + 1) * 1_000 }
+        await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=maxBelowMinimum") == true, "\(loggedLines)")
+
+        maxLockAnswer = .max(amountDuffs: 1, feeDuffs: maxLockFee)
+        defer { maxLockAnswer = nil }
+        max = try await prepare(executor, .coreToIdentity, amount: 1, isMax: true)
+        await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=maxBelowMinimum") == true, "\(loggedLines)")
+
+        let typed = try await prepare(executor, .coreToIdentity, amount: 1)
+        await assertRefusedBeforeThePrompt(executor, typed, "belowMinimum")
+        XCTAssertTrue(twoStep.runs.isEmpty)
     }
 
     /// A lower miner fee does not hide a higher pool fee: the SDK builds up to the confirmed ceiling.
@@ -4614,6 +5268,13 @@ final class ExternalSendExecutorTests: XCTestCase {
 
         fees.estimate = .fee(Self.twoStepFee, assetLockMinerFee: 500)
         prepared = try await prepare(executor, .coreToIdentity, isMax: true)
+        // A Core lock's Max reads its coins through `maxLock`: coins that cannot be read are a fee that cannot be read.
+        maxLockAnswer = .unreadable
+        await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
+        XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeUnread") == true, "\(loggedLines)")
+        maxLockAnswer = nil
+
+        prepared = try await prepare(executor, .platformToPlatform, isMax: true)
         balances.spendable = nil
         await assertRefusedBeforeThePrompt(executor, prepared, "balanceChanged")
         XCTAssertTrue(loggedLines.last?.hasSuffix("cause=fundsUnread") == true, "\(loggedLines)")
@@ -4787,7 +5448,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             lockMinerFeeDuffs: 0, isMax: true)
         let result = await live.run(
             route: .coreToShielded, destination: recipient, amount: Self.amount, bindingFeeDuffs: 7,
-            lockMinerFeeDuffs: 0, isMax: true)
+            lockMinerFeeDuffs: 0, isMax: true, paysCurrentIdentity: false)
 
         XCTAssertEqual(reads, [[Self.amount, 7], [Self.amount, 7]])
         let checked = try XCTUnwrap(refusal)
@@ -5278,14 +5939,15 @@ extension PlatformWithdrawalAmountCheck {
     }
 }
 
-/// The executor's tests prepare sends whose owner History's row does not read.
+/// The executor's tests prepare sends whose owner History's row does not read. An identity is someone else's, as Send
+/// reads one that is not the Current identity (a Core top-up's owner must be named).
 extension ExternalSendExecutor {
     func prepare(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
         try await prepare(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits,
-            destinationOwner: .unknownToSite)
+            destinationOwner: destination.type == .identityID ? .someoneElse : .unknownToSite)
     }
 }
 

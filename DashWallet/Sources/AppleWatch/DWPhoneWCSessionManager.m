@@ -41,6 +41,7 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
 
 @property WCSession *session;
 @property id balanceObserver;
+@property NSArray *lockReadingObservers;
 // Coalesces bursts of context sends (every balance tick fires one) into a
 // single delayed send — building the context is expensive (recent-tx
 // snapshot + CoreImage QR render) and `sendApplicationContext` runs on a
@@ -78,6 +79,19 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
                                                                       [self scheduleApplicationContextSend];
                                                               }];
 
+            // A lock read anew (an already-spent report, a consumed lock) changes a row's direction without a balance
+            // change: send a new context, coalesced like every other.
+            NSMutableArray *observers = [NSMutableArray array];
+            for (NSString *name in [DWAppleWatchSnapshotProvider lockReadingChangeNotificationNames]) {
+                [observers addObject:[[NSNotificationCenter defaultCenter] addObserverForName:name
+                                                                                       object:nil
+                                                                                        queue:nil
+                                                                                   usingBlock:^(NSNotification *_Nonnull note) {
+                                                                                       [self scheduleApplicationContextSend];
+                                                                                   }]];
+            }
+            self.lockReadingObservers = observers;
+
             [[SyncingActivityMonitor shared] addObserver:self];
         }
     }
@@ -88,6 +102,8 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
 - (void)dealloc {
     if (self.balanceObserver)
         [[NSNotificationCenter defaultCenter] removeObserver:self.balanceObserver];
+    for (id observer in self.lockReadingObservers)
+        [[NSNotificationCenter defaultCenter] removeObserver:observer];
     [[SyncingActivityMonitor shared] removeObserver:self];
 }
 

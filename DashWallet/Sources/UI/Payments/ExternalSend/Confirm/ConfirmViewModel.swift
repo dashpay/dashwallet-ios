@@ -40,6 +40,9 @@ final class ConfirmViewModel: ObservableObject {
         case cancelled
         /// The binding fee no longer fits the balance: Send recomputes Max.
         case balanceNotEnough
+        /// Only coins still confirming would fund the Core lock: Send says so under a typed amount and plans a Max
+        /// again, whose plan says the same.
+        case fundsStillConfirming(confirmingDuffs: UInt64, nothingUsableYet: Bool)
         /// The binding fee or the balance could not be read: Send shows that the fee could not be calculated, with
         /// Try again.
         case feeFailed
@@ -48,6 +51,9 @@ final class ConfirmViewModel: ObservableObject {
         /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
         /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
         case amountRefused(ShieldedRefusal)
+        /// A Core top-up's owner (the Current identity or someone else's) could not be confirmed: Send says it cannot
+        /// check the identity now, with Try again, which reads the Current identity again.
+        case identityUnverified
     }
 
     /// One line of the warning card.
@@ -181,8 +187,9 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToShielded:
             // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
             return isMax
-        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
-             .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform,
+             .identityToIdentity:
             // The amount shown is the recipient's, the fee paid apart; a Shielded → Core quote below the amount is
             // this sheet's own (`quotedRecipientDuffs`).
             return false
@@ -268,6 +275,11 @@ final class ConfirmViewModel: ObservableObject {
         case .refused(let outcome):
             // The executor discarded the send and wrote its outcome line.
             self.prepared = nil
+            // A Core top-up whose identity's owner no longer verifies goes back to Send's identity line, before the PIN.
+            if case .notSent(.identityUnverified) = outcome {
+                backToSend(.identityUnverified)
+                return
+            }
             isClosed = true
             onOutcome?(outcome)
             return
@@ -420,12 +432,16 @@ final class ConfirmViewModel: ObservableObject {
             backToSend(.cancelled)
         case .balanceNotEnough:
             backToSend(.balanceNotEnough)
+        case let .fundsStillConfirming(confirming, nothingUsableYet):
+            backToSend(.fundsStillConfirming(confirmingDuffs: confirming, nothingUsableYet: nothingUsableYet))
         case .feeUnavailable, .balanceUnavailable:
             backToSend(.feeFailed)
         case .initialRestoreSync:
             backToSend(.initialRestoreSync)
         case .amountRefused(let refusal):
             backToSend(.amountRefused(refusal))
+        case .identityUnverified:
+            backToSend(.identityUnverified)
         case .refused(let reason):
             guard !isClosed else { return }
             isClosed = true
@@ -440,7 +456,9 @@ final class ConfirmViewModel: ObservableObject {
         case .coreToIdentity:
             return String(localized: "Any unused part of the Platform fee goes to the identity.",
                                      comment: "External send")
-        case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+        // A Core asset lock to a Platform address pays the amount exactly; the unused reserve returns to one of this
+        // wallet's own Platform addresses.
+        case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil

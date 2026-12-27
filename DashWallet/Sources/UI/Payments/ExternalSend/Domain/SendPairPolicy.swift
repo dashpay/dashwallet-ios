@@ -42,11 +42,16 @@ struct SendPairFacts: Equatable {
     let ownIdentityHasUsername: Bool
     /// The wallet the Current identity was read for; nil without one.
     let ownIdentityWalletId: Data?
+    /// Whether the read knew the Current identity (nil `ownIdentityID` is then none). Not known, an Identity ID
+    /// destination is no one's on this read: a Core to Identity send names no owner, and Continue refuses it.
+    let isIdentityKnown: Bool
 
-    init(ownIdentityID: String?, ownIdentityHasUsername: Bool, ownIdentityWalletId: Data? = nil) {
+    init(ownIdentityID: String?, ownIdentityHasUsername: Bool, ownIdentityWalletId: Data? = nil,
+         isIdentityKnown: Bool = true) {
         self.ownIdentityID = ownIdentityID
         self.ownIdentityHasUsername = ownIdentityHasUsername
         self.ownIdentityWalletId = ownIdentityWalletId
+        self.isIdentityKnown = isIdentityKnown
     }
 
     /// The facts of one read of the Current identity.
@@ -54,10 +59,23 @@ struct SendPairFacts: Equatable {
         self.init(ownIdentityID: identity?.id, ownIdentityHasUsername: identity?.username?.isEmpty == false,
                   ownIdentityWalletId: identity?.walletId)
     }
+
+    /// `newer` in place of these facts, unless it does not know the Current identity and these do: a read that knows
+    /// it is never replaced by one that does not.
+    func adopted(_ newer: SendPairFacts) -> SendPairFacts {
+        newer.isIdentityKnown || !isIdentityKnown ? newer : self
+    }
+
+    /// The facts of one read that may not know the Current identity yet.
+    init(read: CurrentIdentityRead) {
+        switch read {
+        case .unknown: self.init(ownIdentityID: nil, ownIdentityHasUsername: false, isIdentityKnown: false)
+        case .known(let identity): self.init(identity: identity)
+        }
+    }
 }
 
 enum UnavailableReason: Equatable, Hashable {
-    case coreToOtherIdentity
     case coreToPlatformAddress
     case platformToScriptFormPlatformAddress
     case identityToOwnIdentity
@@ -67,10 +85,8 @@ enum UnavailableReason: Equatable, Hashable {
 
     var localizedMessage: String {
         switch self {
-        case .coreToOtherIdentity:
-            return String(localized: "Core can't pay someone else's identity", comment: "External send")
         case .coreToPlatformAddress:
-            return String(localized: "Core can't pay a Platform address yet", comment: "External send")
+            return String(localized: "Core can't pay this kind of Platform address", comment: "External send")
         case .platformToScriptFormPlatformAddress:
             return String(localized: "Platform can't pay this kind of Platform address", comment: "External send")
         case .identityToOwnIdentity:
@@ -130,12 +146,13 @@ enum SendPairPolicy {
         switch destination.type {
         case .coreAddress, .paymentRequest: return .route(.coreToCore)
         case .shieldedAddress: return .route(.coreToShielded)
-        // Until dashpay/platform#5824 the SDK does not record who an asset lock pays, so a payment interrupted after
-        // its lock is broadcast cannot be finished to the right recipient; the holder's own Platform address is
-        // funded from Internal Transfer.
-        case .platformAddress: return .unavailable(.coreToPlatformAddress)
+        // The lock records the addresses it pays (dashpay/platform#5930), so an interrupted payment resumes only to
+        // them. The Core route pays key-form addresses only, as the address decoder reads them.
+        case .platformAddress:
+            return destination.isScriptForm ? .unavailable(.coreToPlatformAddress) : .route(.coreToPlatform)
         case .identityID:
-            return isOwnIdentity(destination, facts) ? .route(.coreToIdentity) : .unavailable(.coreToOtherIdentity)
+            // Someone else's identity is paid through a lock that records it (dashpay/platform#5931).
+            return .route(.coreToIdentity)
         }
     }
 

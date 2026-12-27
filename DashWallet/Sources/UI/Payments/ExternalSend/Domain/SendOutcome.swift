@@ -56,7 +56,8 @@ struct PaymentMayHaveLeft: Error {
 /// not finished: the outpoint and route that
 /// `AssetLockRecoveryService.retry` resumes.
 struct HeldAssetLock: Equatable {
-    /// `PersistentAssetLock.fundingTypeRaw` of the lock: 5 for Core to Shielded, the two-step route External Send has.
+    /// `PersistentAssetLock.fundingTypeRaw` of the lock: 5 for Core to Shielded, 2 for Core to someone else's
+    /// identity, 4 for Core to someone else's Platform address. Each resumes to the recipient the lock recorded.
     let fundingTypeRaw: Int
     let txidWire: Data
     let vout: UInt32
@@ -291,8 +292,7 @@ enum SendOutcome {
              .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
              .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
              .networkProtocolVersionUnsupported, .balanceHistoryInconsistentHeights,
-             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
-             .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
+             .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
              .shieldedSpendUnconfirmed, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
              .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
              .shutdownIncomplete, .spvProcessRestartRequired, .reservationTokenConsumed, .reservationWalletMismatch,
@@ -300,7 +300,17 @@ enum SendOutcome {
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
              .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
-             .consensusRejection, .unknown:
+             .consensusRejection, .unknown, .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending,
+             .identityFundingBelowMinimum, .pendingOperationStore, .pendingOperationNotAbandoned,
+             .newIdentityClassicalDashPayKeys, .identityUpdateKeysAlreadyHeld, .p2pqkhAddressStorageUnsupported,
+             .pendingBatchStoreUnavailable, .pendingBatchNotFound, .pendingBatchLookup, .pendingBatchResolution,
+             .assetLockRegistrationSlotMismatch, .identityKeysNotDerivedAtSlot, .addressFeeAboveLimit,
+             .newIdentityKeysRefused, .documentTypeClosedToNewDocuments, .identityKeysUpdateRefused,
+             .keyExchangeNoShieldedFunds, .keyExchangeShieldedBalanceNotKnown, .keyExchangeSigningKeyMissing,
+             .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
+             .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
+             .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
             return .inFlight
         }
     }
@@ -430,6 +440,10 @@ enum NotSentReason {
     /// did not answer in time. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max
     /// again behind it.
     case balanceChanged
+    /// A Core to Identity send whose identity's owner could no longer be confirmed at Confirm's Send (the identity
+    /// context not ready, the Current identity moved or still loading). Nothing was sent; the holder is back on Send
+    /// with its line and Try again.
+    case identityUnverified
     case failed
 
     var category: String {
@@ -445,6 +459,7 @@ enum NotSentReason {
         case .shieldedNeedsUpdate: return "shieldedNeedsUpdate"
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
+        case .identityUnverified: return "identityUnverified"
         case .failed: return "failed"
         }
     }
@@ -495,6 +510,8 @@ enum NotSentReason {
             return String(
                 localized: "The maximum amount could not be confirmed. Check the amount and try again. Your funds were not sent.",
                 comment: "External send")
+        case .identityUnverified:
+            return String(localized: "Can't check this identity right now. Try again.", comment: "External send")
         case .failed:
             return String(
                 localized: "The payment failed. Your funds were not sent.",

@@ -102,7 +102,7 @@ final class ConfirmViewModelTests: XCTestCase {
             return shieldedDestination
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")
-        case .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
+        case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
             return Destination(type: .platformAddress, text: "dash1platformaddressabcdefghijklmnop")
         case .coreToCore, .shieldedToCore, .platformToCore, .identityToCore:
             return coreDestination
@@ -198,7 +198,7 @@ final class ConfirmViewModelTests: XCTestCase {
     // MARK: - Exact or estimated fee (ADR-0043)
 
     private let estimateRoutes: [SendRoute] = [
-        .coreToShielded, .coreToIdentity,
+        .coreToShielded, .coreToIdentity, .coreToPlatform,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -345,6 +345,17 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(executor.sentCalls, 0)
     }
 
+    /// A Core top-up whose identity's owner no longer verifies at Confirm's Send goes back to Send's identity line
+    /// before the PIN, never a Send failed outcome.
+    func testAnOwnerThatNoLongerVerifiesGoesBackToSendsIdentityLine() async {
+        let vm = await readyVM(route: .coreToIdentity)
+        executor.authorizeResults = [.refused(.notSent(.identityUnverified))]
+        await vm.confirm()
+        XCTAssertEqual(backToSend, [.identityUnverified])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
     /// The flow closes Confirm while its checks run: the send is discarded, nothing is reported, and an answer that
     /// comes afterwards (abandoned, or a refusal) reports nothing either.
     func testAConfirmClosedWhileItsChecksRunReportsNothing() async {
@@ -364,6 +375,24 @@ final class ConfirmViewModelTests: XCTestCase {
             XCTAssertTrue(outcomes.isEmpty, "\(answer)")
             XCTAssertEqual(backToSend, [], "\(answer)")
             XCTAssertEqual(executor.sentCalls, 0, "\(answer)")
+        }
+    }
+
+    /// A Core lock only coins still confirming would fund goes back to Send with how much is confirming, never as the
+    /// fee failure; only a fee that cannot be read is that.
+    func testACoreLockFundedOnlyOnceFinalGoesBackToSendAsStillConfirming() async {
+        for route in [SendRoute.coreToShielded, .coreToIdentity, .coreToPlatform] {
+            for isMax in [false, true] where !(isMax && route == .coreToShielded) {
+                resetFakes()
+                executor.prepareResults = [.failure(.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: isMax))]
+                await makeVM(route: route, isMax: isMax).start()
+                XCTAssertEqual(backToSend, [.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: isMax)],
+                               "\(route) isMax: \(isMax)")
+            }
+            resetFakes()
+            executor.prepareResults = [.failure(.feeUnavailable)]
+            await makeVM(route: route).start()
+            XCTAssertEqual(backToSend, [.feeFailed], "\(route)")
         }
     }
 
@@ -408,6 +437,17 @@ final class ConfirmViewModelTests: XCTestCase {
         let vm = makeVM(route: .shieldedToCore)
         await vm.start()
         XCTAssertEqual(backToSend, [.amountRefused(.outsideWithdrawalRange)])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// A Core top-up whose identity's owner Continue could not confirm goes back to Send, which says it cannot check
+    /// the identity now; nothing is sent and no outcome is written.
+    func testACoreTopUpWhoseOwnerIsUnverifiedGoesBackToSend() async {
+        executor.prepareResults = [.failure(.identityUnverified)]
+        let vm = makeVM(route: .coreToIdentity)
+        await vm.start()
+        XCTAssertEqual(backToSend, [.identityUnverified])
         XCTAssertTrue(outcomes.isEmpty)
         XCTAssertEqual(executor.sentCalls, 0)
     }
@@ -972,7 +1012,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     func testNoOtherRouteMentionsTheUnusedPlatformFee() async {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
             .identityToCore, .identityToPlatform, .identityToIdentity
         ]
@@ -981,6 +1021,31 @@ final class ConfirmViewModelTests: XCTestCase {
             XCTAssertFalse(vm.warnings.contains { $0.contains("unused part of the Platform fee") },
                            "\(route): \(vm.warnings)")
         }
+    }
+
+    // MARK: - The sheet's bound
+
+    /// The sheet lowers its bound only for an overflow that lasts: the first report starts one wait, reports that keep
+    /// coming (every layout) do not restart it and only update the overflow it applies, and a report that the body
+    /// fits ends it.
+    func testTheSheetsOverflowWaitSettlesWhileReportsKeepComing() {
+        var settle = OverflowSettle()
+        XCTAssertEqual(settle.report(0), .keep, "fits: nothing to wait for")
+        XCTAssertEqual(settle.report(40), .start)
+        for overflow in [41, 42, 43] as [CGFloat] {
+            XCTAssertEqual(settle.report(overflow), .keep, "a later report never restarts the wait")
+        }
+        XCTAssertEqual(settle.fire(), 43, "the latest overflow is applied")
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(30), .start)
+        XCTAssertEqual(settle.report(0.2), .cancel, "the body came to fit")
+        XCTAssertNil(settle.fire())
+
+        // The sheet left the screen while a wait ran: shown again, the first overflow starts a new wait.
+        XCTAssertEqual(settle.report(25), .start)
+        settle.reset()
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(26), .start)
     }
 
     // MARK: - Cancel (ADR-0039)

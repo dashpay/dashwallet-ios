@@ -27,6 +27,7 @@
 //
 
 import Combine
+import CoreData
 import Foundation
 import SwiftDashSDK
 import SwiftData
@@ -176,6 +177,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// The wallet the `derivedAddresses` snapshot was read for, set with it; nil while it is empty.
     private(set) var derivedAddressesWalletId: Data?
     private var platformAddressWallet: ManagedPlatformAddressWallet?
+
+    /// Platform's minimum credits for one output of an address-funds transition (`min_output_amount`), from the SDK
+    /// at the wallet's protocol version; nil while no address wallet runs.
+    var minOutputAmountCredits: UInt64? { try? platformAddressWallet?.minOutputAmount() }
     private var modelContainer: ModelContainer?
 
     public var swiftDataContainer: ModelContainer? { modelContainer }
@@ -1021,32 +1026,162 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         Task { await self.syncNow() }
     }
 
+    /// Pay someone else's Platform address (P2PKH `recipientHash`) from Core: the lock pays `recipientAmountDuffs`
+    /// to it and the rest to one of this wallet's addresses, at a miner fee no higher than `maxFeeDuffs`. The SDK records the recipients with the lock before it
+    /// is broadcast, so an interrupted payment resumes only to them (dashpay/platform#5930, Swift in #6272).
+    public func fundExternalFromCore(
+        recipientHash: Data,
+        recipientAmountDuffs: UInt64,
+        lockValueDuffs: UInt64,
+        maxFeeDuffs: UInt64,
+        onAssetLockBuilt: AssetLockBuiltHandler? = nil
+    ) async throws {
+        let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
+        let signer = KeychainSigner(modelContainer: env.container, network: env.network)
+        guard let own = env.recipients.first(where: { $0.credits != nil }),
+              let remainder = env.recipients.first(where: { $0.credits == nil })
+        else { throw SendError.invalidAmount }
+        let destinations = [
+            PlatformAddressDestinationFunding(
+                destination: PlatformAddressDestination(storageBytes: Data([0]) + recipientHash), credits: own.credits),
+            PlatformAddressDestinationFunding(
+                destination: PlatformAddressDestination(storageBytes: Data([remainder.addressType]) + remainder.hash),
+                credits: nil),
+        ]
+
+        DWLogger.log("PLATFORM-FUND: core to another Platform address, lock=\(lockValueDuffs)")
+
+        let updated = try await env.addressWallet.fundFromAssetLockExternal(
+            amountDuffs: lockValueDuffs,
+            fundingAccountIndex: 0,
+            platformAccountIndex: env.accountIndex,
+            destinations: destinations,
+            signer: signer,
+            onAssetLockBuilt: onAssetLockBuilt,
+            maxFeeDuffs: maxFeeDuffs)
+
+        applyUpdatedBalances(updated, context: env.container.mainContext)
+        await ShieldedTxLookup.shared.refresh(reason: "platform-fund-external-completed")
+        Task { await self.syncNow() }
+    }
+
     /// Resume a stuck Core → Platform funding whose asset lock is committed
     /// on-chain (Broadcast/IS-locked/CL-locked) but whose address-funding
     /// state transition never landed. Sibling of `fundFromCore` — picks up
     /// the existing outpoint instead of building (and stranding) a second
     /// lock. See `ShieldedTransferCoordinator.resumeAssetLock` for the same
     /// pattern on the shielded route.
+    ///
+    /// A resume never pays a recipient the lock was not built for
+    /// (`fundResumeTarget`): a lock that recorded its recipients pays exactly
+    /// them; one the wallet or the app records as a payment to someone else,
+    /// but that records none now, is refused; only a lock nothing marks as
+    /// external is the wallet's own funding, paid to its own pair for
+    /// `recipientAmountDuffs` (nil when that amount cannot be read, which
+    /// refuses the own resume).
     public func resumeFundFromCore(
         outPointTxid: Data,
         outPointVout: UInt32,
-        recipientAmountDuffs: UInt64
+        recipientAmountDuffs: UInt64?
     ) async throws {
-        let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
-        let signer = KeychainSigner(modelContainer: env.container, network: env.network)
+        guard isRunning, let addressWallet = platformAddressWallet, let container = modelContainer,
+              let network = runningNetwork, let wallet = SwiftDashSDKHost.shared.wallet
+        else { throw SendError.coordinatorNotReady }
+        let signer = KeychainSigner(modelContainer: container, network: network)
 
         Self.logger.info("🛰️ PLATFORM-FUND :: resume core → platform vout=\(outPointVout)")
 
-        let updated = try await env.addressWallet.resumeFundFromAssetLock(
-            outPointTxid: outPointTxid,
-            outPointVout: outPointVout,
-            platformAccountIndex: env.accountIndex,
-            recipients: env.recipients,
-            signer: signer)
+        // Whether the lock's own row records recipients: nil when there is no row or it cannot be read.
+        let rowRecordsRecipients: Bool? = (try? AssetLockRecoveryService.persistedLock(
+            txidWire: outPointTxid, vout: outPointVout, in: container.mainContext))?
+            .map { $0.platformAddressRecipients != nil }
+        // The read waits for the wallet's state, so it runs off the main actor.
+        let recorded = await Task.detached {
+            Self.recordedRecipients(rowRecordsRecipients: rowRecordsRecipients) {
+                try wallet.assetLockPlatformAddressRecipients(txid: outPointTxid, vout: outPointVout)
+            }
+        }.value
+        // The app's record or the lock's row; a row that cannot be read counts as external.
+        let knownExternal = AssetLockRecoveryService.isExternalLock(
+            walletId: wallet.walletId, txidWire: outPointTxid, vout: outPointVout, records: .shared,
+            row: { try AssetLockRecoveryService.persistedLock(
+                txidWire: outPointTxid, vout: outPointVout, in: container.mainContext) })
 
-        applyUpdatedBalances(updated, context: env.container.mainContext)
+        let updated: [ManagedPlatformAddressWallet.UpdatedBalance]
+        switch try Self.fundResumeTarget(recorded: recorded, knownExternal: knownExternal) {
+        case .recordedRecipients:
+            DWLogger.log("PLATFORM-FUND: resume to the recorded recipients of another Platform address")
+            updated = try await addressWallet.resumeFundFromAssetLockToRecordedRecipients(
+                outPointTxid: outPointTxid, outPointVout: outPointVout, signer: signer)
+        case .ownAddresses:
+            guard let recipientAmountDuffs else { throw SendError.invalidAmount }
+            let env = try resolveFundEnvironment(recipientAmountDuffs: recipientAmountDuffs)
+            updated = try await env.addressWallet.resumeFundFromAssetLock(
+                outPointTxid: outPointTxid,
+                outPointVout: outPointVout,
+                platformAccountIndex: env.accountIndex,
+                recipients: env.recipients,
+                signer: signer)
+        }
+
+        applyUpdatedBalances(updated, context: container.mainContext)
         await ShieldedTxLookup.shared.refresh(reason: "platform-fund-resume-completed")
         Task { await self.syncNow() }
+    }
+
+    /// Whom a resumed Core → Platform lock pays.
+    enum FundResumeTarget: Equatable {
+        /// The recipients the lock recorded: a payment to someone else.
+        case recordedRecipients
+        /// This wallet's own address pair: an own funding.
+        case ownAddresses
+    }
+
+    /// What the wallet answered about the recipients a lock recorded.
+    enum RecordedRecipients: Equatable {
+        case recorded
+        /// The wallet has none, and the lock's own row records none either.
+        case none
+        /// Nothing is known about the lock's recipients now: the read threw, or the wallet has none (not found, or
+        /// not loaded yet) while the lock's row records some or cannot be read.
+        case unreadable
+    }
+
+    /// The wallet's answer, read with the lock's row (`rowRecordsRecipients`, nil when there is no row or it cannot
+    /// be read): the SDK's nil means "not found or not readable now", never "records none", so a lock records none
+    /// only when the wallet has none and its row records none too. A throwing read is unreadable.
+    nonisolated static func recordedRecipients(
+        rowRecordsRecipients: Bool?, _ read: () throws -> [PlatformAddressDestinationFunding]?
+    ) -> RecordedRecipients {
+        let recipients: [PlatformAddressDestinationFunding]?
+        do {
+            recipients = try read()
+        } catch {
+            return .unreadable
+        }
+        if let recipients, !recipients.isEmpty { return .recorded }
+        return rowRecordsRecipients == false ? .none : .unreadable
+    }
+
+    /// `recorded`: the wallet's answer about the lock's recipients. `knownExternal`: the app's record
+    /// (`ExternalAssetLockRecords`) or the lock's row says it paid someone else. Refused, with nothing sent, when the
+    /// read is unavailable, and when a lock known to pay someone else records no recipients now.
+    nonisolated static func fundResumeTarget(
+        recorded: RecordedRecipients, knownExternal: Bool
+    ) throws -> FundResumeTarget {
+        switch recorded {
+        case .unreadable:
+            DWLogger.log("PLATFORM-FUND: resume refused, the lock's recorded recipients could not be read")
+            throw SendError.recordedRecipientsUnreadable
+        case .recorded:
+            return .recordedRecipients
+        case .none:
+            guard !knownExternal else {
+                DWLogger.log("PLATFORM-FUND: resume refused, a payment to someone else's address records no recipients")
+                throw SendError.externalLockWithoutRecipients
+            }
+            return .ownAddresses
+        }
     }
 
     /// Shared readiness + recipient resolution for `fundFromCore` /
@@ -1760,6 +1895,10 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         // persisted. Each completed pass above refreshes it again — a new
         // "to Shielded" transfer's asset lock lands around the same time its
         // note shows up in the balance.
+        ShieldedTxLookup.shared.refreshOnAssetLockSaves()
+        // A wallet start or switch (a network switch and a wipe start the wallet again): no answer of another wallet
+        // or store carries over.
+        ShieldedTxLookup.shared.resetCachedAnswers()
         await ShieldedTxLookup.shared.refresh(reason: "manager-subscribe")
 
         // Keep a low-overhead guard around the SDK's regular polling. Healthy
@@ -2133,6 +2272,11 @@ extension PlatformAddressSyncCoordinator {
         case invalidAmount
         case mnemonicUnavailable
         case keyDecodeFailed(String)
+        /// A Core → Platform lock's recorded recipients could not be read, so its resume did not start.
+        case recordedRecipientsUnreadable
+        /// A lock the wallet or the app records as a payment to someone else records no recipients now, so its
+        /// resume would pay this wallet instead: refused.
+        case externalLockWithoutRecipients
 
         /// Whether the helper throws this case before its SDK call, so it
         /// proves the payment sent nothing. Decided per case: a new case
@@ -2143,7 +2287,8 @@ extension PlatformAddressSyncCoordinator {
         public var isRaisedBeforeItsSDKCall: Bool {
             switch self {
             case .coordinatorNotReady, .noFundedAddress, .addressesUnreadable, .invalidDestination,
-                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount:
+                 .p2shNotSupported, .noPlatformReceiveAddress, .invalidAmount, .recordedRecipientsUnreadable,
+                 .externalLockWithoutRecipients:
                 return true
             case .mnemonicUnavailable, .keyDecodeFailed:
                 return false
@@ -2184,6 +2329,14 @@ extension PlatformAddressSyncCoordinator {
                 return String(
                     localized: "Wallet mnemonic is unavailable. Unlock the wallet and try again.",
                     comment: "")
+            case .recordedRecipientsUnreadable:
+                return String(
+                    localized: "The payment's recipient could not be read yet. Nothing was sent. Try again in a moment.",
+                    comment: "Finishing a Core payment to a Platform address stopped before it started")
+            case .externalLockWithoutRecipients:
+                return String(
+                    localized: "This payment went to someone else's Platform address, but its lock no longer says whose. It was not finished, and nothing was sent.",
+                    comment: "Finishing a Core payment to someone else's Platform address was refused")
             case .keyDecodeFailed(let reason):
                 return String(localized: "Private key could not be decoded: \(reason)", comment: "")
             }
@@ -2224,6 +2377,9 @@ final class ShieldedTxLookup {
 
     /// `AssetLockAddressTopUp` — the Core → Platform address funding lock.
     private static let platformFundingType = 4
+    /// `AssetLockFundingType::IdentityTopUpNotBound`: a top-up that records the identity it pays, which need not be
+    /// one of the wallet's.
+    private static let unboundIdentityTopUpFundingType = 2
 
     /// Identity funding locks: 0 = IdentityRegistration, 1 = IdentityTopUp,
     /// 2 = IdentityTopUpNotBound, 3 = IdentityInvitation.
@@ -2259,6 +2415,12 @@ final class ShieldedTxLookup {
         /// to pay (`PersistentAssetLock.shieldedRecipientRaw43`); nil for other
         /// types and for locks tracked before the SDK recorded it.
         var recipientRaw43: Data? = nil
+        /// The 32-byte identity an unbound identity top-up (type 2) records it pays
+        /// (`PersistentAssetLock.identityRecipient`); nil for other types.
+        var identityRecipient: Data?
+        /// A Platform-address funding (type 4) that recorded its recipients, which the SDK does only for
+        /// `fundFromAssetLockExternal`.
+        var hasPlatformAddressRecipients: Bool = false
         /// Whose the recorded recipient is (`resolvingRecipients`). Nil for a
         /// lock without a recorded recipient (tracked before the SDK recorded
         /// it) and for other types, which keep the Internal Transfer reading.
@@ -2271,6 +2433,11 @@ final class ShieldedTxLookup {
         enum Recipient: Equatable, Sendable {
             case own
             case external(address: String)
+            /// Someone else's by this app's record (`ExternalAssetLockRecords`), whose recipient cannot be read now:
+            /// a send to someone unnamed. `neverFinishes`: the lock records no recipient, so every resume refuses it
+            /// for good (`assetLockRecipientUnknown`, `externalLockWithoutRecipients`); false while only the read of
+            /// its recorded recipients failed.
+            case externalUnnamed(neverFinishes: Bool)
             case undecided(address: String)
         }
     }
@@ -2300,7 +2467,24 @@ final class ShieldedTxLookup {
     @MainActor private var refreshGeneration: UInt64 = 0
     /// Decided ownership answers by wallet id + recipient: an address's owner
     /// never changes, so each costs one blocking SDK check, not one per refresh.
+    /// Only a decided answer is kept (an undecided one is asked again), and
+    /// every answer is dropped with the wallet or store it came from
+    /// (`resetCachedAnswers`).
     @MainActor private var ownRecipientAnswers: [Data: Bool] = [:]
+    /// The recipients each Platform-address funding recorded, by outpoint (txid display hex and vout): the SDK
+    /// writes them with the lock and never changes them, so each lock is read once. Dropped with the answers above.
+    @MainActor private var recordedPlatformRecipientsByOutPoint: [String: [Data]] = [:]
+    /// Outpoints whose recipients read answered nil (not found, or not readable now): not read again until a lock is
+    /// saved or the answers are reset (a wallet start or switch, a store change, a removal of history).
+    @MainActor private var unreadablePlatformRecipients: Set<String> = []
+    /// Outpoints whose recipients read is running: never started twice.
+    @MainActor private var platformRecipientReadsInFlight: Set<String> = []
+    /// Bumped with every reset of the answers: a read that started before a reset keeps nothing.
+    @MainActor private var answersEpoch: UInt64 = 0
+    /// The one refresh scheduled after a recipients read finished, not yet started.
+    @MainActor private var pendingRecipientsRefresh: Task<Void, Never>?
+    /// The container the cached answers were read for.
+    @MainActor private var answersContainer: ObjectIdentifier?
 
     /// Where `refresh` reads from: the active model container, and the
     /// snapshot built from it off the main actor.
@@ -2311,6 +2495,23 @@ final class ShieldedTxLookup {
         /// own Orchard addresses; nil when that cannot be told now.
         var isOwnShieldedRecipient: @MainActor @Sendable (_ walletId: Data, _ raw43: Data) -> Bool? = { _, _ in nil }
         var isMainnet: @MainActor @Sendable () -> Bool = { WalletEnvironment.isMainnet }
+        /// Whether an identity is one this wallet manages; nil when that cannot be told now.
+        var isOwnIdentity: @MainActor @Sendable (_ walletId: Data, _ identityId: Data) -> Bool? = { _, _ in nil }
+        /// The recipients with an explicit amount that a Platform-address funding recorded, as storage bytes (type +
+        /// hash); nil when they cannot be read now. Read off the main actor: the SDK's read waits for the wallet.
+        var platformRecipients: @Sendable (_ txidHex: String, _ vout: UInt32) async -> [Data]? = { _, _ in nil }
+        /// Whether this app built the lock to pay someone else (`ExternalAssetLockRecords`): what decides a recorded
+        /// recipient the wallet's store has no row for.
+        var builtToPaySomeoneElse: @MainActor @Sendable (_ walletId: Data, _ txidWire: Data, _ vout: UInt32) -> Bool = {
+            _, _, _ in false
+        }
+        /// Whether a Platform address (storage bytes) is one of this wallet's; nil when that cannot be told now.
+        var isOwnPlatformAddress: @MainActor @Sendable (_ walletId: Data, _ storageBytes: Data) -> Bool? = { _, _ in
+            nil
+        }
+        /// The running wallet: only its own locks' recorded recipients can be read (the SDK reads the wallet's state).
+        /// Nil reads every lock's.
+        var activeWalletId: @MainActor @Sendable () -> Data? = { nil }
 
         /// The running wallet's container, read through SwiftData in a
         /// detached task.
@@ -2324,7 +2525,44 @@ final class ShieldedTxLookup {
             isOwnShieldedRecipient: { walletId, raw43 in
                 guard let manager = SwiftDashSDKHost.shared.manager else { return nil }
                 return (try? manager.isOwnShieldedAddress(walletId: walletId, raw43: raw43)) ?? nil
-            })
+            },
+            // A row decides: one of this wallet's, or another wallet's. No row (the store has not read the
+            // identity, or it is someone else's) is undecided.
+            isOwnIdentity: { walletId, identityId in
+                guard let container = SwiftDashSDKHost.shared.modelContainer else { return nil }
+                var descriptor = FetchDescriptor<PersistentIdentity>(
+                    predicate: #Predicate { $0.identityId == identityId })
+                descriptor.fetchLimit = 1
+                guard let row = (try? container.mainContext.fetch(descriptor))?.first,
+                      let owner = row.wallet?.walletId else { return nil }
+                return owner == walletId
+            },
+            platformRecipients: { txidHex, vout in
+                guard let wallet = await MainActor.run(body: { SwiftDashSDKHost.shared.wallet }),
+                      let display = Data(hex: txidHex), display.count == 32,
+                      let recipients = try? wallet.assetLockPlatformAddressRecipients(
+                          txid: Data(display.reversed()), vout: vout)
+                else { return nil }
+                return recipients.filter { $0.credits != nil }.map(\.destination.storageBytes)
+            },
+            builtToPaySomeoneElse: { walletId, txidWire, vout in
+                ExternalAssetLockRecords.shared.contains(walletId: walletId, txidWire: txidWire, vout: vout)
+            },
+            // As for an identity: only a row decides. The wallet's rows are P2PKH (type byte 0); another type with
+            // the same hash is not one of them.
+            isOwnPlatformAddress: { walletId, storageBytes in
+                guard let container = SwiftDashSDKHost.shared.modelContainer, storageBytes.count == 21 else {
+                    return nil
+                }
+                guard storageBytes.first == 0 else { return false }
+                let hash = Data(storageBytes.dropFirst())
+                var descriptor = FetchDescriptor<PersistentPlatformAddress>(
+                    predicate: #Predicate { $0.addressHash == hash })
+                descriptor.fetchLimit = 1
+                guard let row = (try? container.mainContext.fetch(descriptor))?.first else { return nil }
+                return row.walletId == walletId
+            },
+            activeWalletId: { SwiftDashSDKHost.shared.wallet?.walletId })
     }
 
     private let source: RefreshSource
@@ -2398,8 +2636,73 @@ final class ShieldedTxLookup {
             walletId: entry.walletId,
             drainOperation: entry.drainOperation,
             recipientRaw43: entry.recipientRaw43,
+            identityRecipient: entry.identityRecipient,
+            hasPlatformAddressRecipients: entry.hasPlatformAddressRecipients,
             recipient: entry.recipient)
     }
+
+    /// The save observer `refreshOnAssetLockSaves` installed, and the center it is on.
+    @MainActor private var assetLockSaveObserver: (center: NotificationCenter, token: NSObjectProtocol)?
+
+    /// Re-reads the snapshot whenever a SwiftData save touches an asset-lock row. The SDK saves a lock, with the
+    /// recipient it pays, before it broadcasts the funding transaction, so History reads a Core payment to someone
+    /// else as Sent from the lock's own save instead of from the next shielded sync, which was the only refresh that
+    /// read a new lock of those routes. A burst of saves (a sync writing many locks) is coalesced: the first save
+    /// schedules one refresh `coalescingDelay` later, which every save until then joins, so the burst publishes one
+    /// snapshot. A refresh that runs reads each lock's recorded recipients only once (`platformRecipients`).
+    /// Idempotent.
+    @MainActor
+    func refreshOnAssetLockSaves(from center: NotificationCenter = .default, coalescingDelay: Duration = .milliseconds(250)) {
+        guard assetLockSaveObserver == nil else { return }
+        // The lookup guards its state itself (the lock, the main actor), so a weak reference may cross threads.
+        struct WeakLookup: @unchecked Sendable { weak var lookup: ShieldedTxLookup? }
+        let weakSelf = WeakLookup(lookup: self)
+        let saved = Notification.Name.NSManagedObjectContextDidSave
+        let token = center.addObserver(forName: saved, object: nil, queue: nil) { notification in
+            // Inspected on the posting thread: the userInfo object sets belong to it.
+            guard Self.saveTouchesAssetLocks(notification) else { return }
+            Task { @MainActor in
+                weakSelf.lookup?.scheduleSaveRefresh(after: coalescingDelay)
+            }
+        }
+        assetLockSaveObserver = (center, token)
+    }
+
+    /// The one save-driven refresh scheduled and not yet started.
+    @MainActor private var pendingSaveRefresh: Task<Void, Never>?
+
+    @MainActor
+    private func scheduleSaveRefresh(after delay: Duration) {
+        guard pendingSaveRefresh == nil else { return }
+        pendingSaveRefresh = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self else { return }
+            self.pendingSaveRefresh = nil
+            guard !Task.isCancelled else { return }
+            await self.refresh(reason: "asset-lock-saved")
+        }
+    }
+
+    @MainActor
+    func stopRefreshingOnAssetLockSaves() {
+        pendingSaveRefresh?.cancel()
+        pendingSaveRefresh = nil
+        guard let observer = assetLockSaveObserver else { return }
+        observer.center.removeObserver(observer.token)
+        assetLockSaveObserver = nil
+    }
+
+    /// Whether a SwiftData save inserted, changed or deleted an asset-lock row. Fails closed: a save it cannot
+    /// inspect is left to the other refresh triggers.
+    static func saveTouchesAssetLocks(_ notification: Notification) -> Bool {
+        guard let userInfo = notification.userInfo else { return false }
+        return [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey].contains { key in
+            (userInfo[key] as? Set<NSManagedObject>)?
+                .contains { $0.entity.name == assetLockEntityName } ?? false
+        }
+    }
+
+    private static let assetLockEntityName = String(describing: PersistentAssetLock.self)
 
     /// Records that a transfer consumed the asset lock funded by `txidWire`,
     /// before the store and the next snapshot show it: the SDK can flush the
@@ -2456,16 +2759,59 @@ final class ShieldedTxLookup {
         }
 
         guard let built = result.map else { return }
-        let map = Self.resolvingRecipients(of: built, mainnet: source.isMainnet()) { walletId, raw43 in
-            let key = walletId + raw43
+        if answersContainer != ObjectIdentifier(container) {
+            clearCachedAnswers()
+            answersContainer = ObjectIdentifier(container)
+        }
+        // One cache for every recorded recipient: the keys cannot collide, as a raw Orchard address (43 bytes), an
+        // identity id (32) and a Platform address (21) differ in length.
+        func cachedOwnership(_ walletId: Data, _ recipient: Data, _ ask: @MainActor (Data, Data) -> Bool?) -> Bool? {
+            let key = walletId + recipient
             if let known = ownRecipientAnswers[key] { return known }
-            let answer = source.isOwnShieldedRecipient(walletId, raw43)
+            let answer = ask(walletId, recipient)
             if let answer { ownRecipientAnswers[key] = answer }
             return answer
         }
+        let mainnet = source.isMainnet()
+        let shieldedResolved = Self.resolvingRecipients(of: built, mainnet: mainnet) { walletId, raw43 in
+            cachedOwnership(walletId, raw43, source.isOwnShieldedRecipient)
+        }
+        // Each lock's recipients are read once (the SDK never changes them), off this refresh: it publishes with what
+        // is known now, so a burst of refreshes never waits on a read, and the stale-snapshot guard above is the last
+        // suspension. A lock of another wallet is never read (the SDK reads only the running wallet's), and one that
+        // answered nil is read again only after a lock save or a reset.
+        if reason == "asset-lock-saved" { unreadablePlatformRecipients = [] }
+        let activeWalletId = source.activeWalletId()
+        for (txidHex, info) in shieldedResolved
+        where info.fundingTypeRaw == Self.platformFundingType && info.hasPlatformAddressRecipients {
+            let key = "\(txidHex):\(info.vout)"
+            guard recordedPlatformRecipientsByOutPoint[key] == nil, !platformRecipientReadsInFlight.contains(key),
+                  !unreadablePlatformRecipients.contains(key),
+                  activeWalletId.map({ $0 == info.walletId }) ?? true else { continue }
+            readPlatformRecipients(txidHex: txidHex, vout: info.vout, key: key)
+        }
+        let recorded = recordedPlatformRecipientsByOutPoint
+        let map = Self.resolvingIdentityAndPlatformRecipients(
+            of: shieldedResolved,
+            mainnet: mainnet,
+            isOwnIdentity: { cachedOwnership($0, $1, source.isOwnIdentity) },
+            platformRecipients: { txidHex, vout in recorded["\(txidHex):\(vout)"] },
+            isOwnPlatformAddress: { cachedOwnership($0, $1, source.isOwnPlatformAddress) },
+            builtToPaySomeoneElse: { txidHex, info in
+                guard let display = Data(hex: txidHex), display.count == 32 else { return false }
+                return source.builtToPaySomeoneElse(info.walletId, Data(display.reversed()), info.vout)
+            })
         store(map)
+        let external = map.values.filter {
+            switch $0.recipient {
+            case .external?, .externalUnnamed?: return true
+            case .own?, .undecided?, nil: return false
+            }
+        }.count
         DWLogger.log(
-            "🛡️ SHIELD-TX-REFRESH [\(refreshID)] finish in \(elapsedMS)ms reason=\(reason) offMain=\(result.workerRanOffMain) rows=\(result.assetLockCount) snapshot=\(map.count) uncovered=\(result.uncoveredTxids.count)")
+            "🛡️ SHIELD-TX-REFRESH [\(refreshID)] finish in \(elapsedMS)ms reason=\(reason) "
+                + "offMain=\(result.workerRanOffMain) rows=\(result.assetLockCount) snapshot=\(map.count) "
+                + "external=\(external) uncovered=\(result.uncoveredTxids.count)")
 
         if !result.uncoveredTxids.isEmpty {
             Self.logger.error(
@@ -2507,7 +2853,11 @@ final class ShieldedTxLookup {
                     fundingTypeRaw: row.fundingTypeRaw,
                     walletId: row.walletId,
                     drainOperation: CoreShieldedDrainRowIdentity(operationIdBytes: row.operationId).operation,
-                    recipientRaw43: row.fundingTypeRaw == shieldedFundingType ? row.shieldedRecipientRaw43 : nil)
+                    recipientRaw43: row.fundingTypeRaw == shieldedFundingType ? row.shieldedRecipientRaw43 : nil,
+                    identityRecipient: row.fundingTypeRaw == unboundIdentityTopUpFundingType
+                        ? row.identityRecipient : nil,
+                    hasPlatformAddressRecipients: row.fundingTypeRaw == platformFundingType
+                        && row.platformAddressRecipients != nil)
                 func rank(_ statusRaw: Int) -> Int {
                     AssetLockStatus(rawValue: statusRaw)?.isComplete == true ? .max : statusRaw
                 }
@@ -2558,12 +2908,111 @@ final class ShieldedTxLookup {
             guard info.fundingTypeRaw == shieldedFundingType, let raw43 = info.recipientRaw43,
                   let address = Bech32m.shieldedDisplayAddress(raw43: raw43, mainnet: mainnet) else { return info }
             var resolved = info
-            switch isOwn(info.walletId, raw43) {
-            case true?: resolved.recipient = .own
-            case false?: resolved.recipient = .external(address: address)
-            case nil: resolved.recipient = .undecided(address: address)
-            }
+            resolved.recipient = recipient(address: address, isOwn: isOwn(info.walletId, raw43))
             return resolved
+        }
+    }
+
+    /// The same rule as `resolvingRecipients` for the other locks that record whom they pay: an unbound identity
+    /// top-up (type 2) and a Platform-address funding that recorded its recipients (type 4, the address with the
+    /// explicit amount). Own, someone else's or undecided by the wallet's answer; a lock whose recipient was not
+    /// recorded, or whose recorded Platform recipients cannot be read now, is someone else's unnamed when this app built
+    /// it to pay someone else, and keeps no answer otherwise.
+    @MainActor
+    static func resolvingIdentityAndPlatformRecipients(
+        of map: [String: ShieldedLockInfo],
+        mainnet: Bool,
+        isOwnIdentity: (_ walletId: Data, _ identityId: Data) -> Bool?,
+        platformRecipients: (_ txidHex: String, _ vout: UInt32) -> [Data]?,
+        isOwnPlatformAddress: (_ walletId: Data, _ storageBytes: Data) -> Bool?,
+        builtToPaySomeoneElse: (_ txidHex: String, _ info: ShieldedLockInfo) -> Bool = { _, _ in false }
+    ) -> [String: ShieldedLockInfo] {
+        var resolved = map
+        // A recipient the wallet's store cannot decide is someone else's only when this app built the lock to pay
+        // someone else; otherwise it stays undecided (and reads as an own lock).
+        func decided(_ isOwn: Bool?, _ txidHex: String, _ info: ShieldedLockInfo) -> Bool? {
+            isOwn ?? (builtToPaySomeoneElse(txidHex, info) ? false : nil)
+        }
+        for (txidHex, info) in map where info.recipient == nil {
+            if info.fundingTypeRaw == unboundIdentityTopUpFundingType,
+               let identityId = info.identityRecipient, identityId.count == 32 {
+                resolved[txidHex]?.recipient = recipient(
+                    address: ScriptAddressCodec.base58Encode(identityId),
+                    isOwn: decided(isOwnIdentity(info.walletId, identityId), txidHex, info))
+            } else if info.fundingTypeRaw == platformFundingType, info.hasPlatformAddressRecipients,
+                      let storage = platformRecipients(txidHex, info.vout)?.first,
+                      let address = Bech32m.bech32mPayload(fromStorageBytes: storage)
+                          .flatMap({ Bech32m.encode(hrp: Bech32m.platformHrp(mainnet: mainnet), data: $0) }) {
+                resolved[txidHex]?.recipient = recipient(
+                    address: address, isOwn: decided(isOwnPlatformAddress(info.walletId, storage), txidHex, info))
+            } else if info.fundingTypeRaw == unboundIdentityTopUpFundingType || info.fundingTypeRaw == platformFundingType,
+                      builtToPaySomeoneElse(txidHex, info) {
+                // This app built the lock to pay someone else, and whom cannot be read now: still a send, never own.
+                // It never finishes when its row records no recipient (no identity, no Platform recipients), as the
+                // resume reads it (`fundResumeTarget`); a row that records recipients the wallet cannot read now
+                // may still finish.
+                let rowRecordsRecipients = info.fundingTypeRaw == platformFundingType && info.hasPlatformAddressRecipients
+                resolved[txidHex]?.recipient = .externalUnnamed(neverFinishes: !rowRecordsRecipients)
+            }
+        }
+        return resolved
+    }
+
+    /// Drops every cached ownership answer and recorded-recipient read: at a wallet start or switch (which also
+    /// follows a network switch and a wipe), when the lookup reads another store, and after a removal of history.
+    @MainActor
+    func resetCachedAnswers() {
+        clearCachedAnswers()
+        // A refresh still running read for the old wallet or store: it must not publish, nor cache what it read.
+        refreshGeneration &+= 1
+    }
+
+    @MainActor
+    private func clearCachedAnswers() {
+        ownRecipientAnswers = [:]
+        recordedPlatformRecipientsByOutPoint = [:]
+        unreadablePlatformRecipients = []
+        platformRecipientReadsInFlight = []
+        answersEpoch &+= 1
+    }
+
+    /// Reads a Platform-address funding's recorded recipients off the refresh: the refresh that asked publishes with
+    /// what is known now, and a read that answers is kept, whatever refresh asked for it (the SDK never changes them),
+    /// then one coalesced refresh publishes it. A nil answer is remembered (`unreadablePlatformRecipients`).
+    @MainActor
+    private func readPlatformRecipients(txidHex: String, vout: UInt32, key: String) {
+        platformRecipientReadsInFlight.insert(key)
+        let epoch = answersEpoch
+        let read = source.platformRecipients
+        Task { @MainActor [weak self] in
+            let answer = await read(txidHex, vout)
+            guard let self, epoch == self.answersEpoch else { return }
+            self.platformRecipientReadsInFlight.remove(key)
+            guard let answer else {
+                self.unreadablePlatformRecipients.insert(key)
+                return
+            }
+            self.recordedPlatformRecipientsByOutPoint[key] = answer
+            self.scheduleRecipientsRefresh()
+        }
+    }
+
+    @MainActor
+    private func scheduleRecipientsRefresh() {
+        guard pendingRecipientsRefresh == nil else { return }
+        pendingRecipientsRefresh = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let self else { return }
+            self.pendingRecipientsRefresh = nil
+            await self.refresh(reason: "recorded-recipients-read")
+        }
+    }
+
+    private static func recipient(address: String, isOwn: Bool?) -> ShieldedLockInfo.Recipient {
+        switch isOwn {
+        case true?: return .own
+        case false?: return .external(address: address)
+        case nil: return .undecided(address: address)
         }
     }
 

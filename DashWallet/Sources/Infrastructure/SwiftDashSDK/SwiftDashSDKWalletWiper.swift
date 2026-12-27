@@ -973,6 +973,7 @@ final class SwiftDashSDKWalletWiper: NSObject {
         ShieldedWithdrawalStore.shared.resetForWipe()
         AssetLockProbeStore.shared.resetForWipe()
         AssetLockFailureStore.shared.resetForWipe()
+        ExternalAssetLockRecords.shared.resetForWipe()
         DashConnectStores.removeAllWallets(in: .standard)
         SPVChainResyncMarker.resetForWipe()
     }

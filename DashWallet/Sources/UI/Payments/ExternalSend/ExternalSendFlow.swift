@@ -506,8 +506,11 @@ final class ExternalSendFlow: ObservableObject {
             switch reason {
             case .balanceNotEnough: Task { await sendViewModel.confirmReportedNotEnough() }
             case .amountRefused(let refusal): Task { await sendViewModel.confirmReportedAmountRefused(refusal) }
+            case let .fundsStillConfirming(confirming, nothingUsableYet):
+                Task { await sendViewModel.confirmReportedStillConfirming(confirming, nothingUsableYet: nothingUsableYet) }
             case .feeFailed: sendViewModel.confirmReportedFeeFailure()
             case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
+            case .identityUnverified: sendViewModel.confirmReportedIdentityUnverified()
             case .cancelled: break
             }
         }
@@ -568,6 +571,11 @@ final class ExternalSendFlow: ObservableObject {
             // balance as it is now, or with the SDK's reason and Try again.
             if case .notSent(.balanceChanged) = outcome, let sendViewModel {
                 Task { await sendViewModel.confirmReportedNotEnough() }
+            }
+            // A Core top-up whose identity's owner no longer verified after the PIN: Retry lands on Send's identity
+            // line, whose Try again reads the Current identity again.
+            if case .notSent(.identityUnverified) = outcome, let sendViewModel {
+                sendViewModel.confirmReportedIdentityUnverified()
             }
         case .lockHeld(let lock):
             // The host left while the send ran: the holder finishes the lock from its transaction details.

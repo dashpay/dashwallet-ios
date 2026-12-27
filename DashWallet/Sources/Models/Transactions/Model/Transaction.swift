@@ -50,10 +50,11 @@ class Transaction: TransactionDataItem, Identifiable {
     /// once at wrap time. Holding values (not the SwiftData model) is what keeps
     /// a `Transaction` valid after the model's context is reset/rebuilt.
     private struct SDKSnapshot {
+        let walletId: Data?
         let txid: Data
         /// FFI direction encoding: 0=incoming, 1=outgoing, 2=internal, 3=coinjoin.
-        let direction: UInt32
-        let netAmount: Int64
+        let direction: UInt32?
+        let netAmount: Int64?
         let fee: UInt64?
         /// 0=mempool, 1=instantSend, 2=inBlock, 3=chainLocked.
         let context: UInt32
@@ -84,23 +85,21 @@ class Transaction: TransactionDataItem, Identifiable {
         /// Must be called on the thread that owns `p`'s `ModelContext` (the
         /// fetch thread) — reads `p`'s relationships (`outputs`/`inputs`),
         /// which are bound to that context.
-        init(_ p: PersistentTransaction, walletId: Data? = nil) {
+        init(_ p: PersistentTransaction, walletId: Data) {
+            self.walletId = walletId
             txid = p.txid
-            direction = p.direction
-            netAmount = p.netAmount
-            fee = p.fee
+            let view = WalletTransaction(record: p, walletId: walletId)
+            direction = view?.direction
+            netAmount = view?.netAmount
+            fee = view?.fee
             context = p.context
             blockHeight = p.blockHeight
             typeKind = p.transactionTypeKind
-            outputAddresses = Array(Set(p.outputs.map { $0.address }.filter { !$0.isEmpty }))
-            inputAddresses = Array(Set(p.inputs.map { $0.address }.filter { !$0.isEmpty }))
-            inputCount = p.inputs.count
-            let ownedInputs = walletId.map { id in
-                p.inputs.filter { $0.walletId == id }
-            } ?? p.inputs
-            let ownedOutputs = walletId.map { id in
-                p.outputs.filter { $0.walletId == id }
-            } ?? p.outputs
+            let ownedInputs = p.inputs.filter { $0.walletId == walletId }
+            let ownedOutputs = p.outputs.filter { $0.walletId == walletId }
+            outputAddresses = Array(Set(ownedOutputs.map { $0.address }.filter { !$0.isEmpty }))
+            inputAddresses = Array(Set(ownedInputs.map { $0.address }.filter { !$0.isEmpty }))
+            inputCount = ownedInputs.count
             ownedInputAmount = Self.totalAmount(ownedInputs)
             ownedOutputAmount = Self.totalAmount(ownedOutputs)
             externalSentAddresses = []
@@ -112,6 +111,7 @@ class Transaction: TransactionDataItem, Identifiable {
         /// persisted.
         init(syntheticTxid: Data, direction: UInt32, netAmount: Int64,
              fee: UInt64?, context: UInt32, externalSentAddresses: [String]) {
+            walletId = nil
             txid = syntheticTxid
             self.direction = direction
             self.netAmount = netAmount
@@ -138,6 +138,9 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     private let snapshot: SDKSnapshot
+    var snapshotWalletId: Data? { snapshot.walletId }
+    /// Available even before accounting establishes the direction.
+    var ownedOutputAddresses: [String] { snapshot.outputAddresses }
 
     /// Number of inputs (UTXOs consumed) in this transaction. For a CoinJoin
     /// sweep this is the count of mixed coins the tx moved. Raw count — not
@@ -226,9 +229,12 @@ class Transaction: TransactionDataItem, Identifiable {
             return payment.isOutgoing ? .sent : .received
         }
         // The net-change view reads an asset lock as a move of own funds; one
-        // paying someone else's Shielded address, proven, is money leaving the
-        // Transparent balance. An undecided owner reads as an own lock.
-        if isExternalShieldedSend { return .sent }
+        // paying someone else's Shielded or Platform address or identity,
+        // proven, is money leaving the Transparent balance. An undecided owner
+        // reads as an own lock.
+        // A payment to someone else whose lock is neither paid nor pending (`isUnsettledExternalLock`) left the Core
+        // balance all the same: never an own move.
+        if assetLockRecipientAddress != nil { return .sent }
         return _direction
     }
     private lazy var _direction: TransactionDirection = {
@@ -238,18 +244,21 @@ class Transaction: TransactionDataItem, Identifiable {
         // `received + fee == sent` check so the legacy code path that
         // still relies on `.moved` (e.g. "Internal Transfer" labelling)
         // keeps working uniformly.
-        switch snapshot.direction {
+        guard let direction = snapshot.direction, let netAmount = snapshot.netAmount else {
+            return .notAccountFunds
+        }
+        switch direction {
         case 0: return .received
         case 2: return .moved
         case 3: return .sent
         case 1:
             let fee = Int64(snapshot.fee ?? 0)
-            if fee > 0 && snapshot.netAmount == -fee {
+            if fee > 0 && netAmount == -fee {
                 return .moved
             }
             return .sent
         default:
-            return snapshot.netAmount >= 0 ? .received : .sent
+            return netAmount >= 0 ? .received : .sent
         }
     }()
 
@@ -309,27 +318,63 @@ class Transaction: TransactionDataItem, Identifiable {
     var isShieldedTransfer: Bool { shieldedLockInfo != nil }
 
     /// The recorded recipient of a "to Shielded" asset lock, in its display
-    /// form, when it is proven someone else's. Nil for an own recipient, one
-    /// whose owner cannot be told now (it reads as an own lock: an Internal
-    /// Transfer), a lock that recorded none, and every other transaction.
-    /// Drives the route, the recipient pill, the details' To row and "Amount
-    /// locked"; `direction` and `TaxReportGenerator.isReported` read
-    /// `isExternalShieldedSend` and `stateTitle` the recipient itself, all
-    /// from `ShieldedTxLookup.resolvingRecipients`.
+    /// form, when it is proven someone else's (`assetLockRecipientAddress` of a
+    /// Shielded lock). Drives the Shielded route and the details' To row.
     var shieldedRecipientAddress: String? {
-        switch shieldedLockInfo?.recipient {
+        isShieldedTransfer ? assetLockRecipientAddress : nil
+    }
+
+    /// Whose the recorded recipient of this tx's asset lock is: a Shielded
+    /// address, a Platform address (type 4) or an identity (type 2), resolved
+    /// by `ShieldedTxLookup`; nil for a lock without a recorded recipient and
+    /// for every other transaction.
+    var assetLockRecipient: ShieldedTxLookup.ShieldedLockInfo.Recipient? {
+        shieldedLockInfo?.recipient ?? platformFundingLockInfo?.recipient ?? identityFundingLockInfo?.recipient
+    }
+
+    /// The recorded recipient of an asset lock, in its display form, when it
+    /// is proven someone else's ("Someone else" when this app's record says so
+    /// and the recipient cannot be read now). Nil for an own recipient, one whose
+    /// owner cannot be told now (it reads as an own lock), a lock that recorded
+    /// none, and every other transaction. The one read that takes any asset
+    /// lock out of its own-transfer reading: the direction, the route, the
+    /// title, the recipient pill, the details' To row and the tax report.
+    var assetLockRecipientAddress: String? {
+        switch assetLockRecipient {
         case .external(let address)?: return address
+        case .externalUnnamed?: return Self.unnamedRecipientText
         case .own?, .undecided?, nil: return nil
         }
     }
 
-    /// The lock pays someone else's Shielded address, proven: what makes it a
-    /// send in `direction` and a payment in `TaxReportGenerator.isReported`.
-    var isExternalShieldedSend: Bool {
-        switch shieldedLockInfo?.recipient {
-        case .external?: return true
-        case .own?, .undecided?, nil: return false
+    /// The recipient of a lock this app built to pay someone else, whose address cannot be read now.
+    static var unnamedRecipientText: String {
+        String(localized: "Someone else", comment: "Recipient of a payment whose address cannot be read now")
+    }
+
+    /// The lock pays someone else, proven: what makes it a send in
+    /// `direction` and a payment in `TaxReportGenerator.isReported`.
+    var isExternalAssetLockSend: Bool { assetLockRecipientAddress != nil && !isUnsettledExternalLock }
+
+    /// A Core payment to someone else's identity or Platform address whose lock is neither paid nor pending, as the
+    /// SDK reads such a lock: RecoveredFromChain, or reported already spent whatever status its row still shows
+    /// (`AssetLockRecoveryService.reading`), or a lock that records no recipient, which no resume can finish. Every reader takes it the same way: titled "Completion unknown" (the
+    /// details' status of a RecoveredFromChain lock), never an own transfer (no own route, a Core debit in the direction
+    /// and the sign, the Transfer Out tax default), left out of the tax report as a payment, its recipient still named
+    /// in the pill and the details' To row.
+    var isUnsettledExternalLock: Bool {
+        guard assetLockRecipientAddress != nil,
+              let lock = platformFundingLockInfo ?? identityFundingLockInfo else { return false }
+        switch assetLockRecipient {
+        case .externalUnnamed(true)?: return true
+        case .externalUnnamed?, .external?, .own?, .undecided?, nil: break
         }
+        return AssetLockRecoveryService.reading(
+            statusRaw: lock.statusRaw, walletId: lock.walletId, txidWire: txHashData, vout: lock.vout) == .unsettled
+    }
+
+    static var completionUnknownText: String {
+        String(localized: "Completion unknown", comment: "Status of a chain-locked asset lock whose Platform-side consumption cannot be authenticated")
     }
 
     /// Live info for this tx as a Core → Platform address funding (a Type-8
@@ -362,6 +407,13 @@ class Transaction: TransactionDataItem, Identifiable {
     var isPendingIdentityFunding: Bool {
         guard let status = identityFundingLockInfo?.statusRaw else { return false }
         return (1...3).contains(status)
+    }
+
+    /// A pending identity or Platform-address funding of the wallet's own
+    /// balances: the home row's "Pending" pill. A pending lock paying someone
+    /// else (`assetLockRecipientAddress`) shows its recipient instead.
+    var isPendingOwnFunding: Bool {
+        (isPendingIdentityFunding || isPendingPlatformFunding) && assetLockRecipientAddress == nil
     }
 
     /// The subset of pending identity fundings whose recovery lives in the
@@ -408,8 +460,9 @@ class Transaction: TransactionDataItem, Identifiable {
     var internalTransferRoute: InternalTransferRoute? {
         if isShieldedTransfer { return shieldedRecipientAddress != nil ? nil : .coreToShielded }
         if isShieldedWithdrawalReceipt { return .shieldedToCore }
-        if isPlatformFundingTransfer { return .coreToPlatform }
-        if isIdentityFundingTransfer { return .coreToIdentity }
+        // A lock paying someone else, settled or not (`isUnsettledExternalLock`), is never an own route.
+        if isPlatformFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToPlatform }
+        if isIdentityFundingTransfer { return assetLockRecipientAddress != nil ? nil : .coreToIdentity }
         if direction == .moved { return .coreToCore }
         return nil
     }
@@ -461,17 +514,18 @@ class Transaction: TransactionDataItem, Identifiable {
         // instead of the 0 the generic logic below derives for a
         // self-directed move.
         if let locked = shieldedTransferAmountDuffs ?? platformFundingAmountDuffs ?? identityFundingAmountDuffs { return locked }
-        let fee = Int64(snapshot.fee ?? 0)
+        guard let netAmount = snapshot.netAmount else { return 0 }
         switch direction {
         case .received:
-            return snapshot.netAmount > 0 ? UInt64(snapshot.netAmount) : 0
+            return UInt64(clamping: netAmount)
         case .sent:
             // Gross amount paid to external recipients. For an
             // external send `netAmount = -(amount + fee)`, so the
             // user-visible amount = `-netAmount - fee`. abs(netAmount)
             // (the previous fallback) double-counted the fee and
             // collapsed self-sends to a fee-sized number on screen.
-            return UInt64(max(0, -snapshot.netAmount - fee))
+            let fee = snapshot.fee ?? 0
+            return netAmount < 0 && netAmount.magnitude > fee ? netAmount.magnitude - fee : 0
         case .moved:
             return 0
         case .notAccountFunds:
@@ -547,7 +601,14 @@ class Transaction: TransactionDataItem, Identifiable {
         return Int64(clamping: movedAmount)
     }
 
+    /// Synthetic rows and independently recorded transfers already have an amount.
+    var isAwaitingAccounting: Bool {
+        snapshot.netAmount == nil && dashPayPayment == nil && shieldedTransferAmountDuffs == nil
+            && platformFundingAmountDuffs == nil && identityFundingAmountDuffs == nil
+    }
+
     var fiatAmount: String {
+        if isAwaitingAccounting { return String(localized: "Not available", comment: "") }
         // The shielded / DashPay-payment amount is read live (see
         // `dashAmount`), so compute its fiat live too; other rows keep the
         // lazily-cached value.
@@ -648,9 +709,13 @@ class Transaction: TransactionDataItem, Identifiable {
     }
 
     var stateTitle: String {
+        // A payment to someone else that is neither paid nor pending says so, never Sent or Sending.
+        if isUnsettledExternalLock { return Self.completionUnknownText }
         // Identity funding locks name their purpose — they buy identity
         // credits rather than moving between the wallet's balances.
-        if let identityType = identityFundingLockInfo?.fundingTypeRaw {
+        // A top-up of someone else's identity is a payment, not a purchase of
+        // the wallet's own credits.
+        if let identityType = identityFundingLockInfo?.fundingTypeRaw, !isExternalAssetLockSend {
             switch identityType {
             case 0:
                 return String(localized: "Identity registration", comment: "Asset lock funding a DashPay identity registration")
@@ -676,14 +741,15 @@ class Transaction: TransactionDataItem, Identifiable {
         // Covers the asset-lock fundings (which the generic .moved logic
         // would also label "Internal Transfer", but with a 0 amount) and the
         // Shielded → Transparent payout (which would read "Received").
-        // A lock paying someone else's Shielded address, proven: Core
-        // confirms the lock before Platform credits the recipient, so "Sent"
-        // waits for the lock to be complete. An undecided owner reads as
-        // an own lock.
-        switch shieldedLockInfo?.recipient {
-        case .external?:
+        // A lock paying someone else's Shielded or Platform address or
+        // identity, proven: Core confirms the lock before Platform credits the
+        // recipient, so "Sent" waits for the lock to be complete. An undecided
+        // owner reads as an own lock.
+        switch assetLockRecipient {
+        case .external?, .externalUnnamed?:
             // The one terminal predicate: consumed, or a proven Max drain (DrainCompleted).
-            return shieldedLockInfo.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
+            let lock = shieldedLockInfo ?? platformFundingLockInfo ?? identityFundingLockInfo
+            return lock.flatMap { AssetLockStatus(rawValue: $0.statusRaw) }?.isComplete == true
                 ? String(localized: "Sent", comment: "")
                 : String(localized: "Sending", comment: "")
         case .own?, .undecided?, nil:
@@ -694,6 +760,7 @@ class Transaction: TransactionDataItem, Identifiable {
         }
         switch transactionType {
         case .classic:
+            if isAwaitingAccounting { return String(localized: "Amount unavailable", comment: "") }
             switch direction {
             case .sent:
                 if state == .processing {
@@ -721,7 +788,7 @@ class Transaction: TransactionDataItem, Identifiable {
         }
     }
 
-    init(persistentTransaction p: PersistentTransaction, walletId: Data? = nil) {
+    init(persistentTransaction p: PersistentTransaction, walletId: Data) {
         // Freeze every UI-read field now, on the thread where `p`'s model
         // context is alive. After this the wrapper never dereferences `p`
         // again, so it stays valid after a ModelContext reset (see SDKSnapshot).

@@ -16,6 +16,7 @@
 //
 
 import Combine
+import CoreData
 import UIKit
 import SwiftUI
 import DashUIKit
@@ -113,6 +114,7 @@ class TXDetailViewController: BaseTxDetailsViewController {
     /// Single-flight guard for the stuck-lock retry action.
     private var isRetryingAssetLock = false
     private var inFlightLocksObservation: AnyCancellable?
+    private var accountingObservation: AnyCancellable?
     /// What `viewDidLoad` subscribes to for rebuilding the recovery rows;
     /// tests replace it before the view loads.
     var recoveryInputs: AnyPublisher<TxDetailModel.RecoveryInput, Never> = TxDetailModel.recoveryInputChanges()
@@ -261,6 +263,23 @@ class TXDetailViewController: BaseTxDetailsViewController {
         // screen is up.
         model.observeSwapOrderPlaceholder { [weak self] in
             self?.reloadDataSource()
+        }
+
+        if model.transaction.sdkNetAmount == nil {
+            let txid = model.transaction.txHashData
+            accountingObservation = NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
+                .filter { TransactionObserver.saveTouchesAccounting($0) }
+                .map { _ in txid }
+                .prepend(txid) // The save may have preceded presentation of this snapshot.
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] id in
+                    guard let self,
+                          let refreshed = SwiftDashSDKWalletSource.fetch(txid: id),
+                          self.model.applyAccounting(refreshed) else { return }
+                    self.accountingObservation = nil
+                    self.reloadDataSource()
+                    self.model.resolveExplorerFee { [weak self] in self?.reloadDataSource() }
+                }
         }
     }
 }
@@ -651,9 +670,8 @@ extension TXDetailViewController {
             ? [.header, .info, .taxCategory, .rawTransaction, .explorer]
             : [.header, .info])
         currentSnapshot.appendItems([.header], toSection: .header)
-        if !hasTransaction {
-            // The header item's identity never changes, so a rebuilt snapshot alone leaves
-            // the cell as it was; an order's title follows its status, so redraw it.
+        if dataSource.snapshot().indexOfItem(.header) != nil {
+            // Header identity stays fixed across both accounting and order updates.
             currentSnapshot.reconfigureItems([.header])
         }
 

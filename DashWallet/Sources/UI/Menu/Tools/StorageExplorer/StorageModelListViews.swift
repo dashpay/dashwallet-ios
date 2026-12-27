@@ -443,10 +443,10 @@ struct TransactionStorageListView: View {
                         .font(.system(.caption, design: .monospaced))
                         .lineLimit(1).truncationMode(.middle)
                     HStack {
-                        Text(record.directionName).font(.caption)
+                        Text(record.contextName).font(.caption)
                         Spacer()
-                        Text(record.formattedAmount)
-                            .font(.caption).foregroundColor(record.netAmount >= 0 ? .green : .red)
+                        // A debug tool's label: not a text for the Catalog.
+                        Text(verbatim: "Wallets: \(record.walletAccounting.count)").font(.caption)
                     }
                 }
             }
