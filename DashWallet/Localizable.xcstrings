@@ -9482,6 +9482,7 @@
       }
     },
     "%@ is not allowed to access the camera" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -99654,6 +99655,7 @@
       }
     },
     "Camera is required to scan QR codes." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -112030,6 +112032,9 @@
           }
         }
       }
+    },
+    "Claim Invitation" : {
+      "comment" : "QR scanner"
     },
     "Claimable balance" : {
       "comment" : "Masternodes",
@@ -268711,6 +268716,9 @@
         }
       }
     },
+    "Keep Scanning" : {
+      "comment" : "QR scanner"
+    },
     "Keep these coins private. Network and privacy fees apply." : {
       "comment" : "CoinJoin",
       "localizations" : {
@@ -356411,6 +356419,9 @@
     },
     "Open in browser" : {
       "comment" : "DashSpend"
+    },
+    "Open Send" : {
+      "comment" : "QR scanner"
     },
     "Open the link" : {
       "comment" : "DashSpend"
@@ -570665,6 +570676,9 @@
         }
       }
     },
+    "This isn't an invitation QR code." : {
+      "comment" : "DashPay Invitations"
+    },
     "This kind of code is not accepted on mainnet. Ask the app for a DashPay connect link or code." : {
       "comment" : "DashConnect App Connect: a dash-key code scanned on mainnet",
       "extractionState" : "stale",
@@ -576577,6 +576591,15 @@
           }
         }
       }
+    },
+    "This QR code is a Dash payment request." : {
+      "comment" : "QR scanner"
+    },
+    "This QR code is a DashPay invitation." : {
+      "comment" : "QR scanner"
+    },
+    "This QR code is a DashPay user." : {
+      "comment" : "QR scanner"
     },
     "This purchase can't be shown right now" : {
       "comment" : "DashSpend"
@@ -611197,6 +611220,12 @@
         }
       }
     },
+    "Turn off flashlight" : {
+      "comment" : "QR scanner"
+    },
+    "Turn on flashlight" : {
+      "comment" : "QR scanner"
+    },
     "Turned off in iOS Settings" : {
       "comment" : "Notifications",
       "localizations" : {
@@ -638426,6 +638455,9 @@
           }
         }
       }
+    },
+    "View User" : {
+      "comment" : "QR scanner"
     },
     "Vote" : {
       "comment" : "Voting",
@@ -669682,6 +669714,12 @@
           }
         }
       }
+    },
+    "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Refreshing the node's details may help; otherwise use the payout key if the node has one, or wait for an update." : {
+      "comment" : "Masternode withdrawal refused"
+    },
+    "Withdrawing with the owner key is blocked: the payout address doesn't match the node's registration. Nothing was sent. If the node has a payout key, use it; otherwise wait for an update." : {
+      "comment" : "Masternode withdrawal refused"
     },
     "Withdrawing…" : {
       "comment" : "Tracked masternodes",

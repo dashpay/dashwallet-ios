@@ -105,7 +105,8 @@ extension BaseTxDetailsViewController: UITableViewDelegate {
 // MARK: - TXDetailViewController
 
 @objc(DWTxDetailViewController)
-class TXDetailViewController: BaseTxDetailsViewController {
+class TXDetailViewController: BaseTxDetailsViewController, NavigationBarDisplayable {
+    var isNavigationBarHidden: Bool { true }
     @objc var model: TxDetailModel!
 
     var dataSource: UITableViewDiffableDataSource<Section, Item>! = nil
@@ -221,11 +222,20 @@ class TXDetailViewController: BaseTxDetailsViewController {
         super.init(coder: coder)
     }
 
+    /// The close circle, when this screen opens as the root of a modal
+    /// navigation stack. Embedded (a SwiftUI sheet, a snapshot) it has none.
+    internal var showsNavigationBar: Bool {
+        navigationController?.viewControllers.first === self
+    }
+
     override func configureHierarchy() {
         super.configureHierarchy()
 
-        let item = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeAction))
-        navigationItem.rightBarButtonItem = item
+        if showsNavigationBar {
+            installNavigationBar(NavigationBarModel(trailing: .init(element: .close) { [weak self] in
+                self?.closeAction()
+            }))
+        }
     }
 
     override func viewDidLoad() {
@@ -339,6 +349,8 @@ extension TXDetailViewController {
         isRetryingAssetLock = true
         let txidWire = model.transaction.txHashData
         view.dw_showProgressHUD(withMessage: String(localized: "Retrying transfer…", comment: "Asset-lock retry in progress"))
+        // The HUD covers the screen; keep the Close circle tappable above it.
+        bringNavigationBarToFront()
         Task { [weak self] in
             // The outcome is decided here and rendered only after the
             // spinner is down. Ordering, not a workaround: the retry can run
@@ -460,6 +472,8 @@ extension TXDetailViewController {
         isRetryingAssetLock = true
         let txidWire = model.transaction.txHashData
         view.dw_showProgressHUD(withMessage: String(localized: "Removing transaction…", comment: "Remove never-accepted transaction: progress"))
+        // The HUD covers the screen; keep the Close circle tappable above it.
+        bringNavigationBarToFront()
         Task { [weak self] in
             defer {
                 self?.isRetryingAssetLock = false
@@ -800,8 +814,9 @@ protocol SuccessTxDetailViewControllerDelegate: AnyObject {
 // MARK: - SuccessTxDetailViewController
 
 @objc
-class SuccessTxDetailViewController: TXDetailViewController, NavigationBarDisplayable {
-    var isNavigationBarHidden: Bool { true }
+class SuccessTxDetailViewController: TXDetailViewController {
+    /// Closes with its own button at the bottom.
+    override var showsNavigationBar: Bool { false }
 
     @objc weak var delegate: SuccessTxDetailViewControllerDelegate?
 

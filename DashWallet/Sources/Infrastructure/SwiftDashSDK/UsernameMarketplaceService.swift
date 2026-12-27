@@ -365,7 +365,7 @@ struct UsernameMarketplaceService {
             throw ServiceError.noNetwork
         }
         try await authorize()
-        ShieldedChargedFailureStore.clearActive()
+        ShieldedChargedFailureStore().clear(walletId: wallet.walletId, network: network)
         _ = try await wallet.purchaseDpnsName(
             purchaserIdentityId: buyerId,
             name: name,
@@ -388,11 +388,16 @@ struct UsernameMarketplaceService {
             throw ServiceError.contestedName
         }
         let (wallet, container, identityId) = try requireOwnContext()
+        // Captured with the wallet, before the awaits: the record cleared
+        // before paying is this wallet's on this network.
+        guard let network = SwiftDashSDKHost.shared.runningNetwork else {
+            throw ServiceError.noNetwork
+        }
         try await authorize()
         guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: container) else {
             throw ServiceError.noNetwork
         }
-        ShieldedChargedFailureStore.clearActive()
+        ShieldedChargedFailureStore().clear(walletId: wallet.walletId, network: network)
         _ = try await wallet.registerDpnsName(
             identityId: identityId,
             name: label,
@@ -436,7 +441,7 @@ struct UsernameMarketplaceService {
         guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: container) else {
             throw ServiceError.noNetwork
         }
-        ShieldedChargedFailureStore.clearActive()
+        ShieldedChargedFailureStore().clear(walletId: wallet.walletId, network: network)
         _ = try await wallet.registerDpnsName(
             identityId: identityId,
             name: label,

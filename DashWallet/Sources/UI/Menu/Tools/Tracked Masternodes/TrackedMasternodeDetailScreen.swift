@@ -213,14 +213,21 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
     func submitWithdrawal() async -> Bool {
         guard let manager = SwiftDashSDKHost.shared.manager,
               let role = withdrawalRole,
-              let amount = withdrawAmountCredits else { return false }
+              let amount = withdrawAmountCredits else {
+            OwnerWithdrawalRefusal.logNotStarted("wallet or form not ready", screen: "tracked")
+            return false
+        }
         withdrawError = nil
 
         let outcome = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled)
-        guard outcome == .ok else { return false }
+        guard outcome == .ok else {
+            OwnerWithdrawalRefusal.logNotStarted("authentication \(outcome)", screen: "tracked")
+            return false
+        }
 
         guard let keyText = vault.key(for: record.proTxHash, role: role) else {
+            OwnerWithdrawalRefusal.logNotStarted("signing key missing", screen: "tracked")
             withdrawError = String(
                 localized: "The signing key is missing from the keychain — re-add it and try again.",
                 comment: "Tracked masternodes")
@@ -237,9 +244,11 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
                 role: role,
                 key: keyText,
                 destinationAddress: (role == .ownerPayout && !destination.isEmpty) ? destination : nil)
+            DWLogger.log("MASTERNODE :: tracked withdrawal accepted, role \(role)")
             claimableCredits = remaining
             return true
         } catch let error as PlatformWalletError {
+            OwnerWithdrawalRefusal.log(error, screen: "tracked", role: "\(role)")
             if case .masternodeWithdrawalUnconfirmed = error {
                 // Ambiguous outcome: the nonce may be consumed. Drop the
                 // stale figure and re-read before any retry is possible.
@@ -249,10 +258,11 @@ final class TrackedMasternodeDetailViewModel: ObservableObject {
                     localized: "The withdrawal was sent but its result couldn't be confirmed. The balance is being re-checked — don't retry until it settles.",
                     comment: "Tracked masternodes")
             } else {
-                withdrawError = error.errorDescription
+                withdrawError = OwnerWithdrawalRefusal.message(for: error) ?? error.errorDescription
             }
             return false
         } catch {
+            OwnerWithdrawalRefusal.log(error, screen: "tracked", role: "\(role)")
             withdrawError = error.localizedDescription
             return false
         }

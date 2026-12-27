@@ -21,6 +21,64 @@ import Foundation
 import SwiftDashSDK
 import UIKit
 
+// MARK: - OwnerWithdrawalRefusal
+
+/// Plain wording for the SDK's refusals of an owner-key withdrawal whose payout
+/// it cannot stand behind. All of them happen before anything is sent. The SDK
+/// has no typed code for them, so they are told apart by their message.
+enum OwnerWithdrawalRefusal {
+    enum Reason: String {
+        /// Platform would pay another script than the one on record.
+        case payoutDiffers
+        /// There is no script to compare, or Platform has no usable payout key.
+        case payoutUnverifiable
+    }
+
+    /// One exportable line for a withdrawal that did not succeed: whether it may
+    /// have been sent, the refusal's reason when it is one, and the error's
+    /// type, never its text.
+    static func log(_ error: Error, screen: String, role: String) {
+        let outcome = PlatformRefusal.isUnconfirmedOutcome(error) ? "unconfirmed" : "not completed"
+        let refusal = reason(for: error).map { ", refused \($0.rawValue)" } ?? ""
+        DWLogger.log("MASTERNODE :: \(screen) withdrawal \(outcome), role \(role)\(refusal), \(AppLogMessage.errorSummary(error))")
+    }
+
+    /// The exportable line for an attempt that ended before the SDK was asked.
+    static func logNotStarted(_ why: String, screen: String) {
+        DWLogger.log("MASTERNODE :: \(screen) withdrawal not started, \(why)")
+    }
+
+    // TODO(platform-error-codes): the SDK has no typed code for these refusals.
+    /// `nil` when `error` is not one of these refusals.
+    static func reason(for error: Error) -> Reason? {
+        guard PlatformRefusal.textMayNameRefusal(error) else { return nil }
+        let detail = error.localizedDescription
+        if detail.contains("Platform would pay a different script than the registered masternode payout") {
+            return .payoutDiffers
+        }
+        let unverifiable = [
+            "cannot verify an owner withdrawal without a single registered payout script",
+            "Platform has no usable payout key for this masternode",
+        ]
+        return unverifiable.contains(where: detail.contains) ? .payoutUnverifiable : nil
+    }
+
+    static func message(for error: Error) -> String? {
+        switch reason(for: error) {
+        case .payoutDiffers:
+            return String(
+                localized: "Withdrawing with the owner key is blocked: the payout address doesn't match the node's registration. Nothing was sent. If the node has a payout key, use it; otherwise wait for an update.",
+                comment: "Masternode withdrawal refused")
+        case .payoutUnverifiable:
+            return String(
+                localized: "Withdrawing with the owner key is blocked: the payout address couldn't be verified. Nothing was sent. Refreshing the node's details may help; otherwise use the payout key if the node has one, or wait for an update.",
+                comment: "Masternode withdrawal refused")
+        case nil:
+            return nil
+        }
+    }
+}
+
 // MARK: - EvonodeWithdrawalViewModel
 
 /// Claim (withdraw) an evonode's Platform credits to the Core chain.
@@ -329,6 +387,7 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         guard canContinue, let signingKey else { return }
         guard let manager = SwiftDashSDKHost.shared.manager,
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
+            OwnerWithdrawalRefusal.logNotStarted("wallet not ready", screen: "wallet")
             phase = .failed(String(localized: "Wallet is not ready. Try again in a moment.", comment: "Evonode withdrawal"))
             return
         }
@@ -346,9 +405,11 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
         case .ok:
             break
         case .cancelled:
+            OwnerWithdrawalRefusal.logNotStarted("authentication cancelled", screen: "wallet")
             phase = .idle
             return
         case .failed, .timedOut:
+            OwnerWithdrawalRefusal.logNotStarted("authentication \(outcome)", screen: "wallet")
             phase = .failed(String(localized: "Authentication failed", comment: ""))
             return
         }
@@ -370,7 +431,8 @@ final class EvonodeWithdrawalViewModel: ObservableObject {
             phase = .submittedUnconfirmed(detail)
         } catch {
             Self.logger.error("🏛️ EVONODE :: withdrawal failed: \(error)")
-            phase = .failed(error.localizedDescription)
+            OwnerWithdrawalRefusal.log(error, screen: "wallet", role: "\(signingKey)")
+            phase = .failed(OwnerWithdrawalRefusal.message(for: error) ?? error.localizedDescription)
         }
     }
 
