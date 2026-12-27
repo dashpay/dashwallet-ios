@@ -292,8 +292,12 @@ final class ParsedPaymentURI: NSObject {
         let address = amountSource == .paymentRequest ? nil : uri.address
         let addressValid = address?.isValidDashAddressForCurrentNetwork ?? false
         let classified = address.flatMap(DashAddressClassifier.classify)
+        // InstantSend and a callback are met only by a Core payment (`SendPairPolicy`): a link that requires either
+        // for a Platform, Shielded or Identity destination cannot be honored, as the new Send refuses it too.
+        let requiresCoreOnly = uri.requiredFields.contains("IS") || uri.requiredFields.contains("sender")
         let hasUnsupportedRequirement = uri.hasUnsupportedRequirement
             || (!honorsCallback && uri.requiredFields.contains("sender"))
+            || (requiresCoreOnly && !addressValid && (classified != nil || isIdentityDestination(address)))
 
         return ParsedPaymentURI(rawString: raw,
                                 scheme: uri.scheme,
@@ -334,6 +338,20 @@ final class ParsedPaymentURI: NSObject {
                                 hasExplicitScheme: uri.kind != .bareAddress,
                                 isAddressValidForCurrentNetwork: uri.address?.isValidDashAddressForCurrentNetwork ?? false,
                                 isAddressPayableForCurrentNetwork: false)
+    }
+
+    /// A link's address that is an Identity ID on this network.
+    private static func isIdentityDestination(_ address: String?) -> Bool {
+        guard let address,
+              case .success(let destination) = DestinationParser.parse(address, network: WalletEnvironment.networkKind)
+        else { return false }
+        return destination.type == .identityID
+    }
+
+    /// The link requires its payment request and that request is not one the transport fetches (an https URL with a
+    /// host, `PaymentProtocolTransport.isHTTPS`): nothing in the link can be paid, and a reader says so.
+    @objc var hasUnusableRequiredRequest: Bool {
+        requiresRequest && !PaymentProtocolTransport.isHTTPS(rURL)
     }
 
     /// Whether the scanner fetches this code's payment request as soon as it is scanned: only a request the new Send

@@ -936,13 +936,33 @@ final class QRScannerTests: XCTestCase {
     /// A required request over cleartext cannot be fetched: a paste or an NFC
     /// tag hands the link on as read, never a later candidate in its place.
     func testAPastedRequiredCleartextRequestIsNotReplacedByALaterCandidate() {
-        let link = "dash:?req-r=http%3A%2F%2Fmerchant.invalid%2Fpr"
-        for source in [DWPaymentInputSource.pasteboard, .NFC] {
-            var read: DWPaymentInput?
-            DWPaymentInputBuilder().payFirst(from: [link, "dash:\(Self.address)"], source: source) { read = $0 }
-            XCTAssertEqual(read?.parsedURI?.rawString, link)
-            XCTAssertNil(read?.bip70Confirmation)
+        // Cleartext, and https without a host: neither is a request the transport fetches.
+        for link in ["dash:?req-r=http%3A%2F%2Fmerchant.invalid%2Fpr", "dash:?req-r=https%3A%2F%2F%2Fpr"] {
+            XCTAssertTrue(ParsedPaymentURI.parse(paymentString: link).hasUnusableRequiredRequest, link)
+            for source in [DWPaymentInputSource.pasteboard, .NFC] {
+                var read: DWPaymentInput?
+                DWPaymentInputBuilder().payFirst(from: [link, "dash:\(Self.address)"], source: source) { read = $0 }
+                XCTAssertEqual(read?.parsedURI?.rawString, link, link)
+                XCTAssertNil(read?.bip70Confirmation, link)
+            }
         }
+    }
+
+    /// InstantSend and a required callback are met only by a Core payment: a
+    /// Platform link that requires either is refused, not offered to Send.
+    func testAPlatformLinkWithACoreOnlyRequirementIsRefused() {
+        for code in ["dash:\(Self.platformAddress)?amount=1&req-IS=1",
+                     "dash:\(Self.platformAddress)?amount=1&req-sender=ctx&sender=ctx"] {
+            let parsed = ParsedPaymentURI.parse(openedLink: code)
+            XCTAssertTrue(parsed.hasUnsupportedRequirement, code)
+            XCTAssertFalse(QRScannerViewModel.isOfferablePayment(parsed), code)
+            let (scanner, recorder) = makeScanner(.dashPayUser)
+            scanner.didDetectCodes([code])
+            XCTAssertFalse(isOffer(scanner.status), code)
+            XCTAssertTrue(recorder.results.isEmpty, code)
+        }
+        XCTAssertFalse(ParsedPaymentURI.parse(paymentString: "dash:\(Self.address)?amount=1&req-IS=1")
+            .hasUnsupportedRequirement)
     }
 
     /// An addressless link refused by its own terms reaches the processor from
