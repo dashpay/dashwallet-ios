@@ -3547,6 +3547,19 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(continued.last?.destinationOwner, .spendingWallet(Data([1])))
     }
 
+    /// A pick whose own read did not know the Current identity leaves the identity line, even though Send keeps its
+    /// older known read: that read is the one the line doubted.
+    func testAPickWithAnUnknownReadKeepsTheIdentityLine() async {
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice", walletId: Data([1]))
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: true))
+        await vm.setAmountText("0.1")
+        vm.confirmReportedIdentityUnverified()
+        await vm.pickSource(.core, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.amountErrorMessage, "Can't check this identity right now. Try again.")
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+
     /// A source picked while Try again reads the identity brings its own, newer read, which stays.
     func testAPickWinsOverTryAgainsIdentityRead() async {
         identity.current = nil

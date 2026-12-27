@@ -637,10 +637,10 @@ final class SendAmountViewModel: ObservableObject {
     /// read as its own, newer one, so the pick and every decision after it (the route, the To row) read one fact.
     /// Picking the source already on screen is no change: a refusal of the amount on it (Confirm's, or preparation's)
     /// and the Max request (`rereadIntent`) stay.
-    func pickSource(_ newSource: SendSource, facts: SendPairFacts) async {
+    func pickSource(_ newSource: SendSource, facts picked: SendPairFacts) async {
         guard !isClosed else { return }
         // A pick's read that does not know the Current identity keeps Send's known one (`adopted`).
-        let facts = pairFacts.adopted(facts)
+        let facts = pairFacts.adopted(picked)
         // A refused pick changes nothing, its read included; a taken one adopts the read before its source read
         // cancels a running load, so no older read lands after it.
         guard case .route = SendPairPolicy.decide(source: newSource, destination: destination, facts: facts) else {
@@ -649,8 +649,9 @@ final class SendAmountViewModel: ObservableObject {
         }
         adopt(facts)
         pickCount += 1
-        // The identity line goes with a pick only when the pick's read knew the Current identity.
-        if facts.isIdentityKnown { isIdentityUnverified = false }
+        // The identity line goes with a pick only when the pick's own read knew the Current identity: the adopted
+        // facts may carry Send's older read, which the line already doubted.
+        if picked.isIdentityKnown { isIdentityUnverified = false }
         let isSameSource = newSource == source
         sourceChangedNotice = nil
         maxNotice = nil
