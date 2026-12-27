@@ -47,8 +47,10 @@ final class DustOutputMinimumTests: XCTestCase {
     #if DASHPAY
     func testAContactPaymentIsRefusedBeforeItIsPrepared() async {
         do {
+            let contactIdentityId = Data(repeating: 1, count: 32)
             _ = try await WalletSendService.shared.prepareContactPayment(
-                contactIdentityId: Data(repeating: 1, count: 32), amount: 100)
+                contactIdentityId: contactIdentityId, amount: 100,
+                recipient: Self.paymentRecipient(for: contactIdentityId))
             XCTFail("a contact payment below the minimum was prepared")
         } catch {
             assertIsOutputBelowMinimum(error)
@@ -68,7 +70,7 @@ final class DustOutputMinimumTests: XCTestCase {
     func testTheSendScreenNamesTheMinimumOnTheCoreRoute() {
         let contact = ContactItem.fixture(relationship: .established, createdAt: Date(timeIntervalSince1970: 0))
         let viewModel = SendViewModel(contactLookup: { _ in contact })
-        viewModel.setContactRecipient(contact)
+        viewModel.setContactRecipient(contact, paymentRecipient: Self.paymentRecipient(for: contact.contactIdentityId))
         XCTAssertEqual(viewModel.route, .coreToCore)
 
         viewModel.amountText = "0.0000001"
@@ -77,6 +79,13 @@ final class DustOutputMinimumTests: XCTestCase {
 
         viewModel.amountText = "0.00000546"
         XCTAssertNotEqual(viewModel.amountValidationMessage, CoreTxConstants.minimumOutputMessage)
+    }
+
+    private static func paymentRecipient(for contactIdentityId: Data) -> ContactPaymentRecipient {
+        ContactPaymentRecipient(
+            identityId: contactIdentityId, displayName: "",
+            walletId: Data(repeating: 2, count: 32), ownerIdentityId: Data(repeating: 3, count: 32),
+            network: .testnet)
     }
     #endif
 

@@ -14608,6 +14608,9 @@
         }
       }
     },
+    "%@ receives it once the network processes the payment — this can take up to 10 minutes." : {
+      "comment" : "Send › Confirm sheet: note when paying a DashPay contact from the Platform or Shielded balance. %@ is the contact's display name."
+    },
     "%@ registered" : {
       "comment" : "Explore › Username Marketplace: message shown after a username is registered. %@ = the username.",
       "localizations" : {
@@ -15659,6 +15662,9 @@
           }
         }
       }
+    },
+    "%@ will receive it in a few minutes, once the network processes the payment." : {
+      "comment" : "Send › paying a DashPay contact: note on the success screen after a payment from the Platform or Shielded balance. %@ is the contact's display name."
     },
     "%@, so the source was changed to %@." : {
       "comment" : "Send › Enter amount: notice that the source was changed. First %@ = the reason the earlier source could not pay, second %@ = the name of the new source: Core, Shielded, Platform or Identity.",
@@ -45407,6 +45413,9 @@
     "A payment request can only be paid from Core" : {
       "comment" : "Send › Select source: reason only the Core balance can pay a payment request."
     },
+    "A payment to this contact is already in progress." : {
+      "comment" : "Send › paying a DashPay contact: error when a second payment to the same contact starts while the first is still being sent."
+    },
     "A previous Dash conversion is still confirming. Please wait for it to confirm (about 2–5 minutes) before starting a new one." : {
       "comment" : "Dash DEX swap: error message when the user starts a swap while the previous one is still being confirmed by the network.",
       "localizations" : {
@@ -68752,6 +68761,9 @@
     },
     "An earlier payment is still being processed. Try again in a moment." : {
       "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
+    },
+    "An earlier payment to this contact could not be confirmed and may still arrive. Check with your contact before paying again." : {
+      "comment" : "Send › paying a DashPay contact: notice under the amount when the outcome of an earlier payment to this contact is still unknown."
     },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform.",
@@ -200969,7 +200981,7 @@
       }
     },
     "Enter at least %@ DASH" : {
-      "comment" : "DashPay › Identity profile › Top up: error, custom amount below the minimum. %@ = the minimum Dash amount, no sign (e.g. 0.001).\nInternal transfer › Identity top-up: error under the amount when it is below the smallest top-up. %@ = the minimum, a number of Dash.\nWithdraw to Core: error under the amount when it is below the smallest withdrawal the network allows. %@ = the minimum, a number of Dash.",
+      "comment" : "DashPay › Identity profile › Top up: error, custom amount below the minimum. %@ = the minimum Dash amount, no sign (e.g. 0.001).\nInternal transfer › Identity top-up: error under the amount when it is below the smallest top-up. %@ = the minimum, a number of Dash.\nSend › paying a DashPay contact: error under the amount when it is below the smallest payment the Platform or Shielded balance can send. %@ = the minimum, a number of Dash.\nWithdraw to Core: error under the amount when it is below the smallest withdrawal the network allows. %@ = the minimum, a number of Dash.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -335986,6 +335998,9 @@
         }
       }
     },
+    "No more payment addresses can be reserved for this contact from Platform or Shielded. If a recent payment's status is unknown, check that your contact received it before paying again." : {
+      "comment" : "Send › paying a DashPay contact: error when every payment address of the contact is held by a payment from the Platform or Shielded balance that may not have arrived. Platform and Shielded are names of two of the wallet's balances."
+    },
     "No names are for sale in the recent listing activity. Show more reaches further back." : {
       "comment" : "Username marketplace: price-changes feed found no live listings yet",
       "localizations" : {
@@ -350192,7 +350207,7 @@
       }
     },
     "Not available" : {
-      "comment" : "Dash DEX › Enter address › Paste address from: shown instead of the address when this source has none. Adjective phrase.\nSend › Select source sheet: VoiceOver label of a balance that cannot pay this destination. Status.\nShown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.\nTools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.",
+      "comment" : "Dash DEX › Enter address › Paste address from: shown instead of the address when this source has none. Adjective phrase.\nSend › Enter amount: shown instead of the balance when it cannot be read yet. Adjective phrase.\nSend › Select source sheet: VoiceOver label of a balance that cannot pay this destination. Status.\nShown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.\nTools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -373936,6 +373951,9 @@
         }
       }
     },
+    "Pay again" : {
+      "comment" : "Send › paying a DashPay contact: button, a verb: pay the contact even though the outcome of an earlier payment is unknown."
+    },
     "Pay and get paid instantly with easy to use payment flows" : {
       "comment" : "Onboarding: description under the page title 'Pay with Ease'.",
       "localizations" : {
@@ -375513,6 +375531,9 @@
           }
         }
       }
+    },
+    "Pay this contact again?" : {
+      "comment" : "Send › paying a DashPay contact: alert title asking whether to pay even though an earlier payment may still arrive."
     },
     "Pay to usernames" : {
       "comment" : "DashPay › Join DashPay sheet: title of a feature in the list; the user can send Dash to a username instead of an address.",
@@ -379462,6 +379483,9 @@
     "Payment request" : {
       "comment" : "Send › Enter amount: caption of the destination, a payment request opened from a link or scan. Noun."
     },
+    "Payment status unknown" : {
+      "comment" : "Send › paying a DashPay contact: result screen title when the wallet could not learn whether the payment was sent."
+    },
     "Payment URI unavailable" : {
       "comment" : "DashSpend › PiggyCards: error message when the provider sent no payment link for the order. URI = a payment link.",
       "localizations" : {
@@ -379990,6 +380014,7 @@
     },
     "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read, and are never published — so your payments aren't trivially linkable to your username. They are still regular transparent-chain payments, though: sophisticated chain analysis might leak information. Shielded DashPay (coming soon) will close that gap. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform." : {
       "comment" : "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Shielded DashPay is a feature name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -380250,6 +380275,9 @@
           }
         }
       }
+    },
+    "Payments are private: the addresses you exchange with a contact travel inside an encrypted payload only the two of you can read. A payment still shows its address on the chain like any other, but nothing published links that address to your username. You can pay from your Core or Platform balance. Shielded payments to contacts are not available yet. However you pay, your contact receives it as a regular transparent-chain payment, so the payment itself is public. Contact requests themselves are currently NOT private: anyone can see that two identities are connected. Private contact requests are a feature coming soon. Your username and profile are also public on Dash Platform." : {
+      "comment" : "DashPay › About DashPay: answer to 'How private is DashPay?'. NOT is stressed. Core and Platform are the names of two of the wallet's balances. Shielded = the private balance."
     },
     "Payments confirm in seconds with InstantSend" : {
       "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Pros list (an advantage). InstantSend = a Dash feature, keep as is.",
@@ -404766,8 +404794,12 @@
         }
       }
     },
+    "Private contact requests (so who you connect with stays private), payments that remain Shielded for the recipient, and paying users who aren't in your contacts yet are all coming soon." : {
+      "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance."
+    },
     "Private contact requests (so who you connect with stays private), Shielded DashPay — contact payments from your private Shielded balance — and paying users who aren't in your contacts yet are all coming soon." : {
       "comment" : "DashPay › About DashPay: answer to 'What's coming next?'. Shielded = the private balance.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -483388,6 +483420,9 @@
     "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays." : {
       "comment" : "Send › Send failed sheet: message when the Shielded balance must finish recovering before it can send."
     },
+    "Shielded payments to contacts are not available yet. Use your Core or Platform balance." : {
+      "comment" : "Send › paying a DashPay contact: error when the payment would be funded from the Shielded (private) balance. Core and Platform are the names of the wallet's other two balances."
+    },
     "Shielded received" : {
       "comment" : "Home › Filter transactions sheet: option that shows payments received into the private Shielded balance.",
       "localizations" : {
@@ -494237,6 +494272,9 @@
         }
       }
     },
+    "Some payments with this contact could not be loaded, so this list may be incomplete." : {
+      "comment" : "DashPay › Contact profile: warning in the Activity section when some payments with this contact could not be read."
+    },
     "Some usernames can be blocked" : {
       "comment" : "What is username voting? sheet: title of the second point. Blocked = voted down so nobody can register it.",
       "localizations" : {
@@ -500552,6 +500590,9 @@
           }
         }
       }
+    },
+    "Status unknown" : {
+      "comment" : "DashPay › Contact profile › Activity: status of a payment whose outcome could not be confirmed. Keep it short."
     },
     "Stay in the wallet" : {
       "comment" : "DashConnect: do not return to an app the wallet does not know",
@@ -532817,6 +532858,9 @@
         }
       }
     },
+    "The DashPay payment record is unavailable." : {
+      "comment" : "Send › paying a DashPay contact: error when the wallet's record of this payment could not be found, so the payment cannot continue."
+    },
     "The destination address isn’t valid for %@ (%@). Go back and enter a %@ address." : {
       "comment" : "Dash DEX › Enter amount: error when the swap service refuses the entered address. First %@ = the coin's name (e.g. Bitcoin), second %@ = its network (e.g. Ethereum), third %@ = the same network.",
       "localizations" : {
@@ -534921,6 +534965,9 @@
         }
       }
     },
+    "The earlier payment may still arrive, and your contact could be paid twice." : {
+      "comment" : "Send › paying a DashPay contact: message of the 'Pay this contact again?' alert."
+    },
     "The evonode didn't answer in time." : {
       "comment" : "Masternodes › Node status: error title when the evonode (a Dash Platform server) did not answer before the timeout.",
       "localizations" : {
@@ -535499,6 +535546,9 @@
           }
         }
       }
+    },
+    "The fee for this payment could not be worked out. Go back and try again." : {
+      "comment" : "Send › paying a DashPay contact: error on the Confirm sheet when the network fee of a payment from the Platform or Shielded balance could not be calculated."
     },
     "The final amount you receive may differ from this estimate by up to %lld%% due to price slippage." : {
       "comment" : "Dash DEX › Order preview: note under the amounts. %lld = the largest difference in percent (e.g. 2), followed by the percent sign.",
@@ -542712,6 +542762,9 @@
           }
         }
       }
+    },
+    "The network fee for this payment changed. Close this confirmation and review it again." : {
+      "comment" : "Send › paying a DashPay contact: error on the Confirm sheet when the network fee went up after the user reviewed it."
     },
     "The network fee for this payment is higher than shown. Nothing was sent." : {
       "comment" : "Send › Payment request: error when the network fee turned out higher than the one shown, so the payment was stopped.",
@@ -626707,6 +626760,9 @@
         }
       }
     },
+    "Unable to save this DashPay payment." : {
+      "comment" : "Send › paying a DashPay contact: error when the wallet could not save its record of the payment, so nothing was sent."
+    },
     "Unable to send contact request" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -671815,6 +671871,9 @@
         }
       }
     },
+    "We couldn't confirm whether this payment went through. Don't send it again — check your balance and this contact's activity first." : {
+      "comment" : "Send › paying a DashPay contact: message under 'Payment status unknown'. Activity = the list of payments with this contact on their profile."
+    },
     "We couldn't confirm whether this payment went through. Don't send it again — wait for the wallet to finish synchronizing and check your history." : {
       "comment" : "Send to contact: the broadcast outcome is unknown",
       "localizations" : {
@@ -690018,6 +690077,9 @@
           }
         }
       }
+    },
+    "You can send up to %@ to a contact from your Shielded balance in one payment." : {
+      "comment" : "Send › paying a DashPay contact: error when the amount is more than one payment from the Shielded (private) balance can send. %@ is a DASH amount with its unit, e.g. 499.99 DASH."
     },
     "You can specify any URL which is publicly available on the internet so other users can see it on the Dash network." : {
       "comment" : "DashPay › Edit profile › Public URL photo: explanation under the URL field; the picture must be public so other users can see it.",
@@ -717001,6 +717063,9 @@
         }
       }
     },
+    "Your Platform balance changed. Close this confirmation and review the payment again." : {
+      "comment" : "Send › paying a DashPay contact: error on the Confirm sheet when the Platform balance changed and can no longer cover the payment."
+    },
     "Your previous payment was found. Continue to finish creating the identity and username without paying again." : {
       "comment" : "DashPay › Create username: text of the box 'Finish your registration'. Identity = the user's account on the Dash network.",
       "localizations" : {
@@ -719367,6 +719432,9 @@
           }
         }
       }
+    },
+    "Your restored wallet is completing its initial sync. Paying contacts will be available once it finishes." : {
+      "comment" : "Send › paying a DashPay contact: error while a restored wallet is still finishing its first sync."
     },
     "Your restored wallet is completing its initial sync. Sending from your Core balance will be available once it finishes." : {
       "comment" : "Core send blocked during a restored wallet's initial sync",
@@ -728365,6 +728433,9 @@
           }
         }
       }
+    },
+    "Your wallet or DashPay identity changed. Reopen the payment and try again." : {
+      "comment" : "Send › paying a DashPay contact: error when the active wallet or DashPay identity changed while the payment was open."
     },
     "ZenLedger" : {
       "comment" : "Menu › Tools: row that opens ZenLedger, a crypto tax service. ZenLedger is a product name, do not translate.",

@@ -3030,7 +3030,9 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
              .addressFundingFeeUnavailable, .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
              .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
              .drainRecipientUnavailable, .assetLockRowMissing, .resumeRecipientMismatch, .drainBalanceChanged,
-             .drainPreviewUnreadable, .assetLockFeeRose, .transferFailed:
+             .drainPreviewUnreadable, .assetLockFeeRose, .transferFailed, .platformBalanceChanged,
+             .belowWithdrawalMinimum, .contactPaymentNotPriced, .shieldedContactPaymentsUnavailable, .contactFeeChanged,
+             .contactAboveShieldedWithdrawalMaximum:
             return failure
         }
     }

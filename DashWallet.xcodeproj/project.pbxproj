@@ -2159,6 +2159,9 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		E5E0D1B70000000000000002 /* ShieldedIdentityActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D1B70000000000000001 /* ShieldedIdentityActivityTests.swift */; };
 		6E2230E18A5A739428FB9172 /* ShieldedWithdrawalHistoryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17AA5286B0A6B87FBDBFECF4 /* ShieldedWithdrawalHistoryUITests.swift */; };
 		74648FE9B1A4F560BD376049 /* ShieldedWithdrawalHistoryFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E6EC867403319C64E4E6101 /* ShieldedWithdrawalHistoryFixture.swift */; };
+		C4A14BAD09A608E7499B32B8 /* DashPayWithdrawalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC9653678681D52B55713B5A /* DashPayWithdrawalStore.swift */; };
+		4F3D13471128A38D468CCADE /* DashPayWithdrawalStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78F1E6AB037F85A309E8DBA4 /* DashPayWithdrawalStoreTests.swift */; };
+		D45A707A1000000000000001 /* DashPayWithdrawalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC9653678681D52B55713B5A /* DashPayWithdrawalStore.swift */; };
 		E5E0D0D10000000000000002 /* SendOutcomeRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0D10000000000000001 /* SendOutcomeRouter.swift */; };
 		E5E0D0F30000000000000002 /* ExternalSendHostController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0F30000000000000001 /* ExternalSendHostController.swift */; };
 		E5E0D0F30000000000000003 /* ExternalSendHostController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E0D0F30000000000000001 /* ExternalSendHostController.swift */; };
@@ -4014,6 +4017,8 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 		E12F7F1F376A7ED784840839 /* ShieldedWithdrawalHistoryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedWithdrawalHistoryTests.swift; sourceTree = "<group>"; };
 		E5E0D1B70000000000000001 /* ShieldedIdentityActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldedIdentityActivityTests.swift; sourceTree = "<group>"; };
 		17AA5286B0A6B87FBDBFECF4 /* ShieldedWithdrawalHistoryUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShieldedWithdrawalHistoryUITests.swift; sourceTree = "<group>"; };
+		EC9653678681D52B55713B5A /* DashPayWithdrawalStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DashPayWithdrawalStore.swift; sourceTree = "<group>"; };
+		78F1E6AB037F85A309E8DBA4 /* DashPayWithdrawalStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DashPayWithdrawalStoreTests.swift; sourceTree = "<group>"; };
 		E5E0D0D10000000000000001 /* SendOutcomeRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendOutcomeRouter.swift; sourceTree = "<group>"; };
 		E5E0D0F30000000000000001 /* ExternalSendHostController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendHostController.swift; sourceTree = "<group>"; };
 		E5E0D0F20000000000000001 /* ExternalSendFlowScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalSendFlowScreen.swift; sourceTree = "<group>"; };
@@ -7035,6 +7040,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				4D0A7C21B5E39F04A11C2D57 /* DashPayUserLink.swift */,
 				02357928871603392E797C9A /* SwiftDashSDKContactsService.swift */,
 				5ADPR0012E4A0000000000F1 /* DashPayContactAddressReadiness.swift */,
+				EC9653678681D52B55713B5A /* DashPayWithdrawalStore.swift */,
 			);
 			path = Contacts;
 			sourceTree = "<group>";
@@ -7603,6 +7609,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				7B83DE832367DF64F32A3BBB /* GiftCardLinkRulesTests.swift */,
 				DA5A00000000000000000005 /* DashPayIdentityKeysTests.swift */,
 				D5E2D975669CB53883D56803 /* DWAvatarUploadClientTests.swift */,
+				78F1E6AB037F85A309E8DBA4 /* DashPayWithdrawalStoreTests.swift */,
 				3C93B6251F7249EC7C152D70 /* ExploreQueryFailureLogTests.swift */,
 				5E5DB0000000000000000F01 /* ExploreDatabaseSyncDecisionTests.swift */,
 			);
@@ -10595,6 +10602,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				05F4E88EEF1A4256BAD9E7CE /* CoreShieldedDrainService.swift in Sources */,
 				7C0DE5A1B2C34D5E6F708194 /* CoreShieldedDrainMaxController.swift in Sources */,
 				8F1651BA35F24398B543F53B /* CoreShieldedDrainStore.swift in Sources */,
+				D45A707A1000000000000001 /* DashPayWithdrawalStore.swift in Sources */,
 				06132521E7B4D21B4A1597E7 /* PlatformSendExecutor.swift in Sources */,
 				D3DA37D1924A7F5B089FE110 /* StorageExplorerView.swift in Sources */,
 				5E0C5A1E0000000000ABC003 /* StorageExplorerNavigation.swift in Sources */,
@@ -10832,6 +10840,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				4B0022A87D66290F12480317 /* GiftCardLinkRulesTests.swift in Sources */,
 				DA5A00000000000000000004 /* DashPayIdentityKeysTests.swift in Sources */,
 				215F9BB0CAADF4D47D95C444 /* DWAvatarUploadClientTests.swift in Sources */,
+				4F3D13471128A38D468CCADE /* DashPayWithdrawalStoreTests.swift in Sources */,
 				D896E070D7E03D03C7F9265D /* ExploreQueryFailureLogTests.swift in Sources */,
 				5E5DB0000000000000000B01 /* ExploreDatabaseSyncDecisionTests.swift in Sources */,
 			);
@@ -11870,6 +11879,7 @@ B5308C627D8AF2254F41BB6A /* QuickVotingSheet.swift */ = {isa = PBXFileReference;
 				C0F1E5ED0A14B2C3D4E5F606 /* ContestedUsernameFee+IdentityFunding.swift in Sources */,
 				D15607B6987D27ACDC844F9E /* DWAvatarUploadClient.swift in Sources */,
 				A365C2F95472285830E6CDEB /* HomeUsernameRow.swift in Sources */,
+				C4A14BAD09A608E7499B32B8 /* DashPayWithdrawalStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -143,6 +143,12 @@ enum SendOutcome {
             return .notSent(.earlierPaymentPending)
         case .withdrawalBelowMinimum:
             return .notSent(.belowMinimum)
+        // A DashPay contact payment's refusals (the old Send), raised before its reservation and its SDK call.
+        case .belowWithdrawalMinimum:
+            return .notSent(.belowMinimum)
+        case .platformBalanceChanged, .contactPaymentNotPriced, .shieldedContactPaymentsUnavailable, .contactFeeChanged,
+             .contactAboveShieldedWithdrawalMaximum:
+            return .notSent(.failed)
         // Also thrown for a typed amount, so never a Max not confirmed here.
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
              .noPlatformAddress, .authCancelled, .authFailed, .shieldedBalanceUnavailable, .shieldedPoolFeeUnavailable,
@@ -169,6 +175,12 @@ enum SendOutcome {
         // A Shielded withdrawal below Platform's minimum, refused before authorization.
         case .withdrawalBelowMinimum:
             return .notSent(.belowMinimum)
+        // A DashPay contact payment's refusals (the old Send), raised before its reservation and its SDK call.
+        case .belowWithdrawalMinimum:
+            return .notSent(.belowMinimum)
+        case .platformBalanceChanged, .contactPaymentNotPriced, .shieldedContactPaymentsUnavailable, .contactFeeChanged,
+             .contactAboveShieldedWithdrawalMaximum:
+            return .notSent(.failed)
         // Thrown only for a Max, before anything was built: the Max drain found its quote moved or could not read it
         // again before its operation was prepared, or a Shielded sweep re-priced at send no longer pays the planned
         // amount (`submittableAmount` with `sweepAll`). A Max not confirmed at send, like the Platform and Identity

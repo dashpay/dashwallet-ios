@@ -8,6 +8,11 @@ import DashUIKit
 
 /// sync.
 struct ShieldedSubmittedUnconfirmedView: View {
+    var title = String(localized: "Submitted — confirming",
+        comment: "Shielded transfer result screen: title when the transfer was submitted but is not confirmed yet. Submitted = sent to the network.")
+    var message = String(
+        localized: "Your transfer may have reached the network, but its result is not confirmed yet. Don't resend it. Wait for the wallet to sync and check its status.",
+        comment: "Shielded transfer result screen: message under 'Submitted — confirming'. Resend = send the same transfer again.")
     var onDone: () -> Void
     /// Where this transfer's status can be checked later, when the surface
     /// that started it has a place for that.
@@ -25,15 +30,12 @@ struct ShieldedSubmittedUnconfirmedView: View {
                 .foregroundColor(.dash.blue)
                 .padding(.top, 24)
 
-            Text(String(localized: "Submitted — confirming",
-                comment: "Shielded transfer result screen: title when the transfer was submitted but is not confirmed yet. Submitted = sent to the network."))
+            Text(title)
                 .font(.title3)
                 .fontWeight(.semibold)
                 .foregroundColor(.dash.primaryText)
 
-            Text(String(
-                localized: "Your transfer may have reached the network, but its result is not confirmed yet. Don't resend it. Wait for the wallet to sync and check its status.",
-                comment: "Shielded transfer result screen: message under 'Submitted — confirming'. Resend = send the same transfer again."))
+            Text(message)
                 .font(.callout)
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
