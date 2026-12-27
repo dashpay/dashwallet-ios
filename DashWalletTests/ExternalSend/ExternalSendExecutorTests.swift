@@ -535,8 +535,8 @@ final class ExternalSendExecutorTests: XCTestCase {
             currentContext: { [unowned self] in context },
             currentIdentityId: { [unowned self] in currentIdentityId },
             topUpIdentityRead: { [unowned self] in
-                guard identityContextReady, !identityLoading else { return .unknown }
-                return currentIdentityId.map { .identity($0) } ?? KnownCurrentIdentity.none
+                DWCurrentUserIdentityInfo.knownCurrentIdentity(
+                    contextReady: identityContextReady, isLoading: identityLoading, identityId: currentIdentityId)
             },
             logOutcome: { [unowned self] in logged.append($0); loggedLines.append($1) },
             slowNetworkDelay: slowNetworkDelay,
@@ -5011,23 +5011,26 @@ final class ExternalSendExecutorTests: XCTestCase {
         currentIdentityId = Self.identityA
     }
 
-    /// Unknown never sends: while the identity context is not ready or the identity is still loading, whatever Send
-    /// named, and when Send named the Current identity of another wallet or no owner at all.
+    /// Unknown never sends: while the identity context is not ready, or the snapshot is still loading and names no
+    /// identity, whatever Send named, and when Send named the Current identity of another wallet or no owner at all.
     func testContinueRefusesACoreTopUpWhoseOwnerCannotBeConfirmed() async {
         identityContextReady = false
         await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
         await assertTopUpUnverified(of: Self.identityB, owner: .someoneElse)
         identityContextReady = true
         identityLoading = true
+        currentIdentityId = nil
         await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
         await assertTopUpUnverified(of: Self.identityB, owner: .someoneElse)
         identityLoading = false
+        currentIdentityId = Self.identityA
         await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Data([9])))
         await assertTopUpUnverified(of: Self.identityA, owner: .unknownToSite)
         await assertTopUpUnverified(of: Self.identityB, owner: .unknownToSite)
     }
 
-    /// The identity context stopped being ready, or the identity is loading again, after Continue: Confirm's Send
+    /// The identity context stopped being ready, or the snapshot is loading again with no identity named, after
+    /// Continue: Confirm's Send
     /// refuses with the identity line (`identityUnverified`, Send's Try again) before the prompt, and after it as the
     /// last check before the seam; a Max too. Nothing runs.
     func testACoreTopUpWhoseIdentityContextStoppedBeingReadyIsNotSent() async throws {
@@ -5049,11 +5052,13 @@ final class ExternalSendExecutorTests: XCTestCase {
                 XCTAssertTrue(loggedLines.last?.hasSuffix("cause=ownerUnverified") == true, "\(loggedLines)")
                 identityContextReady = true
 
-                // Context ready, the identity still loading: not known either.
+                // Context ready, the snapshot loading and naming no identity: not known either.
                 let loading = try await prepareTopUp(executor, of: identityId, isMax: isMax)
                 identityLoading = true
+                currentIdentityId = nil
                 await assertRefusedBeforeThePrompt(executor, loading, "identityUnverified")
                 identityLoading = false
+                currentIdentityId = Self.identityA
             }
         }
         XCTAssertTrue(twoStep.runs.isEmpty)
