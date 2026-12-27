@@ -174,10 +174,6 @@ final class ConfirmViewModel: ObservableObject {
     /// whole duffs: the success screen then marks the amount "~" and reads it "about".
     static func recipientGetsAnEstimate(_ route: SendRoute, isMax: Bool) -> Bool {
         switch route {
-        case .platformToCore:
-            // A typed withdrawal carries the Core fee on top, so the recipient receives the amount
-            // (`WithdrawalCoreFee`); a Platform Max withdraws what the fee charged at execution leaves.
-            return isMax
         case .coreToIdentity:
             // The identity is credited the whole lock, the amount plus what its fee reserve leaves.
             return true
@@ -185,10 +181,11 @@ final class ConfirmViewModel: ObservableObject {
             // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
             return isMax
         case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity:
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
             // The amount shown is the recipient's, the fee paid apart: a withdrawal to Core carries its Core fee on top
-            // (`WithdrawalCoreFee`).
+            // (`WithdrawalCoreFee`). A Platform → Core Max submits the amount Confirm showed, or nothing when the
+            // SDK's maximum moved (`platformMaxRefusal`); the transition fee is reserved on top of it.
             return false
         }
     }

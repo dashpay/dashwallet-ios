@@ -880,9 +880,9 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(details.feeText?.hasPrefix("~"), true, details.feeText ?? "nil")
     }
 
-    /// Core → Identity pays out another amount than the one shown, typed or Max; a Platform → Core Max and a Core →
-    /// Shielded Max pay what is left at execution; every other route, the withdrawals to Core typed included (their
-    /// Core fee is carried on top), pays the amount shown.
+    /// Core → Identity pays out another amount than the one shown, typed or Max; a Core → Shielded Max pays what is
+    /// left at execution; every other route, the withdrawals to Core included, typed or Max (their Core fee is carried
+    /// on top, and a Platform Max goes only at the amount Confirm showed), pays the amount shown.
     func testTheRecipientGetsAnEstimateOnlyWhereThePayoutDiffersFromTheAmount() {
         for route in [SendRoute.coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
                       .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
@@ -891,7 +891,7 @@ final class ConfirmViewModelTests: XCTestCase {
             let always = route == .coreToIdentity
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: false), always, "\(route) typed")
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: true),
-                           always || route == .coreToShielded || route == .platformToCore, "\(route) Max")
+                           always || route == .coreToShielded, "\(route) Max")
         }
     }
 
@@ -915,9 +915,17 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertFalse(exact.sentDetails(at: date).isAmountEstimate)
     }
 
-    /// A Max amount is the balance less the fee: with an estimated fee it is an estimate too, marked and read so.
+    /// A Core → Shielded Max shields what the drain picks at build time: an estimate, marked and read so. A Platform →
+    /// Core Max submits the amount Confirm showed: exact.
     func testSentDetailsOfAMaxWithAnEstimatedFeeMarkTheAmountAsAnEstimate() async {
-        let estimated = await readyVM(route: .platformToCore, amount: 1_000_000, isMax: true)
+        let platformToCoreMax = await readyVM(route: .platformToCore, amount: 1_000_000, isMax: true)
+        let exactMax = platformToCoreMax.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000))
+        XCTAssertFalse(exactMax.isAmountEstimate, "a Platform → Core Max submits the confirmed amount")
+        XCTAssertFalse(exactMax.amountAccessibilityText.contains("about "), exactMax.amountAccessibilityText)
+        if let fiat = exactMax.fiatText { XCTAssertFalse(fiat.hasPrefix("~ "), fiat) }
+
+        executor = FakeExecutor()
+        let estimated = await readyVM(route: .coreToShielded, amount: 1_000_000, isMax: true)
         let details = estimated.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000))
         XCTAssertTrue(details.isAmountEstimate)
         XCTAssertTrue(details.amountAccessibilityText.hasPrefix("about "), details.amountAccessibilityText)
