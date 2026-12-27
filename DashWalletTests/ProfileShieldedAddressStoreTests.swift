@@ -499,7 +499,7 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
 
     func testAnotherConsensusRefusalIsRefusedWithTheStateReadAgainAndNoMark() async {
         store.setScope(scope())
-        writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
+        writer.error = rejection(49_999)
         let again = ProfileShieldedAddressReadResult.reading(reading(.own))
         reader.results = [.reading(reading(.none, profile: false)), again]
         let execution = await store.execute(intent(.publish, reading(.none, profile: false)))
@@ -1176,6 +1176,28 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         XCTAssertEqual(credits, .refusedCredits)
         XCTAssertEqual(other, .refused)
         XCTAssertEqual(store.state, .idle, "never feature 2's «sent, not confirmed» mark")
+    }
+
+    func testACreateThatMeetsAProfileItDidNotReadIsNotSentAndReadAgain() async {
+        // A read that did not show the profile Edit Profile's first save just created: the create is refused as a
+        // duplicate, nothing was applied, and the automatic publish reads again instead of using its attempt.
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none, profile: false))]
+        writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .notSent(.readFailed))
+        XCTAssertEqual(store.state, .idle)
+    }
+
+    func testAHoldersCreateThatMeetsAProfileItDidNotReadIsNotSentAsChangedMeanwhile() async {
+        store.setScope(scope())
+        writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
+        let again = ProfileShieldedAddressReadResult.reading(reading(.none))
+        reader.results = [.reading(reading(.none, profile: false)), again]
+        let execution = await store.execute(intent(.publish, reading(.none, profile: false)))
+        XCTAssertEqual(execution.outcome, .notSent(.stateChanged))
+        XCTAssertEqual(store.state, .idle)
     }
 
     func testAnUnknownErrorOrAReadBackWithoutTheAddressIsNotConfirmedWithoutTheMark() async {

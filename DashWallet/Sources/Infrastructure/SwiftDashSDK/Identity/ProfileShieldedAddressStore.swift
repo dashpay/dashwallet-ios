@@ -504,11 +504,22 @@ final class ProfileShieldedAddressStore: ObservableObject {
             case .writeInFlight: return .notSent(.anotherWriteInFlight)
             case .noWallet, .noModelContainer, .noIdentity, .authCancelled, .authFailed, .targetChanged:
                 return .notSent(.scopeChanged)
-            case .profileWrite(let underlying): return Self.classify(underlying)
+            case .profileWrite(let underlying): return Self.classify(underlying, profileExists: profileExists)
             }
         } catch {
-            return Self.classify(error)
+            return Self.classify(error, profileExists: profileExists)
         }
+    }
+
+    /// A create refused because the profile exists after all (a read that did not show a profile just created, by
+    /// Edit Profile's first save for one) applied nothing and met another state than the one read: not sent, and
+    /// read again. Any other error as `classify` says.
+    private static func classify(_ error: Error, profileExists: Bool) -> ProfileShieldedAddressOutcome {
+        if !profileExists, DWProfileUpdateCoordinator.isWrongVerb(error, preferCreate: true) {
+            DWLogger.log("PROFILE-SHIELDED write met a profile it did not read")
+            return .notSent(.stateChanged)
+        }
+        return classify(error)
     }
 
     /// An SDK error: the wallet's own credits check is the credits refusal; a failure Rust classes as maybe sent
