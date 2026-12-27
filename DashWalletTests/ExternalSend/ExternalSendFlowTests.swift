@@ -1267,6 +1267,22 @@ final class ExternalSendFlowTests: XCTestCase {
         await eventually(harness.estimator.calls > estimatesBefore, "Send did not call confirmReportedNotEnough")
     }
 
+    /// Preparation found that only coins still confirming would fund the lock: Send says they are still confirming,
+    /// never the fee failure.
+    func testCoinsStillConfirmingAtContinueReturnToSendWithTheirReason() async throws {
+        let harness = makeHarness()
+        harness.executor.prepareResults = [.failure(.fundsStillConfirming(confirmingDuffs: 70_000_000,
+                                                                          nothingUsableYet: false))]
+        let send = try await openSend(harness)
+
+        await send.proceed()
+
+        XCTAssertEqual(harness.flow.step, .send)
+        let confirming = SendAmountError.fundsStillConfirming(70_000_000, nothingUsableYet: false).errorDescription
+        await eventually(send.amountErrorMessage == confirming, "Send did not say the funds are still confirming")
+        XCTAssertNotEqual(send.state, .feeFailed)
+    }
+
     // MARK: - Outcomes (ADR-0040)
 
     func testSentCoreToCoreFinishesWithTheTransactionScreenAndItsTxid() async throws {

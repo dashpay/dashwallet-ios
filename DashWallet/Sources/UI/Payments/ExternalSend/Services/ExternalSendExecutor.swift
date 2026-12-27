@@ -28,6 +28,9 @@ enum ExternalSendError: Error, Equatable {
     case feeUnavailable
     /// The binding fee no longer fits the balance; Send recomputes Max.
     case balanceNotEnough
+    /// Only coins still waiting for their confirmations (`confirmingDuffs`) would fund the Core lock: Send says they
+    /// are still confirming (`SendAmountError.fundsStillConfirming`); a Max is planned again, which says the same.
+    case fundsStillConfirming(confirmingDuffs: UInt64, nothingUsableYet: Bool)
     case balanceUnavailable
     /// A restored wallet's first sync is still running, so no Core-funded send starts.
     case initialRestoreSync
@@ -1222,6 +1225,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return Self.notConfirmed(prepared, cause: "fundsNotEnough")
         } catch ExternalSendError.feeUnavailable {
             return Self.notConfirmed(prepared, cause: "feeUnread")
+        } catch ExternalSendError.fundsStillConfirming {
+            return Self.notConfirmed(prepared, cause: "fundsConfirming")
         } catch {
             return Self.notConfirmed(prepared, cause: "fundsUnread")
         }
@@ -1471,7 +1476,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             if Self.quotesItsLockMinerFee(route, isMax: isMax) {
                 // The lock's miner fee is the one the SDK holds the build to (`maxFeeDuffs`): priced for this lock and
                 // these coins, not the send pool's, which a lock with a burn output and change outgrows.
-                // Only coins that cannot fund it are "not enough"; an unread quote or coins still confirming are not.
+                // Only coins that cannot fund it are "not enough"; coins still confirming say so, and only an unread
+                // quote is a fee that cannot be read.
                 let platformFee = fee - min(fee, minerFee)
                 let (lockDuffs, overflow) = amount.addingReportingOverflow(platformFee)
                 guard !overflow else { throw ExternalSendError.balanceNotEnough }
@@ -1481,13 +1487,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                     minerFee = quote
                 case .cannotCover:
                     throw ExternalSendError.balanceNotEnough
-                case .coversOnceFinal, .unreadable:
+                case .coversOnceFinal(let confirming):
+                    throw ExternalSendError.fundsStillConfirming(confirmingDuffs: confirming, nothingUsableYet: false)
+                case .unreadable:
                     throw ExternalSendError.feeUnavailable
                 }
             } else if isMax && (route == .coreToIdentity || route == .coreToPlatform) {
                 // A Core lock's Max, read again from the coins by the model Send planned it with: its fee is the
-                // lock's own ceiling, which Confirm shows. Coins that turned non-final, or a pool that cannot be read
-                // now, are a fee that cannot be read, never a generic failure.
+                // lock's own ceiling, which Confirm shows. Coins that turned non-final are still confirming (Send plans
+                // the Max again, which says so); a pool that cannot be read now is a fee that cannot be read.
                 let platformFee = fee - min(fee, minerFee)
                 switch maxLock(platformFee) {
                 case let .max(maxAmount, lockFee):
@@ -1495,7 +1503,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                     guard amount == maxAmount else { throw ExternalSendError.balanceNotEnough }
                     minerFee = lockFee
                     fee = platformFee + lockFee
-                case .coversOnceFinal, .unreadable:
+                case let .coversOnceFinal(confirming, nothingUsableYet):
+                    throw ExternalSendError.fundsStillConfirming(
+                        confirmingDuffs: confirming, nothingUsableYet: nothingUsableYet)
+                case .unreadable:
                     throw ExternalSendError.feeUnavailable
                 // Coins over the input budget make no Max: Send plans it again and says why (`SendMaxPlanner`).
                 case .cannotCover, .tooManyInputs:

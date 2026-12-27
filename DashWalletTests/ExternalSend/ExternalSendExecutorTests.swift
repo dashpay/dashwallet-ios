@@ -1459,14 +1459,18 @@ final class ExternalSendExecutorTests: XCTestCase {
             _ = await confirmSend(maxExecutor, max)
             XCTAssertEqual(twoStep.runs.last?.lockMinerFee, maxLockFee, "\(route)")
 
-            // Coins that turned non-final, or a pool that cannot be read, since Send planned the Max.
-            for answer in [AssetLockFeeQuote.MaxAnswer.coversOnceFinal(confirmingDuffs: 1, nothingUsableYet: false), .unreadable] {
+            // Coins that turned non-final since Send planned the Max are still confirming; only a pool that cannot be
+            // read is a fee that cannot be read.
+            for (answer, expected) in [
+                (AssetLockFeeQuote.MaxAnswer.coversOnceFinal(confirmingDuffs: 7, nothingUsableYet: true),
+                 ExternalSendError.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: true)),
+                (.unreadable, .feeUnavailable)] {
                 maxLockAnswer = answer
                 do {
                     _ = try await prepare(makeExecutor(), route, isMax: true)
                     XCTFail("\(route) \(answer) was prepared")
                 } catch {
-                    XCTAssertEqual(error as? ExternalSendError, .feeUnavailable, "\(route) \(answer)")
+                    XCTAssertEqual(error as? ExternalSendError, expected, "\(route) \(answer)")
                 }
             }
             maxLockAnswer = nil
@@ -1502,10 +1506,12 @@ final class ExternalSendExecutorTests: XCTestCase {
         _ = await confirmSend(executor, prepared)
         XCTAssertEqual(twoStep.runs.last?.lockMinerFee, 2_300, "the ceiling the SDK holds the lock to")
 
-        // Only coins that cannot fund the lock are "not enough"; an unread quote or coins still confirming are a fee
-        // that cannot be read now.
+        // Only coins that cannot fund the lock are "not enough"; coins still confirming say so; only an unread quote
+        // is a fee that cannot be read now.
         for (answer, expected) in [(AssetLockFeeQuote.Answer.cannotCover, ExternalSendError.balanceNotEnough),
-                                   (.coversOnceFinal, .feeUnavailable), (.unreadable, .feeUnavailable)] {
+                                   (.coversOnceFinal(confirmingDuffs: 7),
+                                    .fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: false)),
+                                   (.unreadable, .feeUnavailable)] {
             lockQuoteAnswer = answer
             for route in [SendRoute.coreToShielded, .coreToIdentity, .coreToPlatform] {
                 do {

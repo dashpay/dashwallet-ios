@@ -416,8 +416,8 @@ enum AssetLockFeeQuote {
         case priced(feeDuffs: UInt64)
         /// No coins, final or not, fund the lock.
         case cannotCover
-        /// Only coins still waiting for their confirmations would fund it.
-        case coversOnceFinal
+        /// Only coins still waiting for their confirmations would fund it: `confirmingDuffs` of them.
+        case coversOnceFinal(confirmingDuffs: UInt64)
         /// The coins could not be read.
         case unreadable
     }
@@ -425,7 +425,8 @@ enum AssetLockFeeQuote {
     static func quote(lockDuffs: UInt64) -> Answer {
         guard let coins = pooledCoins() else { return .unreadable }
         if let fee = feeDuffs(lockDuffs: lockDuffs, finalCoinValues: coins.finalValues) { return .priced(feeDuffs: fee) }
-        return coins.fundsOnceFinal(lockDuffs: lockDuffs) ? .coversOnceFinal : .cannotCover
+        guard coins.fundsOnceFinal(lockDuffs: lockDuffs) else { return .cannotCover }
+        return .coversOnceFinal(confirmingDuffs: coins.confirmingDuffs)
     }
 
     /// A Core lock's Max after `platformFeeDuffs`, by one model for Send, Confirm and the ceiling: every final coin,
@@ -457,7 +458,7 @@ enum AssetLockFeeQuote {
             // Waiting is no answer when the Max once every coin is final would be over the input budget.
             guard coins.allValues.count <= AssetLockInputPolicy.platformInputBudget else { return .tooManyInputs }
             return .coversOnceFinal(
-                confirmingDuffs: coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +),
+                confirmingDuffs: coins.confirmingDuffs,
                 nothingUsableYet: final == nil)
         }
         guard let final else { return .cannotCover }
@@ -489,6 +490,9 @@ enum AssetLockFeeQuote {
         func fundsOnceFinal(lockDuffs: UInt64) -> Bool {
             lockDuffs <= AssetLockInputPolicy.maxLockDuffs(utxoValues: allValues)
         }
+
+        /// The coins still waiting for their confirmations.
+        var confirmingDuffs: UInt64 { allValues.reduce(0, +) - finalValues.reduce(0, +) }
     }
 
     /// The pooled coins, or nil when they cannot be read.

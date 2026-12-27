@@ -40,6 +40,9 @@ final class ConfirmViewModel: ObservableObject {
         case cancelled
         /// The binding fee no longer fits the balance: Send recomputes Max.
         case balanceNotEnough
+        /// Only coins still confirming would fund the Core lock: Send says so under a typed amount and plans a Max
+        /// again, whose plan says the same.
+        case fundsStillConfirming(confirmingDuffs: UInt64, nothingUsableYet: Bool)
         /// The binding fee or the balance could not be read: Send shows that the fee could not be calculated, with
         /// Try again.
         case feeFailed
@@ -429,6 +432,8 @@ final class ConfirmViewModel: ObservableObject {
             backToSend(.cancelled)
         case .balanceNotEnough:
             backToSend(.balanceNotEnough)
+        case let .fundsStillConfirming(confirming, nothingUsableYet):
+            backToSend(.fundsStillConfirming(confirmingDuffs: confirming, nothingUsableYet: nothingUsableYet))
         case .feeUnavailable, .balanceUnavailable:
             backToSend(.feeFailed)
         case .initialRestoreSync:

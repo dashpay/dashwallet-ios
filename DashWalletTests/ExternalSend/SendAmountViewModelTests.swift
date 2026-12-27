@@ -1590,6 +1590,48 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(core.isContinueEnabled)
     }
 
+    /// A Core lock only coins still confirming would fund, at Continue: Send says they are still confirming, in the
+    /// old Send's words, never the fee failure or not enough. A typed amount keeps Continue on (it prepares again)
+    /// until an edit clears the reason; a Max is planned again, and the planner's confirming reason shows.
+    func testACoreLockFundedOnlyOnceFinalSaysTheFundsAreStillConfirming() async {
+        let confirming = SendAmountError.fundsStillConfirming(70_000_000, nothingUsableYet: false).errorDescription
+        let cases: [(Destination, SendRoute, Destination.Kind)] = [
+            (destination(.shieldedAddress, text: "shielded-" + coreText), .coreToShielded, .shieldedAddress),
+            (destination(.identityID, text: otherID), .coreToIdentity, .identityID),
+            (Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false), .coreToPlatform,
+             .platformAddress)]
+        for (destination, route, kind) in cases {
+            let recipient = kind == .identityID ? recipient(otherID) : nil
+            let vm = await makeVM(destination, recipient: recipient)
+            XCTAssertEqual(vm.route, route)
+            await vm.setAmountText("1")
+            await vm.confirmReportedStillConfirming(70_000_000, nothingUsableYet: false)
+            XCTAssertEqual(vm.state, .ready, "\(route)")
+            XCTAssertEqual(vm.amountErrorMessage, confirming, "\(route)")
+            XCTAssertTrue(vm.isContinueEnabled, "\(route): Continue prepares again")
+            await vm.setAmountText("0.5")
+            XCTAssertNil(vm.amountErrorMessage, "\(route): an edit clears it")
+        }
+
+        // A Max: planned again, and the coins still confirming are why there is none.
+        for (destination, route) in [(destination(.identityID, text: otherID), SendRoute.coreToIdentity),
+                                     (Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false),
+                                      .coreToPlatform)] {
+            planner.table[route] = 100_000_000
+            let vm = await makeVM(destination, recipient: route == .coreToIdentity ? recipient(otherID) : nil)
+            await vm.tapMax()
+            XCTAssertEqual(vm.state, .ready, "\(route)")
+            planner.table[route] = nil
+            planner.reasons[route] = SendAmountError.fundsStillConfirming(
+                70_000_000, nothingUsableYet: true).errorDescription
+            await vm.confirmReportedStillConfirming(70_000_000, nothingUsableYet: true)
+            XCTAssertEqual(vm.state, .maxUnavailable, "\(route)")
+            XCTAssertEqual(vm.amountErrorMessage, planner.reasons[route], "\(route)")
+            XCTAssertFalse(vm.isContinueEnabled, "\(route)")
+            planner.reasons[route] = nil
+        }
+    }
+
     /// Send's funding check finds an earlier Shielded spend still confirming before any Continue: the earlier-payment
     /// reason under the amount, not the fee failure, and Continue plans again.
     func testAnEarlierSpendConfirmingIsItsReasonOnSendBeforeAnyContinue() async {

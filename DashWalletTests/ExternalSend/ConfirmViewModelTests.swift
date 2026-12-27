@@ -378,6 +378,24 @@ final class ConfirmViewModelTests: XCTestCase {
         }
     }
 
+    /// A Core lock only coins still confirming would fund goes back to Send with how much is confirming, never as the
+    /// fee failure; only a fee that cannot be read is that.
+    func testACoreLockFundedOnlyOnceFinalGoesBackToSendAsStillConfirming() async {
+        for route in [SendRoute.coreToShielded, .coreToIdentity, .coreToPlatform] {
+            for isMax in [false, true] where !(isMax && route == .coreToShielded) {
+                resetFakes()
+                executor.prepareResults = [.failure(.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: isMax))]
+                await makeVM(route: route, isMax: isMax).start()
+                XCTAssertEqual(backToSend, [.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: isMax)],
+                               "\(route) isMax: \(isMax)")
+            }
+            resetFakes()
+            executor.prepareResults = [.failure(.feeUnavailable)]
+            await makeVM(route: route).start()
+            XCTAssertEqual(backToSend, [.feeFailed], "\(route)")
+        }
+    }
+
     func testAPreparationThatReportsAPromptGoesBackToSendAsCancelled() async {
         for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
             resetFakes()

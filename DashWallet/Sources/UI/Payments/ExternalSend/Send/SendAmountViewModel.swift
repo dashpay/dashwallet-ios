@@ -484,6 +484,8 @@ final class SendAmountViewModel: ObservableObject {
         switch facts.confirmRefusal {
         case .shielded(let refusal)?: return refusal.typedReason
         case .notEnough?: return Self.balanceNotEnoughText
+        case let .stillConfirming(confirming, nothingUsableYet)?:
+            return SendAmountError.fundsStillConfirming(confirming, nothingUsableYet: nothingUsableYet).errorDescription
         case .coreMarked?, nil: return nil
         }
     }
@@ -710,6 +712,13 @@ final class SendAmountViewModel: ObservableObject {
             if isStillMax { self.facts.confirmRefusal = kept?.blocksContinue == true && !self.isMax ? kept : nil }
             await self.runEstimate()
         }
+    }
+
+    /// Only coins still confirming would fund the Core lock Continue prepared: a typed amount says so under it until an
+    /// edit, a source change or the next Continue, which prepares again; a Max is planned again, and its plan says the
+    /// same (`SendMaxPlanner`).
+    func confirmReportedStillConfirming(_ confirmingDuffs: UInt64, nothingUsableYet: Bool) async {
+        await confirmReportedRefusal(.stillConfirming(confirmingDuffs, nothingUsableYet: nothingUsableYet))
     }
 
     /// The send was refused for the restore sync: reads the gate again, as the refusal can come before its sync state
