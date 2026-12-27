@@ -41,7 +41,8 @@ needs from there. The money was safe but looked lost.
   [ADR-0087](../../adr/0087-measure-returned-funds-as-the-fallback-address-increase.md).
 - **The explanation survives a restart.** A small failure record in the app's defaults, scoped to
   one wallet on one network, keeps it until the next registration in that wallet is about to pay
-  (a cancelled PIN or a refusal before paying keeps it), the wallet holds a name or one in a vote,
+  (a cancelled PIN, a refusal before paying or a wallet switch meanwhile keeps it), the wallet
+  holds a name or one in a vote whose request is confirmed sent,
   or a registration succeeds. A second charged failure replaces it, never adds to it. Deleting a wallet removes only
   that wallet's record.
 - **No raw technical text** for a Shielded-paid registration: a failure the wallet cannot classify

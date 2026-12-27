@@ -133,7 +133,8 @@ final class DashPayContactsNotificationProducer {
                 item,
                 eventDate: item.createdAt,
                 id: "contact.request.\(owner).\(item.contactIdentityId.hexEncodedString()).\(Self.stamp(item.createdAt))",
-                bodyFormat: String(localized: "%@ has sent you a contact request", comment: "DashPay Notifications"),
+                bodyFormat: String(localized: "%@ has sent you a contact request",
+                    comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username."),
                 cutoff: cutoff)
         }
 
@@ -145,7 +146,8 @@ final class DashPayContactsNotificationProducer {
                 item,
                 eventDate: item.createdAt,
                 id: "contact.accepted.\(owner).\(item.contactIdentityId.hexEncodedString()).\(Self.stamp(item.createdAt))",
-                bodyFormat: String(localized: "%@ accepted your contact request", comment: "DashPay Notifications"),
+                bodyFormat: String(localized: "%@ accepted your contact request",
+                    comment: "DashPay › Notifications, notification and Contact profile history: text of an event. %@ = the other user's display name or username."),
                 cutoff: cutoff)
         }
     }

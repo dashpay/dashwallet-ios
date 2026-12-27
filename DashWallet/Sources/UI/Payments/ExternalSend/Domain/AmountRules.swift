@@ -61,7 +61,7 @@ enum AmountRules {
         return .ok
     }
 
-    /// The DASH value of credits in duffs, rounded down, as the biometric spending limit counts it.
+    /// The DASH value of credits in duffs, rounded down.
     static func dashValue(of credits: UInt64) -> UInt64 {
         UInt64(PlatformAddressActivityUnitPolicy.duffs(fromCredits: credits))
     }

@@ -34,9 +34,12 @@ NS_ASSUME_NONNULL_END
 - (DWAvatarExternalSourceConfig *)config {
     DWAvatarExternalSourceConfig *config = [[DWAvatarExternalSourceConfig alloc] init];
     config.icon = [UIImage imageNamed:@"ava_puburl"];
-    config.title = NSLocalizedString(@"Public URL", nil);
-    config.subtitle = NSLocalizedString(@"Paste your image URL", nil);
-    config.desc = NSLocalizedString(@"You can specify any URL which is publicly available on the internet so other users can see it on the Dash network.", nil);
+    config.title = NSLocalizedString(@"Public URL",
+        @"DashPay › Edit profile › Change photo: option and screen title; use a picture from a public web address (URL).");
+    config.subtitle = NSLocalizedString(@"Paste your image URL",
+        @"DashPay › Edit profile › Public URL photo: subtitle asking the user to paste the web address (URL) of a picture.");
+    config.desc = NSLocalizedString(@"You can specify any URL which is publicly available on the internet so other users can see it on the Dash network.",
+        @"DashPay › Edit profile › Public URL photo: explanation under the URL field; the picture must be public so other users can see it.");
     config.keyboardType = UIKeyboardTypeURL;
     return config;
 }
@@ -45,13 +48,15 @@ NS_ASSUME_NONNULL_END
     NSString *trimmed = [input stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 
     if (trimmed.length == 0) {
-        [self showError:NSLocalizedString(@"Please enter a valid image URL.", nil)];
+        [self showError:NSLocalizedString(@"Please enter a valid image URL.",
+            @"DashPay › Edit profile › Public URL photo: error when the field is empty or the text is not a web address.")];
         return NO;
     }
 
     const NSUInteger maxLength = 256;
     if (trimmed.length > maxLength) {
-        [self showError:[NSString stringWithFormat:NSLocalizedString(@"Image URL can't be longer than %ld characters.", nil), maxLength]];
+        [self showError:[NSString stringWithFormat:NSLocalizedString(@"Image URL can't be longer than %ld characters.",
+            @"DashPay › Edit profile › Public URL photo: error when the pasted web address is too long. %ld = the maximum number of characters (256)."), maxLength]];
         return NO;
     }
 
@@ -61,7 +66,8 @@ NS_ASSUME_NONNULL_END
         return YES;
     }
     else {
-        [self showError:NSLocalizedString(@"Please enter a valid image URL.", nil)];
+        [self showError:NSLocalizedString(@"Please enter a valid image URL.",
+            @"DashPay › Edit profile › Public URL photo: error when the field is empty or the text is not a web address.")];
         return NO;
     }
 }
@@ -86,7 +92,8 @@ NS_ASSUME_NONNULL_END
                            [strongSelf.delegate externalSourceViewController:self didLoadImage:image url:url shouldCrop:YES];
                        }
                        else {
-                           [strongSelf showError:NSLocalizedString(@"Unable to fetch image. Please enter a valid image URL or check your connection.", nil)];
+                           [strongSelf showError:NSLocalizedString(@"Unable to fetch image. Please enter a valid image URL or check your connection.",
+                               @"DashPay › Edit profile › Public URL photo: error when no picture could be downloaded from the entered web address.")];
                        }
                    }];
 }

@@ -55,7 +55,7 @@ final class ContactPaymentOutcomeTests: XCTestCase {
 
     func testARefusalThisSpecDoesNotNameIsNotSentWithRetry() {
         for error in [PlatformWalletError.walletOperation(text), .shieldedNoRecordedAnchor(text),
-                      .shieldedMerkleWitnessUnavailable(text), .shieldedOperationInProgress(text)] {
+                      .shieldedMerkleWitnessUnavailable(text)] {
             let reason = notSentReason(error)
             XCTAssertNotNil(reason, "\(error)")
             XCTAssertTrue(reason?.offersRetry ?? false, "\(error)")

@@ -206,7 +206,7 @@ struct IdentityBalanceCardsView: View {
             guard credits % PlatformCreditsFormatter.creditsPerDuff == 0 else {
                 return .text(String(
                     localized: "\(PlatformCreditsFormatter.dashString(credits)), \(value.statusText ?? "")",
-                    comment: "More: a held identity balance below one duff: the expected amount, then «Syncing»"))
+                    comment: "More › identity balance row: value while a transfer holds a balance with a part of a duff (0.00000001 DASH). The first %@ = the expected balance, a Dash amount followed by DASH; the second %@ = the status «Syncing»."))
             }
             let duffs = credits / PlatformCreditsFormatter.creditsPerDuff
             return .balance(dash: Int64(clamping: duffs), fiat: value.statusText, maximumFractionDigits: dashFractionDigits)

@@ -41,6 +41,9 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
     private var readWallet: Data?
     /// While set, the hold read fails as a failed fetch does: every candidate held since now.
     private var failRead = false
+    /// What the hold read answers for a paid address, and the accounts it may belong to.
+    private var holdOwner: ShieldedAddressOwner = .notOwn
+    private var holdCandidates: [UInt32] = [0]
 
     override func setUp() async throws {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
@@ -92,7 +95,8 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
                 }
                 guard let context = try? self.context else { return nil }
                 guard let held = ShieldedBalanceHoldPredicate.read(
-                    in: context, walletId: wallet, candidates: [0], owner: { _ in .notOwn }) else { return nil }
+                    in: context, walletId: wallet, candidates: self.holdCandidates, owner: { _ in self.holdOwner })
+                else { return nil }
                 return ShieldedHoldRead(scope: self.scope(wallet), held: held)
             },
             holdClock: { [unowned self] in self.now },
@@ -664,6 +668,69 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
     }
 
     // A pass ends holds only beside its own balance: one whose read of the store fails leaves the hold to a later pass.
+    // A hold that starts while a pass reads its balance (a transfer's outcome) is not in the evidence the pass read
+    // before: that pass ends no hold. The next pass, which reads after it, ends it once the notes are found.
+    func testAPassWhoseEvidenceIsOlderThanAHoldThatStartedDuringItsReadEndsNoHold() async throws {
+        let coordinator = await readCoordinator()
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        holdReads = true
+        let reads = localReads
+        coordinator.handleShieldedSyncEvent(
+            .init(isCurrent: true, result: .init(success: true, skipped: false, cooldownSkip: false),
+                  completedSecond: nil),
+            applyBalance: {})
+        await waitUntil { self.localReads > reads }
+        try insertHeldPayment(status: 0)
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+
+        releaseRead(heldReads.count - 1, with: 4_000)
+        for _ in 0 ..< 20 { await Task.yield() }
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the pass read its evidence before the hold started")
+
+        holdReads = false
+        try context.delete(model: PersistentShieldedActivity.self)
+        try context.save()
+        await completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "a pass that read after the hold started ends it")
+    }
+
+    // Another transfer on an account already held is newer evidence too, whatever its row's timestamp (a clock moved
+    // back, or a row stored after a later-started one): a pass that read before its row ends no hold.
+    func testAPassWhoseEvidenceIsOlderThanANewerRowOnAHeldAccountEndsNoHold() async throws {
+        try await assertAnotherRowOnAHeldAccountKeepsTheHold(createdAtMs: 1_800_000_060_000)
+    }
+
+    func testAPassWhoseEvidenceIsOlderThanARowWithAnEarlierTimestampOnAHeldAccountEndsNoHold() async throws {
+        try await assertAnotherRowOnAHeldAccountKeepsTheHold(createdAtMs: 1_799_999_000_000)
+    }
+
+    private func assertAnotherRowOnAHeldAccountKeepsTheHold(createdAtMs: UInt64) async throws {
+        let coordinator = await readCoordinator()
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        try insertChangeNote()
+        holdReads = true
+        let reads = localReads
+        coordinator.handleShieldedSyncEvent(
+            .init(isCurrent: true, result: .init(success: true, skipped: false, cooldownSkip: false),
+                  completedSecond: nil),
+            applyBalance: {})
+        await waitUntil { self.localReads > reads }
+        try context.insert(PersistentShieldedActivity(
+            walletId: walletId, accountIndex: 0, entryId: Data(repeating: 2, count: 32), kindTag: 3, direction: 1,
+            status: 0, amount: 200, fee: 100, hasFee: true, blockHeight: 0, hasBlockHeight: false,
+            createdAtMs: createdAtMs, identityId: Data(), counterparty: otherAddress, memo: Data(),
+            noteCmxs: Data(), spentNullifiers: Data(repeating: 0xF2, count: 32)))
+        try context.save()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+
+        releaseRead(heldReads.count - 1, with: 4_000)
+        for _ in 0 ..< 20 { await Task.yield() }
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the pass read its evidence before the newer transfer")
+    }
+
     func testAPassWhoseBalanceReadFailsEndsNoHold() async throws {
         let coordinator = await readCoordinator()
         try insertHeldPayment()
@@ -677,6 +744,355 @@ final class ShieldedBalanceHoldWiringTests: XCTestCase {
         await completedPass(coordinator)
         XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
         XCTAssertEqual(coordinator.shieldedBalanceState.credits, 4_000)
+    }
+
+    // MARK: Which evaluations overtake a pass's evidence (C1–C3)
+
+    /// A completed pass whose store read waits until `finishPass`; returns that read's index. The pass's hold evidence
+    /// is read now.
+    private func startPass(_ coordinator: PlatformAddressSyncCoordinator, second: UInt64? = nil) async -> Int {
+        holdReads = true
+        let index = heldReads.count
+        coordinator.handleShieldedSyncEvent(
+            .init(isCurrent: true, result: .init(success: true, skipped: false, cooldownSkip: false),
+                  completedSecond: second),
+            applyBalance: {})
+        await waitUntil { self.heldReads.count > index }
+        return index
+    }
+
+    /// The store read of the pass `startPass` returned lands (`nil`: it fails), then the pass's callback runs.
+    private func finishPass(_ index: Int, with credits: UInt64? = 4_000) async {
+        releaseRead(index, with: credits)
+        for _ in 0 ..< 20 { await Task.yield() }
+    }
+
+    /// A coordinator holding Shielded for `insertHeldPayment`'s row, whose change is in the store now.
+    private func settledHoldCoordinator() async throws -> PlatformAddressSyncCoordinator {
+        let coordinator = await readCoordinator()
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        try insertChangeNote()
+        return coordinator
+    }
+
+    // Send's check before the PIN re-publishes the same holds: the pass that found the notes still ends the hold.
+    func testChecksBeforeThePINDuringAPassReadLeaveThePassToEndTheHold() async throws {
+        let coordinator = try await settledHoldCoordinator()
+        let pass = await startPass(coordinator)
+        for _ in 0 ..< 3 { _ = try? coordinator.checkShieldedSpendNow(account: 0, walletId: walletId) }
+        let requests = passRequests
+
+        await finishPass(pass)
+
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the same rows again are no newer evidence")
+        XCTAssertEqual(passRequests, requests, "a pass that ends the hold asks for no other")
+    }
+
+    func testASpendStartRestoreOrScopeRefreshDuringAPassReadLeavesThePassToEndTheHold() async throws {
+        let triggers: [(String, (PlatformAddressSyncCoordinator) -> Void)] = [
+            ("spend-start", { _ = try? $0.beginShieldedSpend(account: 0, walletId: self.walletId) }),
+            ("restore", { $0.evaluateShieldedHolds(trigger: "restore") }),
+            ("scope refresh", { $0.refreshIdentityShieldedScope(trigger: "identity-change") }),
+        ]
+        for (name, trigger) in triggers {
+            try context.delete(model: PersistentShieldedActivity.self)
+            try context.delete(model: PersistentShieldedNote.self)
+            try context.save()
+            let coordinator = try await settledHoldCoordinator()
+            let pass = await startPass(coordinator)
+            trigger(coordinator)
+            let requests = passRequests
+
+            await finishPass(pass)
+
+            XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), name)
+            XCTAssertEqual(passRequests, requests, name)
+        }
+    }
+
+    // Two passes overlap and no new row is published while they read: the older one completes first and ends the hold,
+    // the newer one changes nothing after it.
+    func testOverlappingPassesWithNoNewRowBothMayEndTheHold() async throws {
+        let coordinator = try await settledHoldCoordinator()
+        let older = await startPass(coordinator)
+        let newer = await startPass(coordinator)
+        _ = try? coordinator.checkShieldedSpendNow(account: 0, walletId: walletId)
+
+        await finishPass(older)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the older pass is not overtaken by the newer one")
+        await finishPass(newer)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(passRequests, 0)
+    }
+
+    // P1 read before a new row, P2 after it: P1, refused, publishes without growth of its own, so P2 ends the hold.
+    func testARefusedPassLeavesANewerPassThatReadAfterTheRowToEndTheHold() async throws {
+        let coordinator = try await settledHoldCoordinator()
+        let first = await startPass(coordinator)
+        try insertSecondHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        try context.insert(PersistentShieldedNote(
+            walletId: walletId, accountIndex: 0, position: 4, cmx: Data(repeating: 0xC4, count: 32),
+            nullifier: Data(repeating: 0xF4, count: 32), blockHeight: 3, isSpent: false, value: 300, noteData: Data()))
+        try context.save()
+        let second = await startPass(coordinator)
+
+        await finishPass(first)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the first pass read before the second transfer")
+        XCTAssertEqual(passRequests, 1, "and asks for one more")
+        await finishPass(second)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the second pass read after it and found every note")
+        XCTAssertEqual(passRequests, 1)
+    }
+
+    // A pass read the spend's pending row; the SDK then refused the spend for certain and its hold was released: the
+    // pass's evidence still holds the row, so it publishes nothing from it (AC-17). The outcome's own passes are asked
+    // here too, so the count of requests says nothing about this pass.
+    func testAPassThatReadBeforeASentNothingReleaseDoesNotHoldAgain() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        try insertHeldPayment(status: 0)
+        coordinator.evaluateShieldedHolds(trigger: "identity-change")
+        XCTAssertEqual(coordinator.shieldedHolds.held[0]?.reason, .pending)
+        let pass = await startPass(coordinator)
+
+        let rows = try context.fetch(FetchDescriptor<PersistentShieldedActivity>())
+        rows.forEach { $0.status = 2 }
+        try context.save()
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { self.heldReads.count == pass + 2 }
+        releaseRead(pass + 1, with: 4_000)
+        await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
+
+        await finishPass(pass)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the older evidence still held the refused row")
+    }
+
+    // A newer pass whose hold read failed ended nothing: the older pass, completing after it, still ends the hold.
+    func testANewerPassWhoseReadFailedLeavesAnOlderPassToEndTheHold() async throws {
+        let coordinator = try await settledHoldCoordinator()
+        let older = await startPass(coordinator)
+        failRead = true
+        let newer = await startPass(coordinator)
+        failRead = false
+
+        await finishPass(newer)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "a failed read ends no hold")
+        await finishPass(older)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the older pass read the change note")
+    }
+
+    // A newer pass whose hold read failed holds a candidate the older pass's evidence did not: the older pass, completing
+    // after it, ends no hold from that evidence.
+    func testAnOlderPassDoesNotEndAHoldANewerFailedReadStarted() async throws {
+        let coordinator = await readCoordinator()
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        let older = await startPass(coordinator)
+        failRead = true
+        let newer = await startPass(coordinator)
+        failRead = false
+
+        await finishPass(newer)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "a failed read holds its candidate")
+        await finishPass(older)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the older evidence was read before that hold")
+    }
+
+    // The same, with the rejected row never published: only the pass's evidence holds it.
+    func testAPassThatReadAnUnpublishedRowBeforeASentNothingReleaseDoesNotHoldAgain() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        try insertHeldPayment(status: 0)
+        let pass = await startPass(coordinator)
+
+        let rows = try context.fetch(FetchDescriptor<PersistentShieldedActivity>())
+        rows.forEach { $0.status = 2 }
+        try context.save()
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { self.heldReads.count == pass + 2 }
+        releaseRead(pass + 1, with: 4_000)
+        await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
+
+        await finishPass(pass)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the pass's evidence held the rejected row")
+    }
+
+    // The pass completes before the rejection's own read of the balance: its evidence, read before the rejection,
+    // publishes no hold from the rejected row (the mark still holds the account until that read).
+    func testARejectionOvertakesAPassThatCompletesBeforeTheRejectionsRead() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        try insertHeldPayment(status: 0)
+        let pass = await startPass(coordinator)
+
+        let rows = try context.fetch(FetchDescriptor<PersistentShieldedActivity>())
+        rows.forEach { $0.status = 2 }
+        try context.save()
+        coordinator.endShieldedSpend(ticket, sentNothing: true)
+        await waitUntil { self.heldReads.count == pass + 2 }
+        await finishPass(pass)
+        XCTAssertNil(coordinator.shieldedHolds.held[0], "the rejected row holds nothing")
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the mark holds until the rejection's read")
+
+        releaseRead(pass + 1, with: 4_000)
+        await waitUntil { !coordinator.shieldedHolds.isHeld(0) }
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+    }
+
+    // An older pass completing after a newer one ended the hold publishes nothing from its older evidence.
+    func testAnOlderPassCompletingAfterANewerOneThatEndedTheHoldPublishesNothing() async throws {
+        let coordinator = await readCoordinator()
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        let older = await startPass(coordinator)
+        try insertChangeNote()
+        let newer = await startPass(coordinator)
+
+        await finishPass(newer)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        let logged = lines.count
+        await finishPass(older)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the older evidence still held the row: no hold again")
+        XCTAssertEqual(lines.count, logged, "no start line")
+        XCTAssertEqual(passRequests, 0)
+    }
+
+    // The newer pass refused first: the older one, read even earlier, is refused too.
+    func testAnOlderPassCompletingAfterANewerRefusedOneIsRefusedToo() async throws {
+        let coordinator = try await settledHoldCoordinator()
+        let older = await startPass(coordinator)
+        let newer = await startPass(coordinator)
+        try insertSecondHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        try context.delete(model: PersistentShieldedActivity.self)
+        try context.save()
+
+        await finishPass(newer)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        await finishPass(older)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(passRequests, 2, "each refused pass asks for one more")
+    }
+
+    // With no outcome's passes to come, a refused pass asks for the pass that ends the hold; a pass that ends it asks
+    // for none.
+    func testARefusedPassAsksForExactlyOneMorePass() async throws {
+        let coordinator = await readCoordinator()
+        let pass = await startPass(coordinator)
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+
+        await finishPass(pass)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(passRequests, 1)
+
+        holdReads = false
+        try insertChangeNote()
+        await completedPass(coordinator)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(passRequests, 1, "a pass that is not refused asks for nothing")
+    }
+
+    // The paid output turns out to be own, or a new candidate may own it, while a pass reads: the pass's evidence did
+    // not hold that account, so it ends nothing and asks again.
+    func testAnOwnershipAnswerOrANewCandidateDuringAPassReadKeepsTheHold() async throws {
+        let base = IdentityShieldedAccountStore.accountBase
+        for (name, before, after): (String, () -> Void, () -> Void) in [
+            ("ownership", { self.holdOwner = .notOwn }, { self.holdOwner = .own(base) }),
+            ("candidate", { self.holdOwner = .unknown; self.holdCandidates = [0] }, { self.holdCandidates = [0, base] }),
+        ] {
+            try context.delete(model: PersistentShieldedActivity.self)
+            try context.delete(model: PersistentShieldedNote.self)
+            try context.save()
+            passRequests = 0
+            before()
+            let coordinator = await readCoordinator()
+            try insertHeldPayment()
+            try insertChangeNote()
+            coordinator.evaluateShieldedHolds(trigger: "outcome")
+            let pass = await startPass(coordinator)
+            after()
+            coordinator.evaluateShieldedHolds(trigger: "identity-prepared")
+            XCTAssertTrue(coordinator.shieldedHolds.isHeld(base), name)
+
+            await finishPass(pass)
+
+            XCTAssertTrue(coordinator.shieldedHolds.isHeld(base), "\(name): the pass's evidence did not hold it")
+            XCTAssertEqual(passRequests, 1, name)
+            holdOwner = .notOwn
+            holdCandidates = [0]
+        }
+    }
+
+    // A pass whose balance read fails publishes no growth of its own and asks for nothing: an overlapping pass still
+    // ends the hold.
+    func testAnUnreadPassNeitherBlocksAnOverlappingPassNorAsksForOne() async throws {
+        let coordinator = try await settledHoldCoordinator()
+        let first = await startPass(coordinator)
+        let second = await startPass(coordinator)
+
+        await finishPass(first, with: nil)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "no balance read: left to the next pass")
+        await finishPass(second)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(passRequests, 0)
+    }
+
+    // A check that cannot fetch the rows holds every candidate: a candidate it newly holds is growth once, and failed
+    // checks after it are not.
+    func testAFailedCheckDuringAPassReadIsGrowthOnceAndRepeatedOnesAreNot() async throws {
+        let coordinator = await readCoordinator()
+        let first = await startPass(coordinator)
+        failRead = true
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        failRead = false
+        await finishPass(first)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the pass read before the failed check held Shielded")
+        XCTAssertEqual(passRequests, 1)
+
+        let second = await startPass(coordinator)
+        failRead = true
+        for trigger in ["outcome", "identity-change"] { coordinator.evaluateShieldedHolds(trigger: trigger) }
+        failRead = false
+        await finishPass(second)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0), "the same failed check again is no newer evidence")
+        XCTAssertEqual(passRequests, 1)
+    }
+
+    // A pass's own evidence that adds a held row is not growth: an overlapping newer pass still ends the hold.
+    func testAPairAPassItselfPublishesDoesNotOvertakeAnotherPass() async throws {
+        let coordinator = await readCoordinator()
+        try insertHeldPayment()
+        let first = await startPass(coordinator)
+        try insertChangeNote()
+        let second = await startPass(coordinator)
+
+        await finishPass(first)
+        XCTAssertTrue(coordinator.shieldedHolds.isHeld(0), "the first pass saw the row without its change")
+        await finishPass(second)
+        XCTAssertFalse(coordinator.shieldedHolds.isHeld(0))
+        XCTAssertEqual(passRequests, 0)
+    }
+
+    // A refused pass still counts the spend marks as any pass does: not one completed by the outcome's second.
+    func testARefusedPassCompletedByTheOutcomesSecondCountsNoMark() async throws {
+        let coordinator = await readCoordinator()
+        let ticket = try coordinator.beginShieldedSpend(account: 0, walletId: walletId)
+        coordinator.endShieldedSpend(ticket, sentNothing: false)
+        let outcome = UInt64(now.timeIntervalSince1970)
+        let pass = await startPass(coordinator, second: outcome)
+        try insertHeldPayment()
+        coordinator.evaluateShieldedHolds(trigger: "outcome")
+        await finishPass(pass)
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [0])
+
+        holdReads = false
+        await completedPass(coordinator, second: outcome + 1)
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [0], "one pass after the outcome so far")
+        await completedPass(coordinator, second: outcome + 2)
+        XCTAssertEqual(coordinator.shieldedHolds.spending, [])
     }
 
     // A pass that completed by the outcome's second may have read the balance before the spend landed: it is not

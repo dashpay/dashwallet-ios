@@ -24,22 +24,25 @@ enum UpholdError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .dueDiligence:
-            String(localized: "Please go to your Uphold account to answer some questions about yourself.", comment: "Uphold")
+            String(localized: "Please go to your Uphold account to answer some questions about yourself.",
+                comment: "Uphold: error message when Uphold needs the user to answer questions about themselves before a transfer.")
         case .submitIdentity:
-            String(localized: "Please go to your Uphold account to verify your identity.", comment: "Uphold")
+            String(localized: "Please go to your Uphold account to verify your identity.",
+                comment: "Uphold: error message when Uphold needs the user to verify their identity before a transfer.")
         case .proofOfAddress:
-            String(localized: "Please contact Uphold to update your proof of address.", comment: "Uphold")
+            String(localized: "Please contact Uphold to update your proof of address.",
+                comment: "Uphold: error message when Uphold needs a new proof of address before a transfer.")
         default:
             ""
         }
     }
     
     var failureReason: String? {
-        String(localized: "Uphold error", comment: "Uphold")
+        String(localized: "Uphold error", comment: "Uphold: title of the alert that shows an error from Uphold.")
     }
     
     var recoverySuggestion: String? {
-        String(localized: "Go to Website", comment: "Uphold")
+        String(localized: "Go to Website", comment: "Uphold: button of the logout dialog and of the Uphold error alert, a verb phrase: open the Uphold website in the browser.")
     }
     
     static func errorCodeToError(code: String) -> UpholdError {

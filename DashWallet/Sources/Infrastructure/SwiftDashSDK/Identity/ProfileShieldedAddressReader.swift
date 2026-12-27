@@ -385,4 +385,6 @@ final class SwiftDashSDKProfileShieldedAddressCalls: ProfileShieldedAddressCalls
     }
 }
 
+#if DASHPAY
 extension ProfileShieldedAddressReader: ProfileShieldedAddressStateReading {}
+#endif

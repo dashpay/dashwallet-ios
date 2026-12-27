@@ -70,6 +70,10 @@ enum ContactPaymentOutcome: Equatable {
         // May have left the wallet (the tip's unconfirmed errors), or unclassed (AC-16, ADR-0007).
         case .shieldedSpendUnconfirmed, .shieldedBroadcastUnconfirmed, .transactionBroadcastUnconfirmed, .unknown:
             return .inFlight
+        // An earlier operation of the wallet, unsettled or found executed, or an earlier key exchange payment: the
+        // same payment may still pay, or has paid (as `SendOutcome` reads them).
+        case .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending:
+            return .inFlight
         // Refusals the spec does not name, made before anything was sent: not sent, with Retry (AC-17). Unconfirmed
         // or pending errors of other operations are among them: the tip's contract says it sent nothing.
         case .masternodeWithdrawalUnconfirmed, .publicContactRequestUnconfirmed, .shieldedIdentityDebitPending,
@@ -83,7 +87,7 @@ enum ContactPaymentOutcome: Equatable {
              .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
              .shieldedBuildRequired, .privateContactRequestPending, .privateContactPaymentsNotRestored,
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .shieldedWithdrawalAmountOutOfRange,
-             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
+             .identityLookupFailed, .balanceHistoryInconsistentHeights,
              .shieldedBalanceBusy, .walletAlreadyExists, .shieldedNoRecordedAnchor,
              .shieldedMerkleWitnessUnavailable, .shieldedSpendTooManyNotes, .shieldedInsufficientBalance,
              .withdrawalAmountOutOfRange, .masternodeListUnavailable, .shutdownIncomplete,
@@ -91,7 +95,16 @@ enum ContactPaymentOutcome: Equatable {
              .reservationWalletMismatch, .contestedNameNotTradable, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
              .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
-             .shieldedIdentityCreateInputsConsumed, .assetLockFeeAboveCeiling:
+             .shieldedIdentityCreateInputsConsumed, .assetLockFeeAboveCeiling,
+             .addressFeeAboveLimit, .assetLockAbandonedBeforeSend, .assetLockConsumptionUnknown,
+             .assetLockRecipientUnknown, .assetLockRegistrationSlotMismatch, .documentTypeClosedToNewDocuments,
+             .identityFundingBelowMinimum, .identityKeysNotDerivedAtSlot, .identityKeysUpdateRefused,
+             .identityUpdateKeysAlreadyHeld, .invitationVoucherTooSmall, .keyExchangeAlreadyEstablished,
+             .keyExchangeNoShieldedFunds, .keyExchangeReadNotSettled, .keyExchangeRecipientUnavailable,
+             .keyExchangeShieldedBalanceNotKnown, .keyExchangeSigningKeyMissing, .keyExchangeSigningTurnedOff,
+             .newIdentityClassicalDashPayKeys, .newIdentityKeysRefused, .p2pqkhAddressStorageUnsupported,
+             .pendingBatchLookup, .pendingBatchNotFound, .pendingBatchResolution, .pendingBatchStoreUnavailable,
+             .pendingOperationNotAbandoned, .pendingOperationStore:
             return .notSent(.failed)
         }
     }

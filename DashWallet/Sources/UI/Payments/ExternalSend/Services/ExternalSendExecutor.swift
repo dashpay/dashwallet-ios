@@ -16,7 +16,9 @@
 //
 
 import Foundation
+import os
 import SwiftDashSDK
+import SwiftData
 
 /// Why `prepare` produced nothing. Each case sends the user back to Send (or blocks Confirm) with nothing broadcast.
 enum ExternalSendError: Error, Equatable {
@@ -26,6 +28,9 @@ enum ExternalSendError: Error, Equatable {
     case feeUnavailable
     /// The binding fee no longer fits the balance; Send recomputes Max.
     case balanceNotEnough
+    /// Only coins still waiting for their confirmations (`confirmingDuffs`) would fund the Core lock: Send says they
+    /// are still confirming (`SendAmountError.fundsStillConfirming`); a Max is planned again, which says the same.
+    case fundsStillConfirming(confirmingDuffs: UInt64, nothingUsableYet: Bool)
     case balanceUnavailable
     /// A restored wallet's first sync is still running, so no Core-funded send starts.
     case initialRestoreSync
@@ -39,6 +44,10 @@ enum ExternalSendError: Error, Equatable {
     /// The Shielded or Identity Shielded source is held after a transfer: nothing was planned, and Send reads the
     /// source again («source not read» until the hold ends).
     case sourceHeld
+    /// A Core to Identity send whose owner Send named (the Current identity or someone else's) could not be confirmed
+    /// at Continue: the identity context was not ready, Send's read and the live one disagree, or Send named none.
+    /// Nothing was prepared; Send says so and Try again reads the Current identity again.
+    case identityUnverified
 }
 
 /// The Core standard send: builds and signs without broadcasting and without a PIN prompt (Confirm's Send asks).
@@ -106,11 +115,13 @@ enum CoreTwoStepResult {
 /// The asset-lock routes from Core (to Shielded, Platform and Identity). `bindingFeeDuffs` is the fee Confirm showed
 /// less the lock transaction's L1 miner fee, which the Core transaction pays on top of the lock; `isMax` is the
 /// whole-balance send, which the seam resolves per route. `lockMinerFeeDuffs` is the lock transaction's L1 miner fee
-/// Confirm showed: the lock is never built paying more (`assetLockFeeRose`).
+/// Confirm showed: the lock is never built paying more (`assetLockFeeRose`). `paysCurrentIdentity`: on Core to
+/// Identity, whether the destination is the Current identity on Send's read (`PreparedExternalSend.paysCurrentIdentity`),
+/// which picks the seam's branch; false on the other routes.
 protocol CoreTwoStepSending {
     func run(
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
-        isMax: Bool
+        isMax: Bool, paysCurrentIdentity: Bool
     ) async -> CoreTwoStepResult
     /// The refusal `run` would meet with the same arguments that needs no PIN and builds nothing, read by the reader
     /// `run` uses, as the error `run` would fail with; nil when there is none. Confirm's Send asks it before its
@@ -228,9 +239,8 @@ enum ShieldedRefusal: Error, Equatable {
              .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
              .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
-             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
-             .shieldedTipRecipientMismatch, .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress,
-             .shieldedTipRecipientChanged, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged,
              .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed,
              .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
              .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed,
@@ -241,7 +251,18 @@ enum ShieldedRefusal: Error, Equatable {
              .persisterLoadFatal, .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint,
              .persisterRestore, .notFound, .consensusRejection, .shieldedSpendTooManyNotes,
              .shieldedWithdrawalAmountOutOfRange, .shieldedPlanChanged, .networkProtocolVersionUnsupported,
-             .invalidParameter, .assetLockFeeAboveCeiling:
+             .invalidParameter, .assetLockFeeAboveCeiling, .pendingOperationInProgress, .earlierOperationExecuted,
+             .keyExchangePending,
+             .identityFundingBelowMinimum, .pendingOperationStore, .pendingOperationNotAbandoned,
+             .newIdentityClassicalDashPayKeys, .identityUpdateKeysAlreadyHeld, .p2pqkhAddressStorageUnsupported,
+             .pendingBatchStoreUnavailable, .pendingBatchNotFound, .pendingBatchLookup, .pendingBatchResolution,
+             .assetLockRegistrationSlotMismatch, .identityKeysNotDerivedAtSlot, .addressFeeAboveLimit,
+             .newIdentityKeysRefused, .documentTypeClosedToNewDocuments, .identityKeysUpdateRefused,
+             .keyExchangeNoShieldedFunds, .keyExchangeShieldedBalanceNotKnown, .keyExchangeSigningKeyMissing,
+             .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
+             .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
+             .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
             break
         }
         if error.isNamedBlockedByAnotherPayment { return .blockedByAnotherPayment }
@@ -267,7 +288,7 @@ enum ShieldedRefusal: Error, Equatable {
         // Read above: the recovery codes, a blocking code, or a fold code the wallet allows running again.
         case .walletOperation, .unknown, .shieldedTipPending, .shieldedIdentityDebitPending,
              .privateContactRequestPending, .publicContactRequestUnconfirmed, .shieldedRecoveryCorrupted,
-             .shieldedRecoveryKeysRequired:
+             .shieldedRecoveryKeysRequired, .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending:
             return .unreadable
         case .nullPointer, .invalidHandle, .invalidIdentifier, .invalidNetwork, .identityNotFound,
              .identityBalanceUnavailable, .contactNotFound, .utf8Conversion, .serialization, .deserialization,
@@ -277,9 +298,8 @@ enum ShieldedRefusal: Error, Equatable {
              .invitationClaimedByThisWallet, .invitationNotReady, .privateContactRequestNeedsPrivateReply,
              .shieldedBuildRequired, .protocolVersionNotActive, .privateContactPaymentsNotRestored,
              .privateContactRecoveryUnsupported, .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion,
-             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedOperationInProgress,
-             .shieldedTipRecipientMismatch, .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress,
-             .shieldedTipRecipientChanged, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .identityLookupFailed, .balanceHistoryInconsistentHeights, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastFailed,
+             .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged,
              .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed, .shieldedSpendUnconfirmed,
              .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
              .shieldedInsufficientBalance, .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed,
@@ -288,7 +308,17 @@ enum ShieldedRefusal: Error, Equatable {
              .reservationWalletMismatch, .notForSale, .priceChanged, .insufficientIdentityCredits,
              .contestedNameNotTradable, .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient,
              .persisterLoadFatal, .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint,
-             .persisterRestore, .notFound, .consensusRejection, .assetLockFeeAboveCeiling:
+             .persisterRestore, .notFound, .consensusRejection, .assetLockFeeAboveCeiling,
+             .identityFundingBelowMinimum, .pendingOperationStore, .pendingOperationNotAbandoned,
+             .newIdentityClassicalDashPayKeys, .identityUpdateKeysAlreadyHeld, .p2pqkhAddressStorageUnsupported,
+             .pendingBatchStoreUnavailable, .pendingBatchNotFound, .pendingBatchLookup, .pendingBatchResolution,
+             .assetLockRegistrationSlotMismatch, .identityKeysNotDerivedAtSlot, .addressFeeAboveLimit,
+             .newIdentityKeysRefused, .documentTypeClosedToNewDocuments, .identityKeysUpdateRefused,
+             .keyExchangeNoShieldedFunds, .keyExchangeShieldedBalanceNotKnown, .keyExchangeSigningKeyMissing,
+             .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
+             .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
+             .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
             return .unreadable
         }
     }
@@ -317,8 +347,8 @@ enum ShieldedRefusal: Error, Equatable {
         }
     }
 
-    /// Whether Send keeps Continue off for this refusal of a typed amount: only an app update lifts it, or the link
-    /// fixed the amount Shielded cannot deliver (an edit makes it a typed amount, which clears it).
+    /// Whether Send keeps Continue off for this refusal of a typed amount: only an app update lifts it, or the plan
+    /// quotes less for the recipient than the amount (a link's or a typed one; an edit of the amount clears it).
     var blocksContinue: Bool {
         switch self {
         case .permanent, .recipientShortOfLink:
@@ -330,23 +360,24 @@ enum ShieldedRefusal: Error, Equatable {
     }
 
     static let tooManyNotesText = String(
-        localized: "This amount needs more notes than one payment can carry. Send less.", comment: "External send")
+        localized: "This amount needs more notes than one payment can carry. Send less.", comment: "Send › Enter amount: error when a Shielded payment needs more notes than one payment can carry. Notes = private Shielded coins.")
     /// A sweep the SDK refuses for too many notes: Max has no smaller amount to suggest.
     static let maxTooManyNotesText = String(
         localized: "The Shielded balance is spread over more notes than one payment can carry.",
-        comment: "External send")
+        comment: "Send › Enter amount: error when Max from Shielded needs more notes than one payment can carry. Notes = private Shielded coins.")
     static let outsideWithdrawalRangeText = String(
         localized: "This amount is outside what Platform allows for a withdrawal after the Core fee.",
-        comment: "External send")
+        comment: "Send › Enter amount: error when the amount is outside what Platform allows for a withdrawal to Core after the Core fee.")
     static var needsRecoveryText: String { NotSentReason.needsRecovery.localizedMessage }
     static var permanentText: String { NotSentReason.shieldedNeedsUpdate.localizedMessage }
     static let recipientShortOfLinkText = String(
-        localized: "From Shielded the recipient would get less than requested.", comment: "External send")
+        localized: "From Shielded the recipient would get less than requested.", comment: "Send › Enter amount: error when a payment from Shielded would give the recipient less than the payment link requested.")
 }
 
-/// Plans a Shielded-source spend with the SDK. Throws what `shieldedPlanSpend` throws (`ShieldedRefusal.read`).
+/// Plans a Shielded-source spend with the SDK. Throws what `shieldedPlanSpend` and `shieldedPlanWithdrawal` throw
+/// (`ShieldedRefusal.read`). `toCoreAddress` is a withdrawal's destination, which its plan is made for.
 protocol ShieldedSpendPlanning {
-    func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend
+    func plan(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws -> PlannedShieldedSpend
 }
 
 /// A contact payment refused at Continue, after the PIN, with nothing held or recorded, or,
@@ -384,17 +415,17 @@ enum ContactPrepareRefusal: Error, Equatable {
     var message: String {
         switch self {
         case .notPublished:
-            return String(localized: "This contact has not published a shielded address", comment: "Pay contact")
+            return String(localized: "This contact has not published a shielded address", comment: "Send › Enter amount of a private payment to a contact: error, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
         case .couldNotBeChecked:
-            return String(localized: "Could not be checked", comment: "Pay contact")
+            return String(localized: "Could not be checked", comment: "Send › Enter amount of a private payment to a contact: error under the amount, the contact's profile could not be read, or the payment could not be planned; Continue tries again.")
         case .belowPlanFee(let fee):
             return ContactPaymentMinimum.refusalAfterPlan(feeCredits: fee)
         case .balance(let explanation):
             return explanation
         case .notEstablished:
-            return String(localized: "This contact can't be paid now. Nothing was sent.", comment: "External send")
+            return String(localized: "This contact can't be paid now. Nothing was sent.", comment: "Send › Enter amount of a private payment to a contact: error under the amount, the user is no longer an established contact of the paying identity.")
         case .usernameMoved:
-            return String(localized: "This contact's username now belongs to someone else", comment: "Pay contact")
+            return String(localized: "This contact's username now belongs to someone else", comment: "Send › Enter amount of a private payment to a contact: error under the amount, the contact's username was moved to another DashPay user.")
         case .nameGone:
             return NotSentReason.contactNameGone.localizedMessage
         case .earlierPaymentMayArrive:
@@ -403,7 +434,7 @@ enum ContactPrepareRefusal: Error, Equatable {
                 Nothing was sent now. An earlier payment to this contact may still arrive. \
                 Check History before paying again.
                 """,
-                comment: "External send")
+                comment: "Send › Enter amount of a private payment to a contact: error under the amount, nothing was sent now; an earlier payment to the same contact may still reach them.")
         case .notActiveOnNetwork:
             return NotSentReason.notActiveOnNetwork.localizedMessage
         }
@@ -425,15 +456,18 @@ enum ContactPrepareRefusal: Error, Equatable {
 }
 
 /// The SDK planner over the active wallet's account 0, the account the coordinator spends from, and for a contact
-/// payment from Identity Shielded over the active identity's account. A withdrawal is planned at `coreFeePerByte(_:)`,
-/// the rate the coordinator then withdraws at.
+/// payment from Identity Shielded over the active identity's account. A withdrawal is planned for its destination's
+/// own Core script (`shieldedPlanWithdrawal`), at `coreFeePerByte(_:)`: the address and the rate the coordinator
+/// then withdraws to and at, so a P2SH destination is planned as it is spent.
 struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
-    /// No wallet or manager is open, or the route spends no notes: nothing was planned.
+    /// No wallet or manager is open, the route spends no notes, or a withdrawal has no destination: nothing was
+    /// planned.
     struct PlanUnavailable: Error {}
 
-    func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+    func plan(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws
+        -> PlannedShieldedSpend {
         do {
-            return try await planOnMain(route: route, amount: amount)
+            return try await planOnMain(route: route, amount: amount, toCoreAddress: toCoreAddress)
         } catch {
             DWLogger.log("External send: no Shielded plan route=\(route) sweep=\(amount == .sweepAll) "
                 + "cause=\(SendDecision.errorName(error))")
@@ -442,7 +476,8 @@ struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
     }
 
     @MainActor
-    private func planOnMain(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+    private func planOnMain(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws
+        -> PlannedShieldedSpend {
         guard let kind = Self.kind(of: route),
               let manager = SwiftDashSDKHost.shared.manager,
               let wallet = SwiftDashSDKHost.shared.wallet
@@ -456,10 +491,22 @@ struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
         } else {
             account = 0
         }
-        let plan = try await manager.shieldedPlanSpend(
-            walletId: wallet.walletId, account: account, kind: kind, amount: amount,
-            coreFeePerByte: Self.coreFeePerByte(kind))
-        return PlannedShieldedSpend(plan)
+        switch kind {
+        case .withdrawal:
+            guard let toCoreAddress else { throw PlanUnavailable() }
+            return PlannedShieldedSpend(try await manager.shieldedPlanWithdrawal(
+                walletId: wallet.walletId, account: 0, toCoreAddress: toCoreAddress, amount: amount,
+                coreFeePerByte: ShieldedTransferCoordinator.withdrawalCoreFeePerByte))
+        case .transfer, .unshield, .identityTopUp:
+            return PlannedShieldedSpend(try await manager.shieldedPlanSpend(
+                walletId: wallet.walletId, account: account, kind: kind, amount: amount, coreFeePerByte: nil))
+        }
+    }
+
+    /// The destination a plan of `route` to `destination` is made for: the Core address of a withdrawal; nil for the
+    /// other routes.
+    nonisolated static func coreAddress(route: SendRoute, destination: Destination) -> String? {
+        route == .shieldedToCore ? destination.text : nil
     }
 
     /// The Core fee rate a plan of `kind` is made at: the coordinator's withdrawal rate for a withdrawal, which runs
@@ -480,7 +527,7 @@ struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
         case .shieldedToIdentity: return .identityTopUp
         // A contact payment is a tip, which spends as a shielded transfer.
         case .shieldedToContact, .identityShieldedToContact: return .transfer
-        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .platformToCore, .platformToShielded,
              .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
         }
@@ -630,8 +677,9 @@ protocol PlatformSendFundingChecking {
     /// the preflight threw.
     func shieldCapacity() async -> PlatformShieldCapacity?
     /// Shielded sources: the most one transition can carry for `feeKind`, in credits
-    /// (`ShieldedTransferCoordinator.spendCeilingCredits`): 0 when no note pays its fee; nil while the notes cannot
-    /// establish one, when what is spendable now is not known (`SendFundingLimit.unread`).
+    /// (`ShieldedTransferCoordinator.sendSpendCeilingCredits`): 0 when no note pays its fee; nil while the notes cannot
+    /// establish one (the balance not available, Shielded held, the notes not matching it), when what is spendable now
+    /// is not known (`SendFundingLimit.unread`).
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64?
     /// Whether an earlier Shielded spend still confirms, as the app's records say.
     func shieldedSpendWaiting() async -> ShieldedSpendWaiting
@@ -706,7 +754,7 @@ extension PlatformSendFundingChecking {
             var known = limit
             if known == nil { known = await fundingLimit(route: route) }
             return Self.check(amountDuffs: amountDuffs, against: known ?? .none)
-        case .coreToCore, .coreToShielded, .coreToIdentity, .identityToPlatform, .identityToIdentity,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .identityToPlatform, .identityToIdentity,
              .shieldedToContact, .identityShieldedToContact:
             return .notChecked
         }
@@ -743,11 +791,8 @@ final class PreparedExternalSend {
 
     let route: SendRoute
     let amount: UInt64
-    /// What the recipient receives, in duffs: `amount`, except for a Shielded withdrawal, whose Core fee comes out of
-    /// it.
+    /// What the recipient receives, in duffs: `amount` (a withdrawal to Core carries its Core fee on top).
     let recipientAmount: UInt64
-    /// `recipientAmount` is a quote of the protocol's payout (a Shielded withdrawal's), not a fixed figure.
-    let recipientIsQuote: Bool
     /// The amount or fee, in duffs, was rounded from the plan's credits: Confirm shows them as an estimate.
     let isRounded: Bool
     /// The amount itself (a Max's sweep) was rounded down to duffs: Confirm marks the amount as an estimate too.
@@ -769,6 +814,20 @@ final class PreparedExternalSend {
     /// The Current identity an Identity-source send was prepared for, read before its balance check; nil on the other
     /// routes, or when there was no Current identity.
     fileprivate(set) var sourceIdentityId: Data?
+    /// The Current identity Continue verified a Core to Identity send's owner against (`destinationOwner`); nil on the
+    /// other routes, or when there was none. `isStillPreparedFor` refuses the send once it changed.
+    fileprivate(set) var topUpCurrentIdentityId: Data?
+    /// Whether a Core to Identity send pays the Current identity: Send's read (`destinationOwner`, the one Confirm
+    /// shows), which Continue verified. It drives Confirm's fee check (`heldFeesAreWithin`) and the seam's branch
+    /// (`LiveCoreTwoStepSend`): the Current identity's own top-up takes no miner fee ceiling, someone else's is held to
+    /// the confirmed one. False on the other routes.
+    var paysCurrentIdentity: Bool {
+        guard route == .coreToIdentity else { return false }
+        switch destinationOwner {
+        case .spendingWallet: return true
+        case .someoneElse, .unknownToSite: return false
+        }
+    }
     /// Whose the destination is on Send's read, the one Confirm shows (`SendAmountRequest.destinationOwner`).
     fileprivate(set) var destinationOwner: CreditSendDestinationOwner = .unknownToSite
     /// A contact payment's reviewed tip: the recipient read at Continue, its plan and scope; nil on every other route.
@@ -790,13 +849,12 @@ final class PreparedExternalSend {
     /// prompt or by `send`. No second line is written for it.
     fileprivate(set) var reported = false
 
-    init(route: SendRoute, amount: UInt64, recipientAmount: UInt64? = nil, recipientIsQuote: Bool = false,
+    init(route: SendRoute, amount: UInt64, recipientAmount: UInt64? = nil,
          fee: UInt64, isRounded: Bool = false, isAmountRounded: Bool = false, assetLockMinerFee: UInt64 = 0,
          isMax: Bool, shieldedPlan: PlannedShieldedSpend? = nil, plan: Plan) {
         self.route = route
         self.amount = amount
         self.recipientAmount = recipientAmount ?? amount
-        self.recipientIsQuote = recipientIsQuote
         self.isRounded = isRounded
         self.isAmountRounded = isAmountRounded
         self.fee = fee
@@ -924,6 +982,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let isBlockedByInitialRestoreSync: () -> Bool
     private let currentContext: @MainActor () -> ExternalSendContext
     private let currentIdentityId: @MainActor () -> Data?
+    /// The Current identity as far as it is known (`DWCurrentUserIdentityInfo.knownCurrentIdentity`, the predicate
+    /// Send's read uses too), which a Core top-up's owner is verified against.
+    private let topUpIdentityRead: @MainActor () -> KnownCurrentIdentity
     /// Writes a send's outcome line (`SendDecision.logLine`).
     private let logOutcome: (SendOutcome, String) -> Void
     private let slowNetworkDelay: Duration
@@ -931,7 +992,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// The miner fee to confirm for a Core asset lock of the given duffs, the ceiling the SDK holds the build to:
     /// `AssetLockFeeQuote`, as the old screens confirm it (it carries a fee the SDK refused). nil when the coins cannot
     /// be read or cannot cover the lock.
-    private let lockMinerFee: @MainActor (UInt64) -> UInt64?
+    private let lockQuote: @MainActor (UInt64) -> AssetLockFeeQuote.Answer
+    /// A Core lock's Max after the given Platform fee (`AssetLockFeeQuote.maxLock` on the pooled coins now).
+    private let maxLock: @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer
     private let contacts: EstablishedContactChecking
     private let recipients: ContactRecipientReading
     /// The wallet, network and active identity a contact payment is reviewed in; nil without an active identity.
@@ -947,6 +1010,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// The Core asset-lock routes' own refusals that need no PIN and read nothing over the network
     /// (`LiveCoreTwoStepSend.lockRefusal`): route, amount, the Platform fee the lock carries, Max.
     private let assetLockRefusal: @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error?
+    /// The app's offline check (`WalletSendService.ensureOnline`), for the routes whose plan carries none.
+    private let ensureOnline: @MainActor () throws -> Void
     /// How long the reads of `preflight` may take before the send is refused (`preflightTimedOut`).
     private let preflightDeadline: Duration
 
@@ -975,10 +1040,16 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         currentIdentityId: @escaping @MainActor () -> Data? = {
             DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId
         },
+        topUpIdentityRead: @escaping @MainActor () -> KnownCurrentIdentity = {
+            DWCurrentUserIdentityInfo.shared.knownCurrentIdentity()
+        },
         logOutcome: @escaping (SendOutcome, String) -> Void = { DWLogger.log($1) },
         slowNetworkDelay: Duration = .seconds(20),
         paymentNetwork: @escaping @MainActor () -> PaymentNetwork? = { try? PaymentNetworkResolver.current() },
-        lockMinerFee: @escaping @MainActor (UInt64) -> UInt64? = { AssetLockFeeQuote.feeDuffs(lockDuffs: $0) },
+        lockQuote: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.Answer = { AssetLockFeeQuote.quote(lockDuffs: $0) },
+        maxLock: @escaping @MainActor (UInt64) -> AssetLockFeeQuote.MaxAnswer = {
+            AssetLockFeeQuote.maxLock(coins: AssetLockFeeQuote.pooledCoins(), platformFeeDuffs: $0)
+        },
         contacts: EstablishedContactChecking = LiveEstablishedContacts(),
         recipients: ContactRecipientReading = ContactRecipientReader(),
         contactScope: @escaping @MainActor () -> IdentityShieldedScope? = {
@@ -990,12 +1061,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         assetLockRefusal: @escaping @MainActor (SendRoute, UInt64, UInt64, Bool) -> Error? = {
             LiveCoreTwoStepSend.lockRefusal(route: $0, amount: $1, platformFeeDuffs: $2, isMax: $3)
         },
+        ensureOnline: @escaping @MainActor () throws -> Void = { try WalletSendService.ensureOnline() },
         // As long as the app's other network reads wait (`PaymentProtocolTransport.timeout`).
         preflightDeadline: Duration = .seconds(30)
     ) {
-        self.lockMinerFee = lockMinerFee
+        self.lockQuote = lockQuote
+        self.maxLock = maxLock
         self.contactPaymentRecipients = contactPaymentRecipients
         self.assetLockRefusal = assetLockRefusal
+        self.ensureOnline = ensureOnline
         self.preflightDeadline = preflightDeadline
         self.standardSend = standardSend
         self.paymentRequestSend = paymentRequestSend
@@ -1015,6 +1089,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         self.isBlockedByInitialRestoreSync = isBlockedByInitialRestoreSync
         self.currentContext = currentContext
         self.currentIdentityId = currentIdentityId
+        self.topUpIdentityRead = topUpIdentityRead
         self.logOutcome = logOutcome
         self.slowNetworkDelay = slowNetworkDelay
         self.paymentNetwork = paymentNetwork
@@ -1034,31 +1109,84 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         try await refuseHeldSource(of: route, before: "PIN")
         let context = currentContext()
-        let sourceIdentityId = route.source == .identity ? currentIdentityId() : nil
+        let identityAtPrepare = route.source == .identity ? currentIdentityId() : nil
+        let topUpIdentity = route == .coreToIdentity
+            ? try verifyTopUpOwner(destinationOwner, of: destination, walletId: context.walletId) : nil
         let prepared = try await prepareRoute(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
         prepared.context = context
-        prepared.sourceIdentityId = sourceIdentityId
+        prepared.sourceIdentityId = identityAtPrepare
+        prepared.topUpCurrentIdentityId = topUpIdentity
         prepared.destinationOwner = destinationOwner
         return prepared
+    }
+
+    /// Send's read of whose a Core top-up's identity is (`owner`) is the send's one decision; Continue only verifies it
+    /// against the live Current identity, read once the identity context is ready, and refuses with nothing prepared
+    /// (`identityUnverified`) when it cannot: the context is not ready, Send named the Current identity of another
+    /// wallet or one that is not the Current identity now, named someone else's identity that is the Current one, or
+    /// named no owner. An unknown owner never sends.
+    /// Returns the Current identity it verified against (nil: known to have none).
+    private func verifyTopUpOwner(
+        _ owner: CreditSendDestinationOwner, of destination: Destination, walletId: Data?
+    ) throws -> Data? {
+        let currentIdentityId: Data?
+        switch topUpIdentityRead() {
+        case .unknown:
+            DWLogger.log("External send refused: the Current identity is not known yet to check a Core top-up's owner")
+            throw ExternalSendError.identityUnverified
+        case .none:
+            currentIdentityId = nil
+        case .identity(let identityId):
+            currentIdentityId = identityId
+        }
+        let destinationId = LiveCoreTwoStepSend.identityId(of: destination)
+        let isCurrent = destinationId != nil && destinationId == currentIdentityId
+        let verified: Bool
+        switch owner {
+        case .spendingWallet:
+            verified = isCurrent && walletId != nil && owner.spendingWalletId == walletId
+        case .someoneElse:
+            verified = !isCurrent
+        case .unknownToSite:
+            verified = false
+        }
+        guard verified else {
+            DWLogger.log("External send refused: Send's owner of a Core top-up's identity does not match the live read")
+            throw ExternalSendError.identityUnverified
+        }
+        return currentIdentityId
+    }
+
+    /// What Continue verified a Core top-up's owner against still holds: the Current identity is known and is the
+    /// one it was then. Checked before the PIN and as the last check before the seam (`syncRefusal`).
+    private func isTopUpOwnerStillVerified(_ prepared: PreparedExternalSend) -> Bool {
+        let now: Data?
+        switch topUpIdentityRead() {
+        case .unknown: return false
+        case .none: now = nil
+        case .identity(let identityId): now = identityId
+        }
+        return now == prepared.topUpCurrentIdentityId
     }
 
     /// Whether preparation refuses a typed amount on `route` only by checks Send makes too (the same fee estimate in
     /// `requireFits`, the same funding step in `requireFundable`), so Send's own re-check decides it. Core to Core
     /// builds and signs the transaction, whose binding fee Send never sees, and a Shielded source is refused by the
-    /// SDK's plan of its notes, which Send never asks for a typed amount, and a typed Core to Shielded lock is priced by
-    /// its own miner fee quote (`lockMinerFee`), which Send's estimate does not use: Send marks such an amount. Read by
+    /// SDK's plan of its notes, which Send never asks for a typed amount, and a typed Core asset lock (to Shielded,
+    /// Identity or Platform) is priced by its own miner fee quote (`lockQuote`), which Send's estimate does not use:
+    /// Send marks such an amount. Read by
     /// `SendAmountViewModel.confirmReportedNotEnough`, which carries only refusals before anything is sent:
     /// preparation's `balanceNotEnough`, Confirm's Identity reserve check, and a Max not confirmed at send
     /// (`.notSent(.balanceChanged)`). A typed amount refused at send is a Send failed outcome and never reaches it.
     nonisolated static func preparationChecksAsSendDoes(_ route: SendRoute) -> Bool {
         switch route {
         // A contact payment is refused by its own checks (`ContactPrepareRefusal`), never as balance not enough.
-        case .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .shieldedToContact, .identityShieldedToContact:
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
+             .shieldedToPlatform, .shieldedToIdentity, .shieldedToContact, .identityShieldedToContact:
             return false
-        case .coreToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity:
+        case .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
+             .identityToPlatform, .identityToIdentity:
             return true
         }
     }
@@ -1087,7 +1215,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 return try await preparePaymentRequest(request, amount: amount, isMax: isMax)
             }
             return try await prepareStandard(destination: destination, amount: amount, isMax: isMax)
-        case .coreToShielded, .coreToIdentity,
+        case .coreToShielded, .coreToIdentity, .coreToPlatform,
              .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
@@ -1112,7 +1240,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         // The checks of Confirm's Send again: each can change while the prompt is up. The last of them runs in this
         // main-actor turn, with no await before the plan is taken and its seam called.
-        if let refusal = await preflight(prepared) {
+        let refusal = await preflight(prepared)
+        // Another `send` of this plan took it while the reads ran.
+        if prepared.sendTookPlan {
+            return .inFlight
+        }
+        if let refusal {
             discard(prepared)
             return report(refusal, of: prepared)
         }
@@ -1151,10 +1284,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// Confirm's Send: the refusals that need no PIN first (`preflight`), then the PIN (or biometrics) for what the
     /// send takes from the source: the amount plus the fee, an identity's credits counted in DASH, so the biometric
     /// spending limit counts the fee too (ADR-0093). A refusal discards the prepared send and writes its outcome line.
-    /// The last check and the prompt's start share one main-actor turn.
+    /// The prompt is requested right after the last check (`AuthenticationGate` starts it in its own task).
     func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
         -> ConfirmAuthorization {
-        let (debit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
+        let (shownDebit, overflow) = prepared.amount.addingReportingOverflow(prepared.fee)
+        // A Shielded plan states its whole debit in credits: rounded up once, not as `amount` (a Max's sweep, rounded
+        // down) plus `fee` (rounded up).
+        let debit = prepared.shieldedPlan.map { ExternalSendFeeEstimator.duffs($0.totalDebitedCredits) } ?? shownDebit
         if overflow, prepared.holdsPlan {
             discard(prepared)
             return .refused(report(SendDecision(.notSent(.failed), cause: "debitOverflow"), of: prepared))
@@ -1171,7 +1307,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         promptOpens()
         let authentication = await AuthenticationGate.authenticate(
             biometric: DWGlobalOptions.sharedInstance().biometricAuthEnabled,
-            spendAmount: prepared.route.source == .identity ? AmountRules.dashValue(of: debit) : debit,
+            spendAmount: prepared.route.source == .identity ? ExternalSendFeeEstimator.duffs(debit) : debit,
             prompt: prompt)
         DWLogger.log("External send: Confirm's prompt for \(prepared.route) ended \(authentication)")
         switch authentication {
@@ -1207,29 +1343,55 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// The refusals that need no await: the wallet, network or Current identity changed; the plan is gone; the plan's
-    /// own checks (`checkSendable`); an amount below the minimum; and on the Core asset-lock routes their own refusals
-    /// (`assetLockRefusal`).
+    /// own checks (`checkSendable`); a route minimum that cannot be read (`routeMinimum` is `.unreadable`), on every
+    /// route; an amount below the minimum; on the Core asset-lock routes their own refusals (`assetLockRefusal`); and
+    /// offline on every other routed send.
     private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
         if let refusal = scopeRefusal(prepared) { return refusal }
+        // A Core top-up whose owner no longer verifies goes back to Send's identity line, a Max too.
+        if prepared.route == .coreToIdentity, !isTopUpOwnerStillVerified(prepared) {
+            DWLogger.log("External send refused: the Current identity moved or is not known since Continue")
+            return SendDecision(.notSent(.identityUnverified), cause: "ownerUnverified")
+        }
         guard prepared.holdsPlan else { return SendDecision(.notSent(.failed), cause: "noPlan") }
         do {
             try prepared.checkSendable()
         } catch {
             return Self.refusalBeforeAnythingRan(error)
         }
-        if let refusal = Self.minimumAmountRefusal(prepared) { return .decided(by: refusal) }
+        // The route's minimum could not be read, so the amount cannot be checked: nothing is built. A Max is a Max not
+        // confirmed (`notConfirmed`), so Send plans it again.
+        if Self.routeMinimum(prepared.route) == .unreadable {
+            DWLogger.log("External send refused: the minimum of route=\(prepared.route) could not be read")
+            return Self.notConfirmed(prepared, cause: "minimumOutputUnreadable")
+        }
+        if let refusal = Self.minimumAmountRefusal(prepared) {
+            // A Max below the minimum now is a Max not confirmed: Send plans it again, against the minimum.
+            return prepared.isMax ? Self.notConfirmed(prepared, cause: "maxBelowMinimum") : .decided(by: refusal)
+        }
         switch prepared.route {
-        case .coreToShielded, .coreToIdentity:
+        case .coreToShielded, .coreToIdentity, .coreToPlatform:
             if let refusal = assetLockRefusal(
                 prepared.route, prepared.amount, Self.twoStepBindingFee(prepared), prepared.isMax) {
+                // A Max whose lock is now over the input limit is a Max not confirmed: Send plans it again and says why.
+                if prepared.isMax, AssetLockInputLimit.isTooManyInputs(refusal) {
+                    return Self.notConfirmed(prepared, cause: "maxOverInputLimit")
+                }
                 return Self.refusalBeforeAnythingRan(refusal)
             }
         case .shieldedToContact, .identityShieldedToContact:
             if let refusal = contactRefusal(prepared) { return refusal }
-        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+        // `checkSendable` checked it.
+        case .coreToCore:
+            break
+        case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
              .identityToPlatform, .identityToIdentity:
-            break
+            do {
+                try ensureOnline()
+            } catch {
+                return Self.refusalBeforeAnythingRan(error)
+            }
         }
         return nil
     }
@@ -1242,8 +1404,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return SendDecision(.notSent(reason), cause: SendDecision.errorName(error))
     }
 
-    /// The refusals read over the network: a Max no longer confirmed (Platform to Core, an Identity source), then the
-    /// seam's own (`refusalBeforeSend`), whose error keeps the class it reads as.
+    /// The refusals read over the network: a Max no longer confirmed (Platform to Core, an Identity source), the
+    /// seam's own (`refusalBeforeSend`), whose error keeps the class it reads as, then the funds Continue checked
+    /// (`fundingRefusal`).
     private func readRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
         if let outcome = await platformMaxRefusal(prepared) {
             return SendDecision(outcome, cause: "platformMaxNotConfirmed")
@@ -1251,9 +1414,78 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if let outcome = await identityMaxRefusal(prepared) {
             return SendDecision(outcome, cause: "identityMaxNotConfirmed")
         }
+        // Past the deadline the send is refused already: no further reads.
+        guard !Task.isCancelled else { return nil }
         if let error = await seamRefusal(prepared) { return .decided(by: error) }
         if let refusal = await contactHoldRefusal(prepared) { return refusal }
-        return nil
+        guard !Task.isCancelled else { return nil }
+        return await fundingRefusal(prepared)
+    }
+
+    /// Continue's pricing of a routed send (`routedQuote`) made again: the funds or a fee may have moved while
+    /// Confirm was open. Funds now short, a quote that cannot be read, and a fee or lock miner fee above the confirmed
+    /// one (the prompt would not count it) all refuse with nothing sent (`notConfirmed`). A lower one passes. A Core to Identity send is
+    /// held to its Platform fee only: its miner fee is the wallet-wide estimate, which any new coin raises and the SDK
+    /// is not held to (dashwallet-ios#1856).
+    private func fundingRefusal(_ prepared: PreparedExternalSend) async -> SendDecision? {
+        guard isQuotedAgain(prepared) else { return nil }
+        do {
+            // Platform to Shielded's capacity is the seam's to judge (`seamRefusal`, asked just before).
+            let fresh = try await routedQuote(
+                route: prepared.route, amount: prepared.amount, isMax: prepared.isMax, seamJudgedCapacity: true)
+            guard heldFeesAreWithin(fresh, of: prepared) else { return Self.notConfirmed(prepared, cause: "feeRose") }
+            return nil
+        } catch ExternalSendError.balanceNotEnough {
+            return Self.notConfirmed(prepared, cause: "fundsNotEnough")
+        } catch ExternalSendError.feeUnavailable {
+            return Self.notConfirmed(prepared, cause: "feeUnread")
+        } catch ExternalSendError.fundsStillConfirming {
+            return Self.notConfirmed(prepared, cause: "fundsConfirming")
+        } catch {
+            return Self.notConfirmed(prepared, cause: "fundsUnread")
+        }
+    }
+
+    /// What Confirm's Send could not confirm again, with nothing sent: a Max ends `.balanceChanged`, so Send plans it
+    /// again behind Send failed; a typed amount fails.
+    private static func notConfirmed(_ prepared: PreparedExternalSend, cause: String) -> SendDecision {
+        SendDecision(.notSent(prepared.isMax ? .balanceChanged : .failed), cause: cause)
+    }
+
+    /// Whether the fees of `fresh` that Confirm's Send holds the send to are within the confirmed ones.
+    private func heldFeesAreWithin(
+        _ fresh: (fee: UInt64, assetLockMinerFee: UInt64), of prepared: PreparedExternalSend
+    ) -> Bool {
+        let platformFee = fresh.fee - min(fresh.fee, fresh.assetLockMinerFee)
+        let confirmedPlatformFee = prepared.fee - min(prepared.fee, prepared.assetLockMinerFee)
+        guard platformFee <= confirmedPlatformFee else { return false }
+        switch prepared.route {
+        case .coreToIdentity:
+            // Someone else's identity is held to the confirmed miner fee (`toOtherIdentity`); the Current identity's
+            // top-up takes no ceiling, and its miner fee is the wallet-wide estimate any new coin raises
+            // (dashwallet-ios#1856). Told apart by Send's read, which Continue verified (`paysCurrentIdentity`).
+            return prepared.paysCurrentIdentity || fresh.assetLockMinerFee <= prepared.assetLockMinerFee
+        case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
+            return fresh.assetLockMinerFee <= prepared.assetLockMinerFee
+        }
+    }
+
+    /// Whether Confirm's Send prices the send again: not a Core to Core send (its built transaction holds its inputs
+    /// and fee), not a Shielded source (the SDK's plan of its notes), and not a Core to Shielded Max (the seam matches
+    /// the drain's preview exactly).
+    private func isQuotedAgain(_ prepared: PreparedExternalSend) -> Bool {
+        switch prepared.route {
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .shieldedToContact, .identityShieldedToContact:
+            return false
+        case .coreToShielded:
+            return !prepared.isMax
+        case .coreToIdentity, .coreToPlatform, .platformToCore, .platformToShielded, .platformToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
+            return true
+        }
     }
 
     /// A contact payment whose source is held since Continue (a transfer started meanwhile) or cannot be read now: the
@@ -1267,7 +1499,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             case .held: return SendDecision(.notSent(.balanceChanged), cause: "sourceHeld")
             case .unknown: return SendDecision(.notSent(.balanceChanged), cause: "sourceUnread")
             }
-        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
@@ -1286,7 +1518,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 try? await Task.sleep(for: deadline)
                 guard !Task.isCancelled else { return }
                 DWLogger.log("External send: the checks of Confirm's Send for \(prepared.route) did not answer in time")
-                race.finish(SendDecision(.notSent(.failed), cause: "preflightTimedOut"))
+                race.finish(Self.notConfirmed(prepared, cause: "preflightTimedOut"))
             }
         }
     }
@@ -1295,7 +1527,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func seamRefusal(_ prepared: PreparedExternalSend) async -> Error? {
         guard let destination = prepared.routedDestination else { return nil }
         switch prepared.route {
-        case .coreToShielded, .coreToIdentity:
+        case .coreToShielded, .coreToIdentity, .coreToPlatform:
             return await twoStep.refusalBeforeSend(
                 route: prepared.route, destination: destination, amount: prepared.amount,
                 bindingFeeDuffs: Self.twoStepBindingFee(prepared), lockMinerFeeDuffs: prepared.assetLockMinerFee,
@@ -1412,6 +1644,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                  .contactNotEstablished, .earlierPaymentMayArrive, .contactCannotBePaid, .notActiveOnNetwork,
                  .contactNoAddress, .contactScopeChanged:
                 return .refused(reason)
+            case .identityUnverified:
+                return .identityUnverified
             case .failed:
                 return .feeUnavailable
             }
@@ -1425,10 +1659,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func prepareRouted(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
-        // A withdrawal to Core carries credits within Platform's range, the exact sweep credits on a Shielded Max; Send
-        // re-plans or re-checks an amount outside it (a dispatch refusal stays as the backstop).
-        if let range = Self.withdrawalCreditsRange(route),
-           !range.contains(Self.withdrawalCredits(route: route, amount: amount, sweepCredits: sweepCredits)) {
+        // An amount is checked against its route's minimum; one that cannot be read is Try again.
+        if Self.routeMinimum(route) == .unreadable {
+            throw ExternalSendError.feeUnavailable
+        }
+        // A withdrawal to Core carries credits within Platform's range; Send re-plans or re-checks an amount outside it
+        // (a dispatch refusal stays as the backstop). A Shielded Max is checked on its plan's recipient amount
+        // (`prepareShielded`), the one the Max planner checked.
+        if !(isMax && route.source == .shielded), let range = Self.withdrawalCreditsRange(route),
+           !range.contains(Self.withdrawalCredits(route: route, amount: amount)) {
             throw ExternalSendError.balanceNotEnough
         }
         // A Core to Shielded Max is a new drain: only where the wallet offers one. Send plans it again and says why.
@@ -1439,6 +1678,18 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
         }
 
+        let quote = try await routedQuote(route: route, amount: amount, isMax: isMax)
+        return PreparedExternalSend(
+            route: route, amount: amount, fee: quote.fee, assetLockMinerFee: quote.assetLockMinerFee, isMax: isMax,
+            plan: .routed(destination: destination))
+    }
+
+    /// The fee of a routed amount from a Core, Platform or Identity source and the checks that it fits: the one
+    /// pricing of Continue (`prepareRouted`) and of Confirm's Send (`fundingRefusal`).
+    /// `seamJudgedCapacity`: the seam's `refusalBeforeSend` has just judged Platform to Shielded's capacity, so it is
+    /// not read a second time.
+    private func routedQuote(route: SendRoute, amount: UInt64, isMax: Bool, seamJudgedCapacity: Bool = false)
+        async throws -> (fee: UInt64, assetLockMinerFee: UInt64) {
         let estimate: SendFeeEstimate
         if route.isDecidedBySDKPreflight {
             estimate = .fee(try await withdrawalPreflightFee(amountDuffs: amount))
@@ -1461,26 +1712,57 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             fee = preview.candidateDuffs - amount
             minerFee = min(minerFee, fee)
         } else if !(isMax && Self.seamSpendsWholeBalance(route)) {
-            if route == .coreToShielded {
+            if Self.quotesItsLockMinerFee(route, isMax: isMax) {
                 // The lock's miner fee is the one the SDK holds the build to (`maxFeeDuffs`): priced for this lock and
                 // these coins, not the send pool's, which a lock with a burn output and change outgrows.
+                // Only coins that cannot fund it are "not enough"; coins still confirming say so, and only an unread
+                // quote is a fee that cannot be read.
                 let platformFee = fee - min(fee, minerFee)
                 let (lockDuffs, overflow) = amount.addingReportingOverflow(platformFee)
-                guard !overflow, let quote = lockMinerFee(lockDuffs) else { throw ExternalSendError.balanceNotEnough }
-                fee = platformFee + quote
-                minerFee = quote
+                guard !overflow else { throw ExternalSendError.balanceNotEnough }
+                switch lockQuote(lockDuffs) {
+                case .priced(let quote):
+                    fee = platformFee + quote
+                    minerFee = quote
+                case .cannotCover:
+                    throw ExternalSendError.balanceNotEnough
+                case .coversOnceFinal(let confirming):
+                    throw ExternalSendError.fundsStillConfirming(confirmingDuffs: confirming, nothingUsableYet: false)
+                case .unreadable:
+                    throw ExternalSendError.feeUnavailable
+                }
+            } else if isMax && (route == .coreToIdentity || route == .coreToPlatform) {
+                // A Core lock's Max, read again from the coins by the model Send planned it with: its fee is the
+                // lock's own ceiling, which Confirm shows. Coins that turned non-final are still confirming (Send plans
+                // the Max again, which says so); a pool that cannot be read now is a fee that cannot be read.
+                let platformFee = fee - min(fee, minerFee)
+                switch maxLock(platformFee) {
+                case let .max(maxAmount, lockFee):
+                    // Only the very Max Send planned goes: a larger or smaller one now is planned again.
+                    guard amount == maxAmount else { throw ExternalSendError.balanceNotEnough }
+                    minerFee = lockFee
+                    fee = platformFee + lockFee
+                case let .coversOnceFinal(confirming, nothingUsableYet):
+                    throw ExternalSendError.fundsStillConfirming(
+                        confirmingDuffs: confirming, nothingUsableYet: nothingUsableYet)
+                case .unreadable:
+                    throw ExternalSendError.feeUnavailable
+                // Coins over the input budget make no Max: Send plans it again and says why (`SendMaxPlanner`).
+                case .cannotCover, .tooManyInputs:
+                    throw ExternalSendError.balanceNotEnough
+                }
             }
             // Platform to Core, typed or Max, is decided by the SDK's preflight of that amount, exact in credits: in
             // duffs the balance rounds down and the fee up, so the aggregate check would refuse an amount that fits. Its
             // one preflight (`withdrawalPreflightFee`) already gave the fee and the verdict.
             if !route.isDecidedBySDKPreflight {
                 try await requireFits(route: route, amount: amount, fee: fee, isMax: isMax)
-                try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)
+                if !(seamJudgedCapacity && route == .platformToShielded) {
+                    try await requireFundable(route: route, amount: amount, fee: fee, isMax: isMax)
+                }
             }
         }
-        return PreparedExternalSend(
-            route: route, amount: amount, fee: fee, assetLockMinerFee: minerFee, isMax: isMax,
-            plan: .routed(destination: destination))
+        return (fee, minerFee)
     }
 
     /// A contact payment at Continue, before any PIN (Confirm's Send asks, AC-04): the identity's scope bound, still established, the recipient read
@@ -1509,7 +1791,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             DWLogger.log("\(line) established, refused notEstablished")
             throw ContactPrepareRefusal.notEstablished
         }
-        let review = try await readRecipient(target, line: line)
+        let review = try await readRecipient(target, source: source, line: line)
         let plan = try await planContact(route: route, amount: amount, isMax: isMax, line: line)
         guard ContactPaymentMinimum.passes(amountCredits: plan.recipientCredits, feeCredits: plan.feeCredits) else {
             DWLogger.log("\(line) minimum, refused belowPlanFee")
@@ -1518,10 +1800,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         DWLogger.log("\(line) prepared")
         // Confirm's figures are the plan's: the total its debit rounded up, the amount what arrives rounded down, the
         // fee their difference (SCR-07); a Max sweep need not be whole duffs.
-        let shown = IdentityShieldedPlanDuffs(
-            amountCredits: plan.recipientCredits, totalDebitedCredits: plan.totalDebitedCredits)
+        let totalDuffs = IdentityShieldedCreditsDisplay.duffsRoundedUp(plan.totalDebitedCredits)
+        let shownAmount = min(IdentityShieldedCreditsDisplay.duffsRoundedDown(plan.recipientCredits), totalDuffs)
         let prepared = PreparedExternalSend(
-            route: route, amount: isMax ? shown.amount : amount, recipientAmount: shown.amount, fee: shown.fee,
+            route: route, amount: isMax ? shownAmount : amount, recipientAmount: shownAmount,
+            fee: totalDuffs - shownAmount,
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
         let contactPlan = IdentityShieldedSpendPlan(plannedContactSpend: plan)
         prepared.contactPayment = ContactPaymentReview(
@@ -1543,10 +1826,13 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return prepared
     }
 
-    private func readRecipient(_ target: ContactTarget, line: String) async throws -> ShieldedTipReview {
+    /// The review is read from `source`, the account the send pays from (`ContactPaymentReview.source`).
+    private func readRecipient(
+        _ target: ContactTarget, source: ShieldedTipSource, line: String
+    ) async throws -> ShieldedTipReview {
         let refusal: ContactPrepareRefusal
-        switch await recipients.read(username: target.username, contactIdentityId: target.identityId) {
-        case .payable(let review) where review.unresolved: refusal = .earlierPaymentMayArrive
+        switch await recipients.read(username: target.username, contactIdentityId: target.identityId, source: source) {
+        case .payable(let review) where review.earlierPaymentMayArrive: refusal = .earlierPaymentMayArrive
         case .payable(let review):
             DWLogger.log("\(line) read, payable")
             return review
@@ -1574,7 +1860,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
         try await refuseHeldSource(of: route, before: "plan")
         do {
-            return try await shieldedPlans.plan(route: route, amount: isMax ? .sweepAll : .exact(credits))
+            return try await shieldedPlans.plan(
+                route: route, amount: isMax ? .sweepAll : .exact(credits), toCoreAddress: nil)
         } catch {
             if let error = error as? PlatformWalletError,
                case .notSent(.notActiveOnNetwork) = ContactPaymentOutcome.map(error) {
@@ -1626,14 +1913,24 @@ final class ExternalSendExecutor: ExternalSendExecuting {
              .invitationNotReady, .privateContactRequestNeedsPrivateReply, .shieldedBuildRequired,
              .privateContactRequestPending, .privateContactPaymentsNotRestored, .privateContactRecoveryUnsupported,
              .privateContactStoreNotRead, .shieldedWithdrawalAmountOutOfRange, .identityLookupFailed,
-             .balanceHistoryInconsistentHeights, .shieldedOperationInProgress, .shieldedBalanceBusy,
+             .balanceHistoryInconsistentHeights, .shieldedBalanceBusy,
              .walletAlreadyExists, .shieldedNoRecordedAnchor, .shieldedMerkleWitnessUnavailable,
              .withdrawalAmountOutOfRange, .masternodeListUnavailable, .shutdownIncomplete,
              .spvProcessRestartRequired, .staleReservationToken, .reservationTokenConsumed,
              .reservationWalletMismatch, .contestedNameNotTradable, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
              .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
-             .shieldedIdentityCreateInputsConsumed, .assetLockFeeAboveCeiling:
+             .shieldedIdentityCreateInputsConsumed, .assetLockFeeAboveCeiling,
+             .addressFeeAboveLimit, .assetLockAbandonedBeforeSend, .assetLockConsumptionUnknown,
+             .assetLockRecipientUnknown, .assetLockRegistrationSlotMismatch, .documentTypeClosedToNewDocuments,
+             .earlierOperationExecuted, .identityFundingBelowMinimum, .identityKeysNotDerivedAtSlot,
+             .identityKeysUpdateRefused, .identityUpdateKeysAlreadyHeld, .invitationVoucherTooSmall,
+             .keyExchangeAlreadyEstablished, .keyExchangeNoShieldedFunds, .keyExchangePending,
+             .keyExchangeReadNotSettled, .keyExchangeRecipientUnavailable, .keyExchangeShieldedBalanceNotKnown,
+             .keyExchangeSigningKeyMissing, .keyExchangeSigningTurnedOff, .newIdentityClassicalDashPayKeys,
+             .newIdentityKeysRefused, .p2pqkhAddressStorageUnsupported, .pendingBatchLookup, .pendingBatchNotFound,
+             .pendingBatchResolution, .pendingBatchStoreUnavailable, .pendingOperationInProgress,
+             .pendingOperationNotAbandoned, .pendingOperationStore:
             return false
         }
     }
@@ -1641,9 +1938,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// The SDK plans the Shielded spend; its fee for the notes it selects is the one the spend pays, and its note
     /// check replaces the balance check. A typed amount is planned for its exact credits. A Max goes only while it is
     /// still the whole sweep: no earlier spend still confirming (or not known), and a fresh sweep plan of exactly the
-    /// credits Send planned; otherwise Send plans the Max again. A withdrawal's recipient amount is the plan's quote
-    /// after the Core fee, which Confirm marks as an estimate. A Core link's own amount, unchanged, is planned
-    /// grossed up so it reaches the recipient (`linkAmountPlan`).
+    /// credits Send planned; otherwise Send plans the Max again. On a withdrawal to Core the amount is what the
+    /// recipient receives (`WithdrawalCoreFee`): a typed or link amount is planned carrying the Core fee on top
+    /// (`withdrawalPlan`), and a Max is the sweep's recipient amount (`SendMaxPlanner`).
     private func prepareShielded(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
@@ -1662,36 +1959,46 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 throw ExternalSendError.feeUnavailable
             }
         }
-        let isLinkAmount = route == .shieldedToCore && !isMax && destination.amountDuffs == amount
-        let plan = isLinkAmount
-            ? try await linkAmountPlan(amountCredits, route: route)
-            : try await plannedOrRefused(route: route, amount: isMax ? .sweepAll : .exact(amountCredits), isMax: isMax)
+        let isWithdrawal = route == .shieldedToCore && !isMax
+        let coreAddress = LiveShieldedSpendPlanner.coreAddress(route: route, destination: destination)
+        let plan = isWithdrawal
+            ? try await withdrawalPlan(amountCredits, route: route, toCoreAddress: coreAddress)
+            : try await plannedOrRefused(
+                route: route, amount: isMax ? .sweepAll : .exact(amountCredits), toCoreAddress: coreAddress, isMax: isMax)
         if isMax, plan.amountCredits != (sweepCredits ?? amountCredits) {
             DWLogger.log("External send: Shielded Max route=\(route) is no longer the whole sweep; planned again")
             throw ExternalSendError.balanceNotEnough
         }
-        DWLogger.log("External send: Shielded plan route=\(route) max=\(isMax) link=\(isLinkAmount) planned")
+        // A Shielded withdrawal Max within Platform's range in what its recipient receives: the SDK plan's quote for
+        // the destination, which the Max planner checked (`LiveSendMaxPlanner.sweepPlan`).
+        if isMax, let range = Self.withdrawalCreditsRange(route), !range.contains(plan.recipientCredits) {
+            DWLogger.log("External send: Shielded Max route=\(route) is outside the withdrawal range; planned again")
+            throw ExternalSendError.balanceNotEnough
+        }
+        DWLogger.log("External send: Shielded plan route=\(route) max=\(isMax) withdrawal=\(isWithdrawal) planned")
         let perDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        // The pool fee; on a link's grossed-up withdrawal, everything that leaves the pool beyond the link amount (the
-        // pool fee and the Core fee the reserve carries for the recipient).
-        let feeCredits = isLinkAmount ? plan.totalDebitedCredits - amountCredits : plan.feeCredits
+        // What the recipient receives: the typed amount, or a Max's sweep after a withdrawal's Core fee.
+        let recipientCredits = isMax ? plan.recipientCredits : amountCredits
+        // Everything that leaves the pool beyond what the recipient receives: the pool fee and, on a withdrawal, the
+        // Core fee it carries.
+        let feeCredits = plan.totalDebitedCredits - min(plan.totalDebitedCredits, recipientCredits)
         return PreparedExternalSend(
-            route: route, amount: amount,
-            recipientAmount: isLinkAmount ? amount : plan.recipientCredits / perDuff,
-            recipientIsQuote: route == .shieldedToCore,
+            route: route, amount: recipientCredits / perDuff,
+            recipientAmount: recipientCredits / perDuff,
             fee: ExternalSendFeeEstimator.duffs(feeCredits),
             // In duffs the fee rounds up and the amount (a Max's sweep) down: Confirm marks such a figure "about".
-            isRounded: feeCredits % perDuff != 0 || (!isLinkAmount && plan.amountCredits % perDuff != 0),
-            isAmountRounded: !isLinkAmount && plan.amountCredits % perDuff != 0,
+            isRounded: feeCredits % perDuff != 0 || recipientCredits % perDuff != 0,
+            isAmountRounded: recipientCredits % perDuff != 0,
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
     }
 
     /// The SDK's plan of `amount`, or the refusal Continue reports (`ShieldedRefusal.read`, `continueError`); a source
     /// held meanwhile is `ExternalSendError.sourceHeld`.
-    private func plannedOrRefused(route: SendRoute, amount: ShieldedSpendAmount, isMax: Bool) async throws
-        -> PlannedShieldedSpend {
+    private func plannedOrRefused(
+        route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?, isMax: Bool
+    ) async throws -> PlannedShieldedSpend {
         do {
-            return try await shieldedPlans.plan(route: route, amount: amount)
+            return try await shieldedPlans.plan(route: route, amount: amount, toCoreAddress: toCoreAddress)
         } catch {
             // A plan that failed while a hold started is the hold: not a refusal of the amount, nor the fee failure.
             try await refuseHeldSource(of: route, before: "plan refusal")
@@ -1702,42 +2009,21 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
-    /// A Core link's amount `linkCredits` paid from Shielded. The withdrawal's Core fee comes out of its reserve and
-    /// does not depend on the amount or the notes, so a plan of the link amount quotes it: the part the recipient would
-    /// miss. The reserve is grossed up once by that part, at the same Core fee rate; the protocol's fee is never assumed
-    /// here. The link's own outcome is `recipientShortOfLink` (Continue off): the grossed plan's quote is still short,
-    /// or the grossed reserve is refused as outside the range (79) though the link amount itself planned. Every other
-    /// refusal of either plan reads as for a typed amount.
-    /// The SDK's range (79) bounds the reserve, the gross debit: at least the minimum withdrawal plus the Core fee at
-    /// the plan's rate, at most the maximum withdrawal (`ensure_withdrawal_amount_in_range`, rs-platform-wallet).
-    /// Above the maximum, a reserve that would pay the link in full is past the protocol's own limit, so
-    /// `recipientShortOfLink` is the truth there.
-    /// TODO(shielded-link-near-minimum): the gap is at the minimum end. A link amount at or above the minimum
-    /// withdrawal but within one Core fee of it is refused as outside the range by the first plan, before any quote,
-    /// though its grossed reserve would fit; an SDK plan aimed at the recipient's amount would close it
-    /// (dashpay/platform#7143).
-    private func linkAmountPlan(_ linkCredits: UInt64, route: SendRoute) async throws -> PlannedShieldedSpend {
-        let first = try await plannedOrRefused(route: route, amount: .exact(linkCredits), isMax: false)
-        let coreFeePart = linkCredits - min(linkCredits, first.recipientCredits)
-        guard coreFeePart > 0 else { return first }
-        let (grossCredits, overflow) = linkCredits.addingReportingOverflow(coreFeePart)
-        guard !overflow else { throw ExternalSendError.amountRefused(.recipientShortOfLink) }
-        let grossed: PlannedShieldedSpend
-        do {
-            grossed = try await shieldedPlans.plan(route: route, amount: .exact(grossCredits))
-        } catch {
-            let refusal = ShieldedRefusal.read(
-                error, earlierSpendWaiting: await ShieldedSpendWaiting.of(route, { shieldedSpendWaiting() }))
-            DWLogger.log("External send: Shielded link gross-up refused route=\(route) refusal=\(refusal)")
-            // The link amount itself planned, so a grossed reserve outside the range is the maximum's end of the gap.
-            if refusal == .outsideWithdrawalRange { throw ExternalSendError.amountRefused(.recipientShortOfLink) }
-            throw Self.continueError(refusal, isMax: false)
-        }
-        guard grossed.recipientCredits >= linkCredits else {
-            DWLogger.log("External send: Shielded link amount route=\(route) not reached after one gross-up")
+    /// A withdrawal to Core whose recipient receives `recipientCredits`, typed or a Core link's own amount: planned
+    /// carrying the Core fee on top (`WithdrawalCoreFee.grossCredits`, at the rate the plan is made at). The plan's
+    /// quote of what the recipient receives must reach the amount: one short (the protocol took more than that fee) is
+    /// `recipientShortOfLink` (Continue off). Every refusal of the plan reads as for any typed amount.
+    /// TODO(platform#7143): an SDK plan aimed at the recipient's amount would replace the app's Core fee constant.
+    private func withdrawalPlan(
+        _ recipientCredits: UInt64, route: SendRoute, toCoreAddress: String?
+    ) async throws -> PlannedShieldedSpend {
+        let gross = WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits)
+        let plan = try await plannedOrRefused(route: route, amount: .exact(gross), toCoreAddress: toCoreAddress, isMax: false)
+        guard plan.recipientCredits >= recipientCredits else {
+            DWLogger.log("External send: Shielded withdrawal route=\(route) quote short of the amount")
             throw ExternalSendError.amountRefused(.recipientShortOfLink)
         }
-        return grossed
+        return plan
     }
 
     /// A Max the SDK refuses goes back to Send, which plans it again and says why. A typed amount goes back to Send
@@ -1802,6 +2088,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func platformMaxRefusal(_ prepared: PreparedExternalSend) async -> SendOutcome? {
         guard prepared.route == .platformToCore, prepared.isMax else { return nil }
         let probe = await platformFunding.withdrawalMaxProbe()
+        // The deadline passed: the send was refused already, so a late answer logs nothing.
+        guard !Task.isCancelled else { return nil }
         guard let maximum = probe.maxDuffs, maximum == prepared.amount else {
             switch probe {
             case .answered(let check) where check.maxWithdrawableCredits != nil:
@@ -1823,8 +2111,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// Platform does not report refuses the Max too.
     private func identityMaxRefusal(_ prepared: PreparedExternalSend) async -> SendOutcome? {
         guard prepared.route.source == .identity, prepared.isMax else { return nil }
-        guard let identityId = prepared.sourceIdentityId,
-              let balance = await identityNetworkBalance.networkBalanceCredits(identityId: identityId),
+        let balance: UInt64?
+        if let identityId = prepared.sourceIdentityId {
+            balance = await identityNetworkBalance.networkBalanceCredits(identityId: identityId)
+        } else {
+            balance = nil
+        }
+        // As for the Platform Max: a late answer logs nothing.
+        guard !Task.isCancelled else { return nil }
+        guard let balance,
               AmountRules.check(amount: prepared.amount, source: .identity, balance: balance, fee: prepared.fee) == .ok
         else {
             DWLogger.log("External send refused: the Identity Max could not be confirmed (balance unread or short)")
@@ -1837,7 +2132,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// `send` ran `preflight` right before, with no await since.
     private func runRouted(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {
         switch prepared.route {
-        case .coreToShielded, .coreToIdentity:
+        case .coreToShielded, .coreToIdentity, .coreToPlatform:
             return await runTwoStep(prepared, destination: destination)
         case .platformToIdentity:
             return await runCredits {
@@ -1860,11 +2155,29 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             return await runContactPayment(prepared, to: destination)
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform:
+            if prepared.route == .shieldedToIdentity, let walletId = prepared.context?.walletId {
+                Self.recordShieldedIdentityPayment(
+                    destination: destination, walletId: walletId, destinationOwner: prepared.destinationOwner,
+                    modelContainer: SwiftDashSDKHost.shared.modelContainer)
+            }
             return await runCredits {
                 await creditsSend.run(
                     route: prepared.route, destination: destination, amount: prepared.amount,
                     bindingFeeDuffs: prepared.fee, isMax: prepared.isMax, shieldedPlan: prepared.shieldedPlan)
             }
+        }
+    }
+
+    /// Whether Confirm prices `route`'s lock with its own miner fee quote (`AssetLockFeeQuote`), the ceiling the SDK
+    /// holds the build to: a typed Core lock. A Core to Shielded Max is the drain's own preview; a Core to Identity or
+    /// Platform Max is the lock's own ceiling over every final coin (`AssetLockFeeQuote.maxLock`).
+    nonisolated static func quotesItsLockMinerFee(_ route: SendRoute, isMax: Bool) -> Bool {
+        switch route {
+        case .coreToShielded, .coreToIdentity, .coreToPlatform: return !isMax
+        case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
+             .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
+            return false
         }
     }
 
@@ -1874,6 +2187,32 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     static func twoStepBindingFee(_ prepared: PreparedExternalSend) -> UInt64 {
         if prepared.route == .coreToShielded && prepared.isMax { return prepared.fee }
         return prepared.fee - prepared.assetLockMinerFee
+    }
+
+    /// The app's record of a Shielded → identity send, written before it runs, only when the identity is proven
+    /// someone else's: the screen named it so (`.someoneElse`), or the wallet's store holds it under another wallet.
+    /// An owner that cannot be told writes nothing (`ExternalAssetLockRecords.recordIdentityPayment`). History reads it
+    /// for the SDK's Shielded top-up row, which names only the identity.
+    @MainActor
+    static func recordShieldedIdentityPayment(
+        destination: Destination, walletId: Data, destinationOwner: CreditSendDestinationOwner,
+        modelContainer: ModelContainer?, records: ExternalAssetLockRecords = .shared
+    ) {
+        guard let identityId = ScriptAddressCodec.base58Decode(destination.text), identityId.count == 32 else { return }
+        let isSomeoneElses: Bool
+        switch destinationOwner {
+        case .someoneElse:
+            isSomeoneElses = true
+        case .spendingWallet where destinationOwner.spendingWalletId == walletId:
+            isSomeoneElses = false
+        case .spendingWallet, .unknownToSite:
+            isSomeoneElses = modelContainer.flatMap {
+                SwiftDashSDKWalletSource.isIdentity(destination.text, ofWallet: walletId, in: $0.mainContext)
+            } == false
+        }
+        guard isSomeoneElses else { return }
+        records.recordIdentityPayment(walletId: walletId, identityId: identityId)
+        DWLogger.log("External send: Shielded payment to someone else's identity recorded for History")
     }
 
     private func runTwoStep(_ prepared: PreparedExternalSend, destination: Destination) async -> SendDecision {
@@ -1890,7 +2229,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             await twoStep.run(
                 route: prepared.route, destination: destination, amount: prepared.amount,
                 bindingFeeDuffs: Self.twoStepBindingFee(prepared), lockMinerFeeDuffs: prepared.assetLockMinerFee,
-                isMax: prepared.isMax)
+                isMax: prepared.isMax, paysCurrentIdentity: prepared.paysCurrentIdentity)
         }
         switch result {
         case .completed:
@@ -1900,6 +2239,18 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case let .lockHeld(lock, error):
             return .decided(by: error, after: .lockHeld(lock))
         case let .failed(error, recorded):
+            // A Max whose lock now costs more than Confirm showed was refused before anything was built: a Max not
+            // confirmed, so Send plans it again from the coins as they are now. When that plan would be the same Max
+            // at the same ceiling, it is not offered again: Send failed says the payment was not sent.
+            if prepared.isMax, case .assetLockFeeRose? = error as? ShieldedTransferCoordinator.CoordinatorError {
+                if prepared.route == .coreToIdentity || prepared.route == .coreToPlatform,
+                   maxLock(prepared.fee - prepared.assetLockMinerFee)
+                    == .max(amountDuffs: prepared.amount, feeDuffs: prepared.assetLockMinerFee) {
+                    DWLogger.log("External send: a Max refused for its fee would be planned the same again")
+                    return .decided(by: error, after: nil)
+                }
+                return .decided(by: MaxNotConfirmedAtSend(underlying: error), after: nil)
+            }
             return .decided(by: error, after: recorded ? .assetLockRecorded : nil)
         }
     }
@@ -2004,10 +2355,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .backToSend: return SendDecision(.notSent(.balanceChanged), cause: cause)
         case .notSent(let reason): return SendDecision(.notSent(reason), cause: cause)
         case .needsSecondReview:
-            let answer = await recipients.read(username: review.username, contactIdentityId: review.contactIdentityId)
+            let answer = await recipients.read(
+                username: review.username, contactIdentityId: review.contactIdentityId, source: review.source)
             let reason: NotSentReason
             switch answer {
-            case .payable(let second) where !second.unresolved: reason = .anotherPaymentSending
+            case .payable(let second) where !second.earlierPaymentMayArrive: reason = .anotherPaymentSending
             case .payable, .usernameMoved, .notPublished, .nameGone, .couldNotBeChecked:
                 reason = .earlierPaymentMayArrive
             }
@@ -2016,56 +2368,132 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
-    /// A Shielded withdrawal to Core below Platform's minimum withdrawal (`min_withdrawal_amount` plus the asset
-    /// unlock's Core fee, `minimumWithdrawalCredits`) is rejected, so nothing is built; an Identity withdrawal is
-    /// checked against the same minimum where its credits are spent (`LiveIdentityCreditsSend`). A Core top-up of an identity
-    /// whose lock (the amount plus the Platform fee it carries) is below the SDK's minimum is refused before the asset
-    /// lock is built.
+    /// An amount below its route's minimum (`routeMinimum`) is refused before anything is built: Platform refuses it
+    /// after broadcast otherwise, and a Core lock would record that recipient. A Core top-up of an identity is checked
+    /// at the Platform fee its lock carries. An Identity source's amount is credits; Identity to Core's withdrawal is
+    /// checked again where its credits are spent (`LiveIdentityCreditsSend`). An unreadable minimum is refused before
+    /// (`syncRefusal`), so here it checks nothing.
     private static func minimumAmountRefusal(_ prepared: PreparedExternalSend) -> MinimumAmountRefusal? {
         let route = prepared.route
-        let amountDuffs = prepared.amount
-        if route == .coreToIdentity {
-            let minimum = ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs(
-                platformFeeDuffs: twoStepBindingFee(prepared))
-            guard amountDuffs < minimum else { return nil }
-            return MinimumAmountRefusal(minimumCredits: minimum * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard case .credits(let minimum) = routeMinimum(
+            route, coreTopUpPlatformFeeDuffs: twoStepBindingFee(prepared)) else { return nil }
+        let credits: UInt64
+        if route.source == .identity {
+            credits = prepared.amount
+        } else {
+            let (value, overflow) = prepared.amount.multipliedReportingOverflow(
+                by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+            guard !overflow else { return nil }
+            credits = value
         }
-        // An Identity source's amount is credits, checked against the same minimum where it is spent
-        // (`LiveIdentityCreditsSend`).
-        guard route.source != .identity, let minimum = minimumWithdrawalCredits(route) else { return nil }
-        let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
-            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
-        guard !overflow, credits < minimum else { return nil }
+        guard credits < minimum else { return nil }
         return MinimumAmountRefusal(minimumCredits: minimum)
     }
 
-    /// The app's range for a withdrawal to Core, in credits (`IdentityWithdrawViewModel.withdrawalCreditsRange`):
-    /// Platform's minimum withdrawal from protocol 14 (`min_withdrawal_amount` plus the asset unlock's Core fee) up to
-    /// its maximum, on the Shielded and Identity withdrawals; nil on the other routes. Platform to Core has none of its
+    /// The app's range for a withdrawal to Core, in what the recipient receives, in credits
+    /// (`IdentityWithdrawViewModel.withdrawalCreditsRange`): Platform's `min_withdrawal_amount` up to its maximum less
+    /// the Core fee the withdrawal carries on top (`WithdrawalCoreFee`), on the Shielded and Identity withdrawals; nil
+    /// on the other routes. Platform to Core has none of its
     /// own: the SDK's preflight decides it on Send and at send (a refusal there is not sent).
     nonisolated static func withdrawalCreditsRange(_ route: SendRoute) -> ClosedRange<UInt64>? {
         switch route {
         case .shieldedToCore, .identityToCore:
             return IdentityWithdrawViewModel.withdrawalCreditsRange
-        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToShielded, .shieldedToPlatform,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
             return nil
         }
     }
 
-    /// The credits a withdrawal on `route` carries: an Identity source's amount, a Shielded Max's exact sweep credits,
-    /// otherwise the amount in duffs as credits (saturating, so an amount too large to count is outside any range).
-    nonisolated static func withdrawalCredits(route: SendRoute, amount: UInt64, sweepCredits: UInt64?) -> UInt64 {
+    /// What the Core recipient of a typed withdrawal on `route` receives, in credits, the terms of
+    /// `withdrawalCreditsRange`: an Identity source's amount, otherwise the amount in duffs as credits (saturating, so
+    /// an amount too large to count is outside any range). A Shielded Max's is its plan's quote instead.
+    nonisolated static func withdrawalCredits(route: SendRoute, amount: UInt64) -> UInt64 {
         if route.source == .identity { return amount }
-        if let sweepCredits { return sweepCredits }
         let (credits, overflow) = amount.multipliedReportingOverflow(by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         return overflow ? .max : credits
     }
 
-    /// The floor of `withdrawalCreditsRange`, the one minimum the send path and Send check.
+    /// The floor of `withdrawalCreditsRange`, the withdrawal row of `routeMinimum`.
     nonisolated static func minimumWithdrawalCredits(_ route: SendRoute) -> UInt64? {
         withdrawalCreditsRange(route)?.lowerBound
+    }
+
+    /// The smallest amount a route takes, in what its recipient receives.
+    enum RouteMinimum: Equatable {
+        /// Any amount above zero.
+        case none
+        case credits(UInt64)
+        /// Platform's minimum cannot be read now: no amount is checked against it, so none goes (Try again).
+        case unreadable
+
+        /// The smallest credits the route takes: 0 for any amount, nil while the minimum cannot be read.
+        var floorCredits: UInt64? {
+            switch self {
+            case .none: return 0
+            case .credits(let credits): return credits
+            case .unreadable: return nil
+            }
+        }
+    }
+
+    /// Platform's `min_identity_credit_transfer_amount`, 100_000 credits in every system-limits table of the pinned
+    /// platform (`rs-platform-version` `system_limits/v1.rs`–`v4.rs`; `rs-drive-abci` `identity_credit_transfer`
+    /// structure validation). The SDK does not expose it.
+    nonisolated static let minimumIdentityCreditTransferCredits: UInt64 = 100_000
+    /// Platform's minimum address-funds output (`min_output_amount`), 500_000 credits in
+    /// `dpp_state_transition_versions/v1.rs`–`v4.rs`, for a route whose send does not run the Platform address wallet.
+    nonisolated static let minimumAddressOutputCredits: UInt64 = 500_000
+
+    /// Platform's `min_identity_funding_amount`, 200_000 credits in every state-transition table of the pinned platform
+    /// (`rs-platform-version` `dpp_state_transition_versions/v1.rs`–`v4.rs`): an identity top-up from Platform
+    /// addresses must take at least this from its inputs beyond its change output (`rs-dpp`
+    /// `identity_topup_from_addresses_transition` structure validation). The SDK does not expose it.
+    nonisolated static let minimumIdentityFundingCredits: UInt64 = 200_000
+
+    /// The one table of route minimums, which Send (`SendAmountViewModel.minimumDuffs`), its Max
+    /// (`LiveSendMaxPlanner.checkingMinimum`), preparation and the dispatch check (`minimumAmountRefusal`) read:
+    /// - a Core output's minimum on Core to Core (the build refuses one below it);
+    /// - a Core top-up's floor on Core to Identity, which depends on the Platform fee its lock carries;
+    /// - Platform's minimum address-funds output (`min_output_amount`, read from the SDK, 500_000 credits in
+    ///   `dpp_state_transition_versions/v1.rs`–`v4.rs`) on every route whose recipient is a Platform address and whose
+    ///   transition checks it: Core to Platform (`address_funding_from_asset_lock`), Platform to Platform
+    ///   (`address_funds_transfer`) and Identity to Platform (`identity_credit_transfer_to_addresses`). Unreadable
+    ///   while the SDK cannot answer;
+    /// - `minimumIdentityFundingCredits` on Platform to Identity, `minimumIdentityCreditTransferCredits` on Identity
+    ///   to Identity;
+    /// - Platform's minimum withdrawal on the Shielded and Identity withdrawals to Core (`withdrawalCreditsRange`).
+    /// Platform to Core's minimum is the SDK preflight's, which Send and the dispatch read for the amount itself. The
+    /// Shielded spends to Shielded, Platform and an identity, Core to Shielded and Platform to Shielded take any amount
+    /// above zero (an unshield's amount is only checked to be non-zero, `rs-dpp` `unshield_transition`).
+    static func routeMinimum(
+        _ route: SendRoute, coreTopUpPlatformFeeDuffs: UInt64 = ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs
+    ) -> RouteMinimum {
+        let perDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        switch route {
+        case .coreToCore:
+            return .credits(CoreTxConstants.minOutputAmount * perDuff)
+        case .coreToIdentity:
+            return .credits(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs(
+                platformFeeDuffs: coreTopUpPlatformFeeDuffs) * perDuff)
+        case .coreToPlatform, .platformToPlatform:
+            return ExternalSendFeeEstimator.minOutputCredits().map { .credits($0) } ?? .unreadable
+        case .identityToPlatform:
+            // The Identity send never uses the Platform address wallet, which a wallet may not run (no Platform
+            // Payment account): the SDK's value while it answers, otherwise the protocol's.
+            return .credits(ExternalSendFeeEstimator.minOutputCredits() ?? minimumAddressOutputCredits)
+        case .platformToIdentity:
+            return .credits(minimumIdentityFundingCredits)
+        case .identityToIdentity:
+            return .credits(minimumIdentityCreditTransferCredits)
+        case .shieldedToCore, .identityToCore:
+            return minimumWithdrawalCredits(route).map { .credits($0) } ?? .unreadable
+        // A contact payment's minimum is its own: more than its plan's fee (`ContactPaymentMinimum`, AC-07).
+        case .platformToCore, .coreToShielded, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToShielded, .shieldedToContact, .identityShieldedToContact:
+            return .none
+        }
     }
 
     /// An Identity Max of `credits` on `route`, capped at the maximum withdrawal on Identity to Core: not a sweep, so a
@@ -2083,7 +2511,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .shieldedToIdentity: return .identityTopUpFromPool
         // A contact payment is a tip, which spends as a shielded transfer.
         case .shieldedToContact, .identityShieldedToContact: return .transfer
-        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .platformToCore, .platformToShielded,
              .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
         }
@@ -2091,14 +2519,14 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     /// A Max send on these routes spends the SDK's sweep plan, which Continue plans again for exactly its credits, so
     /// Send's funding step does not re-derive it: in duffs the balance rounds down and the fee rounds up.
-    /// The Core wallet drain is handled in `prepareRouted`, which also sets the fee it takes.
+    /// The Core wallet drain is handled in `routedQuote`, which also sets the fee it takes.
     nonisolated static func seamSpendsWholeBalance(_ route: SendRoute) -> Bool {
         switch route {
         case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity, .shieldedToContact,
              .identityShieldedToContact:
             return true
         // Platform to Core withdraws exactly the amount, its Max included: the Max is the SDK's maximum.
-        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .platformToCore, .platformToShielded,
              .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return false
         }
@@ -2369,8 +2797,8 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
         self.readShieldCapacity = shieldCapacity
     }
 
-    /// The withdrawal pays exactly the amount and the SDK picks the addresses and adds the fee, so only its preflight
-    /// of that amount can tell.
+    /// The recipient receives exactly the amount (`WithdrawalCoreFee`: the withdrawal carries the Core fee on top) and
+    /// the SDK picks the addresses and adds the transition fee, so only its preflight of that withdrawal can tell.
     func withdrawalCheck(amountCredits: UInt64) async -> PlatformWithdrawalAmountCheck? {
         await withdrawalPreflight(amountCredits)
     }
@@ -2407,7 +2835,7 @@ struct LivePlatformSendFunding: PlatformSendFundingChecking {
     }
 
     func shieldedSpendCeiling(feeKind: PlatformWalletManager.ShieldedFeeKind) async -> UInt64? {
-        await MainActor.run { ShieldedTransferCoordinator.spendCeilingCredits(feeKind: feeKind, account: 0) }
+        await MainActor.run { ShieldedTransferCoordinator.sendSpendCeilingCredits(feeKind: feeKind) }
     }
 
     func shieldedSpendWaiting() async -> ShieldedSpendWaiting {
@@ -2458,6 +2886,9 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
 
     /// Builds the coordinator the Shielded route runs on.
     var makeCoordinator: @MainActor () -> ShieldedTransferCoordinator = { ShieldedTransferCoordinator() }
+    /// The registry the external routes claim their built lock in, and their record of locks paying someone else.
+    var inFlight: ShieldedAssetLocksInFlight = .shared
+    var externalLocks: ExternalAssetLockRecords = .shared
     /// The Max drain's confirmation from a fresh preview (`drainConfirmation`): the one reader the drain runs at send
     /// and Confirm's Send runs before its prompt (`drainRefusal`).
     var confirmDrain: @MainActor (_ confirmedDuffs: UInt64, _ confirmedFeeDuffs: UInt64) async throws
@@ -2465,7 +2896,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
 
     func run(
         route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
-        isMax: Bool
+        isMax: Bool, paysCurrentIdentity: Bool
     ) async -> CoreTwoStepResult {
         switch route {
         case .coreToShielded:
@@ -2473,7 +2904,13 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
                 destination: destination, amount: amount, feeDuffs: bindingFeeDuffs, lockMinerFeeDuffs: lockMinerFeeDuffs,
                 isMax: isMax)
         case .coreToIdentity:
-            return await toIdentity(destination: destination, amount: amount, platformFeeDuffs: bindingFeeDuffs)
+            return await toIdentity(
+                destination: destination, amount: amount, platformFeeDuffs: bindingFeeDuffs,
+                lockMinerFeeDuffs: lockMinerFeeDuffs, paysCurrentIdentity: paysCurrentIdentity)
+        case .coreToPlatform:
+            return await toPlatformAddress(
+                destination: destination, amount: amount, platformFeeDuffs: bindingFeeDuffs,
+                lockMinerFeeDuffs: lockMinerFeeDuffs)
         case .coreToCore, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
              .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
              .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
@@ -2496,6 +2933,11 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return await drainRefusal(amount: amount, fee: bindingFeeDuffs)
         case .coreToIdentity:
             guard Self.identityId(of: destination) != nil else {
+                return PlatformAddressSyncCoordinator.SendError.invalidDestination
+            }
+            return nil
+        case .coreToPlatform:
+            guard Self.platformAddressHash(of: destination) != nil else {
                 return PlatformAddressSyncCoordinator.SendError.invalidDestination
             }
             return nil
@@ -2547,7 +2989,8 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         }
     }
 
-    /// The input check of the lock a route builds: a Core top-up's lock (`toIdentity`), a typed Core to Shielded
+    /// The input check of the lock a route builds: a Core top-up's lock (`toIdentity`) and a Core to Platform lock
+    /// (`toPlatformAddress`), both under Platform's input budget, a typed Core to Shielded
     /// amount's BIP44 lock (`performAssetLock`). nil for the Max drain, whose lock the SDK builds, and when the lock
     /// cannot be worked out (the send refuses it itself).
     @MainActor
@@ -2555,7 +2998,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         route: SendRoute, amount: UInt64, platformFeeDuffs: UInt64, isMax: Bool
     ) -> AssetLockInputLimit.Check? {
         switch route {
-        case .coreToIdentity:
+        case .coreToIdentity, .coreToPlatform:
             return identityTopUpLockDuffs(amountDuffs: amount, platformFeeDuffs: platformFeeDuffs)
                 .map(identityTopUpInputCheck(lockDuffs:))
         case .coreToShielded:
@@ -2569,7 +3012,7 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         }
     }
 
-    /// The input check of a Core top-up's lock of `lockDuffs`.
+    /// The input check of a Core top-up's or Core to Platform lock of `lockDuffs`.
     static func identityTopUpInputCheck(lockDuffs: UInt64) -> AssetLockInputLimit.Check {
         AssetLockInputLimit.Check(amountDuffs: lockDuffs, inputBudget: AssetLockInputPolicy.platformInputBudget)
     }
@@ -2580,6 +3023,15 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return nil
         }
         return identityId
+    }
+
+    /// The hash of the Platform address a Core to Platform send pays, when it names the running network; nil otherwise.
+    @MainActor
+    static func platformAddressHash(of destination: Destination) -> Data? {
+        guard let decoded = DashAddressClassifier.decodeBech32m(destination.text),
+              decoded.isMainnet == WalletEnvironment.isMainnet,
+              case .platform(false, let hash) = decoded.form else { return nil }
+        return hash
     }
 
     /// The coordinator adds the Type-18 pool fee on top of `amount`. Max drains the whole wallet to the recipient;
@@ -2663,14 +3115,31 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         return TransferStoppedBeforeLock(underlying: failure)
     }
 
-    /// The lock a failure's wallet class says holds the money (`PlatformPaymentDelivery.lockHeld`): a Core to
-    /// Shielded asset lock, the only two-step route that reaches here. nil for any other class.
-    static func heldLock(classedBy failure: Error) -> HeldAssetLock? {
+    /// The lock a failure's wallet class says holds the money (`PlatformPaymentDelivery.lockHeld`), as a lock of
+    /// `fundingTypeRaw`: the route's own type (Core to Shielded by default). nil for any other class.
+    static func heldLock(
+        classedBy failure: Error, fundingTypeRaw: Int = ShieldedTransferCoordinator.shieldedAssetLockFundingType
+    ) -> HeldAssetLock? {
         guard case .lockHeld(let outPoint)? = SpendFailureProof.rustClass(of: failure)?.delivery else { return nil }
-        return HeldAssetLock(
-            fundingTypeRaw: ShieldedTransferCoordinator.shieldedAssetLockFundingType,
-            txidWire: outPoint.txid, vout: outPoint.vout)
+        return HeldAssetLock(fundingTypeRaw: fundingTypeRaw, txidWire: outPoint.txid, vout: outPoint.vout)
     }
+
+    /// A Core payment to someone else that failed after the SDK reported its lock as built (`built`): the send is
+    /// `lockHeld` only when the wallet classes the failure lock held at that same outpoint, as for a Core to Shielded
+    /// lock (`result(phase:lastFailure:keptLock:)`). nil otherwise: the route reads the failure as any other.
+    static func externalLockHeld(
+        after failure: Error, built: AssetLockBuiltOutPoint?, fundingTypeRaw: Int
+    ) -> CoreTwoStepResult? {
+        guard let built,
+              let held = heldLock(classedBy: failure, fundingTypeRaw: fundingTypeRaw),
+              held.txidWire == built.txid, held.vout == built.vout else { return nil }
+        return .lockHeld(held, after: failure)
+    }
+
+    /// `PersistentAssetLock.fundingTypeRaw` of the two Core locks that pay someone else: an unbound identity top-up
+    /// and a Platform-address funding. Their resume pays the recipients the lock recorded.
+    static let unboundIdentityTopUpFundingType = 2
+    static let platformAddressFundingType = 4
 
     /// The Max drain's confirmation, read from a fresh preview. The drain sweeps whatever is eligible when it builds,
     /// so the preview must still pay the recipient exactly the confirmed Max out of exactly the confirmed balance
@@ -2739,16 +3208,22 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
         return overflow ? nil : lock
     }
 
-    /// `topUpIdentityWithFunding` reports no asset-lock outpoint, so a failure is classified by its type.
+    /// The Current identity is topped up with `topUpIdentityWithFunding`, which reports no asset-lock outpoint, so a
+    /// failure is classified by its type. Someone else's identity is topped up through a lock that records it
+    /// (`topUpExternalIdentityWithFunding`, dashpay/platform#5931/#6139), which reports its outpoint once built and
+    /// is held to the miner fee Confirm showed (`lockMinerFeeDuffs`). Which one is the executor's decision
+    /// (`PreparedExternalSend.paysCurrentIdentity`, Send's read verified at Continue), never read again here.
     @MainActor
-    private func toIdentity(destination: Destination, amount: UInt64, platformFeeDuffs: UInt64) async
-        -> CoreTwoStepResult {
+    private func toIdentity(
+        destination: Destination, amount: UInt64, platformFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64,
+        paysCurrentIdentity: Bool
+    ) async -> CoreTwoStepResult {
         // Held like the coordinator's asset-lock calls, so a removal of unconfirmed transactions cannot reload the
         // runtime under the funding call and lose the just-built lock's local record.
-        guard ShieldedAssetLocksInFlight.shared.beginFundingCall() else {
+        guard inFlight.beginFundingCall() else {
             return .failed(CoordinatorError.walletReloading, assetLockRecorded: false)
         }
-        defer { ShieldedAssetLocksInFlight.shared.endFundingCall() }
+        defer { inFlight.endFundingCall() }
         guard let wallet = SwiftDashSDKHost.shared.wallet, let network = SwiftDashSDKHost.shared.runningNetwork else {
             return .failed(CoordinatorError.noWallet, assetLockRecorded: false)
         }
@@ -2760,6 +3235,11 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return .failed(PlatformAddressSyncCoordinator.SendError.invalidAmount, assetLockRecorded: false)
         }
         let check = Self.identityTopUpInputCheck(lockDuffs: lockDuffs)
+        guard paysCurrentIdentity else {
+            return await toOtherIdentity(
+                wallet: wallet, identityId: identityId, lockDuffs: lockDuffs, lockMinerFeeDuffs: lockMinerFeeDuffs,
+                check: check)
+        }
         do {
             try AssetLockInputLimit.requireFits(check)
             // Announced as the wallet's own top-up, so Receive does not show the rise as received (ADR-0034).
@@ -2774,6 +3254,137 @@ struct LiveCoreTwoStepSend: CoreTwoStepSending {
             return .completed
         } catch {
             return Self.identityTopUpFailure(after: error)
+        }
+    }
+
+    /// Someone else's identity: the lock records the identity it pays before it is broadcast, so an interrupted
+    /// payment resumes only to it (`resumeTopUpToRecordedRecipient`).
+    @MainActor
+    private func toOtherIdentity(
+        wallet: ManagedPlatformWallet, identityId: Data, lockDuffs: UInt64, lockMinerFeeDuffs: UInt64,
+        check: AssetLockInputLimit.Check
+    ) async -> CoreTwoStepResult {
+        let claim = BuiltLockClaim(walletId: wallet.walletId, registry: inFlight, records: externalLocks)
+        var consumed = false
+        defer { claim.finish(consumed: consumed) }
+        do {
+            try AssetLockInputLimit.requireFits(check)
+            _ = try await AssetLockInputLimit.mappingRefusal(check) {
+                try await wallet.topUpExternalIdentityWithFunding(
+                    identityId: identityId, amountDuffs: lockDuffs, accountIndex: 0, maxFeeDuffs: lockMinerFeeDuffs,
+                    onAssetLockBuilt: claim.handler)
+            }
+            consumed = true
+            return .completed
+        } catch {
+            if let refused = Self.feeAboveCeiling(after: error, lockDuffs: lockDuffs) { return refused }
+            if let held = Self.externalLockHeld(
+                after: error, built: claim.outPoint, fundingTypeRaw: Self.unboundIdentityTopUpFundingType) {
+                DWLogger.log("External send: Core top-up of another identity failed with its asset lock held")
+                return held
+            }
+            return Self.identityTopUpFailure(after: error)
+        }
+    }
+
+    /// Someone else's Platform address: the lock pays `amount` to it and the reserve to this wallet's remainder
+    /// address, and records both before it is broadcast (dashpay/platform#5930/#6272). The address must name the
+    /// running network, as a Shielded one must (`ShieldedDestination`). The lock is held to the miner fee Confirm
+    /// showed (`lockMinerFeeDuffs`).
+    @MainActor
+    private func toPlatformAddress(
+        destination: Destination, amount: UInt64, platformFeeDuffs: UInt64, lockMinerFeeDuffs: UInt64
+    ) async -> CoreTwoStepResult {
+        guard inFlight.beginFundingCall() else {
+            return .failed(CoordinatorError.walletReloading, assetLockRecorded: false)
+        }
+        defer { inFlight.endFundingCall() }
+        guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
+            return .failed(CoordinatorError.noWallet, assetLockRecorded: false)
+        }
+        guard let hash = Self.platformAddressHash(of: destination) else {
+            return .failed(PlatformAddressSyncCoordinator.SendError.invalidDestination, assetLockRecorded: false)
+        }
+        let (lockDuffs, overflow) = amount.addingReportingOverflow(platformFeeDuffs)
+        guard !overflow else {
+            return .failed(PlatformAddressSyncCoordinator.SendError.invalidAmount, assetLockRecorded: false)
+        }
+        let check = Self.identityTopUpInputCheck(lockDuffs: lockDuffs)
+        let claim = BuiltLockClaim(walletId: walletId, registry: inFlight, records: externalLocks)
+        var consumed = false
+        defer { claim.finish(consumed: consumed) }
+        do {
+            try AssetLockInputLimit.requireFits(check)
+            _ = try await AssetLockInputLimit.mappingRefusal(check) {
+                try await PlatformAddressSyncCoordinator.shared.fundExternalFromCore(
+                    recipientHash: hash, recipientAmountDuffs: amount, lockValueDuffs: lockDuffs,
+                    maxFeeDuffs: lockMinerFeeDuffs, onAssetLockBuilt: claim.handler)
+            }
+            consumed = true
+            return .completed
+        } catch {
+            if let refused = Self.feeAboveCeiling(after: error, lockDuffs: lockDuffs) { return refused }
+            if let held = Self.externalLockHeld(
+                after: error, built: claim.outPoint, fundingTypeRaw: Self.platformAddressFundingType) {
+                DWLogger.log("External send: Core payment to another Platform address failed with its asset lock held")
+                return held
+            }
+            return .failed(error, assetLockRecorded: Self.lockMayExist(after: error))
+        }
+    }
+
+    /// The SDK refused the lock because its build would pay a higher miner fee than Confirm showed: nothing was
+    /// built or sent. Keeps the reported fee for the next confirmation and fails with it, as the coordinator's Core
+    /// routes do (`assetLockFeeRose`). nil for any other error.
+    @MainActor
+    static func feeAboveCeiling(after error: Error, lockDuffs: UInt64) -> CoreTwoStepResult? {
+        guard let feeDuffs = AssetLockFeeQuote.refusedFeeDuffs(AssetLockInputLimit.innermost(error)) else {
+            return nil
+        }
+        DWLogger.log("External send refused: the asset lock's miner fee is above the confirmed one")
+        AssetLockFeeQuote.recordRefusal(lockDuffs: lockDuffs, feeDuffs: feeDuffs)
+        return .failed(CoordinatorError.assetLockFeeRose(feeDuffs: feeDuffs), assetLockRecorded: false)
+    }
+
+    /// The lock a Core payment to someone else builds: the SDK's built-lock callback claims it in
+    /// `ShieldedAssetLocksInFlight` before its row is persisted, as the coordinator's fresh builds do
+    /// (`beginNewAssetLock`), so no surface offers to finish it and no resume claims it while the send runs; and
+    /// records it as a payment to someone else (`ExternalAssetLockRecords`), which every resume reads. The route
+    /// ends it once (`finish`): a lock its call consumed is marked consumed in `ShieldedTxLookup` before the claim
+    /// goes, as the coordinator ends a successful build (`markInFlightLockConsumed`), so no surface offers to finish
+    /// it before the next snapshot; a failed one only drops the claim.
+    final class BuiltLockClaim: @unchecked Sendable {
+        private let walletId: Data
+        private let registry: ShieldedAssetLocksInFlight
+        private let records: ExternalAssetLockRecords
+        private let lookup: ShieldedTxLookup
+        private let built = OSAllocatedUnfairLock<AssetLockBuiltOutPoint?>(initialState: nil)
+
+        init(walletId: Data, registry: ShieldedAssetLocksInFlight, records: ExternalAssetLockRecords,
+             lookup: ShieldedTxLookup = .shared) {
+            self.walletId = walletId
+            self.registry = registry
+            self.records = records
+            self.lookup = lookup
+        }
+
+        /// For the SDK's built-lock callback, on its worker thread.
+        var handler: AssetLockBuiltHandler {
+            { [self] outPoint in
+                records.record(walletId: walletId, txidWire: outPoint.txid, vout: outPoint.vout)
+                registry.claimBuiltLock(.init(txidWire: outPoint.txid, vout: outPoint.vout))
+                built.withLock { $0 = outPoint }
+            }
+        }
+
+        /// The lock the SDK reported built, if it did.
+        var outPoint: AssetLockBuiltOutPoint? { built.withLock { $0 } }
+
+        @MainActor
+        func finish(consumed: Bool) {
+            guard let outPoint else { return }
+            if consumed { lookup.markConsumed(txidWire: outPoint.txid) }
+            registry.release(.init(txidWire: outPoint.txid, vout: outPoint.vout))
         }
     }
 
@@ -2807,7 +3418,14 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
 
     /// The reader of a Shielded Max's sweep before its spend; the coordinator's spend runs the same one
     /// (`ShieldedTransferCoordinator.sweepRefusal`).
-    var sweepRefusal: @MainActor (ShieldedSpendPlan) async -> Error? = { await Self.liveSweepRefusal($0) }
+    var sweepRefusal: @MainActor (ShieldedSpendPlan, _ toCoreAddress: String?) async -> Error? = {
+        await Self.liveSweepRefusal($0, toCoreAddress: $1)
+    }
+    /// The one waiting reading of a Shielded source (`ShieldedTransferCoordinator.spendWaitingForConfirmation`): the
+    /// published hold, then the app's records. Continue's funding limit asks the same one.
+    var shieldedSpendWaiting: @MainActor () -> ShieldedSpendWaiting = {
+        ShieldedTransferCoordinator.spendWaitingForConfirmation()
+    }
     /// The reader of Platform to Shielded's shield capacity for the credits; `performShield` runs the same one
     /// (`ShieldedTransferCoordinator.shieldCapacityRefusal`).
     var shieldCapacityRefusal: @MainActor (UInt64) async -> Error? = {
@@ -2839,7 +3457,7 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         }
     }
 
-    /// The send in the credits the coordinator counts: the SDK plan's on a Shielded source.
+    /// The send in the credits the coordinator counts: what the SDK plan's recipient receives on a Shielded source.
     private static func request(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, shieldedPlan: PlannedShieldedSpend?
     ) -> Result<Request, PlatformAddressSyncCoordinator.SendError> {
@@ -2847,7 +3465,7 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
             by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         guard !amountOverflow else { return .failure(.invalidAmount) }
         return .success(Request(
-            route: route, destination: destination, credits: shieldedPlan?.amountCredits ?? amountCredits,
+            route: route, destination: destination, credits: shieldedPlan?.recipientCredits ?? amountCredits,
             isMax: isMax, shieldedPlan: shieldedPlan))
     }
 
@@ -2865,14 +3483,25 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
             case .refused(.completed), .refused(.unconfirmed), .refused(.notStarted): return nil
             case .call: break
             }
+            // A held Shielded balance, or an earlier spend still confirming, is refused here, before the prompt: the
+            // same one reading Continue's funding limit asked (`spendWaitingForConfirmation`).
+            switch shieldedSpendWaiting() {
+            case .clear: break
+            case .waiting: return Self.readBeforeSpend(
+                ShieldedSpendRefusal.held(.pending), route: request.route, isMax: request.isMax)
+            case .unknown: return Self.readBeforeSpend(
+                ShieldedSpendRefusal.balanceNotRead, route: request.route, isMax: request.isMax)
+            }
             // Only a Max re-plans its sweep before the spend; a typed amount runs its plan as it is.
             guard request.isMax, let sdkPlan = request.shieldedPlan?.sdkPlan else { return nil }
-            found = await sweepRefusal(sdkPlan)
+            found = await sweepRefusal(
+                sdkPlan, LiveShieldedSpendPlanner.coreAddress(route: request.route, destination: request.destination))
         case .platformToShielded:
             guard shieldedRaw43(request.destination) != nil else { return CoordinatorError.noShieldedAddress }
             found = await shieldCapacityRefusal(request.credits)
-        case .platformToCore, .platformToPlatform, .coreToCore, .coreToShielded, .coreToIdentity, .platformToIdentity,
-             .identityToCore, .identityToPlatform, .identityToIdentity, .shieldedToContact, .identityShieldedToContact:
+        case .platformToCore, .platformToPlatform, .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform,
+             .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity, .shieldedToContact,
+             .identityShieldedToContact:
             found = nil
         }
         guard let found else { return nil }
@@ -2894,11 +3523,12 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
     /// The active wallet's re-plan of `plan`'s sweep. Without an open wallet there is nothing to re-plan here; the
     /// spend then refuses before it starts (`notStarted` or the coordinator's own environment check).
     @MainActor
-    private static func liveSweepRefusal(_ plan: ShieldedSpendPlan) async -> Error? {
+    private static func liveSweepRefusal(_ plan: ShieldedSpendPlan, toCoreAddress: String?) async -> Error? {
         guard let manager = SwiftDashSDKHost.shared.manager, let wallet = SwiftDashSDKHost.shared.wallet else {
             return nil
         }
-        return await ShieldedTransferCoordinator.sweepRefusal(plan: plan, manager: manager, walletId: wallet.walletId)
+        return await ShieldedTransferCoordinator.sweepRefusal(
+            plan: plan, toCoreAddress: toCoreAddress, manager: manager, walletId: wallet.walletId)
     }
 
     @MainActor
@@ -2933,8 +3563,12 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
     /// in `SendOutcome`). A Shielded Max runs its SDK sweep plan: a fresh sweep at send that selects other notes
     /// (`shieldedSweepChanged`), or notes that moved since (`shieldedPlanChanged`, when the wallet's delivery class reads
     /// the refusal as not sent), are a Max not confirmed too. A typed amount keeps its
-    /// own error.
+    /// own error. A Shielded sweep whose earlier spends or new plan cannot be read is not confirmed either.
     static func maxRead(_ failure: Error, route: SendRoute, isMax: Bool) -> Error {
+        if isMax, let refused = failure as? ShieldedSpendPlanRefused, case .failed = refused.reason {
+            DWLogger.log("External send refused: the Shielded Max could not be checked at send")
+            return MaxNotConfirmedAtSend(underlying: failure)
+        }
         guard isMax, let error = failure as? CoordinatorError else { return failure }
         if route.source == .shielded {
             // At spend the coordinator re-plans the sweep: another selection is a Max not confirmed.
@@ -3004,7 +3638,7 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         // A contact payment never comes here: `runRouted` sends it through `runContactPayment`.
         case .shieldedToContact, .identityShieldedToContact:
             preconditionFailure("\(route) is sent by runContactPayment")
-        case .coreToCore, .coreToShielded, .coreToIdentity, .platformToCore, .platformToShielded,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .platformToCore, .platformToShielded,
              .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             preconditionFailure("\(route) is not a Shielded-source coordinator route")
         }
@@ -3176,8 +3810,7 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
             case .identityToCore:
                 try await IdentityCreditSpend.withdraw(
                     wallet: wallet, identityId: identityId, amountCredits: amountCredits,
-                    toCoreAddress: destination.text, destinationOwner: destinationOwner, signer: signer,
-                    coreFeeOnTop: false)
+                    toCoreAddress: destination.text, destinationOwner: destinationOwner, signer: signer)
             case .identityToPlatform:
                 guard let recipient = PlatformAddressCreditOutput(
                     bech32mAddress: destination.text, credits: amountCredits, onMainnet: WalletEnvironment.isMainnet)

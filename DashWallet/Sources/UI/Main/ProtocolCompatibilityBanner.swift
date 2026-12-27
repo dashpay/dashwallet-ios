@@ -14,7 +14,8 @@ final class ProtocolCompatibilityBannerViewModel: ObservableObject {
 
     var message: String? {
         guard snapshot?.newerProtocolAvailable == true else { return nil }
-        return String(localized: "The network uses a newer protocol than this version of the app. Check for available updates.", comment: "Protocol version advisory")
+        return String(localized: "The network uses a newer protocol than this version of the app. Check for available updates.",
+            comment: "Home: banner message when the Dash network runs a newer protocol version than this app supports.")
     }
 
     var updateURL: URL? {
@@ -39,7 +40,8 @@ struct ProtocolCompatibilityBanner: View {
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                     if let url = model.updateURL {
-                        Button(String(localized: "Check for available updates", comment: "Protocol version update")) {
+                        Button(String(localized: "Check for available updates",
+                            comment: "Home › protocol update banner: button that opens the App Store page of the app to look for a newer version.")) {
                             openURL(url)
                         }
                     }
