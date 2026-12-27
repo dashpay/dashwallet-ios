@@ -482,6 +482,18 @@ final class AssetLockInputPolicyTests: XCTestCase {
         let largePending = AssetLockFeeQuote.PooledCoins(finalValues: [10_000_000], allValues: [10_000_000, 100_000])
         XCTAssertTrue(largePending.fundsOnceFinal(lockDuffs: lockDuffs))
     }
+
+    /// Waiting cannot fund a lock that needs more coins than one lock may spend: such a lock is not funded once
+    /// final, so it is never "still confirming".
+    func testCoinsOverTheInputBudgetDoNotFundTheLockOnceFinal() {
+        let budget = AssetLockInputPolicy.platformInputBudget
+        let coins = [UInt64](repeating: 1_000_000, count: budget + 20)
+        let withinBudget = AssetLockInputPolicy.maxLockDuffs(utxoValues: Array(coins.prefix(budget)))
+        let pending = AssetLockFeeQuote.PooledCoins(finalValues: [], allValues: coins)
+        XCTAssertTrue(pending.fundsOnceFinal(lockDuffs: withinBudget))
+        XCTAssertFalse(pending.fundsOnceFinal(lockDuffs: withinBudget + 1))
+        XCTAssertLessThan(withinBudget, AssetLockInputPolicy.maxLockDuffs(utxoValues: coins))
+    }
 }
 
 /// `SpendFailureProof`: before the spend call every failure proves nothing was

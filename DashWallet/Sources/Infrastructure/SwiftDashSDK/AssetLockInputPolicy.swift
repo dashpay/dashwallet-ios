@@ -485,10 +485,12 @@ enum AssetLockFeeQuote {
         let allValues: [UInt64]
 
         /// Whether these coins fund a lock of `lockDuffs`, miner fee
-        /// included, once every one of them is final: what waiting for
-        /// confirmations can make possible.
+        /// included, once every one of them is final, within the inputs one
+        /// lock may spend (`AssetLockInputPolicy.platformInputBudget`): what
+        /// waiting for confirmations can make possible.
         func fundsOnceFinal(lockDuffs: UInt64) -> Bool {
-            lockDuffs <= AssetLockInputPolicy.maxLockDuffs(utxoValues: allValues)
+            let largest = allValues.sorted(by: >).prefix(AssetLockInputPolicy.platformInputBudget)
+            return lockDuffs <= AssetLockInputPolicy.maxLockDuffs(utxoValues: Array(largest))
         }
 
         /// The coins still waiting for their confirmations.
