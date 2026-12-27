@@ -397,8 +397,8 @@ enum DWLogger {
 @MainActor final class PlatformAddressSyncCoordinator {
     enum SendError: Error { var isRaisedBeforeItsSDKCall: Bool { switch self {} } }
     static let shared = PlatformAddressSyncCoordinator()
-    var resume: ((Data, UInt32, UInt64) async throws -> Void)?
-    func resumeFundFromCore(outPointTxid: Data, outPointVout: UInt32, recipientAmountDuffs: UInt64) async throws {
+    var resume: ((Data, UInt32, UInt64?) async throws -> Void)?
+    func resumeFundFromCore(outPointTxid: Data, outPointVout: UInt32, recipientAmountDuffs: UInt64?) async throws {
         guard let resume else { preconditionFailure("Test must supply the native resume outcome") }
         try await resume(outPointTxid, outPointVout, recipientAmountDuffs)
     }
