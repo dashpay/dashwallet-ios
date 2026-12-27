@@ -585153,6 +585153,9 @@
         }
       }
     },
+    "This payment link can only be paid from Core" : {
+      "comment" : "Send › Select source sheet: why a balance other than Core is unavailable: the scanned or opened payment link requires something only a Core payment gives (InstantSend, or a reply to the app that opened it)."
+    },
     "This payment request does not use a secure connection." : {
       "comment" : "Send › Payment request: error when a merchant's payment request (BIP70) is not loaded over a secure (HTTPS) connection.",
       "localizations" : {

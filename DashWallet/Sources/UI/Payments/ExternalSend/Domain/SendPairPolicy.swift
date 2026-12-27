@@ -82,6 +82,8 @@ enum UnavailableReason: Equatable, Hashable {
     case noCurrentIdentity
     case notSupportedYet
     case paymentRequestCoreOnly
+    /// A link that requires its callback or InstantSend: only a Core payment calls the app back or is locked by it.
+    case linkRequirementCoreOnly
 
     var localizedMessage: String {
         switch self {
@@ -97,6 +99,9 @@ enum UnavailableReason: Equatable, Hashable {
             return String(localized: "Identity can't pay a Shielded address yet", comment: "External send")
         case .paymentRequestCoreOnly:
             return String(localized: "A payment request can only be paid from Core", comment: "External send")
+        case .linkRequirementCoreOnly:
+            return String(localized: "This payment link can only be paid from Core",
+                          comment: "Send › Select source sheet: why a balance other than Core is unavailable: the scanned or opened payment link requires something only a Core payment gives (InstantSend, or a reply to the app that opened it).")
         }
     }
 }
@@ -123,10 +128,14 @@ enum SendPairPolicy {
         if source == .identity, facts.ownIdentityID == nil || !facts.ownIdentityHasUsername {
             return .unavailable(.noCurrentIdentity)
         }
-        // Only Core → Core calls back the app that opened a link (the pay-ack carries a Core txid), so a link that
-        // requires its callback is paid from Core, as a payment request is.
-        if isPaymentRequest(destination) || destination.isCallbackRequired {
+        // Only Core → Core calls back the app that opened a link (the pay-ack carries a Core txid), and only a Core
+        // payment is InstantSend-locked, so a link that requires its callback or InstantSend is paid from Core, as a
+        // payment request is.
+        if isPaymentRequest(destination) {
             return source == .core ? .route(.coreToCore) : .unavailable(.paymentRequestCoreOnly)
+        }
+        if destination.isCallbackRequired || destination.isInstantSendRequired {
+            return source == .core ? .route(.coreToCore) : .unavailable(.linkRequirementCoreOnly)
         }
         switch source {
         case .core: return decideFromCore(destination, facts)

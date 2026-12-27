@@ -905,6 +905,64 @@ final class QRScannerTests: XCTestCase {
         }
         XCTAssertEqual(input.parsedURI?.address, Self.address)
         XCTAssertNil(input.parsedURI?.rURL)
+        // The new Send reads the code again: it must not fetch the dropped request either.
+        XCTAssertTrue(input.requestCleared)
+    }
+
+    /// An Identity ID scanned in another flow's scanner is offered to the new
+    /// Send, amount included; an address field takes it as its text.
+    func testAnIdentityCodeIsOfferedFromOtherFlowsScanners() {
+        let identity = ScriptAddressCodec.base58Encode(Data((1 ... 32).map { UInt8($0 * 3) }))
+        for code in [identity, "dash:\(identity)?amount=1"] {
+            for mode in [QRScannerMode.dashPayUser, .invitation] {
+                let (scanner, recorder) = makeScanner(mode)
+                scanner.didDetectCodes([code])
+                XCTAssertTrue(isOffer(scanner.status), code)
+                scanner.acceptOffer()
+                guard case .payment(let input) = recorder.results.first else {
+                    return XCTFail("an accepted Identity offer is a payment: \(code)")
+                }
+                XCTAssertEqual(input.parsedURI?.rawString, code)
+            }
+            let (field, fieldRecorder) = makeScanner(.addressInput(expectsDashAddress: false))
+            field.didDetectCodes([code])
+            guard case .text(let text) = fieldRecorder.results.first else {
+                return XCTFail("an address field takes an Identity code as its text: \(code)")
+            }
+            XCTAssertEqual(text, code)
+        }
+    }
+
+    /// A required request over cleartext cannot be fetched: a paste or an NFC
+    /// tag hands the link on as read, never a later candidate in its place.
+    func testAPastedRequiredCleartextRequestIsNotReplacedByALaterCandidate() {
+        let link = "dash:?req-r=http%3A%2F%2Fmerchant.invalid%2Fpr"
+        for source in [DWPaymentInputSource.pasteboard, .NFC] {
+            var read: DWPaymentInput?
+            DWPaymentInputBuilder().payFirst(from: [link, "dash:\(Self.address)"], source: source) { read = $0 }
+            XCTAssertEqual(read?.parsedURI?.rawString, link)
+            XCTAssertNil(read?.bip70Confirmation)
+        }
+    }
+
+    /// An addressless link refused by its own terms reaches the processor from
+    /// a paste or an NFC tag, which says why; a later candidate is not used.
+    func testAPastedAddresslessLinkRefusedByItsTermsIsReported() {
+        let request = "https%3A%2F%2Fmerchant.invalid%2Fpr"
+        for (link, title) in [("dash:?r=\(request)&req-amount=0", "Invalid payment amount"),
+                              ("dash:?r=\(request)&r=\(request)x", "Invalid Payment Request")] {
+            for source in [DWPaymentInputSource.pasteboard, .NFC] {
+                var read: DWPaymentInput?
+                DWPaymentInputBuilder().payFirst(from: [link, "dash:\(Self.address)"], source: source) { read = $0 }
+                XCTAssertEqual(read?.parsedURI?.rawString, link, link)
+                let delegate = ProcessorDelegate()
+                let processor = DWPaymentProcessor()
+                processor.delegate = delegate
+                if let read { processor.processPaymentInput(read) }
+                XCTAssertFalse(delegate.confirmed, link)
+                XCTAssertEqual(delegate.failure?.title, String(localized: String.LocalizationValue(title)), link)
+            }
+        }
     }
 
     /// A superseded payment's merchant answer is ignored: only the current

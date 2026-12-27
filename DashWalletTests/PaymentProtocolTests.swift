@@ -2532,7 +2532,13 @@ final class BIP70PaymentServiceTests: XCTestCase {
 
         let wrapper = "dashwallet://pay=yRpspK93iBf5kASFGCnmkJ1VFGo2tCdFSW&amount=1&sender=ctx"
         let action = try XCTUnwrap(DWURLParser.action(for: try XCTUnwrap(URL(string: "\(wrapper)&req-sender=ctx"))) as? DWURLPayAction)
-        XCTAssertEqual(try XCTUnwrap(BIP70URI(action.paymentURL.absoluteString)).callbackScheme, "ctx")
+        let rewritten = try XCTUnwrap(BIP70URI(action.paymentURL.absoluteString))
+        XCTAssertEqual(rewritten.callbackScheme, "ctx")
+        // The callback stays required, so the new Send pays the link from Core only, the route that calls back.
+        XCTAssertTrue(rewritten.requiredFields.contains("sender"))
+        let opened = try XCTUnwrap(DestinationParser.parse(action.paymentURL.absoluteString, network: .testnet,
+                                                           openedByApp: true).get())
+        XCTAssertTrue(opened.isCallbackRequired)
         for unmet in ["req-sender=other", "req-sender=https", "req-sender=ctx&req-sender=ctx"] {
             XCTAssertNil(DWURLParser.action(for: try XCTUnwrap(URL(string: "\(wrapper)&\(unmet)"))), unmet)
         }

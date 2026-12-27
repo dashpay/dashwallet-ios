@@ -462,22 +462,28 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         let container = try ModelContainer(
             for: schema,
             configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        // The snapshot builds and the reads run concurrently off the main actor: every access goes through the lock.
         final class Counts: @unchecked Sendable {
-            var builds = 0
-            var reads = 0
+            private let lock = NSLock()
+            private var builtCount = 0
+            private var readCount = 0
+            var builds: Int { lock.withLock { builtCount } }
+            var reads: Int { lock.withLock { readCount } }
+            func built() { lock.withLock { builtCount += 1 } }
+            func read() { lock.withLock { readCount += 1 } }
         }
         let counts = Counts()
         let storage = Self.platformStorage
         let lookup = ShieldedTxLookup(source: .init(
             activeContainer: { container },
             buildSnapshot: { container in
-                counts.builds += 1
+                counts.built()
                 return await ShieldedTxLookup.RefreshSource.live.buildSnapshot(container)
             },
             isMainnet: { false },
             isOwnIdentity: { _, _ in false },
             platformRecipients: { _, _ in
-                counts.reads += 1
+                counts.read()
                 return [storage]
             },
             isOwnPlatformAddress: { _, _ in false }))

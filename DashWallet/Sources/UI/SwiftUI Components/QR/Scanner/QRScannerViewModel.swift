@@ -78,6 +78,9 @@ final class QRScannerViewModel: ObservableObject {
     private var resumeTask: Task<Void, Never>?
     private var currentValue: String?
     private var declined: (value: String, until: ContinuousClock.Instant)?
+    /// The offer on screen dropped its code's request (one the transport would refuse): accepting it pays the
+    /// address alone, and the new Send must not fetch that request either.
+    private var offeredWithoutItsRequest = false
     /// Keeps the in-flight coordinator alive until its completion fires.
     private var bip70Coordinator: BIP70InteractiveCoordinator?
 
@@ -143,8 +146,9 @@ final class QRScannerViewModel: ObservableObject {
                 return false
             }?.0
         }
-        return firstPayment(where: Self.isOfferablePayment)
-            ?? values.first(where: ParsedPaymentURI.isIdentityID(string:))
+        // A Dash intent first, then an Identity ID: an Identity code beside a Dash payment does not take its place.
+        return firstPayment { Self.isOfferablePayment($0) && !ParsedPaymentURI.isIdentityID(string: $0.rawString) }
+            ?? firstPayment(where: Self.isOfferablePayment)
             ?? firstPayment { $0.isWholeRequestURL }
             ?? values.first
     }
@@ -160,10 +164,6 @@ final class QRScannerViewModel: ObservableObject {
             // for a link.
             if readsDashConnect, let uri = DashConnectDeepLink.uri(from: value) {
                 if !refusesWhileLocked() { finish(.dashConnect(uri)) }
-            } else if ParsedPaymentURI.isIdentityID(string: value) {
-                // An Identity ID, bare or in a link: the new Send pays it, as the old scanner let through.
-                let parsed = ParsedPaymentURI.parse(paymentString: value.trimmingCharacters(in: .whitespacesAndNewlines))
-                finish(.payment(inputBuilder.paymentInput(withParsedURI: parsed, source: .scanQR)))
             } else {
                 processForPayment(QRPayload.classify(value))
             }
@@ -190,6 +190,10 @@ final class QRScannerViewModel: ObservableObject {
 
         case .addressInput(let expectsDashAddress):
             switch QRPayload.classify(value) {
+            case .payment(let parsed) where ParsedPaymentURI.isIdentityID(string: parsed.rawString):
+                // An Identity ID in an address field: the field validates it, as one typed in; a Core-only field
+                // refuses it itself, and nothing offers a send of the user's own funds.
+                finish(.text(value.trimmingCharacters(in: .whitespacesAndNewlines)))
             case .payment(let parsed):
                 if parsed.isValidDashPaymentIntent, parsed.rURL != nil {
                     // A merchant request is the merchant's to fill in, not
@@ -231,6 +235,9 @@ final class QRScannerViewModel: ObservableObject {
 
     private func processForPayment(_ payload: QRPayload) {
         switch payload {
+        case .payment(let parsed) where ParsedPaymentURI.isIdentityID(string: parsed.rawString):
+            // An Identity ID, bare or in a link: the new Send pays it, as the old scanner let through.
+            finish(.payment(inputBuilder.paymentInput(withParsedURI: parsed, source: .scanQR)))
         case .payment(let parsed):
             if parsed.isValidDashPaymentIntent {
                 if parsed.prefetchesPaymentRequest, !defersPaymentRequests {
@@ -347,6 +354,8 @@ final class QRScannerViewModel: ObservableObject {
     /// its own. Accepting the offer fetches a request before the router opens
     /// Send. A bare request URL is not offered.
     nonisolated static func isOfferablePayment(_ parsed: ParsedPaymentURI) -> Bool {
+        // An Identity ID, bare or in a link: the new Send pays it.
+        if ParsedPaymentURI.isIdentityID(string: parsed.rawString) { return true }
         guard parsed.isValidDashPaymentIntent else { return false }
         if let request = parsed.rURL, PaymentProtocolTransport.isHTTPS(request) { return true }
         return parsed.isAddressPayableForCurrentNetwork && !parsed.hasInvalidAmount && !parsed.requiresRequest
@@ -359,7 +368,9 @@ final class QRScannerViewModel: ObservableObject {
         }
         // An optional request the transport would refuse is dropped: the address qualified the offer.
         var offered = parsed
-        if let request = parsed.rURL, !PaymentProtocolTransport.isHTTPS(request) { offered = parsed.byClearingRequestURL() }
+        let dropsRequest = parsed.rURL.map { !PaymentProtocolTransport.isHTTPS($0) } ?? false
+        if dropsRequest { offered = parsed.byClearingRequestURL() }
+        offeredWithoutItsRequest = dropsRequest
         offer(.payment(offered),
               message: String(localized: "This QR code is a Dash payment request.",
                   comment: "QR scanner: message shown after scanning a Dash payment request, above the 'Open Send' button."),
@@ -420,10 +431,15 @@ final class QRScannerViewModel: ObservableObject {
         // The lock may have engaged while the offer was on screen.
         guard !refusesWhileLocked() else { return }
         switch payload {
-        case .payment:
-            // Use the same BIP70 fetch/verification and address fallback as
-            // the payment scanner before handing the result to the router.
-            processForPayment(payload)
+        case .payment(let parsed):
+            if offeredWithoutItsRequest {
+                // The address alone was offered: marked so the new Send does not fetch the dropped request.
+                finish(.payment(inputBuilder.paymentInput(withClearedRequest: parsed, source: .scanQR)))
+            } else {
+                // Use the same BIP70 fetch/verification and address fallback as
+                // the payment scanner before handing the result to the router.
+                processForPayment(payload)
+            }
         #if DASHPAY
         case .dashPayUser(let link):
             finish(.dashPayUser(link))
@@ -437,6 +453,7 @@ final class QRScannerViewModel: ObservableObject {
 
     func declineOffer() {
         guard case .offer = status else { return }
+        offeredWithoutItsRequest = false
         if let currentValue {
             declined = (currentValue, ContinuousClock.now + Self.declineCooldown)
         }
