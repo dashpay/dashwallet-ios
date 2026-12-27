@@ -23,10 +23,12 @@ import SwiftDashSDK
 /// The recovery decision turns on these numbers, and spelling them as literals
 /// where that decision is made hid what a `4` or a `1...3` meant. The Rust side
 /// is the authority (`rs-platform-wallet-ffi/src/asset_lock_persistence.rs`);
-/// this mirrors it for the one reader that has to branch on it.
+/// this mirrors it. Every reader of a lock's completion uses `isComplete`: the
+/// recovery sheet and pass, History's title, the details' status, the
+/// diagnostics section and `ShieldedTxLookup`.
 ///
-/// TODO(asset-lock-status): `TxDetailModel.lockStatusText` still maps the same
-/// raw values by hand — it should read this rather than repeat it.
+/// TODO(asset-lock-status): `TxDetailModel.lockStatusText` still maps the
+/// statuses that are not complete by raw value.
 enum AssetLockStatus: Int {
     case built = 0
     case broadcast = 1

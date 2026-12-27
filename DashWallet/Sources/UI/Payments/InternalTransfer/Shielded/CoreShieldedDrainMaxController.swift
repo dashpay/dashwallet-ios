@@ -82,8 +82,12 @@ final class CoreShieldedDrainMaxController: ObservableObject {
 
     var actionTitle: String? {
         guard isActive, !isLoading else { return nil }
-        if isCompleted { return String(localized: "New transfer",
-            comment: "Payments › Internal transfer › Max from Core to Shielded: button that starts a new, separate transfer after the previous one finished.") }
+        if isCompleted {
+            // A separate transfer is a new drain: none where the wallet does not offer one.
+            guard CoreShieldedDrainService.isNewDrainOfferedNow else { return nil }
+            return String(localized: "New transfer",
+                comment: "Payments › Internal transfer › Max from Core to Shielded: button that starts a new, separate transfer after the previous one finished.")
+        }
         if isPending {
             return hasOutpoint
                 ? String(localized: "Resume transfer", comment: "Resume the same asset lock")
@@ -217,6 +221,13 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     self.isPending = false
                     self.hasOutpoint = false
                 }
+                // No pending operation is left: a new drain, only where the wallet offers one. Where it is not,
+                // the tap is no Max: the selection ends, so the typed amount shows and is what the keypad edits.
+                guard CoreShieldedDrainService.isNewDrainOfferedNow else {
+                    self.clear()
+                    self.notice = CoreShieldedDrainService.ServiceError.startNotOffered.localizedDescription
+                    return
+                }
                 let manager = try service.manager(for: context)
                 let quote = try await manager.shieldedWalletDrainPreview(walletId: context.walletId)
                 guard !Task.isCancelled, generation == self.generation else { return }
@@ -226,11 +237,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     from: quote, insufficientFundsMessage: self.dependencies.insufficientFundsMessage)
                 self.notice = estimate.notice
                 guard estimate.isConfirmable else { return }
-                self.confirmation = CoreShieldedDrainConfirmation(
-                    context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
-                    estimatedRecipientCredits: quote.estimatedRecipientCredits,
-                    estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
-                    estimatedLockDuffs: quote.estimatedLockDuffs)
+                self.confirmation = CoreShieldedDrainConfirmation(context: context, quote: quote)
                 self.dependencies.applyEstimate(estimate.amountDuffs)
             } catch {
                 guard !Task.isCancelled, generation == self.generation else { return }
@@ -261,6 +268,13 @@ final class CoreShieldedDrainMaxController: ObservableObject {
     // MARK: - Estimate
 
     /// What one drain preview says to the user and puts in the amount field.
+    /// Why a Max of every final coin is not offered when they are more than one asset lock may spend
+    /// (`AssetLockInputPolicy.platformInputBudget`): the drain's words, also a Core lock's Max to an identity or a
+    /// Platform address (`AssetLockFeeQuote.MaxAnswer.tooManyInputs`).
+    static let inputLimitNotice = String(
+        localized: "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead.",
+        comment: "Core drain input limit preview")
+
     struct Estimate: Equatable {
         let notice: String
         /// Whole duffs for the amount field; `nil` clears it.
@@ -291,11 +305,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     comment: "Payments › Internal transfer › Max from Core to Shielded: notice under the amount. Max = move the whole balance; fees = network charges."),
                 amountDuffs: amountDuffs, isConfirmable: true)
         case .inputLimitMayBeExceeded:
-            return Estimate(
-                notice: String(
-                    localized: "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead.",
-                    comment: "Core drain input limit preview"),
-                amountDuffs: amountDuffs, isConfirmable: false)
+            return Estimate(notice: Self.inputLimitNotice, amountDuffs: amountDuffs, isConfirmable: false)
         }
     }
 }

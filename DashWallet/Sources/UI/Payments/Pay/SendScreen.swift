@@ -1891,23 +1891,15 @@ struct SendConfirmSheet: View {
     }
 
     private var infoTitle: String {
-        if isCoreDrain {
-            return String(localized: "Sends all eligible Core funds", comment: "Send confirm sheet: Core drain")
-        }
+        if isCoreDrain { return SendWarningText.coreDrainTitle }
         switch route {
-        case .platformToCore, .shieldedToCore:
-            return String(localized: "Processing time", comment: "Send › Confirm sheet: title of the info box saying how long the withdrawal takes to arrive.")
-        default:
-            return String(localized: "Double-check the address", comment: "Send › Confirm sheet: title of the info box asking the user to check the recipient's address once more.")
+        case .platformToCore, .shieldedToCore: return SendWarningText.processingTimeTitle
+        default: return SendWarningText.doubleCheckTitle
         }
     }
 
     private var infoBody: String {
-        if isCoreDrain {
-            return String(
-                localized: "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
-                comment: "Send confirm sheet: Core drain")
-        }
+        if isCoreDrain { return SendWarningText.coreDrainBody }
         // A contact is paid by name, so say who receives it and when, not
         // how the payment reaches their address.
         if let contactRecipient {
@@ -1919,17 +1911,11 @@ struct SendConfirmSheet: View {
         }
         switch route {
         case .shieldedToCore:
-            return String(
-                localized: "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes.",
-                comment: "Send › Confirm sheet: text of the 'Processing time' info box when sending from the Shielded balance to a Core address.")
+            return SendWarningText.shieldedWithdrawalBody
         case .platformToCore:
-            return String(
-                localized: "The Dash arrives at the recipient's address once the network processes the withdrawal.",
-                comment: "Send › Confirm sheet: text of the 'Processing time' info box when sending from the Platform balance to a Core address.")
+            return SendWarningText.platformWithdrawalBody
         default:
-            return String(
-                localized: "Dash sent to a wrong address can't be recovered. Make sure the address is exactly the one you intend to pay.",
-                comment: "Send › Confirm sheet: text of the 'Double-check the address' info box.")
+            return SendWarningText.doubleCheckBody
         }
     }
 

@@ -834,6 +834,12 @@ final class SwiftDashSDKTransactionSender: NSObject {
     /// model plus a margin (`maxSendFeeReserve(forInputCount:)`), then to the
     /// flat `WalletBalance.sendFeeReserveDuffs`.
     static func maxSendFeeReserveDuffs() -> UInt64 {
+        poolSizedSendFeeDuffs() ?? WalletBalance.sendFeeReserveDuffs
+    }
+
+    /// The pool-sized fee from `maxSendFeeReserveDuffs`, without the flat fallback: the SDK's send-all
+    /// fee, else the size model plus a margin; `nil` when the accounts cannot be enumerated or hold no UTXO.
+    static func poolSizedSendFeeDuffs() -> UInt64? {
         let exact = readSendPool { _, _, _ -> UInt64? in
             guard let core = try? SwiftDashSDKHost.shared.wallet?.coreWallet(),
                   let spendable = try? core.pooledSpendableBalance(),
@@ -842,14 +848,13 @@ final class SwiftDashSDKTransactionSender: NSObject {
             return sendAllFee(spendable: spendable, maxSendable: maxSendable)
         }
         if let exact { return exact }
-        let dynamic = readSendPool { manager, walletId, pooled -> UInt64? in
+        return readSendPool { manager, walletId, pooled -> UInt64? in
             let count = pooled.reduce(0) { total, balance in
                 total + manager.accountUtxos(for: walletId, balance: balance).count
             }
             guard count > 0 else { return nil }
             return maxSendFeeReserve(forInputCount: count)
         }
-        return dynamic ?? WalletBalance.sendFeeReserveDuffs
     }
 
     /// The fee a send-all pays: the pool's spendable sum less what it can pay

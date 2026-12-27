@@ -44,6 +44,8 @@ enum QRPayload {
         #endif
 
         let parsed = ParsedPaymentURI.parse(paymentString: trimmed)
+        // An Identity ID, bare or in a link, is a payment the new Send makes.
+        if ParsedPaymentURI.isIdentityID(string: trimmed) { return .payment(parsed) }
         // An unpayable amount or an unusable required request still makes it
         // a payment request, one that is refused rather than passed on as text.
         if parsed.isValidDashPaymentIntent || parsed.rURL != nil || parsed.hasInvalidAmount || parsed.requiresRequest
