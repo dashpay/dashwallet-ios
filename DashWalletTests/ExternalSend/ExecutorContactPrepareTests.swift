@@ -200,6 +200,8 @@ final class ExecutorContactPrepareTests: XCTestCase {
     /// What the executor reads as active now; a test changes them between prepare and send.
     private var context = ExternalSendContext(walletId: Data([1]), network: .testnet)
     private var liveScope: IdentityShieldedScope?
+    /// The app's offline check (`WalletSendService.ensureOnline`) answers offline.
+    private var isOffline = false
 
     override func setUp() {
         super.setUp()
@@ -218,7 +220,10 @@ final class ExecutorContactPrepareTests: XCTestCase {
             logOutcome: { _, _ in },
             contacts: contacts, recipients: reading ?? reader, contactScope: { [unowned self] in liveScope },
             contactPayments: { [payments] in payments }, contactSourcePlans: sourcePlans,
-            contactPaymentRecipients: recipients ?? paidRecipients)
+            contactPaymentRecipients: recipients ?? paidRecipients,
+            ensureOnline: { [unowned self] in
+                if isOffline { throw NSError(domain: "org.dashfoundation.dash.wallet-send-service", code: 8) }
+            })
     }
 
     private func destination() throws -> Destination {
@@ -258,6 +263,23 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(prompt.calls, 0)
         XCTAssertEqual(reader.calls.count, 4)
         XCTAssertEqual(planner.calls.count, 4)
+    }
+
+    /// Offline at Confirm's Send is refused before its PIN on both contact routes, as on every routed send: nothing
+    /// is handed to the SDK.
+    func testOfflineAtConfirmsSendIsRefusedBeforeThePIN() async throws {
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            let executor = makeExecutor()
+            let prepared = try await executor.prepare(
+                route: route, destination: try destination(), amount: amount, isMax: false,
+                sweepCredits: nil, destinationOwner: .unknownToSite)
+            isOffline = true
+            defer { isOffline = false }
+            guard case .refused(let outcome) = await executor.authorize(prepared) else { return XCTFail("\(route)") }
+            XCTAssertEqual(reason(outcome), .offline, "\(route)")
+        }
+        XCTAssertEqual(prompt.calls, 0)
+        XCTAssertTrue(payments.reviews.isEmpty)
     }
 
     /// A source held after a transfer is refused first, before the read and the plan, on both contact routes.

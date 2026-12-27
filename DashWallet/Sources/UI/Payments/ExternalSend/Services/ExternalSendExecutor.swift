@@ -1381,8 +1381,14 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 }
                 return Self.refusalBeforeAnythingRan(refusal)
             }
+        // A contact payment's own refusals (scope, still established), then offline, as on every routed send.
         case .shieldedToContact, .identityShieldedToContact:
             if let refusal = contactRefusal(prepared) { return refusal }
+            do {
+                try ensureOnline()
+            } catch {
+                return Self.refusalBeforeAnythingRan(error)
+            }
         // `checkSendable` checked it.
         case .coreToCore:
             break
