@@ -572,10 +572,10 @@ final class ConfirmViewModelTests: XCTestCase {
 
         // Max fills the balance less the fee, and the executor drains the wallet.
         let drain = await readyVM(route: .coreToShielded, amount: coreBalance - fee, isMax: true)
-        XCTAssertTrue(drain.warnings.contains { $0.contains("Sends all eligible Core funds") },
+        XCTAssertTrue(drain.warnings.contains { $0.contains("Sends all eligible Transparent funds") },
                       "\(drain.warnings)")
         let notMax = await readyVM(route: .coreToShielded, amount: coreBalance)
-        XCTAssertFalse(notMax.warnings.contains { $0.contains("Sends all eligible Core funds") },
+        XCTAssertFalse(notMax.warnings.contains { $0.contains("Sends all eligible Transparent funds") },
                        "\(notMax.warnings)")
 
         let platform = await readyVM(route: .platformToCore)

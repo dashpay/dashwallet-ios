@@ -818,7 +818,8 @@ final class SendAmountViewModelTests: XCTestCase {
     /// The Identity Max goes through the same minimum check as every other source's: an Identity to Core Max below
     /// Platform's minimum withdrawal is unavailable with Send's minimum reason, never filled in.
     func testAnIdentityToCoreMaxBelowTheMinimumWithdrawalIsUnavailable() async {
-        let minimumDuffs: UInt64 = 1_000 + 190
+        // Platform's `min_withdrawal_amount` for the recipient; the Core fee is carried on top (`WithdrawalCoreFee`).
+        let minimumDuffs: UInt64 = 1_000
         balances.table[.identity] = identityFeeCredits + reserveCredits + (minimumDuffs - 1) * 1_000
         let vm = await makeVM(pinned: .identity)
         XCTAssertEqual(vm.route, .identityToCore)
