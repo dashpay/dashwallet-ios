@@ -136,7 +136,7 @@ struct BuySellPortalView: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 12, height: 16)
 
-            Text(String(localized: "Powered by Uphold", comment: "Buy Sell Portal"))
+            Text(String(localized: "Powered by Uphold", comment: "Buy & Sell Dash: note naming the company that provides the service. Uphold is a company name."))
                 .font(.caption1)
                 .foregroundColor(.dash.primaryText)
         }
@@ -183,8 +183,10 @@ struct BuySellPortalView: View {
 
     private var topIntro: some View {
         TopIntro(
-            title: String(localized: "Buy & Sell Dash", comment: "Buy Sell Portal"),
-            subtitle: String(localized: "Select a service to buy, sell, convert and transfer Dash", comment: "Buy Sell Portal")
+            title: String(localized: "Buy & Sell Dash",
+                comment: "Title of the Buy & Sell Dash screen, which lists the services to buy, sell and convert Dash, and of the Explore menu item that opens it."),
+            subtitle: String(localized: "Select a service to buy, sell, convert and transfer Dash",
+                comment: "Subtitle under the Buy & Sell Dash title, on its screen and on the Explore menu item that opens it.")
         )
     }
 }

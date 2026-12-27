@@ -56,7 +56,9 @@ class DashWalletScreenshotsUITests: XCTestCase {
 
             waitAndTap(app.navigationBars.buttons.element(boundBy: 0))
             waitAndTap(app.navigationBars.buttons.element(boundBy: 0))
-            waitAndTap(app.navigationBars.buttons.element(boundBy: 0))
+            // Backup Info closes with the DashUIKit bar's Close circle, not a
+            // system bar item.
+            waitAndTap(app.buttons["navigationbar-close"])
 
             waitAndTap(app.buttons["tabbar_payments_button"])
             waitAndTap(app.buttons["send_pasteboard_button"])

@@ -54,7 +54,7 @@ struct LivePaymentRequestFetcher: PaymentRequestFetching {
 
     private struct MissingAddress: LocalizedError {
         var errorDescription: String? {
-            String(localized: "The payment request has no address", comment: "External send")
+            String(localized: "The payment request has no address", comment: "Send › Address step: error when a fetched payment request has no address to pay.")
         }
     }
 

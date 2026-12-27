@@ -160,7 +160,7 @@ extension TransferAmountModel: ConverterViewDataSource {
 
     var coinbaseBalanceFormatted: String {
         guard let balance = Coinbase.shared.lastKnownBalance else {
-            return String(localized: "Unknown Balance", comment: "Coinbase")
+            return String(localized: "Unknown Balance", comment: "Coinbase › Transfer Dash: shown in place of the Coinbase balance when it is not known.")
         }
 
         return balance.formattedDashAmount

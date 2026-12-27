@@ -33,13 +33,13 @@ enum ConfirmWarning: Equatable, Hashable {
 /// The wording of the warnings the current Send already shows (AC-18), shared by its confirm sheet and Confirm.
 enum SendWarningText {
     static var coreDrainTitle: String {
-        String(localized: "Sends all eligible Transparent funds", comment: "Send confirm sheet: Core drain")
+        String(localized: "Sends all eligible Core funds", comment: "Send confirm sheet: Core drain")
     }
 
     static var coreDrainBody: String {
         // swiftlint:disable line_length
         String(
-            localized: "All eligible funds in your Transparent balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
+            localized: "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
             comment: "Send confirm sheet: Core drain")
         // swiftlint:enable line_length
     }
@@ -47,14 +47,14 @@ enum SendWarningText {
     static var processingTimeTitle: String { String(localized: "Processing time", comment: "") }
 
     static var doubleCheckTitle: String {
-        String(localized: "Double-check the address", comment: "Send confirm sheet")
+        String(localized: "Double-check the address", comment: "Send › Confirm sheet: title of the warning that reminds the user to check the address before paying. Verb.")
     }
 
     static var doubleCheckBody: String {
         // swiftlint:disable line_length
         String(
             localized: "Dash sent to a wrong address can't be recovered. Make sure the address is exactly the one you intend to pay.",
-            comment: "Send confirm sheet")
+            comment: "Send › Confirm sheet: message under 'Double-check the address': a payment to a wrong address cannot be recovered.")
         // swiftlint:enable line_length
     }
 
@@ -62,13 +62,13 @@ enum SendWarningText {
         // swiftlint:disable line_length
         String(
             localized: "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes.",
-            comment: "Send confirm sheet")
+            comment: "Send › Confirm sheet: note on a withdrawal from Platform to Core: the Dash arrives after the network processes it, which can take up to 10 minutes.")
         // swiftlint:enable line_length
     }
 
     static var platformWithdrawalBody: String {
         String(
             localized: "The Dash arrives at the recipient's address once the network processes the withdrawal.",
-            comment: "Send confirm sheet")
+            comment: "Send › Confirm sheet: note on a withdrawal from Platform to Core: the Dash arrives once the network processes it.")
     }
 }

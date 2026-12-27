@@ -28,7 +28,8 @@ final class BIP70SendAuthorizer: SendAuthorizing {
         case .failed, .timedOut:
             throw NSError(domain: "org.dashfoundation.dash.bip70",
                           code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Authentication failed", comment: "BIP70 payment error")])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Authentication failed",
+                              comment: "Pay a payment request (BIP70 merchant invoice): error when the PIN or biometric check failed.")])
         }
     }
 }

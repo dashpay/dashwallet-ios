@@ -34,7 +34,7 @@ struct AddressScreen: View {
                     }
                 },
                 central: {
-                    Text(String(localized: "Address", comment: "External send"))
+                    Text(String(localized: "Address", comment: "Send › Address step: screen title, a noun: the address the user pays to."))
                         .dashFont(.headline)
                         .foregroundStyle(Color.dash.primaryText)
                 })
@@ -47,9 +47,9 @@ struct AddressScreen: View {
                         DashUIKit.SystemMessageView(
                             title: String(
                                 localized: "Couldn't check the identity. Check your connection and try again.",
-                                comment: "External send"),
+                                comment: "Send › Address step: error message when an Identity ID could not be looked up because of the connection."),
                             backgroundColor: Color.dash.redAlpha5,
-                            buttonName: String(localized: "Try again", comment: "External send"),
+                            buttonName: String(localized: "Try again", comment: "Send › Address step: button, a verb: repeat the identity lookup that failed."),
                             onAction: { Task { await viewModel.retry() } })
                     }
                 }
@@ -61,8 +61,8 @@ struct AddressScreen: View {
 
             DashUIKit.DashButton(
                 text: viewModel.isFieldReadOnly
-                    ? String(localized: "Checking…", comment: "External send")
-                    : String(localized: "Continue", comment: "External send"),
+                    ? String(localized: "Checking…", comment: "Send › Address step: label of the Continue button while the entered address is being checked. Present participle.")
+                    : String(localized: "Continue", comment: "Send › Address step: button, a verb: go on to the amount step with the entered address."),
                 isEnabled: viewModel.canContinue,
                 isLoading: viewModel.isFieldReadOnly,
                 fillsWidth: true,
@@ -71,8 +71,8 @@ struct AddressScreen: View {
                 action: { Task { await viewModel.continueTapped() } })
                 // While checking, the button draws a spinner instead of its text; VoiceOver still says what it does.
                 .accessibilityLabel(viewModel.isFieldReadOnly
-                    ? String(localized: "Checking…", comment: "External send")
-                    : String(localized: "Continue", comment: "External send"))
+                    ? String(localized: "Checking…", comment: "Send › Address step: label of the Continue button while the entered address is being checked. Present participle.")
+                    : String(localized: "Continue", comment: "Send › Address step: button, a verb: go on to the amount step with the entered address."))
                 .accessibilityIdentifier("send_address_continue")
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
@@ -85,8 +85,8 @@ struct AddressScreen: View {
         VStack(alignment: .leading, spacing: 20) {
             DashUIKit.AddressFieldView(
                 text: Binding(get: { viewModel.text }, set: { viewModel.setText($0) }),
-                label: String(localized: "DASH address", comment: "External send"),
-                placeholder: String(localized: "Enter address", comment: "External send"),
+                label: String(localized: "DASH address", comment: "Send › Address step: label above the address field, a Dash address. DASH is the currency code, keep it."),
+                placeholder: String(localized: "Enter address", comment: "Send › Address step: placeholder of the address field, a verb: type or paste an address."),
                 hasError: fieldError != nil,
                 errorText: fieldError,
                 isDisabled: viewModel.isFieldReadOnly,
@@ -108,9 +108,9 @@ struct AddressScreen: View {
     private var fieldError: String? {
         switch viewModel.state {
         case .invalid:
-            return String(localized: "Not a valid address for this network", comment: "External send")
+            return String(localized: "Not a valid address for this network", comment: "Send › Address step: error under the address field: the text is not an address of the current network.")
         case .notFound:
-            return String(localized: "Identity not found", comment: "External send")
+            return String(localized: "Identity not found", comment: "Send › Address step: error under the address field: no Dash Platform identity exists for the entered Identity ID.")
         case .initial, .entered, .checking, .checkFailed:
             return nil
         }
@@ -122,7 +122,7 @@ struct AddressScreen: View {
         case .found(_, let shown):
             // Figma `7062:48931`: caption-1 caption, then the whole destination highlighted line by line.
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "Tap the address from the clipboard to paste it", comment: "External send"))
+                Text(String(localized: "Tap the address from the clipboard to paste it", comment: "Send › Address step: hint above the clipboard row: tap the address found on the clipboard to paste it."))
                     .dashFont(.caption1)
                     .foregroundStyle(Color.dash.primaryText)
                 Button(action: viewModel.fillFromClipboard) {
@@ -136,13 +136,13 @@ struct AddressScreen: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.isFieldReadOnly)
-                .accessibilityLabel(String(localized: "Paste \(shown)", comment: "External send"))
+                .accessibilityLabel(String(localized: "Paste \(shown)", comment: "Send › Address step: VoiceOver label of the clipboard row. %@ = the address found on the clipboard."))
                 .accessibilityIdentifier("send_address_clipboard_value")
             }
         case .nothing:
             VStack(spacing: 12) {
                 Text(String(localized: "No address, Identity ID or dash: link on the clipboard",
-                            comment: "External send"))
+                            comment: "Send › Address step: clipboard row text when the clipboard holds no usable address, Identity ID or link. 'dash:' is a link prefix, keep it."))
                     .dashFont(.footnote)
                     .foregroundStyle(Color.dash.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +155,7 @@ struct AddressScreen: View {
 
     private var showClipboardButton: some View {
         DashUIKit.DashButton(
-            text: String(localized: "Show clipboard", comment: "External send"),
+            text: String(localized: "Show clipboard", comment: "Send › Address step: button, a verb: reveal the address found on the clipboard."),
             isEnabled: !viewModel.isFieldReadOnly,
             size: .medium,
             style: .tintedBlue,

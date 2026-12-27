@@ -45,6 +45,15 @@ import Foundation
 import SwiftData
 import SwiftDashSDK
 
+/// The Current identity as far as it is known (`DWCurrentUserIdentityInfo.knownCurrentIdentity`).
+enum KnownCurrentIdentity: Equatable {
+    /// Not known yet: the network context is not ready or the snapshot is loading.
+    case unknown
+    /// Known to have none.
+    case none
+    case identity(Data)
+}
+
 @objc(DWCurrentUserIdentityInfo)
 @MainActor
 @objcMembers
@@ -304,6 +313,27 @@ public final class DWCurrentUserIdentityInfo: NSObject {
         return host.runningNetwork == selectedNetwork
             && host.wallet != nil
             && host.modelContainer != nil
+    }
+
+    /// The Current identity of the active wallet as far as it is known (`knownCurrentIdentity(contextReady:...)`).
+    @nonobjc func knownCurrentIdentity() -> KnownCurrentIdentity {
+        let contextReady = isCurrentNetworkContextReady
+        let snapshot = contextReady ? refreshedSnapshot() : .empty
+        return Self.knownCurrentIdentity(
+            contextReady: contextReady, isLoading: snapshot.isLoading, identityId: snapshot.identityId)
+    }
+
+    /// Unknown only for a short window that ends by itself: the network context not ready, or no identity while the
+    /// snapshot is still loading. Same-seed identity recovery that has not settled does not make it unknown: a
+    /// recovery that failed at startup stays unsettled for the runtime, and a wallet without an identity would never
+    /// pay one (an identity recovery finds later is the Known limit of dashwallet-ios#1861). DashConnect's username
+    /// state reads recovery as unknown on its own (`DashConnectHostingController.usernameState`).
+    nonisolated static func knownCurrentIdentity(
+        contextReady: Bool, isLoading: Bool, identityId: Data?
+    ) -> KnownCurrentIdentity {
+        guard contextReady else { return .unknown }
+        if let identityId { return .identity(identityId) }
+        return isLoading ? .unknown : .none
     }
 
     /// First confirmed DPNS label associated with the selected identity.

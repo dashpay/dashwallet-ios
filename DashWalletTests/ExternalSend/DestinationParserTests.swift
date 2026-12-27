@@ -871,9 +871,10 @@ final class DestinationParserTests: XCTestCase {
     }
 
     func testALinkWithTheLargestAmountThatFitsIsAccepted() throws {
-        // UInt64.max duffs is 184467440737.09551615 DASH; the largest whole-duff amount below it fits.
-        let destination = try parse("dash:\(core(.testnet))?amount=184467440737.09551615", .testnet).get()
-        XCTAssertEqual(destination.amountDuffs, UInt64.max)
+        // The coin supply bounds a link's amount: all of it fits, a duff more does not.
+        let destination = try parse("dash:\(core(.testnet))?amount=21000000", .testnet).get()
+        XCTAssertEqual(destination.amountDuffs, kMaxDashSupplyDuffs)
+        assertFails("dash:\(core(.testnet))?amount=21000000.00000001", .testnet, with: .invalid)
     }
 
     func testALinkWithAnUnknownRequiredFieldIsInvalidForEveryDestination() {
@@ -882,6 +883,18 @@ final class DestinationParserTests: XCTestCase {
             assertFails("dash:\(text)?amount=1&req-somethingnew=x", .testnet, with: .invalid)
         }
         assertFails("dash:?r=https://merchant.example/pr&req-foo=1", .testnet, with: .invalid)
+    }
+
+    /// `req-IS` (Dash Android) is a Core address's: kept as a requirement, which only Core pays; another destination
+    /// refuses it.
+    func testALinkThatRequiresInstantSendIsACoreAddresssAndCarriesTheRequirement() throws {
+        let destination = try parse("dash:\(core(.testnet))?amount=1&req-IS=1", .testnet).get()
+        XCTAssertTrue(destination.isInstantSendRequired)
+        XCTAssertTrue(destination.droppingPaymentRequest().isInstantSendRequired)
+        XCTAssertFalse(try parse("dash:\(core(.testnet))?amount=1&IS=1", .testnet).get().isInstantSendRequired)
+        for text in [platform(.testnet), identityID()] {
+            assertFails("dash:\(text)?amount=1&req-IS=1", .testnet, with: .invalid)
+        }
     }
 
     func testALinkWithKnownRequiredFieldsIsAccepted() throws {

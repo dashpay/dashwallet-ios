@@ -36,9 +36,10 @@ struct BIP70URI {
     /// `?amount=` parsed from decimal DASH to duffs. Authoritative amount for a BIP70 send still
     /// comes from the signed `PaymentDetails`; this is for the plain-send fallback / UI hints.
     let amount: UInt64?
-    /// true when `amount=` (or `req-amount=`) is present but empty, not a plain decimal as a whole, beyond `UInt64`
-    /// duffs, or given more than once with different values: `amount` is nil then too, and a reader that rejects such
-    /// a link tells the two apart here. The same amount given twice is that amount.
+    /// true when `amount=` (or `req-amount=`) is present but not one the wallet can pay: empty, not a plain decimal as
+    /// a whole, above the coin supply, a required amount of nothing, or given more than once with different values.
+    /// `amount` is nil then too (or 0 for a required zero), and a reader that rejects such a link tells the two apart
+    /// here: the payer did not ask for an open amount. The same amount given twice is that amount.
     let hasInvalidAmount: Bool
     let label: String?
     let message: String?
@@ -70,6 +71,19 @@ struct BIP70URI {
     let fiatAmount: Float?
     /// Keys carrying the `req-` prefix (params the request demands; amount immutability etc.).
     let requiredFields: Set<String>
+    /// A `req-sender` is given and no callback can be the one it demands: its scheme is not one an app can own, or
+    /// the sender fields name different apps.
+    let hasUnmetCallbackRequirement: Bool
+
+    /// The parameters a payment honours. BIP21: a `req-` parameter outside them makes the URI
+    /// unpayable. `user`, `currency` and `local` are read but no payment applies them, so they can
+    /// only be optional. `IS` (InstantSend, Dash Android's `req-IS`) is met by every payment: the
+    /// network locks transactions automatically.
+    static let understoodFields: Set<String> = ["amount", "label", "message", "r", "sender", "IS"]
+
+    var hasUnsupportedRequirement: Bool {
+        hasUnmetCallbackRequirement || !requiredFields.isSubset(of: Self.understoodFields)
+    }
 
     /// Where a payment's amount comes from, when the link's terms can be honored.
     enum AmountSource: Equatable {
@@ -163,6 +177,7 @@ struct BIP70URI {
         // value normalized again, and nothing is compared after the first conflict.
         var normalizedCallback: String?
         var hasConflictingCallback = false
+        var hasRequiredCallback = false
         // Each text field's first value; a repeat is compared with it, and a field is not compared again once it
         // differs.
         var firstTextValues: [String: String] = [:]
@@ -219,6 +234,7 @@ struct BIP70URI {
                     firstPaymentRequest = Data(value.utf8)
                 }
             case "sender", "req-sender":
+                if key == "req-sender" { hasRequiredCallback = true }
                 guard !hasConflictingCallback else { break }
                 if let normalizedCallback {
                     if value.lowercased() != normalizedCallback { hasConflictingCallback = true }
@@ -234,7 +250,8 @@ struct BIP70URI {
         }
 
         self.amount = amount
-        self.hasInvalidAmount = hasInvalidAmount
+        // A required amount of nothing is no invoice the wallet can pay.
+        self.hasInvalidAmount = hasInvalidAmount || (requiredFields.contains("amount") && amount == 0)
         self.label = label
         self.message = message
         self.r = r
@@ -242,6 +259,8 @@ struct BIP70URI {
         // Not a scheme an app can own → no callback; the rest of the link still stands.
         self.callbackScheme = hasConflictingCallback ? nil : CallbackScheme.validated(callbackValue)
         self.hasConflictingCallback = hasConflictingCallback
+        // A required callback must name one app: a scheme an app can own, the same in every sender field.
+        self.hasUnmetCallbackRequirement = hasRequiredCallback && callbackScheme == nil
         // Any two different values of a field one of whose spellings is required, in whatever order they came.
         self.hasConflictingRequiredText = !requiredTextFields.isDisjoint(with: conflictingTextFields)
         self.hasMalformedQuery = hasMalformedQuery
@@ -294,6 +313,7 @@ struct BIP70URI {
         fiatCurrencyCode = nil
         fiatAmount = nil
         requiredFields = []
+        hasUnmetCallbackRequirement = false
     }
 
     private init(bip73URL url: URL, scheme: String) {
@@ -314,23 +334,25 @@ struct BIP70URI {
         fiatCurrencyCode = nil
         fiatAmount = nil
         requiredFields = []
+        hasUnmetCallbackRequirement = false
     }
 
     /// Decimal DASH string → duffs (1 DASH = 100_000_000 duffs), via `Decimal` to avoid binary
     /// floating-point error, rounding **up** to the next duff for sub-duff remainders
     /// (`DSPaymentRequest.m:146` `NSRoundUp` parity). nil unless the whole value is a decimal number (digits with at
     /// most one `.`, optionally an exponent as `DSPaymentRequest` took it; `Decimal(string:)` alone takes a numeric
-    /// prefix of `1abc` or `1.2.3`), and for one whose duffs do not fit `UInt64` (`uint64Value` would return an
-    /// arbitrary value for it, and a product past `Decimal`'s range is NaN, which compares below any bound). The value
-    /// is bounded in length and its pattern has no overlapping repetitions, so a crafted amount is refused in linear
-    /// time.
+    /// prefix of `1abc` or `1.2.3`), and for one above the coin supply, before it is narrowed (a product past
+    /// `Decimal`'s range is NaN, which compares below any bound). The value is bounded in length and its pattern has
+    /// no overlapping repetitions, so a crafted amount is refused in linear time.
     private static func duffs(fromDecimalDash value: String) -> UInt64? {
         guard value.utf8.count <= maxAmountLength,
               value.wholeMatch(of: /(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/) != nil,
-              let dash = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
-        let duffs = NSDecimalNumber(decimal: dash * Decimal(100_000_000)).rounding(accordingToBehavior: roundUpToDuff)
+              let dash = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")), !dash.isNaN else { return nil }
+        let product = dash * Decimal(100_000_000)
+        guard !product.isNaN else { return nil }
+        let duffs = NSDecimalNumber(decimal: product).rounding(accordingToBehavior: roundUpToDuff)
         guard !duffs.decimalValue.isNaN,
-              duffs.compare(NSDecimalNumber(value: UInt64.max)) != .orderedDescending else { return nil }
+              duffs.compare(NSDecimalNumber(value: kMaxDashSupplyDuffs)) != .orderedDescending else { return nil }
         return duffs.uint64Value
     }
 

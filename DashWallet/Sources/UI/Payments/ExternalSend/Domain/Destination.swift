@@ -47,6 +47,8 @@ struct Destination: Equatable {
     let callbackScheme: String?
     /// The link requires its callback (`req-sender=`): only a route that calls the app back may pay it.
     let isCallbackRequired: Bool
+    /// The link requires InstantSend (`req-IS=`, Dash Android): only a Core payment is locked by it.
+    let isInstantSendRequired: Bool
     /// `label` is the name of a payment request's merchant whose signature verified.
     let isVerifiedMerchant: Bool
     /// The payment request fetched and verified when the link was opened: Confirm shows it and the send builds and
@@ -56,7 +58,8 @@ struct Destination: Equatable {
     init(type: Kind, text: String, isScriptForm: Bool = false, amountDuffs: UInt64? = nil,
          label: String? = nil, message: String? = nil, paymentRequestURL: URL? = nil,
          isPaymentRequestRequired: Bool = false, callbackScheme: String? = nil, isCallbackRequired: Bool = false,
-         isVerifiedMerchant: Bool = false, verifiedRequest: BIP70ConfirmationBox? = nil) {
+         isInstantSendRequired: Bool = false, isVerifiedMerchant: Bool = false,
+         verifiedRequest: BIP70ConfirmationBox? = nil) {
         self.type = type
         self.text = text
         self.isScriptForm = isScriptForm
@@ -67,15 +70,18 @@ struct Destination: Equatable {
         self.isPaymentRequestRequired = isPaymentRequestRequired
         self.callbackScheme = callbackScheme
         self.isCallbackRequired = isCallbackRequired
+        self.isInstantSendRequired = isInstantSendRequired
         self.isVerifiedMerchant = isVerifiedMerchant
         self.verifiedRequest = verifiedRequest
     }
 
     /// This link paying its own address instead of its payment request: the request is dropped and everything else
-    /// the link carries (amount, label, message, its callback and whether the callback is required) is kept.
+    /// the link carries (amount, label, message, its callback and whether the callback or InstantSend is required)
+    /// is kept.
     func droppingPaymentRequest() -> Destination {
         Destination(type: type, text: text, isScriptForm: isScriptForm, amountDuffs: amountDuffs, label: label,
-                    message: message, callbackScheme: callbackScheme, isCallbackRequired: isCallbackRequired)
+                    message: message, callbackScheme: callbackScheme, isCallbackRequired: isCallbackRequired,
+                    isInstantSendRequired: isInstantSendRequired)
     }
 }
 

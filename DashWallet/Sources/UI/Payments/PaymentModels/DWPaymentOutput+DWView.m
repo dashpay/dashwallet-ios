@@ -85,12 +85,14 @@ NS_ASSUME_NONNULL_BEGIN
         return nil;
     }
     else {
-        NSString *title = NSLocalizedString(@"Send to", nil);
+        NSString *title = NSLocalizedString(@"Send to", @"Send › Confirm payment: row title above the recipient's Dash address. Send to = the address the payment goes to.");
         const NSInteger recipientCount = [self merchantRecipientCount];
         if (recipientCount > 1) {
             // This row shows the request's first address only. Its title says so, because the
             // row stays in place while the list of all the addresses scrolls above it.
-            title = [NSString localizedStringWithFormat:NSLocalizedString(@"Send to (1 of %ld)", @"Payment confirmation: title of the address row when a payment request pays several addresses; the row shows the first one"), (long)recipientCount];
+            title = [NSString localizedStringWithFormat:NSLocalizedString(@"Send to (1 of %ld)",
+                                                                          @"Send › Confirm payment: address row title when a request pays several addresses. %ld = how many addresses the request pays."),
+                                                        (long)recipientCount];
         }
         {
             NSString *address = self.address;
@@ -117,7 +119,7 @@ NS_ASSUME_NONNULL_BEGIN
 
     DWTitleDetailCellModel *fee =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Network fee", nil)
+                                                title:NSLocalizedString(@"Network fee", @"Send › Confirm payment: row title: the fee paid to the network for this payment.")
                                      attributedDetail:feeString];
 
     return fee;
@@ -132,7 +134,8 @@ NS_ASSUME_NONNULL_BEGIN
                                                                                  font:font];
     DWTitleDetailCellModel *total =
         [[DWTitleDetailCellModel alloc] initWithStyle:DWTitleDetailItemStyle_Default
-                                                title:NSLocalizedString(@"Total", nil)
+                                                title:NSLocalizedString(@"Total",
+                                                                        @"Send › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.")
                                      attributedDetail:detail];
     return total;
 }
@@ -227,7 +230,9 @@ NS_ASSUME_NONNULL_BEGIN
         if (info.length > 0) {
             info = [info stringByAppendingString:@"\n"];
         }
-        info = [info stringByAppendingFormat:NSLocalizedString(@"Local requested amount: %@", nil), requestedAmount];
+        info = [info stringByAppendingFormat:NSLocalizedString(@"Local requested amount: %@",
+                                                               @"Send › Confirm payment: the requested amount in the currency the payment request used. %@ = a money amount with its currency sign (e.g. €10.00)."),
+                                             requestedAmount];
         hasInfo = YES;
     }
 

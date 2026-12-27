@@ -32,7 +32,8 @@ struct ShortcutSelectionView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 2) {
                 if availableActions.isEmpty {
-                    Text(String(localized: "All shortcuts are already in use", comment: "Shortcut selection empty state"))
+                    Text(String(localized: "All shortcuts are already in use",
+                        comment: "Home › Customize shortcuts › pick a shortcut: empty state when every available shortcut is already on the shortcut bar."))
                         .font(.subheadline)
                         .foregroundColor(.dash.secondaryText)
                         .padding(.vertical, 16)
@@ -75,7 +76,8 @@ struct ShortcutSelectionView: View {
     VStack {
         Color.dash.secondaryBackground.ignoresSafeArea()
             .sheet(isPresented: .constant(true)) {
-                let sheet = DashUIKit.BottomSheet(title: String(localized: "Select option", comment: ""), showBackButton: .constant(false)) {
+                let sheet = DashUIKit.BottomSheet(title: String(localized: "Select option",
+                    comment: "Home › Customize shortcuts: title of the sheet listing the shortcuts to choose from."), showBackButton: .constant(false)) {
                     ShortcutSelectionView(usedTypes: [.receive, .send, .spend]) { _ in }
                 }
 

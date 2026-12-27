@@ -45,7 +45,7 @@ extension SendRoute {
         switch self {
         case .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform, .identityToIdentity:
             return true
-        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
              .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToCore:
             return false
         }
@@ -58,9 +58,9 @@ extension SendRoute {
         switch self {
         case .platformToCore:
             return true
-        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToCore,
-             .identityToPlatform, .identityToIdentity:
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded,
+             .shieldedToPlatform, .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
             return false
         }
     }
@@ -72,6 +72,9 @@ protocol SendFeeSourcing: Sendable {
     func shieldedFeeCredits(kind: PlatformWalletManager.ShieldedFeeKind, numActions: Int) async throws -> UInt64
     /// The fee of a Platform to Core withdrawal of exactly `amountCredits`.
     func platformWithdrawalFeeCredits(amountCredits: UInt64) async throws -> UInt64
+    /// Platform's minimum fee for an address funding from an asset lock with two outputs (the recipient and the
+    /// sender's remainder), in credits.
+    func addressFundingFeeCredits() async throws -> UInt64
 }
 
 struct ExternalSendFeeEstimator: SendFeeEstimating {
@@ -86,7 +89,7 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
     func estimate(route: SendRoute, amount: UInt64) async -> SendFeeEstimate {
         do {
             switch route {
-            case .coreToShielded, .coreToIdentity:
+            case .coreToShielded, .coreToIdentity, .coreToPlatform:
                 return try await assetLockEstimate(route: route, amount: amount)
             default:
                 guard let fee = try await fee(route: route, amount: amount), fee > 0 else { return .unavailable }
@@ -112,7 +115,7 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
         switch route {
         case .coreToCore:
             return try await sources.coreSendFeeDuffs(amountDuffs: amount)
-        case .coreToShielded, .coreToIdentity:
+        case .coreToShielded, .coreToIdentity, .coreToPlatform:
             preconditionFailure("\(route) is estimated by assetLockEstimate")
         case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity:
             return try await shieldedSourceFee(route: route)
@@ -128,7 +131,8 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
         case .platformToIdentity:
             return Self.duffs(IdentityTopUpViewModel.observedTopUpTransitionFeeCredits)
         case .identityToCore:
-            return IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)
+            // The transition fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`).
+            return IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
         case .identityToPlatform:
             return IdentityWithdrawViewModel.minimumFeeCredits(target: .platform)
         case .identityToIdentity:
@@ -144,6 +148,13 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
     /// meters the fee it charges and credits the identity with the rest of the lock, so the part of this reserve it
     /// does not charge goes to the identity too: the identity receives at least the amount.
     nonisolated static let coreTopUpPlatformFeeDuffs = DWIdentityRegistrationCoordinator.minimumCoreTopUpDuffs
+
+    /// Platform's minimum for one address-funds output (`min_output_amount`, read from the SDK), in credits; nil while
+    /// it cannot be read. The route minimums to a Platform address read it (`ExternalSendExecutor.routeMinimum`); tests
+    /// answer for the SDK.
+    @MainActor static var minOutputCredits: () -> UInt64? = {
+        PlatformAddressSyncCoordinator.shared.minOutputAmountCredits
+    }
 
     /// The smallest Core → Identity amount the SDK accepts. Its minimum (`minimumCoreTopUpDuffs`) applies to the lock,
     /// which carries `platformFeeDuffs` on top of the amount, so the amount's own floor is what the fee leaves of the
@@ -162,6 +173,10 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
                 .map(CoreToShieldedAmountPolicy.poolFeeDuffs(poolFeeCredits:))
         case .coreToIdentity:
             return Self.coreTopUpPlatformFeeDuffs
+        case .coreToPlatform:
+            // The address-funding reserve for two outputs (recipient + own remainder), rounded up to duffs; the
+            // unused part stays on the sender's remainder address.
+            return try await CoreToPlatformAmountPolicy.reserveDuffs(reserveCredits: sources.addressFundingFeeCredits())
         default:
             preconditionFailure("\(route) is not a Core asset-lock route")
         }
@@ -170,7 +185,9 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
     private func shieldedSourceFee(route: SendRoute) async throws -> UInt64? {
         switch route {
         case .shieldedToCore:
-            return try await Self.duffs(shieldedFee(.withdrawal))
+            // The pool fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`), as Confirm shows.
+            let (credits, overflow) = try await shieldedFee(.withdrawal).addingReportingOverflow(WithdrawalCoreFee.feeCredits)
+            return overflow ? nil : Self.duffs(credits)
         case .shieldedToPlatform:
             return try await Self.duffs(shieldedFee(.unshield))
         case .shieldedToIdentity:
@@ -215,5 +232,12 @@ struct LiveSendFeeSources: SendFeeSourcing {
         let check = try await PlatformWithdrawalAmountCheck.preflight(recipientCredits: amountCredits)
         guard check.canWithdraw else { throw Unavailable() }
         return check.estimatedFeeCredits
+    }
+
+    func addressFundingFeeCredits() async throws -> UInt64 {
+        try await MainActor.run {
+            guard let credits = CoreToPlatformAmountPolicy.currentReserveCredits else { throw Unavailable() }
+            return credits
+        }
     }
 }
