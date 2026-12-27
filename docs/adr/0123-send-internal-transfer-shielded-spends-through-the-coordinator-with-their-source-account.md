@@ -1,4 +1,4 @@
-# 0109 — Send Internal Transfer shielded spends through the coordinator with their source account
+# 0123 — Send Internal Transfer shielded spends through the coordinator with their source account
 
 - **Status:** Proposed
 - **Date:** 2026-12-03

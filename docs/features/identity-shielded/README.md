@@ -4,7 +4,7 @@
 
 This summary covers the whole feature, which lands in three stacked pull requests: the balance on
 More and its session store (#1597), History (#1598), and Internal Transfer (#1599). ADR-0105 to
-ADR-0109 and the transfer rules below (fees, pending, «Syncing» until a transfer's notes are
+ADR-0108, ADR-0123 and the transfer rules below (fees, pending, «Syncing» until a transfer's notes are
 scanned) arrive with #1598 and #1599.
 
 ## Why
@@ -29,7 +29,7 @@ Later steps (publishing the account's address, paying a contact) build on it.
   ([ADR-0106](../../adr/0106-review-and-send-the-sdk-spend-plan.md)). The spend goes through the
   coordinator every Internal Transfer route uses: the PIN or biometric check, the re-check of
   wallet, network and active identity, and one transfer at a time
-  ([ADR-0109](../../adr/0109-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md)).
+  ([ADR-0123](../../adr/0123-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md)).
 - **Pending is the SDK's.** A transfer whose outcome is unknown is shown as pending from the SDK's
   own record of the spend, and the app never sends it again
   ([ADR-0107](../../adr/0107-take-pending-from-the-sdks-reserved-spends.md)).
@@ -81,4 +81,4 @@ Later steps (publishing the account's address, paying a contact) build on it.
 [0106](../../adr/0106-review-and-send-the-sdk-spend-plan.md),
 [0107](../../adr/0107-take-pending-from-the-sdks-reserved-spends.md),
 [0108](../../adr/0108-pair-own-transfer-rows-by-note-commitments-at-read-time.md),
-[0109](../../adr/0109-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md).
+[0123](../../adr/0123-send-internal-transfer-shielded-spends-through-the-coordinator-with-their-source-account.md).

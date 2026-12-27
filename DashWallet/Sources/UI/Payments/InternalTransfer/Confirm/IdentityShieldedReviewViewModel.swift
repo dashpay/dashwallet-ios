@@ -53,7 +53,7 @@ final class IdentityShieldedReviewViewModel: ObservableObject, Identifiable {
         var message: String {
             switch self {
             case .done:
-                return String(localized: "Transfer done", comment: "Identity Shielded transfer: confirmed")
+                return String(localized: "Transfer done", comment: "Payments › Internal transfer: message after the Shielded ↔ Identity Shielded review sheet closes: the transfer is confirmed.")
             case .failed:
                 return String(
                     localized: "Transfer failed. Nothing moved.",

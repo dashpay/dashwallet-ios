@@ -146,7 +146,7 @@ struct ShieldedSyncInfoScreen: View {
             }
             let amount = PlatformCreditsFormatter.dashString(expected)
             return String(localized: "\(amount) · Syncing",
-                          comment: "Sync diagnostics: a held shielded balance's expected amount, marked Syncing")
+                          comment: "Menu › Sync Info › Shielded Sync Info: value of the Shielded balance row while a transfer holds it. %@ = the expected balance, a Dash amount followed by DASH. Syncing = not read again yet.")
         }
         return credits.map(PlatformCreditsFormatter.dashString) ?? "—"
     }

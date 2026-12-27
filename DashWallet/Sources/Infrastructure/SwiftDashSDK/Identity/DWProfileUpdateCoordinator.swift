@@ -312,10 +312,10 @@ final class DWProfileUpdateCoordinator: DWShieldedAddressProfileWriting {
                 return underlying.localizedDescription
             case .writeInFlight:
                 return String(localized: "A profile change is being written. Save again when it has finished.",
-                              comment: "Profile shielded address")
+                              comment: "DashPay › Edit profile: message when Save is refused because another change to the profile is still being written to Dash Platform.")
             case .targetChanged:
                 return String(localized: "The wallet, the identity or the profile changed meanwhile. Nothing was sent.",
-                              comment: "Profile shielded address")
+                              comment: "DashPay › Edit profile: error when the wallet, the identity or the profile changed after Save was confirmed, so the profile was not saved.")
             }
         }
     }
