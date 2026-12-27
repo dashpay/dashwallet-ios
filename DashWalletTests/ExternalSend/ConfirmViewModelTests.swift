@@ -893,6 +893,96 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(details.feeText?.hasPrefix("~"), true, details.feeText ?? "nil")
     }
 
+    #if DASHPAY
+    // MARK: - A contact payment's figures are its plan's exact credits (MO-1240 AC-1)
+
+    private func contactDestination() throws -> Destination {
+        let contact = ContactItem(
+            contactIdentityId: Data(repeating: 0xC1, count: 32), relationship: .established, username: "alice",
+            profileDisplayName: "Alice Smith", alias: nil, note: nil, isHidden: false, paymentChannelBroken: false,
+            avatarURL: nil, publicMessage: nil, createdAt: Date(timeIntervalSince1970: 1_780_000_000),
+            incomingCreatedAt: nil, outgoingCreatedAt: nil)
+        return Destination(contact: try XCTUnwrap(ContactTarget(contact: contact)))
+    }
+
+    /// A plan whose amount and fee are not whole duffs: 0.02000000613 + 0.00114140787 = 0.021141414 DASH.
+    private let contactPlan = PlannedShieldedSpend(
+        amountCredits: 2_000_000_613, recipientCredits: 2_000_000_613, feeCredits: 114_140_787,
+        totalDebitedCredits: 2_114_141_400, digest: Data(repeating: 7, count: 32))
+
+    private func contactVM(route: SendRoute, isMax: Bool = false) async throws -> ConfirmViewModel {
+        executor.shieldedPlan = contactPlan
+        // The duff fields a contact prepare also carries; none of them is shown.
+        executor.prepareResults = [.success(114_141)]
+        let vm = makeVM(route: route, destination: try contactDestination(), amount: 2_000_000, isMax: isMax)
+        await vm.start()
+        XCTAssertEqual(vm.state, .ready)
+        return vm
+    }
+
+    /// The rule: amount, fee and total are the plan's credits, every credit, with no "~" and no "about", on both
+    /// routes, typed and Max; the amount's fiat is from the same credits.
+    func testAContactPaymentShowsThePlansExactCredits() async throws {
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            for isMax in [false, true] {
+                let vm = try await contactVM(route: route, isMax: isMax)
+                let label = "\(route) max=\(isMax)"
+                XCTAssertEqual(vm.exactAmountFigure, PlatformCreditsFormatter.numberString(2_000_000_613), label)
+                XCTAssertEqual(vm.amountText, PlatformCreditsFormatter.dashString(2_000_000_613), label)
+                XCTAssertEqual(vm.feeText, PlatformCreditsFormatter.dashString(114_140_787), label)
+                XCTAssertEqual(vm.totalText, PlatformCreditsFormatter.dashString(2_114_141_400), label)
+                XCTAssertEqual(vm.amountFiatText, "$\(Decimal(2_000_000_613) / 100_000_000_000 * 25)", label)
+                XCTAssertTrue(vm.isFeeExact, label)
+                XCTAssertFalse(vm.isAmountEstimate, label)
+                XCTAssertNil(vm.amountAccessibilityLabel, label)
+                XCTAssertEqual(vm.feeAccessibilityValue, vm.feeText, label)
+                XCTAssertEqual(vm.totalAccessibilityValue, vm.totalText, label)
+                for text in [vm.amountText, vm.feeText, vm.totalText, vm.feeAccessibilityValue,
+                             vm.totalAccessibilityValue].compactMap({ $0 }) {
+                    XCTAssertFalse(text.contains("~"), "\(label): \(text)")
+                    XCTAssertFalse(text.contains("about"), "\(label): \(text)")
+                }
+            }
+        }
+    }
+
+    /// A value not divisible by 1000 credits shows its last credits: not the duffs it would round to either way.
+    func testAContactPaymentsCreditsBelowADuffAreShown() async throws {
+        let vm = try await contactVM(route: .shieldedToContact)
+        let separator = Locale.current.decimalSeparator ?? "."
+        XCTAssertEqual(vm.exactAmountFigure, "0\(separator)02000000613")
+        XCTAssertEqual(vm.feeText, "0\(separator)00114140787 DASH")
+        XCTAssertEqual(vm.totalText, "0\(separator)021141414 DASH")
+    }
+
+    /// The success screen shows the payment as Confirm did: the same exact figure, fiat and fee, no estimate.
+    func testAContactPaymentsSentDetailsAreItsExactCredits() async throws {
+        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
+            let vm = try await contactVM(route: route, isMax: true)
+            let details = vm.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000))
+            XCTAssertEqual(details.exactAmountFigure, vm.exactAmountFigure, "\(route)")
+            XCTAssertFalse(details.isAmountEstimate, "\(route)")
+            XCTAssertEqual(details.fiatText, vm.amountFiatText, "\(route)")
+            XCTAssertEqual(details.feeText, PlatformCreditsFormatter.dashString(114_140_787), "\(route)")
+            XCTAssertEqual(details.feeAccessibilityText, details.feeText, "\(route)")
+            let spoken = ExactDashAmount.spoken(PlatformCreditsFormatter.numberString(2_000_000_613))
+            XCTAssertEqual(details.amountAccessibilityText, [spoken, vm.amountFiatText].compactMap { $0 }
+                .joined(separator: ", "), "\(route)")
+            XCTAssertFalse(details.amountAccessibilityText.contains("about"), details.amountAccessibilityText)
+            XCTAssertEqual(details.sent(at: Date()).exactAmountFigure, details.exactAmountFigure, "a later finish")
+        }
+    }
+
+    /// Every other route keeps its duff figures: no exact figure.
+    func testOnlyAContactPaymentShowsAnExactFigure() async {
+        executor.shieldedPlan = contactPlan
+        let vm = await readyVM(route: .shieldedToPlatform)
+        XCTAssertNil(vm.exactAmountFigure)
+        XCTAssertNil(vm.sentDetails(at: Date()).exactAmountFigure)
+        XCTAssertEqual(vm.amountText, oneDash.formattedDashAmount)
+    }
+    #endif
+
     /// Core → Identity pays out another amount than the one shown, typed or Max; a Core → Shielded Max pays what is
     /// left at execution; every other route, the withdrawals to Core included, typed or Max (their Core fee is carried
     /// on top, and a Platform Max goes only at the amount Confirm showed), pays the amount shown.
@@ -1250,6 +1340,8 @@ private final class FakeExecutor: ExternalSendExecuting {
     var isRounded = false
     /// The prepared amount itself was rounded from the plan's credits.
     var isAmountRounded = false
+    /// The SDK plan a prepared Shielded-source send carries (a contact payment's).
+    var shieldedPlan: PlannedShieldedSpend?
     /// Holds `prepare` until `releasePrepare`, to leave Confirm while it plans.
     var holdPrepare = false
     private var prepareGate: CheckedContinuation<Void, Never>?
@@ -1300,7 +1392,7 @@ private final class FakeExecutor: ExternalSendExecuting {
         case .success(let fee):
             return PreparedExternalSend(
                 route: route, amount: amount, fee: fee, isRounded: isRounded,
-                isAmountRounded: isAmountRounded, isMax: isMax,
+                isAmountRounded: isAmountRounded, isMax: isMax, shieldedPlan: shieldedPlan,
                 plan: .routed(destination: destination))
         case .failure(let error):
             throw error
@@ -1378,4 +1470,5 @@ private struct FakeConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { rate.map { Decimal(duffs) / 100_000_000 * $0 } }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { fiat(forDuffs: duffs).map { "$\($0)" } }
+    func fiatText(forCredits credits: UInt64) -> String? { rate.map { "$\(Decimal(credits) / 100_000_000_000 * $0)" } }
 }

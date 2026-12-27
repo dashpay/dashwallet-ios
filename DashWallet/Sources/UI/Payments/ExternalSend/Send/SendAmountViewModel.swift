@@ -82,6 +82,8 @@ protocol SendAmountConverting {
     func duffs(forFiat fiat: Decimal) -> UInt64?
     /// The local-currency value of `duffs`, formatted for display.
     func fiatText(forDuffs duffs: UInt64) -> String?
+    /// The local-currency value of `credits`, every credit converted, formatted as `fiatText(forDuffs:)`.
+    func fiatText(forCredits credits: UInt64) -> String?
 }
 
 /// The app's rate (`CurrencyExchanger`) in the app's local currency (`App.fiatCurrency`).
@@ -99,6 +101,12 @@ struct LiveSendAmountConverter: SendAmountConverting {
 
     func fiatText(forDuffs duffs: UInt64) -> String? {
         fiat(forDuffs: duffs)?.formattedFiatAmount
+    }
+
+    /// As the Identity Shielded review converts its plan's credits (`PlatformCreditsFormatter.dashDecimal`).
+    func fiatText(forCredits credits: UInt64) -> String? {
+        let dash = PlatformCreditsFormatter.dashDecimal(credits)
+        return (try? CurrencyExchanger.shared.convertDash(amount: dash, to: App.fiatCurrency))?.formattedFiatAmount
     }
 }
 

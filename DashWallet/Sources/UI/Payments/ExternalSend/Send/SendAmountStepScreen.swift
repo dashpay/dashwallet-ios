@@ -238,6 +238,7 @@ private struct PreviewConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { Decimal(duffs) / 100_000_000 * 50 }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { "$\(fiat(forDuffs: duffs) ?? 0)" }
+    func fiatText(forCredits credits: UInt64) -> String? { "$\(Decimal(credits) / 100_000_000_000 * 50)" }
 }
 
 /// The screen without `load()`, which would overwrite the fixed preview state.

@@ -3361,6 +3361,7 @@ private struct FakeConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { nil }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { nil }
+    func fiatText(forCredits credits: UInt64) -> String? { nil }
 }
 
 /// The executor at its protocol. A Core to Core prepare carries a standard plan with `coreTxHash`, as the live one

@@ -111,10 +111,11 @@ final class ConfirmViewModel: ObservableObject {
     @Published private var isPreparedRounded = false
     /// The prepared amount itself (a Max's sweep) was rounded down to duffs: the amount shows as an estimate.
     @Published private var isPreparedAmountRounded = false
-    /// A contact payment's amount as its plan sends it, once prepared; nil before and on every other route.
-    private var contactAmountDuffs: UInt64?
-    /// The amount the sheet shows: a contact payment's plan amount once prepared, otherwise the request's.
-    private var shownAmount: UInt64 { contactAmountDuffs ?? request.amount }
+    /// A contact payment's SDK plan once prepared: the sheet shows its credits exactly, as the Identity Shielded review
+    /// does (MO-1240 AC-1); nil before and on every other route.
+    private var contactPlan: PlannedShieldedSpend?
+    /// The amount the sheet shows in duffs: the request's (a contact payment shows its plan's credits instead).
+    private var shownAmount: UInt64 { request.amount }
     /// The running preparation: closing the sheet cancels it, and a plan that lands afterwards is discarded.
     private var preparation: Task<Void, Never>?
 
@@ -151,7 +152,12 @@ final class ConfirmViewModel: ObservableObject {
 
     // MARK: - What the sheet shows
 
-    var amountText: String { shownAmount.formattedDashAmount }
+    var amountText: String {
+        contactPlan.map { PlatformCreditsFormatter.dashString($0.recipientCredits) } ?? shownAmount.formattedDashAmount
+    }
+    /// A contact payment's amount as its plan sends it, every credit, without the unit (the sheet draws the Dash
+    /// symbol): drawn in place of `amountDuffs`; nil on every other route.
+    var exactAmountFigure: String? { contactPlan.map { PlatformCreditsFormatter.numberString($0.recipientCredits) } }
     /// The amount is an estimate of the plan's credits, rounded to duffs: the sheet marks it "~".
     var isAmountEstimate: Bool { isPreparedAmountRounded }
     /// What VoiceOver reads for an estimated amount ("about"); nil for an exact one, read as shown.
@@ -165,7 +171,11 @@ final class ConfirmViewModel: ObservableObject {
         return String(format: format, amountText, fiat)
     }
     var amountDuffs: Int64 { Int64(clamping: shownAmount) }
-    var amountFiatText: String? { converter.fiatText(forDuffs: shownAmount) }
+    /// The amount in fiat; a contact payment's from its plan's credits, as the Identity Shielded review's.
+    var amountFiatText: String? {
+        guard let contactPlan else { return converter.fiatText(forDuffs: shownAmount) }
+        return converter.fiatText(forCredits: contactPlan.recipientCredits)
+    }
     /// A contact payment names its source as Send does (SCR-07); #1358's shielded routes say «Shielded balance».
     var fromText: String {
         request.route.source == .shielded && !request.isContactPayment
@@ -192,11 +202,11 @@ final class ConfirmViewModel: ObservableObject {
         // Also where this sheet showed the amount as an estimate (a rounded sweep).
         let isAmountEstimate = Self.recipientGetsAnEstimate(request.route, isMax: request.isMax)
             || isPreparedAmountRounded
-        let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
+        let figure = exactAmountFigure ?? SendSuccessDetails.amountFigure(of: amountDuffs)
         let spoken = String(localized: "\(figure) DASH", comment: "Send › Confirm sheet: VoiceOver label of a Dash amount. %@ = the amount as a number, e.g. 0.5. DASH is the currency code, keep it.")
         let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.") : $0 }
         return SendSuccessDetails(
-            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountDuffs: amountDuffs, exactAmountFigure: exactAmountFigure, isAmountEstimate: isAmountEstimate,
             amountAccessibilityText: [about(spoken), amountFiatText.map(about)].compactMap { $0 }.joined(separator: ", "),
             fiatText: amountFiatText.map { isAmountEstimate ? "~ " + $0 : $0 }, fromText: fromText,
             toText: named(SendAmountViewModel.fullAddress(of: request.destination)), feeText: feeText,
@@ -233,16 +243,20 @@ final class ConfirmViewModel: ObservableObject {
         return named(SendAmountViewModel.fullAddress(of: request.destination))
     }
 
-    /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~".
-    var isFeeExact: Bool { request.route.isFeeExact && !isPreparedRounded }
+    /// Whether the fee shown is the one the send pays; otherwise fee and total are an estimate marked "~". A contact
+    /// payment's are its plan's own credits.
+    var isFeeExact: Bool { contactPlan != nil || request.route.isFeeExact && !isPreparedRounded }
 
-    /// The fee in DASH, "~ " before an estimate; nil while preparing.
+    /// The fee in DASH, "~ " before an estimate; a contact payment's plan fee in credits; nil while preparing.
     var feeText: String? {
-        feeDuffs.map { estimateMark + $0.formattedDashAmount }
+        if let contactPlan { return PlatformCreditsFormatter.dashString(contactPlan.feeCredits) }
+        return feeDuffs.map { estimateMark + $0.formattedDashAmount }
     }
 
+    /// The total in DASH; a contact payment's plan debit in credits.
     var totalText: String? {
-        feeDuffs.map { estimateMark + (shownAmount + $0).formattedDashAmount }
+        if let contactPlan { return PlatformCreditsFormatter.dashString(contactPlan.totalDebitedCredits) }
+        return feeDuffs.map { estimateMark + (shownAmount + $0).formattedDashAmount }
     }
 
     /// What VoiceOver reads for the fee and the total: "about" in place of "~".
@@ -426,8 +440,10 @@ final class ConfirmViewModel: ObservableObject {
     #if DEBUG
     /// Lets a SwiftUI preview show a state without the executor and the balance readers.
     func setPreview(state: State, feeDuffs: UInt64?, warnings: [Warning] = [], waitingForNetwork: Bool = false,
-                    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil) {
+                    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil,
+                    contactPlan: PlannedShieldedSpend? = nil) {
         self.state = state
+        self.contactPlan = contactPlan
         self.cautionAddress = cautionAddress
         hasAddressCaution = cautionAddress != nil
         isPreparedRounded = amountRounded
@@ -487,9 +503,8 @@ final class ConfirmViewModel: ObservableObject {
             }
             isPreparedRounded = result.isRounded
             isPreparedAmountRounded = result.isAmountRounded
-            // A contact payment shows the plan's figures: what arrives (a Max's sweep rounded down) and the fee that
-            // makes up the plan's debit rounded up (SCR-07).
-            if request.isContactPayment { contactAmountDuffs = result.recipientAmount }
+            // A contact payment shows its plan's credits: what arrives, the fee and the debit (MO-1240 AC-1, SCR-07).
+            if request.isContactPayment { contactPlan = result.shieldedPlan }
             guard takeAddressCaution(of: result) else { return }
             stays = result.contactStays
             staysRow = result.contactStays?.row(sourceName: fromText)
