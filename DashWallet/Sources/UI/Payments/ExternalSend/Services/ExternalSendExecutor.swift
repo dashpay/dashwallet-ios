@@ -1439,10 +1439,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if Self.routeMinimum(route) == .unreadable {
             throw ExternalSendError.feeUnavailable
         }
-        // A withdrawal to Core carries credits within Platform's range, the exact sweep credits on a Shielded Max; Send
-        // re-plans or re-checks an amount outside it (a dispatch refusal stays as the backstop).
-        if let range = Self.withdrawalCreditsRange(route),
-           !range.contains(Self.withdrawalCredits(route: route, amount: amount, sweepCredits: sweepCredits)) {
+        // A withdrawal to Core carries credits within Platform's range; Send re-plans or re-checks an amount outside it
+        // (a dispatch refusal stays as the backstop). A Shielded Max is checked on its plan's recipient amount
+        // (`prepareShielded`), the one the Max planner checked.
+        if !(isMax && route.source == .shielded), let range = Self.withdrawalCreditsRange(route),
+           !range.contains(Self.withdrawalCredits(route: route, amount: amount)) {
             throw ExternalSendError.balanceNotEnough
         }
         // A Core to Shielded Max is a new drain: only where the wallet offers one. Send plans it again and says why.
@@ -1572,6 +1573,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                 route: route, amount: isMax ? .sweepAll : .exact(amountCredits), toCoreAddress: coreAddress, isMax: isMax)
         if isMax, plan.amountCredits != (sweepCredits ?? amountCredits) {
             DWLogger.log("External send: Shielded Max route=\(route) is no longer the whole sweep; planned again")
+            throw ExternalSendError.balanceNotEnough
+        }
+        // A Shielded withdrawal Max within Platform's range in what its recipient receives: the SDK plan's quote for
+        // the destination, which the Max planner checked (`LiveSendMaxPlanner.sweepPlan`).
+        if isMax, let range = Self.withdrawalCreditsRange(route), !range.contains(plan.recipientCredits) {
+            DWLogger.log("External send: Shielded Max route=\(route) is outside the withdrawal range; planned again")
             throw ExternalSendError.balanceNotEnough
         }
         DWLogger.log("External send: Shielded plan route=\(route) max=\(isMax) withdrawal=\(isWithdrawal) planned")
@@ -1899,14 +1906,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         }
     }
 
-    /// What the Core recipient of a withdrawal on `route` receives, in credits, the terms of `withdrawalCreditsRange`:
-    /// an Identity source's amount, a Shielded Max's sweep less the Core fee it carries (`WithdrawalCoreFee`),
-    /// otherwise the amount in duffs as credits (saturating, so an amount too large to count is outside any range).
-    nonisolated static func withdrawalCredits(route: SendRoute, amount: UInt64, sweepCredits: UInt64?) -> UInt64 {
+    /// What the Core recipient of a typed withdrawal on `route` receives, in credits, the terms of
+    /// `withdrawalCreditsRange`: an Identity source's amount, otherwise the amount in duffs as credits (saturating, so
+    /// an amount too large to count is outside any range). A Shielded Max's is its plan's quote instead.
+    nonisolated static func withdrawalCredits(route: SendRoute, amount: UInt64) -> UInt64 {
         if route.source == .identity { return amount }
-        if let sweepCredits {
-            return route == .shieldedToCore ? WithdrawalCoreFee.recipientCredits(fromGrossCredits: sweepCredits) : sweepCredits
-        }
         let (credits, overflow) = amount.multipliedReportingOverflow(by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         return overflow ? .max : credits
     }

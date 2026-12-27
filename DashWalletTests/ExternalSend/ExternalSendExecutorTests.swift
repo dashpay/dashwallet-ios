@@ -3990,16 +3990,12 @@ final class ExternalSendExecutorTests: XCTestCase {
 
     /// A Shielded to Core Max whose recipient would receive more than Platform's maximum withdrawal less the Core fee
     /// is not prepared: Send plans Max again, and the planner says why. The range is in what the recipient receives,
-    /// so a sweep at Platform's maximum (the SDK caps a withdrawal sweep there) is within it. The other Shielded routes
-    /// have no such maximum.
+    /// the SDK plan's quote. The other Shielded routes have no such maximum.
     func testShieldedToCoreMaxAboveTheMaximumWithdrawalSendsBackToPlanMaxAgain() async throws {
-        let capped = IdentityWithdrawViewModel.platformMaximumWithdrawalCredits
-        let recipient = ExternalSendExecutor.withdrawalCredits(route: .shieldedToCore, amount: 0, sweepCredits: capped)
-        XCTAssertEqual(recipient, capped - WithdrawalCoreFee.feeCredits, "the sweep less the Core fee it carries")
-        XCTAssertTrue(IdentityWithdrawViewModel.withdrawalCreditsRange.contains(recipient), "a capped sweep is a Max")
-        XCTAssertEqual(ExternalSendExecutor.withdrawalCredits(route: .identityToCore, amount: 7, sweepCredits: capped), 7)
+        XCTAssertEqual(ExternalSendExecutor.withdrawalCredits(route: .identityToCore, amount: 7), 7)
+        XCTAssertEqual(ExternalSendExecutor.withdrawalCredits(route: .shieldedToCore, amount: 7), 7_000)
 
-        let above = IdentityWithdrawViewModel.platformMaximumWithdrawalCredits + 1_000
+        let above = IdentityWithdrawViewModel.maximumWithdrawalCredits + 1_000
         let executor = makeExecutor()
         do {
             _ = try await prepare(executor, .shieldedToCore, amount: above / 1000, isMax: true, sweepCredits: above)
@@ -4010,6 +4006,31 @@ final class ExternalSendExecutorTests: XCTestCase {
         let transfer = try await prepare(executor, .shieldedToShielded, amount: above / 1000, isMax: true,
                                          sweepCredits: above)
         XCTAssertEqual(transfer.shieldedPlan?.amountCredits, above)
+    }
+
+    /// A Shielded to Core Max is checked against the withdrawal range on the recipient amount its SDK plan quotes for
+    /// the destination, the one the Max planner checked, never on the sweep less the app's fixed Core fee: a
+    /// destination whose Core fee is lower keeps its Max at the minimum, and one whose quote is below it does not.
+    func testShieldedToCoreMaxIsCheckedOnThePlansRecipientAmount() async throws {
+        let minimum = IdentityWithdrawViewModel.minimumWithdrawalCredits
+        let lowerFee = WithdrawalCoreFee.feeCredits / 2
+        let sweep = minimum + lowerFee
+        XCTAssertLessThan(WithdrawalCoreFee.recipientCredits(fromGrossCredits: sweep), minimum,
+                          "the fixed fee would read this sweep below the minimum")
+        shieldedPlans.recipientOf = { $0 - lowerFee }
+        let prepared = try await prepare(makeExecutor(), .shieldedToCore, amount: minimum / 1000, isMax: true,
+                                         sweepCredits: sweep)
+        XCTAssertEqual(prepared.recipientAmount, minimum / 1000)
+        XCTAssertEqual(prepared.shieldedPlan?.amountCredits, sweep)
+
+        shieldedPlans.recipientOf = { $0 - lowerFee - 1_000 }
+        do {
+            _ = try await prepare(makeExecutor(), .shieldedToCore, amount: minimum / 1000 - 1, isMax: true,
+                                  sweepCredits: sweep)
+            XCTFail("a Max whose recipient would receive less than the minimum was prepared")
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .balanceNotEnough)
+        }
     }
 
     /// Identity to Core never asks for more than Platform's maximum withdrawal, inclusive, on every path: its range is
