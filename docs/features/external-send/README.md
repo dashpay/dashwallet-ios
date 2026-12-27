@@ -34,7 +34,9 @@ this section describes the flow as it works once all three are in.
   biometrics) for the amount plus the fee, then broadcasts. Every refusal that needs no PIN comes
   before the prompt, on every route, and is the send's outcome with its one log line: the wallet,
   network or Current identity changed, offline, another send running (on Core routes), the amount below the
-  minimum, a Max no longer confirmed, an asset-lock route's own checks (a removal reloading the
+  route's minimum (one table, `ExternalSendExecutor.routeMinimum`, which Send and its Max read too: Platform's
+  minimum output to a Platform address, an identity top-up's and credit transfer's minimum, the withdrawal minimum;
+  one that cannot be read lets nothing go), a Max no longer confirmed, an asset-lock route's own checks (a removal reloading the
   wallet, too many inputs), Platform to Shielded's shield capacity, a Shielded Max's sweep and the
   Core to Shielded Max drain's preview, and Continue's pricing again, with its balance and funding
   checks (every route but Core to Core, a Shielded source and that drain): a typed amount now short, or a

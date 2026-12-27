@@ -1162,10 +1162,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         } catch {
             return Self.refusalBeforeAnythingRan(error)
         }
-        // Platform's minimum output could not be read, so the amount cannot be checked: no lock is built. A Max is a Max
-        // not confirmed (`notConfirmed`), so Send plans it again.
-        if prepared.route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil {
-            DWLogger.log("External send refused: Platform's minimum output could not be read")
+        // The route's minimum could not be read, so the amount cannot be checked: nothing is built. A Max is a Max not
+        // confirmed (`notConfirmed`), so Send plans it again.
+        if Self.routeMinimum(prepared.route) == .unreadable {
+            DWLogger.log("External send refused: the minimum of route=\(prepared.route) could not be read")
             return Self.notConfirmed(prepared, cause: "minimumOutputUnreadable")
         }
         if let refusal = Self.minimumAmountRefusal(prepared) {
@@ -1435,8 +1435,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private func prepareRouted(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
-        // A Core payment to a Platform address is checked against Platform's minimum output; without it, Try again.
-        if route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil {
+        // An amount is checked against its route's minimum; one that cannot be read is Try again.
+        if Self.routeMinimum(route) == .unreadable {
             throw ExternalSendError.feeUnavailable
         }
         // A withdrawal to Core carries credits within Platform's range, the exact sweep credits on a Shielded Max; Send
@@ -1861,33 +1861,25 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Shared
 
-    /// A Shielded withdrawal to Core whose recipient would receive less than Platform's minimum withdrawal
-    /// (`min_withdrawal_amount`, `minimumWithdrawalCredits`) is rejected, so nothing is built; an Identity withdrawal is
-    /// checked against the same minimum where its credits are spent (`LiveIdentityCreditsSend`). A Core top-up of an identity
-    /// whose lock (the amount plus the Platform fee it carries) is below the SDK's minimum is refused before the asset
-    /// lock is built.
+    /// An amount below its route's minimum (`routeMinimum`) is refused before anything is built: Platform refuses it
+    /// after broadcast otherwise, and a Core lock would record that recipient. A Core top-up of an identity is checked
+    /// at the Platform fee its lock carries. An Identity source's amount is credits; Identity to Core's withdrawal is
+    /// checked again where its credits are spent (`LiveIdentityCreditsSend`). An unreadable minimum is refused before
+    /// (`syncRefusal`), so here it checks nothing.
     private static func minimumAmountRefusal(_ prepared: PreparedExternalSend) -> MinimumAmountRefusal? {
         let route = prepared.route
-        let amountDuffs = prepared.amount
-        if route == .coreToIdentity {
-            let minimum = ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs(
-                platformFeeDuffs: twoStepBindingFee(prepared))
-            guard amountDuffs < minimum else { return nil }
-            return MinimumAmountRefusal(minimumCredits: minimum * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard case .credits(let minimum) = routeMinimum(
+            route, coreTopUpPlatformFeeDuffs: twoStepBindingFee(prepared)) else { return nil }
+        let credits: UInt64
+        if route.source == .identity {
+            credits = prepared.amount
+        } else {
+            let (value, overflow) = prepared.amount.multipliedReportingOverflow(
+                by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+            guard !overflow else { return nil }
+            credits = value
         }
-        // Platform refuses an address-funds output below its minimum after the lock is broadcast, and the lock records
-        // that recipient, so such an amount never builds one.
-        if route == .coreToPlatform {
-            guard let minimum = ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs(), amountDuffs < minimum
-            else { return nil }
-            return MinimumAmountRefusal(minimumCredits: minimum * PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
-        }
-        // An Identity source's amount is credits, checked against the same minimum where it is spent
-        // (`LiveIdentityCreditsSend`).
-        guard route.source != .identity, let minimum = minimumWithdrawalCredits(route) else { return nil }
-        let (credits, overflow) = amountDuffs.multipliedReportingOverflow(
-            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
-        guard !overflow, credits < minimum else { return nil }
+        guard credits < minimum else { return nil }
         return MinimumAmountRefusal(minimumCredits: minimum)
     }
 
@@ -1919,9 +1911,68 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return overflow ? .max : credits
     }
 
-    /// The floor of `withdrawalCreditsRange`, the one minimum the send path and Send check.
+    /// The floor of `withdrawalCreditsRange`, the withdrawal row of `routeMinimum`.
     nonisolated static func minimumWithdrawalCredits(_ route: SendRoute) -> UInt64? {
         withdrawalCreditsRange(route)?.lowerBound
+    }
+
+    /// The smallest amount a route takes, in what its recipient receives.
+    enum RouteMinimum: Equatable {
+        /// Any amount above zero.
+        case none
+        case credits(UInt64)
+        /// Platform's minimum cannot be read now: no amount is checked against it, so none goes (Try again).
+        case unreadable
+    }
+
+    /// Platform's `min_identity_credit_transfer_amount`, 100_000 credits in every system-limits table of the pinned
+    /// platform (`rs-platform-version` `system_limits/v1.rs`–`v4.rs`; `rs-drive-abci` `identity_credit_transfer`
+    /// structure validation). The SDK does not expose it.
+    nonisolated static let minimumIdentityCreditTransferCredits: UInt64 = 100_000
+
+    /// Platform's `min_identity_funding_amount`, 200_000 credits in every state-transition table of the pinned platform
+    /// (`rs-platform-version` `dpp_state_transition_versions/v1.rs`–`v4.rs`): an identity top-up from Platform
+    /// addresses must take at least this from its inputs beyond its change output (`rs-dpp`
+    /// `identity_topup_from_addresses_transition` structure validation). The SDK does not expose it.
+    nonisolated static let minimumIdentityFundingCredits: UInt64 = 200_000
+
+    /// The one table of route minimums, which Send (`SendAmountViewModel.minimumDuffs`), its Max
+    /// (`LiveSendMaxPlanner.checkingMinimum`), preparation and the dispatch check (`minimumAmountRefusal`) read:
+    /// - a Core output's minimum on Core to Core (the build refuses one below it);
+    /// - a Core top-up's floor on Core to Identity, which depends on the Platform fee its lock carries;
+    /// - Platform's minimum address-funds output (`min_output_amount`, read from the SDK, 500_000 credits in
+    ///   `dpp_state_transition_versions/v1.rs`–`v4.rs`) on every route whose recipient is a Platform address and whose
+    ///   transition checks it: Core to Platform (`address_funding_from_asset_lock`), Platform to Platform
+    ///   (`address_funds_transfer`) and Identity to Platform (`identity_credit_transfer_to_addresses`). Unreadable
+    ///   while the SDK cannot answer;
+    /// - `minimumIdentityFundingCredits` on Platform to Identity, `minimumIdentityCreditTransferCredits` on Identity
+    ///   to Identity;
+    /// - Platform's minimum withdrawal on the Shielded and Identity withdrawals to Core (`withdrawalCreditsRange`).
+    /// Platform to Core's minimum is the SDK preflight's, which Send and the dispatch read for the amount itself. The
+    /// Shielded spends to Shielded, Platform and an identity, Core to Shielded and Platform to Shielded take any amount
+    /// above zero (an unshield's amount is only checked to be non-zero, `rs-dpp` `unshield_transition`).
+    static func routeMinimum(
+        _ route: SendRoute, coreTopUpPlatformFeeDuffs: UInt64 = ExternalSendFeeEstimator.coreTopUpPlatformFeeDuffs
+    ) -> RouteMinimum {
+        let perDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        switch route {
+        case .coreToCore:
+            return .credits(CoreTxConstants.minOutputAmount * perDuff)
+        case .coreToIdentity:
+            return .credits(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs(
+                platformFeeDuffs: coreTopUpPlatformFeeDuffs) * perDuff)
+        case .coreToPlatform, .platformToPlatform, .identityToPlatform:
+            return ExternalSendFeeEstimator.minOutputCredits().map { .credits($0) } ?? .unreadable
+        case .platformToIdentity:
+            return .credits(minimumIdentityFundingCredits)
+        case .identityToIdentity:
+            return .credits(minimumIdentityCreditTransferCredits)
+        case .shieldedToCore, .identityToCore:
+            return minimumWithdrawalCredits(route).map { .credits($0) } ?? .unreadable
+        case .platformToCore, .coreToShielded, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
+             .platformToShielded:
+            return .none
+        }
     }
 
     /// An Identity Max of `credits` on `route`, capped at the maximum withdrawal on Identity to Core: not a sweep, so a

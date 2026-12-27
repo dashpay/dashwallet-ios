@@ -112,14 +112,14 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
     }
 
     /// A planned Max is never an amount the route refuses: one below the route's minimum (`SendAmountViewModel
-    /// .minimumDuffs`) is unavailable with Send's minimum reason, and a Core payment to a Platform address whose
-    /// minimum cannot be read has no Max (the fee failure, Try again), as Send reads a typed amount. Applied once, to
+    /// .minimumDuffs`) is unavailable with Send's minimum reason, and a route whose minimum cannot be read
+    /// (`ExternalSendExecutor.routeMinimum`) has no Max (the fee failure, Try again), as Send reads a typed amount. Applied once, to
     /// every source's Max, in `SendAmountViewModel.planMax`.
     @MainActor
     static func checkingMinimum(_ result: SendMaxPlanResult, route: SendRoute) -> SendMaxPlanResult {
         // A Max of nothing keeps its own reason (`planMax`): there is no amount to check.
         guard case .planned(let plan) = result, plan.duffs > 0 else { return result }
-        if route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil {
+        if ExternalSendExecutor.routeMinimum(route) == .unreadable {
             return .unavailable(reason: nil)
         }
         guard let minimum = SendAmountViewModel.minimumDuffs(route), plan.duffs < minimum else { return result }

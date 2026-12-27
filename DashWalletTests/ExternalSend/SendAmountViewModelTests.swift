@@ -841,6 +841,46 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(platform.state, .ready, "Platform to Identity")
     }
 
+    /// Send reads every route's minimum from the executor's one table (`ExternalSendExecutor.routeMinimum`), in duffs
+    /// rounded up: Platform's minimum output on every payment to a Platform address, an identity top-up's and credit
+    /// transfer's minimum, the withdrawal minimum; a minimum that cannot be read is none to check against, and the
+    /// amount is the fee failure (Try again), typed or Max. Platform to Platform below the minimum output is refused.
+    func testSendAndItsMaxReadEveryRouteMinimumFromTheOneTable() async {
+        let expected: [SendRoute: UInt64] = [
+            .coreToPlatform: 500, .platformToPlatform: 500, .identityToPlatform: 500, .platformToIdentity: 200,
+            .identityToIdentity: 100, .shieldedToCore: 1_000, .identityToCore: 1_000
+        ]
+        for (route, minimum) in expected {
+            XCTAssertEqual(SendAmountViewModel.minimumDuffs(route), minimum, "\(route)")
+            let below = SendMaxPlanResult.planned(SendMaxPlan(duffs: minimum - 1, sweepCredits: nil))
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(below, route: route),
+                           .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum)), "\(route)")
+        }
+        for route in [SendRoute.platformToCore, .coreToShielded, .shieldedToShielded, .shieldedToPlatform,
+                      .shieldedToIdentity, .platformToShielded] {
+            XCTAssertNil(SendAmountViewModel.minimumDuffs(route), "\(route)")
+        }
+
+        let key = Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false)
+        let vm = await makeVM(key, pinned: .platform)
+        XCTAssertEqual(vm.route, .platformToPlatform)
+        await vm.setAmountText(typed(499))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(UInt64(500).formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(500))
+        XCTAssertNotEqual(vm.state, .belowMinimum, "the minimum itself")
+
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        for route in [SendRoute.coreToPlatform, .platformToPlatform, .identityToPlatform] {
+            XCTAssertNil(SendAmountViewModel.minimumDuffs(route), "\(route)")
+            let max = SendMaxPlanResult.planned(SendMaxPlan(duffs: 1_000_000, sweepCredits: nil))
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max, route: route), .unavailable(reason: nil), "\(route)")
+        }
+        await vm.setAmountText(typed(600))
+        XCTAssertEqual(vm.state, .feeFailed, "an unreadable minimum: Try again")
+    }
+
     /// A Core payment to a Platform address below Platform's minimum address-funds output (`min_output_amount`, as the
     /// SDK reads it: 500,000 credits) is refused on Send, typed or Max, before any lock is built.
     func testACoreToPlatformAmountBelowPlatformsMinimumOutputIsBelowMinimumOnSend() async {

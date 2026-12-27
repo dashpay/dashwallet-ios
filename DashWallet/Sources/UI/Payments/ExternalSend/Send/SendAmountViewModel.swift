@@ -106,10 +106,9 @@ final class SendAmountViewModel: ObservableObject {
         /// The amount is above the balance less the fee or more than the route's funding step can pay, or the source
         /// holds nothing.
         case notEnough
-        /// Below the smallest amount the send path takes on the route (`minimumDuffs`): a Core payment below the Core
-        /// output minimum, a Core top-up of an Identity
-        /// below the SDK's minimum (`DWIdentityRegistrationCoordinator`), or a Shielded or Identity withdrawal to Core
-        /// below Platform's minimum withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`).
+        /// Below the smallest amount the send path takes on the route (`minimumDuffs`, `ExternalSendExecutor
+        /// .routeMinimum`): a Core output's, a Core top-up's, Platform's minimum output to a Platform address, an
+        /// identity top-up's or credit transfer's, or Platform's minimum withdrawal to Core.
         case belowMinimum
         /// Platform to Core: the SDK refused this amount (`SourceFacts.Funding.refusedBySDK`); its reason or range is
         /// the message, and Try again asks it again, as a refusal can be temporary.
@@ -469,8 +468,8 @@ final class SendAmountViewModel: ObservableObject {
         if facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee),
            !(facts.confirmRefusal?.waitsForEarlierPayment == true && !isMax && amountDuffs > 0) { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
-        // A Core payment to a Platform address whose minimum output cannot be read is not checked, so it does not go.
-        if route == .coreToPlatform, ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() == nil { return .feeFailed }
+        // An amount whose route minimum cannot be read is not checked, so it does not go (Try again).
+        if let route, ExternalSendExecutor.routeMinimum(route) == .unreadable { return .feeFailed }
         if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
         return isAffordable && facts.confirmRefusal?.blocksContinue != true ? .ready : .notEnough
@@ -1006,23 +1005,19 @@ final class SendAmountViewModel: ObservableObject {
         return parts.count < 2 || parts[1].count <= (unit == .dash ? 8 : 2)
     }
 
-    /// The smallest amount the send path takes on `route`, in duffs: a Core output's minimum (the build refuses one
-    /// below it, `SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum`), a Core top-up's floor, Platform's minimum
-    /// address-funds output for a Core payment to a Platform address, Platform's minimum
-    /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
     /// Why an amount below `minimum` cannot be sent: Send's words for a typed amount and the Max planner's for a Max.
     static func minimumAmountText(_ minimum: UInt64) -> String {
         String(localized: "The minimum amount you can send is \(minimum.formattedDashAmount)", comment: "Send › Enter amount: error under the amount. %@ = the smallest amount that can be sent, with its currency.")
     }
 
-    /// The smallest amount the send path takes on `route`; nil where it takes any (or, for Core to Platform, where
-    /// Platform's minimum cannot be read now).
+    /// The smallest amount the send path takes on `route` (`ExternalSendExecutor.routeMinimum`), in duffs rounded up;
+    /// nil where it takes any, or where the minimum cannot be read now (Send then shows the fee failure).
     @MainActor
     static func minimumDuffs(_ route: SendRoute) -> UInt64? {
-        if route == .coreToCore { return CoreTxConstants.minOutputAmount }
-        if route == .coreToIdentity { return ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() }
-        if route == .coreToPlatform { return ExternalSendFeeEstimator.minimumCoreToPlatformAmountDuffs() }
-        return ExternalSendExecutor.minimumWithdrawalCredits(route).map(PlatformWithdrawalAmountPolicy.minimumDuffs)
+        switch ExternalSendExecutor.routeMinimum(route) {
+        case .credits(let credits): return PlatformWithdrawalAmountPolicy.minimumDuffs(credits)
+        case .none, .unreadable: return nil
+        }
     }
 
     /// Not asked for Platform to Core, which the SDK's answer decides (`sdkDecidedState`).

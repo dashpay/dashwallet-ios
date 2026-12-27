@@ -3178,12 +3178,64 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(credits.runs.map(\.route), [.platformToCore, .platformToCore])
     }
 
-    func testOtherCreditRoutesHaveNoWithdrawalMinimum() async throws {
+    /// The Shielded spends to Shielded and Platform and Platform to Shielded take any amount above zero.
+    func testCreditRoutesWithoutAMinimumTakeAnyAmount() async throws {
         let executor = makeExecutor()
-        for route in [SendRoute.shieldedToShielded, .shieldedToPlatform, .platformToShielded, .platformToPlatform] {
+        for route in [SendRoute.shieldedToShielded, .shieldedToPlatform, .platformToShielded] {
             _ = await confirmSend(executor, try await prepare(executor, route, amount: 1))
         }
-        XCTAssertEqual(credits.runs.count, 4)
+        XCTAssertEqual(credits.runs.count, 3)
+    }
+
+    /// One table of route minimums (`routeMinimum`), with the consensus values of the pinned platform: Platform's
+    /// `min_output_amount` (read from the SDK) on every payment to a Platform address, `min_identity_funding_amount`
+    /// (200_000) on Platform to Identity, `min_identity_credit_transfer_amount` (100_000) on Identity to Identity and
+    /// `min_withdrawal_amount` (1_000_000, for the recipient) on the Shielded and Identity withdrawals to Core. A
+    /// minimum to a Platform address that cannot be read is unreadable, never none.
+    func testEveryRouteMinimumComesFromTheOneTable() {
+        typealias Minimum = ExternalSendExecutor.RouteMinimum
+        let expected: [SendRoute: Minimum] = [
+            .coreToCore: .credits(CoreTxConstants.minOutputAmount * 1000),
+            .coreToIdentity: .credits(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() * 1000),
+            .coreToPlatform: .credits(500_000), .platformToPlatform: .credits(500_000),
+            .identityToPlatform: .credits(500_000), .platformToIdentity: .credits(200_000),
+            .identityToIdentity: .credits(100_000), .shieldedToCore: .credits(1_000_000),
+            .identityToCore: .credits(1_000_000), .platformToCore: .none, .coreToShielded: .none,
+            .shieldedToShielded: .none, .shieldedToPlatform: .none, .shieldedToIdentity: .none, .platformToShielded: .none
+        ]
+        for (route, minimum) in expected {
+            XCTAssertEqual(ExternalSendExecutor.routeMinimum(route), minimum, "\(route)")
+        }
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        for route in [SendRoute.coreToPlatform, .platformToPlatform, .identityToPlatform] {
+            XCTAssertEqual(ExternalSendExecutor.routeMinimum(route), .unreadable, "\(route)")
+        }
+    }
+
+    /// Below its route's minimum a payment to a Platform address, an identity top-up from Platform and an identity
+    /// credit transfer are refused before the prompt and reach no seam; the minimum itself goes. An Identity source's
+    /// amount is credits.
+    func testTransfersBelowTheirRouteMinimumAreNotSent() async throws {
+        let executor = makeExecutor()
+        for (route, minimum) in [(SendRoute.platformToPlatform, UInt64(500)), (.platformToIdentity, 200)] {
+            await assertRefusedBeforeThePrompt(
+                executor, try await prepare(executor, route, amount: minimum - 1), "belowMinimum")
+            _ = await confirmSend(executor, try await prepare(executor, route, amount: minimum))
+        }
+        XCTAssertEqual(credits.runs.map(\.route), [.platformToPlatform])
+        XCTAssertEqual(identityTopUp.runs.count, 1)
+        scriptIdentity()
+        for (route, minimum) in [(SendRoute.identityToPlatform, UInt64(500_000)), (.identityToIdentity, 100_000)] {
+            await assertRefusedBeforeThePrompt(
+                executor, try await prepare(executor, route, amount: minimum - 1), "belowMinimum")
+            _ = await confirmSend(executor, try await prepare(executor, route, amount: minimum))
+        }
+        XCTAssertEqual(identityCredits.runs.map(\.route), [.identityToPlatform, .identityToIdentity])
+        // A minimum that cannot be read: preparation is Try again.
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        for route in [SendRoute.platformToPlatform, .identityToPlatform] {
+            await assertPrepareThrows(route, .feeUnavailable, amount: 1_000_000)
+        }
     }
 
     /// A failure before anything was broadcast is not sent with its reason: the coordinator's own refusals, and SDK
