@@ -700,7 +700,7 @@ struct ShieldedOwnTransferPresentation: Equatable {
 
     private static func accountName(_ account: UInt32) -> String {
         account == shieldedAccount
-            ? String(localized: "Shielded", comment: "The private shielded balance")
+            ? String(localized: "Shielded", comment: "Home › Shielded activity › Internal Transfer details: From or To value, names the private Shielded balance, not Identity Shielded. Adjective used as a name; keep it short.")
             : String(localized: "Identity Shielded", comment: "The identity's own shielded balance")
     }
 }

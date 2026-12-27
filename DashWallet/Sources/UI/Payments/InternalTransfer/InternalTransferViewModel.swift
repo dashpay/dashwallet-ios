@@ -3218,13 +3218,13 @@ final class InternalTransferViewModel: ObservableObject {
                 return String.localizedStringWithFormat(
                     String(
                         localized: "You need %@ DASH more to cover this amount and the transfer fee",
-                        comment: "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"),
+                        comment: "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount plus its fee is more than the balance. %@ = the missing amount, a number of Dash."),
                     IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
             case .refusedEmptySource(let credits):
                 return String.localizedStringWithFormat(
                     String(
                         localized: "You need %@ DASH more to cover this amount",
-                        comment: "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"),
+                        comment: "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount is more than the balance, which is empty, so no fee is known yet. %@ = the missing amount, a number of Dash."),
                     IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
             case .refusedAboveOneTransfer(let max):
                 return String.localizedStringWithFormat(
@@ -3232,7 +3232,7 @@ final class InternalTransferViewModel: ObservableObject {
                         localized: """
                         Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer
                         """,
-                        comment: "Internal transfer, Identity Shielded: one transfer cannot carry the amount"),
+                        comment: "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount is more than one transfer can carry, because the balance is split into notes (separate private coins). %@ = the largest amount one transfer can send, a number of Dash."),
                     IdentityShieldedCreditsDisplay.duffsRoundedDown(max).formattedDashAmountWithoutCurrencySymbol)
             case .refusedUnmovableRemainder(.notLargerThanFee):
                 return String(

@@ -90,15 +90,15 @@ enum EditProfileSaveGate {
         case .writeInFlight: refusalText
         case .identityRegistering:
             String(localized: "Your identity is still being registered. Save again when it is ready.",
-                   comment: "Edit Profile")
+                   comment: "DashPay › Edit profile: message when Save is refused because the user's identity (their Dash Platform account) is still being registered.")
         case .identityNotReady:
-            String(localized: "Your identity is not ready yet. Save again in a moment.", comment: "Edit Profile")
+            String(localized: "Your identity is not ready yet. Save again in a moment.", comment: "DashPay › Edit profile: message when Save is refused because the user's identity (their Dash Platform account) is not loaded yet.")
         }
     }
 
     static var refusalText: String {
         String(localized: "A profile change is being written. Save again when it has finished.",
-               comment: "Profile shielded address")
+               comment: "DashPay › Edit profile: message when Save is refused because another change to the profile is still being written to Dash Platform.")
     }
 }
 
