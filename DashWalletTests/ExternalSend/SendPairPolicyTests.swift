@@ -501,7 +501,7 @@ final class SendPairPolicyTests: XCTestCase {
     /// Max on Core → Shielded drains the wallet (the executor's whole-wallet drain), though its amount is the balance
     /// less the fee.
     func testEmptyingCoreWarningOnlyOnAMaxCoreToShielded() {
-        // The current Send's "Sends all eligible Transparent funds" is the Core -> Shielded drain only.
+        // The current Send's "Sends all eligible Core funds" is the Core -> Shielded drain only.
         let shielded = destination(.shieldedAddress)
         XCTAssertTrue(warnings(.core, shielded, isMax: true).contains(.emptyingCoreBalance))
         XCTAssertFalse(warnings(.core, shielded).contains(.emptyingCoreBalance))

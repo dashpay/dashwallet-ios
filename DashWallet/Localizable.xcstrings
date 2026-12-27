@@ -62905,7 +62905,6 @@
     },
     "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered." : {
       "comment" : "Send confirm sheet: Core drain",
-      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -62959,6 +62958,7 @@
     },
     "All eligible funds in your Transparent balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered." : {
       "comment" : "Send confirm sheet: Core drain",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -318824,7 +318824,7 @@
         }
       }
     },
-    "Moving your whole Transparent balance to Shielded with Max is not available on this network. Enter an amount instead." : {
+    "Moving your whole Core balance to Shielded with Max is not available on this network. Enter an amount instead." : {
       "comment" : "Core drain: a new Max drain is not offered on this network"
     },
     "Multiple" : {
@@ -475010,7 +475010,6 @@
     },
     "Sends all eligible Core funds" : {
       "comment" : "Send confirm sheet: Core drain",
-      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -475064,6 +475063,7 @@
     },
     "Sends all eligible Transparent funds" : {
       "comment" : "Send confirm sheet: Core drain",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -724421,6 +724421,7 @@
     },
     "Your Transparent balance" : {
       "comment" : "Shielded activity: source/destination of an internal move",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

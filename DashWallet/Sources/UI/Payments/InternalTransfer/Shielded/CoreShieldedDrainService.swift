@@ -407,7 +407,7 @@ struct CoreShieldedDrainService {
             switch self {
             case .startNotOffered:
                 return String(
-                    localized: "Moving your whole Transparent balance to Shielded with Max is not available on this network. Enter an amount instead.",
+                    localized: "Moving your whole Core balance to Shielded with Max is not available on this network. Enter an amount instead.",
                     comment: "Core drain: a new Max drain is not offered on this network")
             case .unavailable: return String(localized: "Wallet unavailable. Try again.",
                 comment: "Payments › Internal transfer › Max from Core to Shielded: error when the wallet could not be used for the transfer.")
