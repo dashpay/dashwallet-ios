@@ -1190,6 +1190,17 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .idle)
     }
 
+    func testACreateThatMeetsADuplicateButMayHaveBeenSentStaysNotConfirmed() async {
+        let a = scope()
+        store.setScope(a)
+        reader.results = [.reading(reading(.none, profile: false))]
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.duplicateUniqueIndex, kind: .state), "reworded",
+            payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false))
+        let outcome = await automatic(a)
+        XCTAssertEqual(outcome, .notConfirmed, "a write that may have landed was reported as not sent")
+    }
+
     func testAHoldersCreateThatMeetsAProfileItDidNotReadIsNotSentAsChangedMeanwhile() async {
         store.setScope(scope())
         writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)

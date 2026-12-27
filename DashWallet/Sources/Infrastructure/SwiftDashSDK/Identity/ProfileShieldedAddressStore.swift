@@ -511,15 +511,16 @@ final class ProfileShieldedAddressStore: ObservableObject {
         }
     }
 
-    /// A create refused because the profile exists after all (a read that did not show a profile just created, by
-    /// Edit Profile's first save for one) applied nothing and met another state than the one read: not sent, and
-    /// read again. Any other error as `classify` says.
+    /// A create Platform refused for certain because the profile exists after all (a read that did not show a
+    /// profile just created, by Edit Profile's first save for one) applied nothing and met another state than the
+    /// one read: not sent, and read again. Any other error, a refusal that may have been sent included, as
+    /// `classify` says.
     private static func classify(_ error: Error, profileExists: Bool) -> ProfileShieldedAddressOutcome {
-        if !profileExists, DWProfileUpdateCoordinator.isWrongVerb(error, preferCreate: true) {
-            DWLogger.log("PROFILE-SHIELDED write met a profile it did not read")
-            return .notSent(.stateChanged)
-        }
-        return classify(error)
+        let outcome = classify(error)
+        guard outcome == .refused, !profileExists,
+              DWProfileUpdateCoordinator.isWrongVerb(error, preferCreate: true) else { return outcome }
+        DWLogger.log("PROFILE-SHIELDED write met a profile it did not read")
+        return .notSent(.stateChanged)
     }
 
     /// An SDK error: the wallet's own credits check is the credits refusal; a failure Rust classes as maybe sent
