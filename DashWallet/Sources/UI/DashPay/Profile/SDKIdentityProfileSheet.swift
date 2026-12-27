@@ -79,6 +79,9 @@ struct SDKIdentityProfileSheet: View {
                 VStack(alignment: .leading, spacing: 24) {
                     header
                     ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
+                    #if DASHPAY
+                    ProfileShieldedAddressCreditsBanner(model: .live())
+                    #endif
                     Divider()
                     infoSection
                     if identityIsLoading {

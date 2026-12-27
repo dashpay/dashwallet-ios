@@ -494,6 +494,22 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         XCTAssertEqual(record.lastKnownState(scope), .published)
     }
 
+    func testAReadThatShowsTheOwnAddressEndsTheCreditsMessage() async {
+        record.setCreditsMessage(scope, since: record.ticket(scope))
+        let calls = FakeCalls()
+        calls.documents = .success(named(Self.validShieldedBytes))
+        calls.defaultAddress = .success(Self.validShieldedBytes)
+        calls.ownership = .success(true)
+        _ = await reader(calls).read(scope: scope)
+        XCTAssertFalse(record.hasCreditsMessage(scope), "the address is published: the message no longer applies")
+    }
+
+    func testAReadThatShowsNoAddressKeepsTheCreditsMessage() async {
+        record.setCreditsMessage(scope, since: record.ticket(scope))
+        _ = await reader(FakeCalls()).read(scope: scope)
+        XCTAssertTrue(record.hasCreditsMessage(scope))
+    }
+
     func testAnotherAddressRecordsTheMarkAndNotPublished() async {
         let calls = FakeCalls()
         calls.documents = .success(named(Self.validShieldedBytes))

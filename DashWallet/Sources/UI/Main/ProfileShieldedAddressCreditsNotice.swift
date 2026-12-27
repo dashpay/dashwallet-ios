@@ -2,150 +2,173 @@
 //  ProfileShieldedAddressCreditsNotice.swift
 //  DashWallet
 //
-//  The one message of the automatic publish: when Platform refused
-//  to add the shielded address because the identity's credits do not cover it,
-//  it is shown once on the screen the holder sees, while the app is active and
-//  unlocked. It does not navigate; OK clears it.
+//  The one message of the automatic publish: when Platform refused to add the
+//  shielded address because the identity's credits do not cover it. An inline
+//  banner in the screen's own content (Home, My Profile): it presents nothing,
+//  so it never covers or dismisses another flow's screen, alert, PIN or toast.
+//  It stays until the holder closes it or it no longer applies; the device's
+//  publish record keeps it across launches.
 //
 
 import Combine
 import DashUIKit
 import SwiftUI
-import UIKit
 
-/// The credits message: a warning dialog with one paragraph and OK.
-struct ProfileShieldedAddressCreditsDialog: View {
+#if DASHPAY
+/// Whether the credits message stands for the session's identity, and its close. The message lives in the device's
+/// publish record: the auto-publisher sets it on a credits refusal, and clears it when the address is read as
+/// published or another identity, wallet or network becomes the session's; a wipe clears it with the record.
+@MainActor
+final class ProfileShieldedAddressCreditsBannerViewModel: ObservableObject {
+    @Published private(set) var isShown = false
+
+    private let record: ProfileShieldedAddressPublishRecord
+    private var scope: IdentityShieldedScope?
+    private var subscriptions = Set<AnyCancellable>()
+
+    /// `scopes` sends the session's scope, its current one first.
+    init(record: ProfileShieldedAddressPublishRecord, scopes: AnyPublisher<IdentityShieldedScope?, Never>,
+         notificationCenter: NotificationCenter = .default) {
+        self.record = record
+        scopes
+            .sink { [weak self] scope in
+                MainActor.assumeIsolated {
+                    self?.scope = scope
+                    self?.refresh()
+                }
+            }
+            .store(in: &subscriptions)
+        // Posted on the queue that wrote the record (a wipe clears on its own).
+        notificationCenter.publisher(for: ProfileShieldedAddressPublishRecord.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+            .store(in: &subscriptions)
+    }
+
+    /// The holder closed the message: it goes for this refusal; a later credits refusal sets it again.
+    func close() {
+        guard let scope else { return }
+        DWLogger.log("AUTO-PUBLISH creditsMessage closed")
+        record.clearCreditsMessage(scope)
+        refresh()
+    }
+
+    private func refresh() {
+        let shown = scope.map(record.hasCreditsMessage) ?? false
+        if shown != isShown { isShown = shown }
+    }
+
+    /// The session's scope and the device's record.
+    static func live() -> ProfileShieldedAddressCreditsBannerViewModel {
+        let store = PlatformAddressSyncCoordinator.shared.profileShieldedAddress
+        return ProfileShieldedAddressCreditsBannerViewModel(
+            record: ProfileShieldedAddressPublishRecord(defaults: .standard),
+            // `@Published` sends before it stores; the value sent is the new scope.
+            scopes: store.$scope.eraseToAnyPublisher())
+    }
+}
+
+/// The credits message in the screen's content, while it stands.
+struct ProfileShieldedAddressCreditsBanner: View {
+    @StateObject private var model: ProfileShieldedAddressCreditsBannerViewModel
+
+    init(model: @autoclosure @escaping () -> ProfileShieldedAddressCreditsBannerViewModel) {
+        _model = StateObject(wrappedValue: model())
+    }
+
+    var body: some View {
+        if model.isShown {
+            ProfileShieldedAddressCreditsBannerContent(onClose: model.close)
+        }
+    }
+}
+
+/// The message itself: a title, one paragraph and a close button.
+struct ProfileShieldedAddressCreditsBannerContent: View {
     static var heading: String {
         String(localized: "Shielded address not added", comment: "Profile shielded address")
     }
 
     static var paragraph: String {
+        // TODO(MO-1236-AC-2): the text says to top up and that the publish is retried, with a Top Up action.
         // swiftlint:disable:next line_length
         String(localized: "Your identity's credits don't cover adding your shielded address to your profile. Add credits with Top Up in My Profile, then tap Publish there.",
                comment: "Profile shielded address")
     }
 
-    let onOK: () -> Void
+    let onClose: () -> Void
 
     var body: some View {
-        DashUIKit.ModalDialog(
-            icon: .warning,
-            heading: Self.heading,
-            paragraphs: [Self.paragraph],
-            primaryAction: .init(title: String(localized: "OK", comment: ""), handler: onOK))
-            .padding(.horizontal, 20)
-            .accessibilityIdentifier("profile_shielded_credits_dialog")
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(Color.dash.orange)
+                .accessibilityHidden(true)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Self.heading)
+                    .font(.footnoteMedium)
+                    .foregroundStyle(Color.dash.primaryText)
+                Text(Self.paragraph)
+                    .font(.footnote)
+                    .foregroundStyle(Color.dash.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(Color.dash.secondaryText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(String(localized: "Close", comment: "Accessibility"))
+            .accessibilityIdentifier("profile_shielded_credits_banner_close")
+            .padding(.top, -12)
+            .padding(.trailing, -12)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.dash.secondaryBackground)
+        .clipShape(.rect(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profile_shielded_credits_banner")
     }
 }
 
-/// Shows the auto-publisher's pending credits message once: when it arrives, when the app becomes active, when
-/// the lock screen goes, and every `retryDelay` while it is due, so a dialog that could not be shown or went away
-/// without OK is shown again. Owned by the app's main tab bar for its lifetime; the message itself is the
-/// auto-publisher's, so a new owner still finds it pending.
-@MainActor
-final class ProfileShieldedAddressCreditsNotice {
-    struct Environment {
-        let isActive: @MainActor () -> Bool
-        let isLocked: @MainActor () -> Bool
-        /// Shows the dialog on the visible screen and returns what holds it, which lives only while it is shown;
-        /// nil when there is no screen to show it on now. The argument is OK's action.
-        let present: @MainActor (@escaping @MainActor () -> Void) -> AnyObject?
-    }
+// MARK: - Previews
 
-    /// How long a message that could not be shown waits before the next try.
-    static let retryDelay: TimeInterval = 2
-
-    private let autoPublisher: ProfileShieldedAddressAutoPublisher
-    private let environment: Environment
-    private let clock: ProfileShieldedAddressClock
-    private let log: (String) -> Void
-    /// The dialog on screen; it goes when OK dismisses it, or when UIKit dropped or tore it down.
-    private weak var dialog: AnyObject?
-    private var wasShown = false
-    private var retry: Task<Void, Never>?
-    private var cancellables = Set<AnyCancellable>()
-
-    init(autoPublisher: ProfileShieldedAddressAutoPublisher, environment: Environment,
-         notificationCenter: NotificationCenter = .default, clock: ProfileShieldedAddressClock? = nil,
-         log: @escaping (String) -> Void = { DWLogger.log($0) }) {
-        self.autoPublisher = autoPublisher
-        self.environment = environment
-        self.clock = clock ?? SystemProfileShieldedAddressClock()
-        self.log = log
-        let check: () -> Void = { [weak self] in Task { @MainActor in self?.showIfDue() } }
-        autoPublisher.$isCreditsMessagePending.filter { $0 }.sink { _ in check() }.store(in: &cancellables)
-        for name in [UIApplication.didBecomeActiveNotification, Notification.Name("DWAppDidUnlockNotification")] {
-            notificationCenter.publisher(for: name).sink { _ in check() }.store(in: &cancellables)
-        }
-    }
-
-    private func showIfDue() {
-        guard autoPublisher.isCreditsMessagePending else { return }
-        // While the message is pending it is looked at again after every delay: its scope may come back while no
-        // other event checks it, and a dialog that is up may still go without OK.
-        defer { scheduleRetry() }
-        guard autoPublisher.isCreditsMessageDue else { return }
-        guard dialog == nil else { return }
-        if wasShown {
-            wasShown = false
-            log("AUTO-PUBLISH creditsMessage notShown reason=gone")
-        }
-        guard environment.isActive(), !environment.isLocked() else { return }
-        let shownFor = autoPublisher.creditsMessageScope
-        dialog = environment.present { [weak self] in
-            self?.wasShown = false
-            self?.autoPublisher.creditsMessageShown(for: shownFor)
-        }
-        if dialog != nil {
-            wasShown = true
-            log("AUTO-PUBLISH creditsMessage shown")
-        }
-    }
-
-    /// One look again after `retryDelay`: a message still due is shown when no dialog holds it by then.
-    private func scheduleRetry() {
-        guard retry == nil else { return }
-        retry = Task { @MainActor [weak self, clock] in
-            await clock.sleep(seconds: Self.retryDelay)
-            guard let self else { return }
-            self.retry = nil
-            self.showIfDue()
-        }
-    }
-}
-
-extension ProfileShieldedAddressCreditsNotice.Environment {
-    /// The app's state and lock screen, and the topmost controller of `window`'s root.
-    static func live(window: @escaping @MainActor () -> UIWindow?) -> Self {
-        Self(
-            isActive: { UIApplication.shared.applicationState == .active },
-            isLocked: { WalletLifecycleOverlayPresenter.shared.lockScreenVisible },
-            present: { onOK in
-                guard var top = window()?.rootViewController else { return nil }
-                while let presented = top.presentedViewController, !presented.isBeingDismissed {
-                    top = presented
-                }
-                // UIKit drops a present onto a controller that is moving or still presents one being dismissed.
-                guard top.transitionCoordinator == nil, !top.isBeingPresented, !top.isBeingDismissed,
-                      top.presentedViewController == nil else { return nil }
-                return top.showModalDialog(dialog: ProfileShieldedAddressCreditsDialog { [weak top] in
-                    top?.dismiss(animated: true)
-                    onOK()
-                })
-            })
-    }
+private func creditsBannerPreview() -> some View {
+    ProfileShieldedAddressCreditsBannerContent(onClose: {})
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(20)
+        .background(Color.dash.primaryBackground)
 }
 
 #Preview("Shown") {
-    ProfileShieldedAddressCreditsDialog(onOK: {})
+    creditsBannerPreview()
 }
 
 #Preview("Shown, dark") {
-    ProfileShieldedAddressCreditsDialog(onOK: {})
+    creditsBannerPreview()
         .preferredColorScheme(.dark)
 }
 
 #Preview("Shown, largest text") {
-    ProfileShieldedAddressCreditsDialog(onOK: {})
+    creditsBannerPreview()
         .dynamicTypeSize(.accessibility5)
 }
+
+#Preview("Closed") {
+    // No message stands for the scope: the banner takes no space.
+    ProfileShieldedAddressCreditsBanner(model: ProfileShieldedAddressCreditsBannerViewModel(
+        record: ProfileShieldedAddressPublishRecord(defaults: UserDefaults(suiteName: "preview.creditsBanner") ?? .standard),
+        scopes: Just(nil).eraseToAnyPublisher()))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(20)
+        .background(Color.dash.primaryBackground)
+}
+#endif

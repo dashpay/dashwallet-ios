@@ -20,6 +20,7 @@ enum ProfileShieldedAddressPublishState: String {
 final class ProfileShieldedAddressPublishRecord {
     static let markBase = "profileShieldedAddressPublishMark"
     static let stateBase = "profileShieldedAddressLastKnownState"
+    static let creditsMessageBase = "profileShieldedAddressCreditsMessage"
 
     private let defaults: UserDefaults
 
@@ -49,8 +50,47 @@ final class ProfileShieldedAddressPublishRecord {
         setLastKnownState(state, scope: scope, since: ticket(scope))
     }
 
-    /// Posted, with the record's `UserDefaults` as the object, after a last known state was written or the record
-    /// was cleared; possibly off the main thread (a wipe clears on its own queue).
+    // MARK: - The credits message
+
+    /// Whether the credits message stands for `scope`: the automatic write was refused for credits, and since then
+    /// the holder has not closed the message, the address was not read as published, and no other identity,
+    /// wallet or network became the session's.
+    func hasCreditsMessage(_ scope: IdentityShieldedScope) -> Bool {
+        guard let key = Self.key(Self.creditsMessageBase, scope) else { return false }
+        return defaults.bool(forKey: key)
+    }
+
+    /// Sets the credits message of `scope` unless the record or the scope's wallet was cleared after `ticket`.
+    func setCreditsMessage(_ scope: IdentityShieldedScope, since ticket: Ticket) {
+        let written: Bool = Self.lock.withLock {
+            guard currentTicket(walletIdHex: scope.walletId.hexEncodedString()) == ticket,
+                  let key = Self.key(Self.creditsMessageBase, scope) else { return false }
+            defaults.set(true, forKey: key)
+            return true
+        }
+        if written { announceChange() }
+    }
+
+    /// The message of `scope` no longer stands: the holder closed it, or the address was read as published.
+    func clearCreditsMessage(_ scope: IdentityShieldedScope) {
+        guard let key = Self.key(Self.creditsMessageBase, scope), defaults.object(forKey: key) != nil else { return }
+        defaults.removeObject(forKey: key)
+        announceChange()
+    }
+
+    /// Every credits message but `scope`'s: once another identity, wallet or network is the session's, the
+    /// messages of the others no longer apply.
+    func clearCreditsMessages(keeping scope: IdentityShieldedScope) {
+        let keep = Self.key(Self.creditsMessageBase, scope)
+        let prefix = Self.prefix(Self.creditsMessageBase)
+        let stale = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) && $0 != keep }
+        guard !stale.isEmpty else { return }
+        stale.forEach(defaults.removeObject(forKey:))
+        announceChange()
+    }
+
+    /// Posted, with the record's `UserDefaults` as the object, after a last known state or a credits message was
+    /// written or the record was cleared; possibly off the main thread (a wipe clears on its own queue).
     static let didChangeNotification = Notification.Name("ProfileShieldedAddressPublishRecordDidChange")
 
     /// The clears a write must not cross: taken when the operation behind the write starts (before its first
@@ -84,7 +124,7 @@ final class ProfileShieldedAddressPublishRecord {
         if written { announceChange() }
     }
 
-    /// Removes both bases' keys of one wallet, on every network.
+    /// Removes every base's keys of one wallet, on every network.
     func clear(walletIdHex: String) {
         let wallet = walletIdHex.lowercased()
         guard !wallet.isEmpty else { return }
@@ -108,7 +148,7 @@ final class ProfileShieldedAddressPublishRecord {
         }
     }
 
-    /// Removes every wallet's keys of both bases, for the full wipe.
+    /// Removes every wallet's keys of every base, for the full wipe.
     func clearAll() {
         let prefixes = Self.bases.map(Self.prefix)
         Self.lock.withLock {
@@ -141,7 +181,7 @@ final class ProfileShieldedAddressPublishRecord {
         NotificationCenter.default.post(name: Self.didChangeNotification, object: defaults)
     }
 
-    private static let bases = [markBase, stateBase]
+    private static let bases = [markBase, stateBase, creditsMessageBase]
 
     private static func prefix(_ base: String) -> String {
         "\(base).v1."

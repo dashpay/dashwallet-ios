@@ -107,7 +107,7 @@ final class ProfileShieldedAddressReader {
 
     // MARK: - Internals
 
-    /// The own address → mark and published; another, or a value that is not an address of the network → mark
+    /// The own address → mark, published, and no credits message; another, or a value that is not an address of the network → mark
     /// and not published; none → not published. A result that proves nothing records nothing, and nothing is
     /// recorded once the wallet was wiped since `ticket`.
     private func recordReading(_ result: ProfileShieldedAddressReadResult, scope: IdentityShieldedScope,
@@ -118,6 +118,8 @@ final class ProfileShieldedAddressReader {
             case .own:
                 record.recordMark(scope, since: ticket)
                 record.setLastKnownState(.published, scope: scope, since: ticket)
+                // Published: the credits message no longer applies.
+                record.clearCreditsMessage(scope)
             case .other:
                 record.recordMark(scope, since: ticket)
                 record.setLastKnownState(.notPublished, scope: scope, since: ticket)

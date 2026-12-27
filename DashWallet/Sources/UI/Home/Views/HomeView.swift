@@ -367,6 +367,12 @@ struct HomeViewContent<Content: View>: View {
                     ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
                         .padding(.horizontal, 16)
 
+                    #if DASHPAY
+                    // Inline in the content: it presents nothing and covers nothing.
+                    ProfileShieldedAddressCreditsBanner(model: .live())
+                        .padding(.horizontal, 16)
+                    #endif
+
                     SyncingHeaderView(onFilterTap: {
                         showFilterDialog = true
                     }, onSyncTap: {

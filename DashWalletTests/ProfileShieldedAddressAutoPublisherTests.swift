@@ -153,19 +153,13 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertTrue(lines.contains("AUTO-PUBLISH skipped reason=marked"), "\(lines)")
     }
 
-    func testAPendingCreditsMessageIsDroppedWhenAWipeClearsItsMark() async {
-        let publisher = freshPublisher()
-        _ = ready()
+    func testAWipeClearsTheCreditsMessage() async {
+        let active = ready()
         store.outcomes = [.refusedCredits]
-        publisher.tick()
-        await settle()
-        XCTAssertTrue(publisher.isCreditsMessagePending)
-        store.scope = nil
+        await tick()
+        XCTAssertTrue(record.hasCreditsMessage(active))
         record.clearAll()
-        publisher.tick()
-        await settle()
-        XCTAssertFalse(publisher.isCreditsMessagePending, "a wiped wallet's credits message stayed pending")
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsMessage dropped reason=markCleared"), "\(lines)")
+        XCTAssertFalse(record.hasCreditsMessage(active), "a wiped wallet's credits message stayed")
     }
 
     func testManyTicksWhileWritingCallTheStoreOnce() async {
@@ -372,16 +366,13 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits]
         await tick()
         XCTAssertTrue(record.isMarked(active))
-        XCTAssertTrue(autoPublisher.isCreditsMessagePending)
+        XCTAssertTrue(record.hasCreditsMessage(active))
         XCTAssertTrue(lines.contains("AUTO-PUBLISH refused kind=credits"))
         await pass(60)
         await tick()
         XCTAssertEqual(store.executions.count, 1)
         XCTAssertTrue(reader.reads.isEmpty)
-        autoPublisher.creditsMessageShown(for: ProfileShieldedAddressScopeKey(scope(identity: 6)))
-        XCTAssertTrue(autoPublisher.isCreditsMessagePending, "OK on another identity's message clears nothing here")
-        autoPublisher.creditsMessageShown(for: ProfileShieldedAddressScopeKey(active))
-        XCTAssertFalse(autoPublisher.isCreditsMessagePending)
+        XCTAssertTrue(record.hasCreditsMessage(active), "the message stays until closed or no longer applying")
     }
 
     func testACreditsRefusalThatEndsAfterAWipeRecordsNoMark() async {
@@ -393,9 +384,10 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.release()
         await settle()
         XCTAssertFalse(record.isMarked(active), "the wipe came after the attempt started: no mark is written back")
+        XCTAssertFalse(record.hasCreditsMessage(active), "nor a credits message")
     }
 
-    func testTheCreditsMessageIsDueOnlyForTheWalletNetworkAndIdentityItWasRefusedFor() async {
+    func testAnotherWalletNetworkOrIdentityClearsTheCreditsMessage() async {
         let otherWallet = IdentityShieldedScope(walletId: Data(repeating: 2, count: 32),
                                                 network: IdentityShieldedScope.networkKey(.testnet),
                                                 identityId: Data(repeating: 5, count: 32), identityIndex: 0,
@@ -406,41 +398,26 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             store.outcomes = [.refusedCredits]
             publisher.tick()
             await settle()
-            XCTAssertTrue(publisher.isCreditsMessageDue)
+            XCTAssertTrue(record.hasCreditsMessage(active))
             store.scope = next
-            XCTAssertFalse(publisher.isCreditsMessageDue, "the message was due for \(String(describing: next))")
             publisher.tick()
             await settle()
-            XCTAssertFalse(publisher.isCreditsMessagePending)
-            XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsMessage dropped reason=scopeChanged"), "\(lines)")
-            store.scope = active
-            XCTAssertFalse(publisher.isCreditsMessageDue, "a dropped message came back with its scope")
+            XCTAssertFalse(record.hasCreditsMessage(active), "the message stayed for \(String(describing: next))")
             store.reset()
             lines.removeAll()
         }
     }
 
-    func testTheCreditsMessageWaitsWhileThereIsNoScopeAndIsDueAgainWhenItsScopeComesBack() async {
+    func testNoScopeForAWhileKeepsTheCreditsMessage() async {
         let publisher = freshPublisher()
         let active = ready()
         store.outcomes = [.refusedCredits]
         publisher.tick()
         await settle()
-        XCTAssertTrue(publisher.isCreditsMessageDue)
         store.scope = nil
         publisher.tick()
         await settle()
-        XCTAssertTrue(publisher.isCreditsMessagePending, "a scope reset is not another scope: \(lines)")
-        XCTAssertFalse(publisher.isCreditsMessageDue, "not shown while there is no scope")
-        XCTAssertFalse(lines.contains("AUTO-PUBLISH creditsMessage dropped reason=scopeChanged"), "\(lines)")
-        store.scope = active
-        publisher.tick()
-        await settle()
-        XCTAssertTrue(publisher.isCreditsMessageDue, "the scope came back: the message is due again")
-        store.scope = scope(identity: 6)
-        publisher.tick()
-        await settle()
-        XCTAssertFalse(publisher.isCreditsMessagePending, "another scope drops it")
+        XCTAssertTrue(record.hasCreditsMessage(active), "a scope reset is not another scope")
     }
 
     func testAnotherRefusalUsesTheAttemptWithNoMarkAndNoReadBack() async {
@@ -451,7 +428,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         await tick()
         XCTAssertEqual(store.executions.count, 1)
         XCTAssertFalse(record.isMarked(active))
-        XCTAssertFalse(autoPublisher.isCreditsMessagePending)
+        XCTAssertFalse(record.hasCreditsMessage(active))
         XCTAssertTrue(reader.reads.isEmpty)
         XCTAssertTrue(lines.contains("AUTO-PUBLISH refused kind=other"))
         XCTAssertEqual(lines.last, "AUTO-PUBLISH skipped reason=attemptUsed")

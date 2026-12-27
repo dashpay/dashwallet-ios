@@ -127,17 +127,6 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     /// How long a failed read or a read back waits before the next.
     static let retryInterval: TimeInterval = 60
 
-    /// A certain credits refusal waits to be told once, for the wallet, network and identity it was refused for;
-    /// another session scope or a wipe of its mark drops it, while no scope keeps it until its scope comes back.
-    @Published private(set) var isCreditsMessagePending = false
-    private(set) var creditsMessageScope: ProfileShieldedAddressScopeKey?
-    /// The scope the pending message was refused for, to see whether its mark still stands.
-    private var creditsMessageRefusedScope: IdentityShieldedScope?
-
-    /// The pending credits message belongs to the session's scope now.
-    var isCreditsMessageDue: Bool {
-        isCreditsMessagePending && store.scope.map(ProfileShieldedAddressScopeKey.init) == creditsMessageScope
-    }
     /// An attempt runs: from the fresh read before its write until its outcome. An Edit Profile save waits for it.
     @Published private(set) var isPublishing = false
 
@@ -187,18 +176,10 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         ProfileShieldedAutomaticAdmission.stop(isMarked: record.isMarked(scope), storeState: store.state(for: scope))
     }
 
-    /// The credits message refused for `scope` was shown; a message pending for another scope stays.
-    func creditsMessageShown(for scope: ProfileShieldedAddressScopeKey?) {
-        guard isCreditsMessagePending, scope == creditsMessageScope else { return }
-        isCreditsMessagePending = false
-        creditsMessageScope = nil
-        creditsMessageRefusedScope = nil
-    }
-
     /// Decides once for the current scope and acts on it.
     func tick() {
         if isRunning { tickMetOperation = true }
-        dropCreditsMessageOfAnotherScope()
+        clearCreditsMessagesOfOtherScopes()
         let inputs = currentInputs()
         let result = Decision.decide(inputs)
         switch result {
@@ -223,22 +204,11 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
 
     // MARK: - Internals
 
-    /// Another session scope drops the pending message, and so does its scope's mark being cleared (a wipe); no
-    /// scope keeps it, since the scope may come back once its inputs are read again.
-    private func dropCreditsMessageOfAnotherScope() {
-        guard isCreditsMessagePending else { return }
-        let reason: String
-        if let refused = creditsMessageRefusedScope, !record.isMarked(refused) {
-            reason = "markCleared"
-        } else if let scope = store.scope, ProfileShieldedAddressScopeKey(scope) != creditsMessageScope {
-            reason = "scopeChanged"
-        } else {
-            return
-        }
-        isCreditsMessagePending = false
-        creditsMessageScope = nil
-        creditsMessageRefusedScope = nil
-        log("creditsMessage dropped reason=\(reason)")
+    /// A decided scope is the session's: the credits messages of any other identity, wallet or network no longer
+    /// apply. A scope that is not known for a while keeps them, since it may come back.
+    private func clearCreditsMessagesOfOtherScopes() {
+        guard let scope = store.scope else { return }
+        record.clearCreditsMessages(keeping: scope)
     }
 
     private func currentInputs() -> Decision.Inputs {
@@ -307,11 +277,11 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             notSent(reason, key: key)
         case .refusedCredits:
             record.recordMark(scope, since: ticket)
-            creditsMessageScope = ProfileShieldedAddressScopeKey(scope)
-            creditsMessageRefusedScope = scope
-            isCreditsMessagePending = true
+            // Stands until the holder closes it or it no longer applies; a scope that changed meanwhile clears it at
+            // the next tick.
+            record.setCreditsMessage(scope, since: ticket)
             log("refused kind=credits")
-            dropCreditsMessageOfAnotherScope()
+            clearCreditsMessagesOfOtherScopes()
         case .refused:
             log("refused kind=other")
         case .notConfirmed:

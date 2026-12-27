@@ -2,12 +2,15 @@
 //  ProfileShieldedAddressCreditsNoticeTests.swift
 //  DashWalletTests
 //
-//  The credits message of the automatic publish: shown once, on the visible
-//  screen, only while the app is active and unlocked; OK clears it.
+//  The credits message is visible, without blocking anything, until the
+//  holder closes it or it no longer applies: published, another identity,
+//  wallet or network, a wipe. It survives a relaunch.
 //
 
 @testable import dashpay
+import Combine
 import SwiftDashSDK
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -20,198 +23,140 @@ final class ProfileShieldedAddressCreditsNoticeTests: XCTestCase {
     private let manager = NSObject()
     private let suite = "ProfileShieldedAddressCreditsNoticeTests.\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? UserDefaults()
+    private lazy var record = ProfileShieldedAddressPublishRecord(defaults: defaults)
     private let store = FakeStore()
-    private let center = NotificationCenter()
-    private var lines: [String] = []
-    private var isActive = true
-    private var isLocked = false
-    private var canPresent = true
-    private var presentations: [@MainActor () -> Void] = []
-    /// What keeps each shown dialog alive, as the window does; removing one is UIKit dropping or tearing it down.
-    private var dialogs: [NSObject] = []
-    private let clock = FakeClock()
+    private let reader = FakeReader()
+    private let center = NotificationCenter.default
+    private let scopes = CurrentValueSubject<IdentityShieldedScope?, Never>(nil)
 
     private lazy var autoPublisher = ProfileShieldedAddressAutoPublisher(
-        store: store, reader: FakeReader(), record: ProfileShieldedAddressPublishRecord(defaults: defaults),
-        clock: FakeClock(),
+        store: store, reader: reader, record: record, clock: FakeClock(),
         sources: .init(hasRegisteredUsername: { _ in true }, isOtherWriteInFlight: { false }),
-        log: { [unowned self] in self.lines.append($0) })
-
-    private lazy var notice = ProfileShieldedAddressCreditsNotice(
-        autoPublisher: autoPublisher,
-        environment: .init(
-            isActive: { [unowned self] in self.isActive },
-            isLocked: { [unowned self] in self.isLocked },
-            present: { [unowned self] onOK in
-                guard self.canPresent else { return nil }
-                self.presentations.append(onOK)
-                let dialog = NSObject()
-                self.dialogs.append(dialog)
-                return dialog
-            }),
-        notificationCenter: center, clock: clock,
-        log: { [unowned self] in self.lines.append($0) })
+        log: { _ in })
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suite)
         super.tearDown()
     }
 
+    private func scope(identity: UInt8 = 5, wallet: UInt8 = 1, network: Network = .testnet) -> IdentityShieldedScope {
+        IdentityShieldedScope(walletId: Data(repeating: wallet, count: 32),
+                              network: IdentityShieldedScope.networkKey(network),
+                              identityId: Data(repeating: identity, count: 32), identityIndex: 0,
+                              managerInstance: ObjectIdentifier(manager))
+    }
+
     private func settle() async {
         for _ in 0..<30 { await Task.yield() }
     }
 
-    /// The automatic write is refused for credits: the auto-publisher holds one pending message.
-    private func refuseForCredits(identity: UInt8 = 5) async {
-        _ = notice
-        store.scope = IdentityShieldedScope(walletId: Data(repeating: 1, count: 32),
-                                            network: IdentityShieldedScope.networkKey(.testnet),
-                                            identityId: Data(repeating: identity, count: 32), identityIndex: 0,
-                                            managerInstance: ObjectIdentifier(manager))
+    private func banner() -> ProfileShieldedAddressCreditsBannerViewModel {
+        ProfileShieldedAddressCreditsBannerViewModel(record: record, scopes: scopes.eraseToAnyPublisher(),
+                                                     notificationCenter: center)
+    }
+
+    /// The automatic write of `refused` is refused for credits; the session's scope is `refused`.
+    private func refuseForCredits(_ refused: IdentityShieldedScope) async {
+        store.scope = refused
+        scopes.send(refused)
+        reader.defaultAddressValue = Data(repeating: 1, count: 43)
         store.outcomes = [.refusedCredits]
         autoPublisher.tick()
         await settle()
-        XCTAssertTrue(autoPublisher.isCreditsMessagePending)
     }
 
-    func testAPendingMessageIsShownOnceWhileTheAppIsActiveAndUnlocked() async {
-        await refuseForCredits()
-        XCTAssertEqual(presentations.count, 1)
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsMessage shown"))
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    /// Another scope becomes the session's: the store's scope, the banner's, and a tick.
+    private func becomeSession(_ next: IdentityShieldedScope?) async {
+        store.scope = next
+        scopes.send(next)
+        autoPublisher.tick()
         await settle()
-        XCTAssertEqual(presentations.count, 1, "not shown twice while it is up")
     }
 
-    func testOKClearsTheMessageSoItIsNeverShownAgain() async {
-        await refuseForCredits()
-        presentations.first?()
-        await settle()
-        XCTAssertFalse(autoPublisher.isCreditsMessagePending)
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        await settle()
-        XCTAssertEqual(presentations.count, 1)
+    // MARK: - Shown until closed or no longer applying
+
+    func testACreditsRefusalShowsTheMessage() async {
+        let model = banner()
+        XCTAssertFalse(model.isShown)
+        await refuseForCredits(scope())
+        XCTAssertTrue(model.isShown)
     }
 
-    func testInTheBackgroundTheMessageWaitsForTheAppToBecomeActive() async {
-        isActive = false
-        await refuseForCredits()
-        XCTAssertTrue(presentations.isEmpty)
-        isActive = true
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    func testTheHoldersCloseRemovesItAndALaterRefusalShowsItAgain() async {
+        let model = banner()
+        let refused = scope()
+        await refuseForCredits(refused)
+        model.close()
+        XCTAssertFalse(model.isShown)
+        XCTAssertFalse(record.hasCreditsMessage(refused))
+        record.setCreditsMessage(refused, since: record.ticket(refused))
         await settle()
-        XCTAssertEqual(presentations.count, 1)
+        XCTAssertTrue(model.isShown, "a later credits refusal shows the message again")
     }
 
-    func testBehindTheLockScreenTheMessageWaitsForTheUnlock() async {
-        isLocked = true
-        await refuseForCredits()
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        await settle()
-        XCTAssertTrue(presentations.isEmpty)
-        isLocked = false
-        center.post(name: Notification.Name("DWAppDidUnlockNotification"), object: nil)
-        await settle()
-        XCTAssertEqual(presentations.count, 1)
+    func testAnotherIdentityWalletOrNetworkEndsTheMessage() async {
+        // Each case refuses its own identity: a refused identity keeps the device's mark.
+        let cases: [(refused: UInt8, next: IdentityShieldedScope)] = [
+            (10, scope(identity: 6)), (11, scope(identity: 11, wallet: 2)), (12, scope(identity: 12, network: .mainnet)),
+        ]
+        for (identity, next) in cases {
+            let model = banner()
+            let refused = scope(identity: identity)
+            await refuseForCredits(refused)
+            XCTAssertTrue(model.isShown)
+            await becomeSession(next)
+            XCTAssertFalse(model.isShown, "\(next.network)")
+            XCTAssertFalse(record.hasCreditsMessage(refused), "the message of the scope left stayed stored")
+            await becomeSession(refused)
+            XCTAssertFalse(model.isShown, "coming back does not bring back a message that no longer applied")
+        }
     }
 
-    func testWithNoScreenToShowItOnTheMessageStaysPending() async {
-        canPresent = false
-        await refuseForCredits()
-        XCTAssertTrue(lines.allSatisfy { $0 != "AUTO-PUBLISH creditsMessage shown" })
-        canPresent = true
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        await settle()
-        XCTAssertEqual(presentations.count, 1)
+    func testAScopeNotKnownForAWhileKeepsTheMessage() async {
+        let model = banner()
+        let refused = scope()
+        await refuseForCredits(refused)
+        await becomeSession(nil)
+        XCTAssertFalse(model.isShown, "nothing is shown without a scope")
+        await becomeSession(refused)
+        XCTAssertTrue(model.isShown)
     }
 
-    func testAPresentThatUIKitDroppedIsTriedAgainAfterTheRetryDelay() async {
-        await refuseForCredits()
-        XCTAssertEqual(presentations.count, 1)
-        dialogs.removeAll()
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(presentations.count, 2, "a dropped dialog left the message never shown")
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsMessage notShown reason=gone"), "\(lines)")
+    func testAWipeEndsTheMessage() async {
+        for wipe in [{ (record: ProfileShieldedAddressPublishRecord, scope: IdentityShieldedScope) in
+                         record.clear(walletIdHex: scope.walletId.hexEncodedString()) },
+                     { (record: ProfileShieldedAddressPublishRecord, _: IdentityShieldedScope) in record.clearAll() }] {
+            let model = banner()
+            let refused = scope()
+            await refuseForCredits(refused)
+            wipe(ProfileShieldedAddressPublishRecord(defaults: defaults), refused)
+            for _ in 0..<20 where model.isShown { try? await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertFalse(model.isShown)
+        }
     }
 
-    func testAPresentRefusedIsTriedAgainAfterTheRetryDelayWithNoOtherTrigger() async {
-        canPresent = false
-        await refuseForCredits()
-        canPresent = true
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(presentations.count, 1)
+    func testTheMessageSurvivesARelaunch() async {
+        let refused = scope()
+        await refuseForCredits(refused)
+        // A new run: a new record over the same defaults, a new banner, the same scope resolved again.
+        let relaunched = ProfileShieldedAddressCreditsBannerViewModel(
+            record: ProfileShieldedAddressPublishRecord(defaults: defaults),
+            scopes: Just(refused).eraseToAnyPublisher())
+        XCTAssertTrue(relaunched.isShown)
     }
 
-    func testWhileTheDialogIsUpTheRetryPresentsNothing() async {
-        await refuseForCredits()
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(presentations.count, 1)
-    }
-
-    func testADialogTornDownAfterARetryFoundItUpIsShownAgain() async {
-        await refuseForCredits()
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(presentations.count, 1, "still up at the first retry")
-        dialogs.removeAll()
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(presentations.count, 2, "a dialog torn down after the first retry left the message never shown")
-    }
-
-    func testTheRetriesStopOnceOKClearedTheMessage() async {
-        await refuseForCredits()
-        presentations.first?()
-        await settle()
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        let sleeps = clock.sleeps.count
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(clock.sleeps.count, sleeps, "no retry is scheduled once the message is not due")
-        XCTAssertEqual(presentations.count, 1)
-    }
-
-    func testOKOnTheDialogOfAnIdentityLeftKeepsTheMessageOfTheActiveOne() async {
-        await refuseForCredits()
-        await refuseForCredits(identity: 6)
-        XCTAssertEqual(presentations.count, 1, "the first identity's dialog is still up")
-        presentations.first?()
-        dialogs.removeAll()
-        await settle()
-        XCTAssertTrue(autoPublisher.isCreditsMessageDue,
-                      "OK on the dialog of an identity left cleared another's message")
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(presentations.count, 2)
-    }
-
-    func testAMessageForAnIdentityNoLongerActiveIsNotShown() async {
-        isActive = false
-        await refuseForCredits()
-        store.scope = nil
-        isActive = true
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        await settle()
-        XCTAssertTrue(presentations.isEmpty)
-    }
-
-    func testAMessageWhoseScopeComesBackWithNoOtherEventIsShownAtTheNextRetry() async {
-        isActive = false
-        await refuseForCredits()
-        let refused = store.scope
-        store.scope = nil
-        isActive = true
-        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        await settle()
-        XCTAssertTrue(presentations.isEmpty)
-        store.scope = refused
-        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
-        await settle()
-        XCTAssertEqual(presentations.count, 1, "the scope came back and the pending message was never shown")
+    func testShowingTheMessagePresentsNothing() async {
+        let model = banner()
+        await refuseForCredits(scope())
+        XCTAssertTrue(model.isShown)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let root = UIHostingController(rootView: ProfileShieldedAddressCreditsBanner(model: model))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        root.view.layoutIfNeeded()
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertNil(root.presentedViewController, "the message presented a screen")
+        window.isHidden = true
     }
 
     /// The credit gate's dialog may meet this message's dialog on the same editor: an awaited dialog always
@@ -301,8 +246,8 @@ final class ProfileShieldedAddressCreditsNoticeTests: XCTestCase {
     }
 
     func testTheTextsSayWhatToDo() {
-        XCTAssertEqual(ProfileShieldedAddressCreditsDialog.heading, "Shielded address not added")
-        XCTAssertEqual(ProfileShieldedAddressCreditsDialog.paragraph,
+        XCTAssertEqual(ProfileShieldedAddressCreditsBannerContent.heading, "Shielded address not added")
+        XCTAssertEqual(ProfileShieldedAddressCreditsBannerContent.paragraph,
                        "Your identity's credits don't cover adding your shielded address to your profile. "
                            + "Add credits with Top Up in My Profile, then tap Publish there.")
     }
