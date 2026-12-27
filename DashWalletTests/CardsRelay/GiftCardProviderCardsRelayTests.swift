@@ -260,4 +260,21 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         XCTAssertNil(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
         XCTAssertNotNil(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
     }
+
+    /// Every provider's denomination rows carry that provider's own icon, never another's.
+    func testDenominationRowIconComesFromTheProvider() {
+        use(.testnet)
+        XCTAssertEqual(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).denominationIconName,
+                       "cardsrelay.logo.small")
+        XCTAssertEqual(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).denominationIconName, "ctx.logo")
+    }
+
+    /// Each provider's denomination icon is an asset of the app, so a row never draws an empty image.
+    func testEveryProviderDenominationIconIsInTheApp() {
+        let bundle = Bundle(for: CardsRelayRepository.self)
+        for provider in GiftCardProvider.allCases {
+            XCTAssertNotNil(UIImage(named: provider.denominationIconName, in: bundle, compatibleWith: nil),
+                            "\(provider.displayName): \(provider.denominationIconName)")
+        }
+    }
 }
