@@ -165,6 +165,9 @@ Code comments name the screens by these ids.
   until the wallet has found its own identity, Send and the send read no Current identity, so the
   payment goes through the lock that records a recipient, held to the fee Confirm showed. It arrives,
   but History shows it as Sent ([#1861](https://github.com/dashpay/dashwallet-ios/issues/1861)).
+- **Coins that turn non-final at Confirm's Send**: a typed Core lock amount whose coins are no longer
+  final when Send is tapped on Confirm ends as a plain Send failed, with nothing sent; Continue says the
+  funds are still confirming ([#1863](https://github.com/dashpay/dashwallet-ios/issues/1863)).
 - **Protocol version 16 and classical Platform addresses**: from protocol 16 Platform credits no
   P2PKH address, which the Core routes to a Platform address pay, and a lock held for one has no
   refund in the SDK at this pin. Handled with the post-quantum addresses in feature/pv16
