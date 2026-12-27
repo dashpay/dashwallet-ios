@@ -41,11 +41,11 @@ struct MerchantDenominations: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(String(localized: "Select amount", comment: "DashSpend"))
+            Text(String(localized: "Select amount", comment: "DashSpend › gift card: title of the list of fixed gift card values to choose from."))
                 .font(.title1)
                 .foregroundColor(.dash.primaryText)
             
-            Text(String(localized: "This merchant sells gift cards at fixed prices", comment: "DashSpend"))
+            Text(String(localized: "This merchant sells gift cards at fixed prices", comment: "DashSpend › gift card: description under 'Select amount'."))
                 .font(.subhead)
                 .foregroundColor(.dash.secondaryText)
                 .padding(.top, 4)
@@ -65,7 +65,7 @@ struct MerchantDenominations: View {
             .padding(.top, 20)
             
             DashButton(
-                text: String(localized: "Continue", comment: ""),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 style: .filled,
                 size: .large,
                 stretch: true,

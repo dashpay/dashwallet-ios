@@ -73,7 +73,7 @@ struct PaymentsSendCard: View {
                 PaymentsActionCard {
                     PaymentsActionRow(
                         iconSystemName: DashIcon.Menu.swapDashCoin.rawValue,
-                        title: String(localized: "Swap to other crypto", comment: "Payments"),
+                        title: String(localized: "Swap to other crypto", comment: "Payments › Send: menu row that opens swapping Dash into another cryptocurrency."),
                         action: onSwapToCrypto
                     )
                 }

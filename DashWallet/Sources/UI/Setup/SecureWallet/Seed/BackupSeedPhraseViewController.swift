@@ -35,7 +35,7 @@ class BackupSeedPhraseViewController: DWPreviewSeedPhraseViewController {
     }
 
     override var actionButtonTitle: String {
-        return String(localized: "Continue", comment: "")
+        return String(localized: "Continue", comment: "Button, a verb: go on to the next step.")
     }
 
     @objc override func actionButtonAction(_ sender: Any) {
@@ -51,7 +51,7 @@ class BackupSeedPhraseViewController: DWPreviewSeedPhraseViewController {
             return
         }
 
-        view.dw_showProgressHUD(withMessage: String(localized: "Deleting Wallet…", comment: "Wallets"))
+        view.dw_showProgressHUD(withMessage: String(localized: "Deleting Wallet…", comment: "Progress text while the wallet is being deleted from this device."))
         model.clearAllWallets()
 
         SwiftDashSDKWalletWiper.waitForPendingWipe { [weak self] succeeded in
@@ -60,13 +60,13 @@ class BackupSeedPhraseViewController: DWPreviewSeedPhraseViewController {
 
             guard succeeded else {
                 let alert = UIAlertController(
-                    title: String(localized: "Couldn’t Delete Wallet", comment: "Wallets"),
+                    title: String(localized: "Couldn’t Delete Wallet", comment: "Delete wallet: alert title when the wallet could not be deleted."),
                     message: String(
                         localized: "The wallet is still stored on this device. Please try again.",
-                        comment: "Wallets"),
+                        comment: "Delete wallet: alert message under 'Couldn’t Delete Wallet'."),
                     preferredStyle: .alert)
                 alert.addAction(UIAlertAction(
-                    title: String(localized: "OK", comment: ""),
+                    title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                     style: .default))
                 self.present(alert, animated: true)
                 return

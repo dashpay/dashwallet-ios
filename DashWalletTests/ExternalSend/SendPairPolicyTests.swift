@@ -143,7 +143,7 @@ final class SendPairPolicyTests: XCTestCase {
         for dest in [required, requestDropped] {
             XCTAssertEqual(decide(.core, dest), .route(.coreToCore))
             for source in [SendSource.shielded, .platform, .identity] {
-                XCTAssertEqual(decide(source, dest), .unavailable(.paymentRequestCoreOnly), "\(source)")
+                XCTAssertEqual(decide(source, dest), .unavailable(.linkRequirementCoreOnly), "\(source)")
             }
         }
         XCTAssertNil(requestDropped.paymentRequestURL)
@@ -168,6 +168,15 @@ final class SendPairPolicyTests: XCTestCase {
         let sibling = destination(.identityID, text: "second-identity-of-this-wallet")
         XCTAssertEqual(decide(.core, sibling), .route(.coreToIdentity))
         XCTAssertEqual(decide(.platform, sibling), .route(.platformToIdentity))
+    }
+
+    /// A link that requires InstantSend is paid from Core only: no other route is locked by it.
+    func testALinkThatRequiresInstantSendIsPaidFromCoreOnly() {
+        let dest = Destination(type: .coreAddress, text: "dest", isInstantSendRequired: true)
+        XCTAssertEqual(decide(.core, dest), .route(.coreToCore))
+        for source in [SendSource.platform, .shielded] {
+            XCTAssertEqual(decide(source, dest), .unavailable(.linkRequirementCoreOnly), "\(source)")
+        }
     }
 
     /// The holder's own Current identity and someone else's are the same route.
@@ -230,10 +239,10 @@ final class SendPairPolicyTests: XCTestCase {
     func testUnavailableReasonsAreDistinctAndCarryText() {
         let reasons: [UnavailableReason] = [.coreToPlatformAddress,
                                             .platformToScriptFormPlatformAddress, .identityToOwnIdentity,
-                                            .notSupportedYet, .paymentRequestCoreOnly,
+                                            .notSupportedYet, .paymentRequestCoreOnly, .linkRequirementCoreOnly,
                                             .noCurrentIdentity]
-        XCTAssertEqual(Set(reasons).count, 6)
-        XCTAssertEqual(Set(reasons.map(\.localizedMessage)).count, 6)
+        XCTAssertEqual(Set(reasons).count, 7)
+        XCTAssertEqual(Set(reasons.map(\.localizedMessage)).count, 7)
         for reason in reasons {
             XCTAssertFalse(reason.localizedMessage.isEmpty, "\(reason)")
         }

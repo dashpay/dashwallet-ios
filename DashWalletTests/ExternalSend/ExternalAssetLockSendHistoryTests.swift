@@ -462,22 +462,28 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         let container = try ModelContainer(
             for: schema,
             configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        // The snapshot builds and the reads run concurrently off the main actor: every access goes through the lock.
         final class Counts: @unchecked Sendable {
-            var builds = 0
-            var reads = 0
+            private let lock = NSLock()
+            private var builtCount = 0
+            private var readCount = 0
+            var builds: Int { lock.withLock { builtCount } }
+            var reads: Int { lock.withLock { readCount } }
+            func built() { lock.withLock { builtCount += 1 } }
+            func read() { lock.withLock { readCount += 1 } }
         }
         let counts = Counts()
         let storage = Self.platformStorage
         let lookup = ShieldedTxLookup(source: .init(
             activeContainer: { container },
             buildSnapshot: { container in
-                counts.builds += 1
+                counts.built()
                 return await ShieldedTxLookup.RefreshSource.live.buildSnapshot(container)
             },
             isMainnet: { false },
             isOwnIdentity: { _, _ in false },
             platformRecipients: { _, _ in
-                counts.reads += 1
+                counts.read()
                 return [storage]
             },
             isOwnPlatformAddress: { _, _ in false }))
@@ -520,7 +526,16 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
                 platformAddressRecipients: Data([1])))
         }
         try container.mainContext.save()
-        final class Reads: @unchecked Sendable { var byTxid: [String: Int] = [:]; var release: CheckedContinuation<Void, Never>? }
+        // The reads run concurrently off the main actor: every access goes through the lock.
+        final class Reads: @unchecked Sendable {
+            private let lock = NSLock()
+            private var counts: [String: Int] = [:]
+            private var parked: CheckedContinuation<Void, Never>?
+            var byTxid: [String: Int] { lock.withLock { counts } }
+            var release: CheckedContinuation<Void, Never>? { lock.withLock { parked } }
+            func count(_ txid: String) { lock.withLock { counts[txid, default: 0] += 1 } }
+            func park(_ continuation: CheckedContinuation<Void, Never>) { lock.withLock { parked = continuation } }
+        }
         let reads = Reads()
         let storage = Self.platformStorage
         let lookup = ShieldedTxLookup(source: .init(
@@ -529,8 +544,8 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
             isMainnet: { false },
             isOwnIdentity: { _, _ in false },
             platformRecipients: { txid, _ in
-                reads.byTxid[txid, default: 0] += 1
-                if txid == slowTxid { await withCheckedContinuation { reads.release = $0 } }
+                reads.count(txid)
+                if txid == slowTxid { await withCheckedContinuation { reads.park($0) } }
                 return txid == nilTxid ? nil : [storage]
             },
             isOwnPlatformAddress: { _, _ in false },
@@ -538,6 +553,14 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
 
         for round in 0..<5 { await lookup.refresh(reason: "burst-\(round)") }
         XCTAssertNotNil(lookup.platformFundingInfo(forTxidHex: slowTxid), "published without waiting on the slow read")
+        // The reads run off the refresh: wait until both have started (the slow one is parked on its continuation),
+        // then check none ran twice.
+        let started = Date().addingTimeInterval(2)
+        while (reads.release == nil || reads.byTxid[nilTxid] == nil), Date() < started {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // A duplicate read would start right behind them: give it the time to.
+        try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(reads.byTxid[slowTxid], 1, "the slow read runs once across the burst")
         XCTAssertEqual(reads.byTxid[nilTxid], 1, "a nil answer is not read again")
         XCTAssertNil(reads.byTxid[foreignTxid], "another wallet's lock is never read")
@@ -552,7 +575,8 @@ final class ExternalAssetLockSendHistoryTests: XCTestCase {
         XCTAssertEqual(reads.byTxid[slowTxid], 1, "the slow read is kept, not repeated")
         XCTAssertEqual(reads.byTxid[nilTxid], 1)
         await lookup.refresh(reason: "asset-lock-saved")
-        try await Task.sleep(for: .milliseconds(50))
+        let reread = Date().addingTimeInterval(2)
+        while reads.byTxid[nilTxid] != 2, Date() < reread { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(reads.byTxid[nilTxid], 2, "a lock save lets the nil answer be read again")
     }
 

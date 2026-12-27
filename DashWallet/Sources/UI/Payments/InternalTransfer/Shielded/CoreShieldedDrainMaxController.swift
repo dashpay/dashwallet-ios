@@ -85,15 +85,17 @@ final class CoreShieldedDrainMaxController: ObservableObject {
         if isCompleted {
             // A separate transfer is a new drain: none where the wallet does not offer one.
             guard CoreShieldedDrainService.isNewDrainOfferedNow else { return nil }
-            return String(localized: "New transfer", comment: "Start a separate transfer")
+            return String(localized: "New transfer",
+                comment: "Payments › Internal transfer › Max from Core to Shielded: button that starts a new, separate transfer after the previous one finished.")
         }
         if isPending {
             return hasOutpoint
                 ? String(localized: "Resume transfer", comment: "Resume the same asset lock")
-                : String(localized: "Check status", comment: "Read-only drain lookup")
+                : String(localized: "Check status",
+                    comment: "Payments › Internal transfer › Max from Core to Shielded: button that checks the status of a pending transfer. Status = whether it went through.")
         }
         return confirmation == nil
-            ? String(localized: "Try again", comment: "Retry drain preview") : nil
+            ? String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens.") : nil
     }
 
     /// Max was tapped on a Core → Shielded route. The owner has already
@@ -170,7 +172,8 @@ final class CoreShieldedDrainMaxController: ObservableObject {
         self.generation = generation
         isLoading = true
         confirmation = nil
-        notice = String(localized: "Checking available funds and fees…", comment: "Core drain preview")
+        notice = String(localized: "Checking available funds and fees…",
+            comment: "Payments › Internal transfer › Max from Core to Shielded: status text while the available funds and fees are being checked.")
         task = Task { [weak self] in
             guard let self else { return }
             do {
@@ -204,7 +207,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     self.hasOutpoint = hasOutpoint
                     self.notice = String(
                         localized: "A previous Max transfer is still pending. Check its status or resume it before starting another. Resume pays the address it was started with.",
-                        comment: "Core drain recovery")
+                        comment: "Payments › Internal transfer › Max from Core to Shielded: notice when an earlier Max transfer is still pending. Max = move the whole balance.")
                     self.isLoading = false
                     return
                 case .notSent:
@@ -299,7 +302,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
             return Estimate(
                 notice: String(
                     localized: "Max moves all eligible funds available at confirmation. The displayed amount and fees are estimates.",
-                    comment: "Core drain estimate"),
+                    comment: "Payments › Internal transfer › Max from Core to Shielded: notice under the amount. Max = move the whole balance; fees = network charges."),
                 amountDuffs: amountDuffs, isConfirmable: true)
         case .inputLimitMayBeExceeded:
             return Estimate(notice: Self.inputLimitNotice, amountDuffs: amountDuffs, isConfirmable: false)

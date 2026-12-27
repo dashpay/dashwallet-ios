@@ -43,7 +43,7 @@ extension BaseViewController {
                 nav?.dismiss(animated: true) ?? wSelf.dismiss(animated: true)
             }
         }
-        vc.headerText = String(localized: "Transfer successful", comment: "Coinbase")
+        vc.headerText = String(localized: "Transfer successful", comment: "Coinbase: title of the screen shown when a transfer succeeded.")
         vc.descriptionText = text
 
         navigationController?.pushViewController(vc, animated: true)
@@ -51,9 +51,10 @@ extension BaseViewController {
 
     public func showFailedTransactionStatus(text: String) {
         let vc = FailedOperationStatusViewController.initiate(from: sb("OperationStatus"))
-        vc.headerText = String(localized: "Transfer Failed", comment: "Coinbase")
+        vc.headerText = String(localized: "Transfer Failed", comment: "Coinbase: title of the screen shown when a transfer failed.")
         vc.descriptionText = text
-        vc.supportButtonText = String(localized: "Contact Coinbase Support", comment: "Coinbase")
+        vc.supportButtonText = String(localized: "Contact Coinbase Support",
+            comment: "Coinbase: link on the two-factor code screen and button on the failed transfer screen, a verb phrase: contact Coinbase's support team.")
         vc.retryHandler = { [weak self] in
             guard let wSelf = self else { return }
             wSelf.navigationController?.popToViewController(wSelf, animated: true)
@@ -133,7 +134,7 @@ extension CoinbaseTransactionHandling where Self: BaseViewController {
     func transferFromCoinbaseToWalletDidSucceed() {
         let successText = String(
             localized: "It could take up to 10 minutes to transfer Dash from Coinbase to Dash Wallet on this device",
-            comment: "Coinbase"
+            comment: "Coinbase › Transfer Dash: message on the success screen after Dash was sent from Coinbase to this wallet."
         )
 
         if let confirmationController = codeConfirmationController,

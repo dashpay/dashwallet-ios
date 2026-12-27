@@ -21,7 +21,8 @@ final class CoinJoinWithdrawalTxSet: GroupedTransactions {
     let id = "coinjoin-withdrawal"
 
     var title: String {
-        String(localized: "CoinJoin Withdrawals", comment: "CoinJoin")
+        String(localized: "CoinJoin Withdrawals",
+            comment: "Home › transaction list: title of a row that groups transactions moving coins out of CoinJoin mixing. CoinJoin = a coin mixing feature, keep as is.")
     }
 
     var iconName: String {
@@ -29,7 +30,8 @@ final class CoinJoinWithdrawalTxSet: GroupedTransactions {
     }
 
     var infoText: String {
-        String(localized: "Your mixed Dash was moved to your spendable balance using these transactions.", comment: "CoinJoin")
+        String(localized: "Your mixed Dash was moved to your spendable balance using these transactions.",
+            comment: "Home › CoinJoin withdrawals group › details: description above the list of transactions.")
     }
 
     /// "N transactions · M UTXOs" — makes the sweep's scale visible: a single
@@ -40,14 +42,16 @@ final class CoinJoinWithdrawalTxSet: GroupedTransactions {
         guard !txs.isEmpty else { return nil }
         let txCount = txs.count
         let utxoCount = txs.reduce(0) { $0 + $1.inputCount }
-        let txPart = String(localized: "\(txCount) transaction(s)", comment: "Number of transactions in a group of transactions")
-        let utxoPart = String(localized: "\(utxoCount) UTXOs", comment: "CoinJoin")
+        let txPart = String(localized: "\(txCount) transaction(s)",
+            comment: "Home › transaction list: count shown on a row that groups several CoinJoin transactions. %lld = the number of transactions.")
+        let utxoPart = String(localized: "\(utxoCount) UTXOs",
+            comment: "Home › CoinJoin withdrawals group: part of the subtitle. UTXOs = unspent coins, a technical term, usually kept as is. %lld = the number of coins.")
         return "\(txPart) · \(utxoPart)"
     }
 
     var fiatAmount: String {
         (try? CurrencyExchanger.shared.convertDash(amount: UInt64(abs(amount)).dashAmount, to: App.fiatCurrency).formattedFiatAmount) ??
-            String(localized: "Updating Price", comment: "Updating Price")
+            String(localized: "Updating Price", comment: "Home › CoinJoin group: shown in place of the local-currency amount while exchange rates are still loading.")
     }
 
     /// The day this group sorts under on the home screen (latest included tx).

@@ -98,7 +98,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
     /// (below it the network rejects the transition).
     nonisolated static var minimumWithdrawalMessage: String {
         String.localizedStringWithFormat(
-            String(localized: "Enter at least %@ DASH", comment: "Amount below its floor: identity top-up, Identity or Shielded withdrawal"),
+            String(localized: "Enter at least %@ DASH", comment: "Withdraw to Core: error under the amount when it is below the smallest withdrawal the network allows. %@ = the minimum, a number of Dash."),
             (minimumWithdrawalCredits / 1000).dashAmount.formattedDashAmountWithoutCurrencySymbol)
     }
 
@@ -197,7 +197,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Payments › Internal transfer from Identity: error when the wallet is not loaded yet, so the withdrawal cannot start.")
             failureSentNothing = true
             return false
         }
@@ -213,7 +214,8 @@ final class IdentityWithdrawViewModel: ObservableObject {
 
         do {
             guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
-                errorMessage = String(localized: "Wallet is not ready", comment: "DashPay")
+                errorMessage = String(localized: "Wallet is not ready",
+                    comment: "Payments › Internal transfer from Identity: error when the wallet's signing keys are not available yet, so the withdrawal cannot start.")
                 failureSentNothing = true
                 return false
             }
