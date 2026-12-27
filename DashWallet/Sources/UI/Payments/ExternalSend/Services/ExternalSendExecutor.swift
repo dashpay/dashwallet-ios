@@ -1146,9 +1146,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// The refusals that need no await: the wallet, network or Current identity changed; the plan is gone; the plan's
-    /// own checks (`checkSendable`); on Core to Platform a minimum output that cannot be read; an amount below the
-    /// minimum; on the Core asset-lock routes their own refusals (`assetLockRefusal`); and offline on every other routed
-    /// send.
+    /// own checks (`checkSendable`); a route minimum that cannot be read (`routeMinimum` is `.unreadable`), on every
+    /// route; an amount below the minimum; on the Core asset-lock routes their own refusals (`assetLockRefusal`); and
+    /// offline on every other routed send.
     private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
         guard isStillPreparedFor(prepared) else { return SendDecision(.notSent(.failed), cause: "contextChanged") }
         // A Core top-up whose owner no longer verifies goes back to Send's identity line, a Max too.
