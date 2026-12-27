@@ -729,6 +729,25 @@ final class AssetLockRecoveryTests: XCTestCase {
         XCTAssertFalse(coordinator.lastFailureSentNothing, "the lock it resumes already spent the coins")
     }
 
+    /// A refusal another payment may have caused, before the spend call (`blockedBeforeSpend` gives its reading):
+    /// the coordinator records that reading as the failure, proven sent nothing, whatever the caller's overrides;
+    /// it may be sent again only when the reading is the coordinator's own earlier-payment case, not a recovery.
+    func testABlockedReadingBeforeTheSpendCallDecidesTheFailure() {
+        defer { ShieldedTransferCoordinator.blockedReading = nil }
+        let coordinator = ShieldedTransferCoordinator(environment: .init(
+            manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43)))
+        ShieldedTransferCoordinator.blockedReading = ShieldedTransferCoordinator.CoordinatorError.noWallet
+        coordinator.handleFailure(NSError(domain: "raw", code: 1), sentNothing: false, maySendAgain: false)
+        XCTAssertTrue(coordinator.lastFailure is ShieldedTransferCoordinator.CoordinatorError)
+        XCTAssertTrue(coordinator.lastFailureSentNothing, "the reading overrides the caller")
+        XCTAssertTrue(coordinator.lastFailureMaySendAgain)
+
+        ShieldedTransferCoordinator.blockedReading = NSError(domain: "recovery", code: 2)
+        coordinator.handleFailure(NSError(domain: "raw", code: 1))
+        XCTAssertTrue(coordinator.lastFailureSentNothing)
+        XCTAssertFalse(coordinator.lastFailureMaySendAgain, "a recovery to finish is not lifted by a Retry")
+    }
+
     func testTheRunnerSettlesARouteFailureWithTheCoordinatorsProof() {
         let runner = InternalTransferRunner(ShieldedTransferCoordinator(environment: .init(
             manager: TestManager(), walletId: Data([1]), shieldedRecipient: Data(repeating: 1, count: 43))))

@@ -27,8 +27,8 @@ protocol HomeViewControllerDelegate: AnyObject {
     /// Opens the payments landing on the Receive tab with `network`
     /// preselected in its Core/Platform/Shielded toggle.
     func showReceiveLanding(network: ChainNetwork)
-    /// Opens the balance-row send sheet (Send ↔ Internal) pinned to
-    /// `network` as the source.
+    /// Opens Send on its Address step with `network`'s balance pinned as
+    /// the source (`ExternalSendHostController.addressHost`).
     func showSendLanding(network: ChainNetwork)
 }
 

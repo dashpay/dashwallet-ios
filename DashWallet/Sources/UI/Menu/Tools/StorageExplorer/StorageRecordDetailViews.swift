@@ -722,11 +722,18 @@ struct TransactionStorageDetailView: View {
             Section(String(localized: "Core",
                 comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "TXID", value: record.txidHex)
-                FieldRow(label: "Direction", value: record.directionName)
                 FieldRow(label: "Type", value: record.transactionType)
-                FieldRow(label: "Net Amount", value: record.formattedAmount)
-                if let fee = record.fee {
-                    FieldRow(label: "Fee", value: "\(fee) duffs")
+            }
+            ForEach(record.walletAccounting) { accounting in
+                Section("Wallet") {
+                    FieldRow(label: "Wallet ID", value: hexString(accounting.walletId))
+                    if let view = WalletTransaction(record: record, walletId: accounting.walletId) {
+                        FieldRow(label: "Direction", value: view.directionName)
+                        FieldRow(label: "Net Amount", value: view.formattedAmount)
+                        if let fee = view.fee {
+                            FieldRow(label: "Fee", value: "\(fee) duffs")
+                        }
+                    }
                 }
             }
             Section("Block") {

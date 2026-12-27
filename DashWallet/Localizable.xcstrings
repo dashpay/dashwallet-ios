@@ -7208,6 +7208,17 @@
         }
       }
     },
+    "%@ %@" : {
+      "comment" : "Send › result notice: a title that already ends a sentence, then the sentence after it. First %@ = the title, second %@ = the message.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
     "%@ ~ %lu contacts / %lu profile updates" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -9618,7 +9629,7 @@
       }
     },
     "%@ DASH" : {
-      "comment" : "DashConnect › Funding limit keypad: VoiceOver label of the typed amount. %@ = the number typed (e.g. 0.5). Keep DASH, the currency code.\nDashSpend › Price updated dialog: VoiceOver label of the pay button. %@ = the button text, e.g. Pay 0.1234. Keep DASH, the currency code.\nDashSpend: VoiceOver label of a Dash amount. %@ = the amount without its currency (e.g. ~0.1234). DASH is the currency code.\nExplore › Username Marketplace: identity balance value. %@ = a Dash amount without its currency (e.g. 0.25). DASH is the currency code.\nExplore › Username Marketplace: price of a username for sale. %@ = a Dash amount without its currency (e.g. 1.5). DASH is the currency code.",
+      "comment" : "DashConnect › Funding limit keypad: VoiceOver label of the typed amount. %@ = the number typed (e.g. 0.5). Keep DASH, the currency code.\nDashSpend › Price updated dialog: VoiceOver label of the pay button. %@ = the button text, e.g. Pay 0.1234. Keep DASH, the currency code.\nDashSpend: VoiceOver label of a Dash amount. %@ = the amount without its currency (e.g. ~0.1234). DASH is the currency code.\nExplore › Username Marketplace: identity balance value. %@ = a Dash amount without its currency (e.g. 0.25). DASH is the currency code.\nExplore › Username Marketplace: price of a username for sale. %@ = a Dash amount without its currency (e.g. 1.5). DASH is the currency code.\nSend › Confirm sheet: VoiceOver label of a Dash amount. %@ = the amount as a number, e.g. 0.5. DASH is the currency code, keep it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15649,6 +15660,17 @@
         }
       }
     },
+    "%@, so the source was changed to %@." : {
+      "comment" : "Send › Enter amount: notice that the source was changed. First %@ = the reason the earlier source could not pay, second %@ = the name of the new source: Core, Shielded, Platform or Identity.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, so the source was changed to %2$@."
+          }
+        }
+      }
+    },
     "%@, spending up to %@ of your identity's credits until %@" : {
       "comment" : "DashConnect: what an app key may do. First %@ = the action (e.g. Edit your DashPay profile), second %@ = an amount (e.g. 0.5 DASH), third %@ = a date.",
       "localizations" : {
@@ -16434,6 +16456,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@. %@" : {
+      "comment" : "Send › result notice: a title, then the sentence after it. First %@ = the title, second %@ = the message.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. %2$@"
           }
         }
       }
@@ -45371,6 +45404,9 @@
         }
       }
     },
+    "A payment request can only be paid from Core" : {
+      "comment" : "Send › Select source: reason only the Core balance can pay a payment request."
+    },
     "A previous Dash conversion is still confirming. Please wait for it to confirm (about 2–5 minutes) before starting a new one." : {
       "comment" : "Dash DEX swap: error message when the user starts a swap while the previous one is still being confirmed by the network.",
       "localizations" : {
@@ -47835,6 +47871,12 @@
           }
         }
       }
+    },
+    "about %@" : {
+      "comment" : "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency."
+    },
+    "about %1$@, %2$@" : {
+      "comment" : "Send › Confirm sheet: VoiceOver label of an estimated amount. First %1$@ = the Dash amount with its currency, second %2$@ = its value in the local currency."
     },
     "About DashPay" : {
       "comment" : "DashPay › Contacts › DashPay intro › Learn More: title of the sheet with questions and answers about DashPay.",
@@ -58642,7 +58684,7 @@
       }
     },
     "Address" : {
-      "comment" : "Explore › Merchants and ATMs › place details: caption above the street address of the place. A noun, a postal address.\nHome › Shielded activity › operation details: title of the row with the receiving Dash address, which can be copied. A noun.\nHome › shortcut bar: short label of the button that sends Dash to an address. A noun. Keep it as short as possible, 24 characters at most.\nSend screen: caption above the recipient's Dash address field. A noun.\nStorage Explorer › address record: section header and row title of the stored Dash address. Noun.\nTools › Masternode keys › key details: title of the row with the key's Dash address. A noun.\nTransaction details › raw transaction: title of the row with the Dash address of an input or output. A noun.",
+      "comment" : "Explore › Merchants and ATMs › place details: caption above the street address of the place. A noun, a postal address.\nHome › Shielded activity › operation details: title of the row with the receiving Dash address, which can be copied. A noun.\nHome › shortcut bar: short label of the button that sends Dash to an address. A noun. Keep it as short as possible, 24 characters at most.\nSend screen: caption above the recipient's Dash address field. A noun.\nSend › Address step: screen title, a noun: the address the user pays to.\nStorage Explorer › address record: section header and row title of the stored Dash address. Noun.\nTools › Masternode keys › key details: title of the row with the key's Dash address. A noun.\nTransaction details › raw transaction: title of the row with the Dash address of an input or output. A noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -67386,6 +67428,9 @@
         }
       }
     },
+    "Amount locked" : {
+      "comment" : "Transaction details: the Core asset lock of a send to someone else, Platform fee included"
+    },
     "Amount received" : {
       "comment" : "Transaction details: title above the amount of a received payment.",
       "localizations" : {
@@ -68439,6 +68484,9 @@
         }
       }
     },
+    "Amount unavailable" : {
+      "comment" : "Transaction details: shown instead of the amount until the wallet has read the transaction's direction."
+    },
     "Amounts and addresses are public on the blockchain" : {
       "comment" : "Home › Balance info sheet › Dash Wallet (Core) balance: an item in the Cons list (a disadvantage).",
       "localizations" : {
@@ -68701,6 +68749,9 @@
           }
         }
       }
+    },
+    "An earlier payment is still being processed. Try again in a moment." : {
+      "comment" : "Send › Send failed sheet: message when an earlier payment blocks this one."
     },
     "An earlier top-up of your identity was paid but hasn't reached Platform yet. Topping up again may pay twice. You can finish that transfer from your transaction history first." : {
       "comment" : "DashPay › Create username: text of the alert 'A top-up hasn't finished'. Top-up = adding credits to the identity; Platform = Dash Platform.",
@@ -71072,6 +71123,9 @@
     "Another payment is being sent. Try again when it has finished." : {
       "comment" : "Send refused while an earlier payment waits for the network"
     },
+    "Another payment is in progress" : {
+      "comment" : "Send › scan or link: title of the notice shown when a scan or link is opened while another payment is being sent."
+    },
     "Another transfer is still in progress" : {
       "comment" : "A second internal transfer was started before the first finished",
       "localizations" : {
@@ -72123,6 +72177,9 @@
           }
         }
       }
+    },
+    "Any unused part of the Platform fee goes to the identity." : {
+      "comment" : "Send › Confirm sheet: note under the amount of a payment to an identity: the part of the Platform fee that is not used is credited to the identity. Platform = Dash Platform."
     },
     "Any username that has a number 2–9 or 20 or more characters will be automatically approved" : {
       "comment" : "What is username voting? sheet: text of the first point. A number 2–9 = a digit from 2 to 9 in the name.",
@@ -88435,6 +88492,9 @@
         }
       }
     },
+    "Balance not enough" : {
+      "comment" : "Send › Enter amount: error under the amount: it is more than the balance of the chosen source."
+    },
     "Balance unavailable" : {
       "comment" : "Dash DEX › Sell Dash › Enter amount: shown when Max cannot fill in an amount because the wallet balance is not known yet.\nHome › Shielded balance: shown in place of the local-currency amount when the balance is not known.\nHome › balance: text under a dash when the wallet balance cannot be shown (it was not loaded yet).\nInternal transfer › Enter amount: error when the balance of the chosen source could not be loaded.\nInternal transfer › Max: error when Max is tapped but the source balance could not be loaded.\nSend › Amount step: error under the amount when the balance of the selected source is not known yet.\nSend › Amount step: notice after tapping Max while the balance of the selected source is not known yet. Max = send the whole balance.",
       "localizations" : {
@@ -104014,6 +104074,9 @@
         }
       }
     },
+    "Calculating…" : {
+      "comment" : "Send › Confirm sheet: value of the Network fee row while the fee is still being worked out. Present participle."
+    },
     "Camera is required to scan QR codes." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -104802,6 +104865,9 @@
           }
         }
       }
+    },
+    "Can't check this identity right now. Try again." : {
+      "comment" : "Send › Enter amount or Confirm: message when the app cannot yet tell whose the recipient identity is, so nothing was sent; Try again checks it again."
     },
     "Can't filter by links right now" : {
       "comment" : "Username voting: title of the empty state when the filter by proof links cannot be applied now.",
@@ -105856,7 +105922,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Button, a verb: cancel the action and close the alert, sheet or screen.",
+      "comment" : "Button, a verb: cancel the action and close the alert, sheet or screen.\nSend › Confirm sheet: button, a verb: cancel and close the sheet without sending.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -113653,6 +113719,9 @@
         }
       }
     },
+    "Check your connection and try again." : {
+      "comment" : "Send › Enter amount › fee error dialog: text under the heading, the connection failed."
+    },
     "Check your email and enter the verification code." : {
       "comment" : "DashSpend › Sign-in screen: description under the title of the verification code screen.",
       "localizations" : {
@@ -115338,7 +115407,7 @@
       }
     },
     "Checking…" : {
-      "comment" : "Request details: status text next to a spinner while the app checks something (the proof link or the vote).",
+      "comment" : "Request details: status text next to a spinner while the app checks something (the proof link or the vote).\nSend › Address step: label of the Continue button while the entered address is being checked. Present participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -118234,7 +118303,7 @@
       }
     },
     "Close" : {
-      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
+      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -125864,7 +125933,7 @@
       }
     },
     "Confirm" : {
-      "comment" : "Coinbase › Buy Dash › Order preview: button, a verb: confirm and place the order.\nCoinbase › Buy Dash: alert button, a verb: pay for the purchase with a deposit from the linked bank account.\nConfirm spend dialog: button, a verb: confirm the payment after accepting the terms.\nConfirm spend dialog: title of the dialog where the user accepts the terms before paying. Confirm is a verb.\nDash DEX › Order preview: button, a verb: confirm and start the swap while the price offer is still valid.\nDashPay › Create username › confirm request sheet: button, a verb: confirm and submit the username request.\nDashPay › Create username: button in the alert that agrees to move Dash to the identity before registering. Verb.\nDashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb.\nDashSpend › buy a gift card: title of the sheet where the user confirms the gift card purchase.\nDashSpend: title of the sheet where the user confirms a gift card purchase. Verb.\nPayments › Internal transfer › Confirm sheet: button, a verb: confirm and start the transfer.\nPayments › Internal transfer › Confirm sheet: sheet title, a verb: check and confirm the transfer.\nSend to a DashPay contact › Confirm sheet: sheet title, a verb: confirm the payment before it is sent.\nSend › Confirm payment sheet: button, a verb: confirm and send the payment.\nSend › Confirm payment sheet: sheet title, a verb: check and confirm the payment.\nSend › Confirm sheet: button that confirms and starts the payment, a verb.\nSend › Confirm sheet: sheet title, a verb: confirm the payment before it is sent.\nTools › Evonode withdrawal › Confirm withdrawal: button, a verb: confirms and sends the withdrawal.",
+      "comment" : "Coinbase › Buy Dash › Order preview: button, a verb: confirm and place the order.\nCoinbase › Buy Dash: alert button, a verb: pay for the purchase with a deposit from the linked bank account.\nConfirm spend dialog: button, a verb: confirm the payment after accepting the terms.\nConfirm spend dialog: title of the dialog where the user accepts the terms before paying. Confirm is a verb.\nDash DEX › Order preview: button, a verb: confirm and start the swap while the price offer is still valid.\nDashPay › Create username › confirm request sheet: button, a verb: confirm and submit the username request.\nDashPay › Create username: button in the alert that agrees to move Dash to the identity before registering. Verb.\nDashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb.\nDashSpend › buy a gift card: title of the sheet where the user confirms the gift card purchase.\nDashSpend: title of the sheet where the user confirms a gift card purchase. Verb.\nPayments › Internal transfer › Confirm sheet: button, a verb: confirm and start the transfer.\nPayments › Internal transfer › Confirm sheet: sheet title, a verb: check and confirm the transfer.\nSend to a DashPay contact › Confirm sheet: sheet title, a verb: confirm the payment before it is sent.\nSend › Confirm payment sheet: button, a verb: confirm and send the payment.\nSend › Confirm payment sheet: sheet title, a verb: check and confirm the payment.\nSend › Confirm sheet: VoiceOver label of the confirm button, a verb: confirm and send the payment.\nSend › Confirm sheet: button that confirms and starts the payment, a verb.\nSend › Confirm sheet: button, a verb: confirm and send the payment.\nSend › Confirm sheet: sheet title, a verb: check and confirm the payment before it is sent.\nSend › Confirm sheet: sheet title, a verb: confirm the payment before it is sent.\nTools › Evonode withdrawal › Confirm withdrawal: button, a verb: confirms and sends the withdrawal.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -128755,6 +128824,9 @@
           }
         }
       }
+    },
+    "Confirming this send can take a few minutes. You can close this screen. Don't send it again." : {
+      "comment" : "Send › Confirm sheet: message under 'Waiting for the network': confirmation can take a few minutes, the screen can be closed, and the payment must not be sent again."
     },
     "Connect an app" : {
       "comment" : "DashConnect › Connections screen: VoiceOver label of the + button that starts connecting a new app.",
@@ -136700,7 +136772,7 @@
       }
     },
     "Continue" : {
-      "comment" : "Button, a verb: go on to the next step.",
+      "comment" : "Button, a verb: go on to the next step.\nSend › Address step: button, a verb: go on to the amount step with the entered address.\nSend › Enter amount: button, a verb: go on to Confirm with the entered amount.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -142115,7 +142187,7 @@
       }
     },
     "Core" : {
-      "comment" : "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.\nDashPay › Identity top-up sheet: option for the source of the top-up: the wallet's balance on the main Dash chain (Dash Core). Keep it short.\nMenu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.\nSend and balance screens: option of the switch between the two Dash chains: Core = the main Dash payment chain (as opposed to Platform). Keep it short.",
+      "comment" : "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.\nDashPay › Identity top-up sheet: option for the source of the top-up: the wallet's balance on the main Dash chain (Dash Core). Keep it short.\nMenu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.\nSend and balance screens: option of the switch between the two Dash chains: Core = the main Dash payment chain (as opposed to Platform). Keep it short.\nSend › Select source and Enter amount: name of the balance on the main Dash chain (Dash Core). Keep it short.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -142484,7 +142556,7 @@
       }
     },
     "Core address" : {
-      "comment" : "Send screen: label under the typed address naming its kind, an address of the Core chain (the main Dash blockchain).\nSend: label naming the kind of the recipient's address, an address of the Core chain (the main Dash blockchain).",
+      "comment" : "Send screen: label under the typed address naming its kind, an address of the Core chain (the main Dash blockchain).\nSend › Enter amount: caption of the destination, a Dash address on the main Dash chain (Core). Noun.\nSend: label naming the kind of the recipient's address, an address of the Core chain (the main Dash blockchain).",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -142588,6 +142660,9 @@
           }
         }
       }
+    },
+    "Core can't pay this kind of Platform address" : {
+      "comment" : "Send › Select source: reason a Core balance cannot pay this kind of Platform address."
     },
     "Core chain-locked height" : {
       "comment" : "Node status: row: newest Dash Core block locked by a ChainLock (final). Core = main chain.",
@@ -151017,6 +151092,9 @@
         }
       }
     },
+    "Couldn't calculate the network fee" : {
+      "comment" : "Send › Enter amount › fee error dialog: heading, the network fee could not be estimated."
+    },
     "Couldn't check for a link" : {
       "comment" : "Username voting › Request details › Link row: the app could not check whether the requester published a proof link.",
       "localizations" : {
@@ -151279,6 +151357,9 @@
           }
         }
       }
+    },
+    "Couldn't check the identity. Check your connection and try again." : {
+      "comment" : "Send › Address step: error message when an Identity ID could not be looked up because of the connection."
     },
     "Couldn't check which keys of this evonode are in the wallet." : {
       "comment" : "Masternodes › node details: error when the app could not check which of the evonode's keys the wallet holds, so it cannot offer a withdrawal.",
@@ -152331,6 +152412,9 @@
           }
         }
       }
+    },
+    "Couldn't confirm the transfer finished. Check it in the original transaction's details." : {
+      "comment" : "A Finish retry found the lock reported consumed without proof that the transfer finished"
     },
     "Couldn’t Delete All Wallets" : {
       "comment" : "Wipe all wallets: alert title, some wallets could not be deleted.",
@@ -153914,7 +153998,7 @@
       "comment" : "Heading of the dialog on the merchant details when logging out of CardsRelay failed"
     },
     "Couldn't make payment" : {
-      "comment" : "Send: alert title when a payment could not be made; the reason follows as the alert's message.",
+      "comment" : "Send › Address step: title of the error shown when the payment request behind a link or scan could not be fetched.\nSend: alert title when a payment could not be made; the reason follows as the alert's message.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -166065,6 +166149,9 @@
         }
       }
     },
+    "DASH address" : {
+      "comment" : "Send › Address step: label above the address field, a Dash address. DASH is the currency code, keep it."
+    },
     "Dash balance" : {
       "comment" : "Create username: option title and name of the paying balance in a sentence. Dash balance = the normal (not Shielded) balance.\nSend › Enter amount: label before the wallet's regular Dash balance. Dash balance = the normal (not Shielded, not Platform) balance.",
       "localizations" : {
@@ -168433,7 +168520,7 @@
       }
     },
     "Dash sent to a wrong address can't be recovered. Make sure the address is exactly the one you intend to pay." : {
-      "comment" : "Send › Confirm sheet: text of the 'Double-check the address' info box.",
+      "comment" : "Send › Confirm sheet: message under 'Double-check the address': a payment to a wrong address cannot be recovered.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -176328,7 +176415,7 @@
       }
     },
     "Date" : {
-      "comment" : "Transaction details: row title, the date and time of the transaction. Noun.",
+      "comment" : "Send › Sent details screen: label of the row with the date and time of the payment. Noun.\nTransaction details: row title, the date and time of the transaction. Noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -188741,6 +188828,9 @@
         }
       }
     },
+    "Don't send it again. It can take a few minutes to finish." : {
+      "comment" : "Send › in progress: message under 'Send in progress': the payment must not be sent again, it can take a few minutes."
+    },
     "Done" : {
       "comment" : "Combine coins sheet: button after the coins were combined; closes the sheet. Finished.\nDash DEX › swap success screen: button that closes the screen.\nFinish shielded transfer sheet › success: button, a noun/adjective: closes the sheet.\nHome › Move your mixed coins (CoinJoin) › success: button, a noun/adjective: closes the sheet after the coins were moved.\nPayments › Receive › Payment received: button that closes the screen, a verb.\nSend › Confirm sheet: button on the success screen that closes the sheet after the payment was sent.\nSettings › Security › View recovery phrase: button that closes the recovery phrase screen.\nShielded transfer result screen: button next to Resume that closes the screen. Finished.\nShielded transfer result screen: button that closes the screen. Finished.\nTools › Evonode withdrawal › success: button, a noun/adjective: closes the sheet after the withdrawal.\nTools › Masternodes › Add masternode: button that saves the entered keys and closes the screen.\nTools › Unban masternode sheet: button after the transaction was submitted; closes the sheet. Adjective/interjection, finished.",
       "localizations" : {
@@ -189531,7 +189621,7 @@
       }
     },
     "Double-check the address" : {
-      "comment" : "Send › Confirm sheet: title of the info box asking the user to check the recipient's address once more.",
+      "comment" : "Send › Confirm sheet: title of the warning that reminds the user to check the address before paying. Verb.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -200090,7 +200180,7 @@
       "comment" : "Error on the DashSpend sign-in when CardsRelay refused the typed email address"
     },
     "Enter address" : {
-      "comment" : "Dash DEX › Enter address: screen title; the user enters the address that receives the swapped coins.",
+      "comment" : "Dash DEX › Enter address: screen title; the user enters the address that receives the swapped coins.\nSend › Address step: placeholder of the address field, a verb: type or paste an address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -206403,6 +206493,9 @@
           }
         }
       }
+    },
+    "Everything above the DashPay reserve is already spent, so Max is off. You can still type an amount." : {
+      "comment" : "Send › Enter amount: notice that the Max button is off because everything above the DashPay reserve is already spent. Max = the largest possible amount."
     },
     "Evonode" : {
       "comment" : "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.",
@@ -221451,6 +221544,9 @@
         }
       }
     },
+    "Finish" : {
+      "comment" : "Send › Finish transfer sheet: button, a verb: finish the held transfer now."
+    },
     "Finish now" : {
       "comment" : "Finish shielded transfer sheet: button, a verb: completes the unfinished transfer now.",
       "localizations" : {
@@ -227777,7 +227873,7 @@
       }
     },
     "From" : {
-      "comment" : "Dash DEX › Order preview: label of the row with the coin the user gives. Preposition.\nDashSpend › Confirm gift card purchase sheet: label of the row with the paying wallet. Preposition, from where the money comes.\nHome › Shielded activity › details: row label, a preposition: the balance the funds moved from.\nPayments › Internal transfer › Confirm sheet: label of the row with the source balance. Preposition, where the money comes from.\nSend › Choose balance: caption above each balance card the user can send from, a preposition: from this balance.\nSend › Confirm sheet: row label before the balance the payment is paid from, a preposition.\nSend › Enter amount: caption above the name of the balance the payment is paid from, a preposition.\nTools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: where the funds come from.\nTransaction details: row title before the balance the transfer came from, a preposition.",
+      "comment" : "Dash DEX › Order preview: label of the row with the coin the user gives. Preposition.\nDashSpend › Confirm gift card purchase sheet: label of the row with the paying wallet. Preposition, from where the money comes.\nHome › Shielded activity › details: row label, a preposition: the balance the funds moved from.\nPayments › Internal transfer › Confirm sheet: label of the row with the source balance. Preposition, where the money comes from.\nSend › Choose balance: caption above each balance card the user can send from, a preposition: from this balance.\nSend › Confirm sheet: label of the row with the balance the payment comes from. Preposition.\nSend › Confirm sheet: row label before the balance the payment is paid from, a preposition.\nSend › Enter amount: caption above the name of the balance the payment is paid from, a preposition.\nSend › Sent details screen: label of the row with the balance the payment came from. Preposition.\nTools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: where the funds come from.\nTransaction details: row title before the balance the transfer came from, a preposition.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -229353,6 +229449,9 @@
           }
         }
       }
+    },
+    "From Shielded the recipient would get less than requested." : {
+      "comment" : "Send › Enter amount: error when a payment from Shielded would give the recipient less than the payment link requested."
     },
     "From this wallet" : {
       "comment" : "Username voting › Add your voting keys: where a masternode's key comes from, after its name: the key belongs to this wallet.",
@@ -249346,7 +249445,7 @@
       }
     },
     "Identity" : {
-      "comment" : "DashConnect › approve app connection sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform.\nDashConnect › approve connection: row title above the user's identity ID. Identity = an account on Dash Platform.\nDashConnect › connection details sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform.\nDashPay › Username request status: row title above the identity ID that requested the username. Identity = an account on Dash Platform.\nDashPay › Voting › Request details: row title above the requester's identity ID. Identity = an account on Dash Platform.\nInternal transfer: name of the balance held by the user's Dash identity, on a balance card. Keep it short.\nPayments › Receive › receipt: name of the balance that received the money, the user's Identity (Dash Platform account). Keep it short.\nPayments › Receive: name of the Identity option, receive to the user's Dash Platform account. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the Dash Platform identity. Identity = the user's account on Dash Platform.",
+      "comment" : "DashConnect › approve app connection sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform.\nDashConnect › approve connection: row title above the user's identity ID. Identity = an account on Dash Platform.\nDashConnect › connection details sheet: row title above the user's identity ID. Identity = the user's account on Dash Platform.\nDashPay › Username request status: row title above the identity ID that requested the username. Identity = an account on Dash Platform.\nDashPay › Voting › Request details: row title above the requester's identity ID. Identity = an account on Dash Platform.\nInternal transfer: name of the balance held by the user's Dash identity, on a balance card. Keep it short.\nPayments › Receive › receipt: name of the balance that received the money, the user's Identity (Dash Platform account). Keep it short.\nPayments › Receive: name of the Identity option, receive to the user's Dash Platform account. Keep it short.\nSend › Enter amount: caption of the destination, an identity, an account on Dash Platform. Noun.\nSend › Select source and Enter amount: name of the balance of the user's identity, an account on Dash Platform. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the Dash Platform identity. Identity = the user's account on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -249607,6 +249706,9 @@
           }
         }
       }
+    },
+    "Identity → Shielded" : {
+      "comment" : "Transfer of the wallet's identity credits into its private shielded balance"
     },
     "Identity Account Balance" : {
       "comment" : "SDK identity profile sheet — the identity's credit balance",
@@ -250133,6 +250235,12 @@
           }
         }
       }
+    },
+    "Identity can't pay a Shielded address yet" : {
+      "comment" : "Send › Select source: reason an identity balance cannot pay a private Shielded address yet."
+    },
+    "Identity can't top up itself" : {
+      "comment" : "Send › Select source: reason an identity balance cannot pay the user's own identity."
     },
     "Identity check" : {
       "comment" : "Masternodes › Node status: row title; the value says whether the node's reported identity matches the evonode the user opened.",
@@ -251974,6 +252082,9 @@
           }
         }
       }
+    },
+    "Identity not found" : {
+      "comment" : "Send › Address step: error under the address field: no Dash Platform identity exists for the entered Identity ID."
     },
     "Identity registration" : {
       "comment" : "Asset lock funding a DashPay identity registration",
@@ -290751,6 +290862,9 @@
         }
       }
     },
+    "Loading" : {
+      "comment" : "Send › Select source sheet: VoiceOver label of a balance that is still loading. Status."
+    },
     "Loading activity…" : {
       "comment" : "Username marketplace: browse feed loading",
       "localizations" : {
@@ -318710,6 +318824,9 @@
         }
       }
     },
+    "Moving your whole Core balance to Shielded with Max is not available on this network. Enter an amount instead." : {
+      "comment" : "Core drain: a new Max drain is not offered on this network"
+    },
     "Multiple" : {
       "comment" : "Dash DEX › coin list: shown instead of a swap service name when the coin is available through several services. Adjective.\nDashSpend › gift card purchase: option to buy several gift cards at once, the opposite of 'Single'. Adjective.",
       "localizations" : {
@@ -323445,7 +323562,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Home › Shielded activity › details: row label: the fee paid to the network for this operation.\nPayments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.\nRaw transaction: row label of the fee paid to the Dash network for this transaction.\nSend › Confirm payment: row title: the fee paid to the network for this payment.\nSend › Confirm sheet: row label of the fee paid to the Dash network for this transaction.\nTools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network.\nTools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.\nTools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.\nTransaction details: row title of the fee paid to the Dash network for this transaction.",
+      "comment" : "Home › Shielded activity › details: row label: the fee paid to the network for this operation.\nPayments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.\nRaw transaction: row label of the fee paid to the Dash network for this transaction.\nSend › Confirm payment: row title: the fee paid to the network for this payment.\nSend › Confirm sheet: label of the row with the fee paid to the network for this payment.\nSend › Confirm sheet: row label of the fee paid to the Dash network for this transaction.\nSend › Sent details screen: label of the row with the fee paid to the network for this payment.\nTools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network.\nTools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.\nTools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.\nTransaction details: row title of the fee paid to the Dash network for this transaction.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -328237,6 +328354,9 @@
           }
         }
       }
+    },
+    "No address, Identity ID or dash: link on the clipboard" : {
+      "comment" : "Send › Address step: clipboard row text when the clipboard holds no usable address, Identity ID or link. 'dash:' is a link prefix, keep it."
     },
     "No addresses derived yet" : {
       "comment" : "Sync Info › Platform Sync Status: shown under the Platform Addresses header when the wallet has not generated any Platform address yet.",
@@ -348753,6 +348873,9 @@
         }
       }
     },
+    "Not a valid address for this network" : {
+      "comment" : "Send › Address step: error under the address field: the text is not an address of the current network."
+    },
     "Not a valid Dash address" : {
       "comment" : "Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.",
       "localizations" : {
@@ -350069,7 +350192,7 @@
       }
     },
     "Not available" : {
-      "comment" : "Dash DEX › Enter address › Paste address from: shown instead of the address when this source has none. Adjective phrase.\nShown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.\nTools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.",
+      "comment" : "Dash DEX › Enter address › Paste address from: shown instead of the address when this source has none. Adjective phrase.\nSend › Select source sheet: VoiceOver label of a balance that cannot pay this destination. Status.\nShown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.\nTools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -359013,6 +359136,9 @@
     "Nothing was sent: the wallet is stopping or restarting. Try again once it is running." : {
       "comment" : "Send refused while the wallet stops or restarts (a switch, a reset, a sync stop or restart)"
     },
+    "Nothing was sent. Your money is still in your %@ balance." : {
+      "comment" : "Send › Send failed sheet: message. %@ = the name of the balance the payment came from, Core, Shielded, Platform or Identity."
+    },
     "Notifications" : {
       "comment" : "DashPay › Notifications: screen title; the screen lists contact requests and payments. A noun, plural.\nHome: VoiceOver label of the bell button that opens the DashPay notifications. A noun, plural.\nSettings: row title of the switch that turns the app's push notifications on or off. A noun, plural.",
       "localizations" : {
@@ -362168,6 +362294,9 @@
           }
         }
       }
+    },
+    "One withdrawal can carry at most %@ DASH. Enter an amount up to that." : {
+      "comment" : "Withdraw to Core: error under the amount when it is above the largest withdrawal Platform allows. %@ = that maximum, a number of Dash."
     },
     "Online" : {
       "comment" : "DashSpend › Gift card details › How to use: step title, an adverb: paying on the shop's website.\nExplore › Where to Spend: segment tab, an adjective: merchants that sell online. Keep it short.",
@@ -372436,6 +372565,9 @@
         }
       }
     },
+    "Paste %@" : {
+      "comment" : "Send › Address step: VoiceOver label of the clipboard row. %@ = the address found on the clipboard."
+    },
     "Paste address from" : {
       "comment" : "Dash DEX › Enter address: heading above the sources (Coinbase, Uphold, Clipboard) to paste an address from.",
       "localizations" : {
@@ -379326,6 +379458,9 @@
           }
         }
       }
+    },
+    "Payment request" : {
+      "comment" : "Send › Enter amount: caption of the destination, a payment request opened from a link or scan. Noun."
     },
     "Payment URI unavailable" : {
       "comment" : "DashSpend › PiggyCards: error message when the provider sent no payment link for the order. URI = a payment link.",
@@ -386692,7 +386827,7 @@
       }
     },
     "Platform" : {
-      "comment" : "DashPay › Identity profile › Top up: name of the Platform address balance the top-up can be paid from. Platform = Dash Platform, a proper name.\nHome › Platform payment details: value of the Type row. Platform = Dash Platform, a proper name.\nHome › balance info sheet: title, the name of the Platform balance (Dash Platform, a network layer for usernames and fast payments). Keep it short.\nName of the Platform balance in balance lists and messages (e.g. Home balance breakdown). Platform = Dash Platform.\nSend and Receive: option of the network switch for Dash Platform. Proper name. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the Platform balance. Platform = Dash Platform, a proper name.",
+      "comment" : "DashPay › Identity profile › Top up: name of the Platform address balance the top-up can be paid from. Platform = Dash Platform, a proper name.\nHome › Platform payment details: value of the Type row. Platform = Dash Platform, a proper name.\nHome › balance info sheet: title, the name of the Platform balance (Dash Platform, a network layer for usernames and fast payments). Keep it short.\nName of the Platform balance in balance lists and messages (e.g. Home balance breakdown). Platform = Dash Platform.\nSend and Receive: option of the network switch for Dash Platform. Proper name. Keep it short.\nSend › Select source and Enter amount: name of the balance on Dash Platform, a proper name. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the Platform balance. Platform = Dash Platform, a proper name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -387218,7 +387353,7 @@
       }
     },
     "Platform address" : {
-      "comment" : "Send screen: label under the typed address naming its kind, an address on Dash Platform.\nSend: label naming the kind of the recipient's address, an address on Dash Platform.",
+      "comment" : "Send screen: label under the typed address naming its kind, an address on Dash Platform.\nSend › Enter amount: caption of the destination, an address on Dash Platform. Noun.\nSend: label naming the kind of the recipient's address, an address on Dash Platform.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -388794,6 +388929,9 @@
           }
         }
       }
+    },
+    "Platform can't pay this kind of Platform address" : {
+      "comment" : "Send › Select source: reason a Platform balance cannot pay this kind of Platform address."
     },
     "Platform could not be reached, so owner and payout keys were not checked." : {
       "comment" : "Masternodes › Add masternode: note under the results when Dash Platform did not answer. Payout keys = keys of reward addresses.",
@@ -406733,7 +406871,7 @@
       }
     },
     "Processing time" : {
-      "comment" : "Internal transfer › Platform to Core: title of the info card about how long the withdrawal takes.\nInternal transfer › identity to Core withdrawal: title of the info card about how long the withdrawal takes.\nSend › Confirm sheet: title of the info box saying how long the withdrawal takes to arrive.",
+      "comment" : "Internal transfer › Platform to Core: title of the info card about how long the withdrawal takes.\nInternal transfer › identity to Core withdrawal: title of the info card about how long the withdrawal takes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -449291,7 +449429,7 @@
       }
     },
     "Retry" : {
-      "comment" : "Button, a verb: try the failed action again.",
+      "comment" : "Button, a verb: try the failed action again.\nSend › Send failed sheet: button, a verb: go back to Send and try the payment again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -466912,6 +467050,9 @@
         }
       }
     },
+    "Select source" : {
+      "comment" : "Send › Select source sheet: sheet title, a verb: choose the balance to pay from."
+    },
     "Select the coin" : {
       "comment" : "Coinbase › Convert Crypto: shown in the converter instead of a coin name until a coin is chosen.",
       "localizations" : {
@@ -469807,6 +469948,12 @@
           }
         }
       }
+    },
+    "Send failed" : {
+      "comment" : "Send › Send failed sheet: title, the payment did not go through."
+    },
+    "Send in progress" : {
+      "comment" : "Send › in progress: title of the notice shown while a payment is still being confirmed."
     },
     "Send this name to another identity for free. The transfer also removes any sale listing. This can't be undone — the new owner would have to transfer it back." : {
       "comment" : "Username marketplace: transfer sheet body",
@@ -473543,6 +473690,9 @@
         }
       }
     },
+    "Sending from Shielded to an address that is not Shielded makes the amount and the destination public." : {
+      "comment" : "Send › Confirm sheet: warning that a payment from the private Shielded balance to a non-Shielded address makes the amount and the destination public."
+    },
     "Sending to:" : {
       "comment" : "Coinbase › Buy Dash: label before where the bought Dash is sent.",
       "localizations" : {
@@ -474596,7 +474746,7 @@
       }
     },
     "Sending…" : {
-      "comment" : "Username voting › vote result: status of a masternode's vote while it is being sent again.",
+      "comment" : "Send › Confirm sheet: VoiceOver label of the confirm button while the payment is being sent. Present participle.\nSend › Confirm sheet: label of the disabled confirm button while the payment is being sent. Present participle.\nUsername voting › vote result: status of a masternode's vote while it is being sent again.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -475176,7 +475326,7 @@
       }
     },
     "Sent" : {
-      "comment" : "Send › success: title after the payment was sent. Past participle.\nTransaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.",
+      "comment" : "Send › Sent details screen: title, past participle: the payment was sent.\nSend › success: title after the payment was sent. Past participle.\nSend › success: toast shown over Home after a payment was sent. Past participle.\nTransaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -481279,7 +481429,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "DashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.\nHome › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.\nHome › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short.\nName of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).\nReceive: option of the network switch for the private Shielded balance. Adjective. Keep it short.\nSettings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name.",
+      "comment" : "DashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.\nHome › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.\nHome › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short.\nName of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).\nReceive: option of the network switch for the private Shielded balance. Adjective. Keep it short.\nSend › Select source and Enter amount: name of the private Shielded balance. Adjective used as a name; keep it short.\nSettings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -481652,6 +481802,9 @@
           }
         }
       }
+    },
+    "Shielded → Identity" : {
+      "comment" : "Transfer of own funds from the private shielded balance to the wallet's identity"
     },
     "Shielded → Platform" : {
       "comment" : "Transfer of own funds from the private shielded balance to the Platform balance",
@@ -482181,7 +482334,7 @@
       }
     },
     "Shielded address" : {
-      "comment" : "Send screen: label under the typed address naming its kind, a private (shielded) address.\nSend: label naming the kind of the recipient's address, a private (shielded) address.",
+      "comment" : "Send screen: label under the typed address naming its kind, a private (shielded) address.\nSend › Enter amount: caption of the destination, a private Shielded Dash address. Noun.\nSend: label naming the kind of the recipient's address, a private (shielded) address.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -482707,7 +482860,7 @@
       }
     },
     "Shielded balance" : {
-      "comment" : "DashPay › Create username › Pay for username screen: option to pay from the private Shielded balance.\nDashPay › Create username: name of the private Shielded balance, inserted into a sentence ('moves 0.1 DASH from your Shielded balance to your identity').\nHome › Move your mixed coins (CoinJoin): title of the option that moves the coins to the private Shielded balance.\nPayments › Internal transfer › Confirm sheet: name of the private Shielded balance as the From or To value.\nSend › Confirm sheet: name of the balance the payment is paid from, the private (shielded) balance.\nTransaction details: name of the private (shielded) balance, shown as the source or destination of a transfer.",
+      "comment" : "DashPay › Create username › Pay for username screen: option to pay from the private Shielded balance.\nDashPay › Create username: name of the private Shielded balance, inserted into a sentence ('moves 0.1 DASH from your Shielded balance to your identity').\nHome › Move your mixed coins (CoinJoin): title of the option that moves the coins to the private Shielded balance.\nPayments › Internal transfer › Confirm sheet: name of the private Shielded balance as the From or To value.\nSend › Confirm sheet: name of the balance the payment is paid from, the private (shielded) balance.\nSend › Confirm sheet: value of the From row when paying from the private Shielded balance. Shielded is an adjective used as a name.\nTransaction details: name of the private (shielded) balance, shown as the source or destination of a transfer.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -483231,6 +483384,9 @@
           }
         }
       }
+    },
+    "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays." : {
+      "comment" : "Send › Send failed sheet: message when the Shielded balance must finish recovering before it can send."
     },
     "Shielded received" : {
       "comment" : "Home › Filter transactions sheet: option that shows payments received into the private Shielded balance.",
@@ -486387,6 +486543,9 @@
           }
         }
       }
+    },
+    "Show clipboard" : {
+      "comment" : "Send › Address step: button, a verb: reveal the address found on the clipboard."
     },
     "Show content in the clipboard" : {
       "comment" : "Dash DEX › Enter address › Paste address from: help text under the Clipboard item.",
@@ -494867,6 +495026,9 @@
         }
       }
     },
+    "Someone else" : {
+      "comment" : "Recipient of a payment whose address cannot be read now"
+    },
     "Something went wrong" : {
       "comment" : "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings).",
       "localizations" : {
@@ -500129,7 +500291,7 @@
       }
     },
     "Status" : {
-      "comment" : "DashConnect › connection details sheet: label above the connection's status (e.g. active). Status is a noun.\nHome › Shielded activity › details: row label, a noun: the state of the operation (e.g. Confirmed).\nPayments › Receive › Payment received: row label of the received payment's status (e.g. confirmed), a noun.\nSettings › Security › Wallets › Identities: row title, a noun: the identity's state (e.g. Observed).\nTransaction details: row title of the transaction's or swap order's current status, a noun.",
+      "comment" : "DashConnect › connection details sheet: label above the connection's status (e.g. active). Status is a noun.\nHome › Shielded activity › details: row label, a noun: the state of the operation (e.g. Confirmed).\nPayments › Receive › Payment received: row label of the received payment's status (e.g. confirmed), a noun.\nSettings › Security › Wallets › Identities: row title, a noun: the identity's state (e.g. Observed).\nTransaction details › Platform payment: row title of the payment's status, a noun.\nTransaction details: row title of the transaction's or swap order's current status, a noun.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -516964,7 +517126,7 @@
       "comment" : "DashSpend › Gift card details › How to use: step text. Redeem gift card is a button name; use its translation."
     },
     "Tap the address from the clipboard to paste it" : {
-      "extractionState" : "stale",
+      "comment" : "Send › Address step: hint above the clipboard row: tap the address found on the clipboard to paste it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -522855,6 +523017,9 @@
         }
       }
     },
+    "The amount is below the minimum for this payment. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: message when the amount is below the smallest allowed."
+    },
     "The amount is more than what you're sending." : {
       "comment" : "Dash DEX: error message when the amount is larger than the balance available for the swap.",
       "localizations" : {
@@ -523117,6 +523282,12 @@
           }
         }
       }
+    },
+    "The amount is outside the limits for a withdrawal to Core. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: message when the amount is outside the limits of a withdrawal from Platform to Core."
+    },
+    "The amount is set by the payment request." : {
+      "comment" : "Send › Enter amount: note under the amount: the payment request fixes it, so it cannot be edited."
     },
     "The amount is too large to transfer." : {
       "comment" : "Send from Platform: error when the entered amount is larger than a transfer can carry.\nSend › Amount step: error under the amount when it is larger than any amount the wallet can transfer.",
@@ -528379,7 +528550,7 @@
       }
     },
     "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes." : {
-      "comment" : "Send › Confirm sheet: text of the 'Processing time' info box when sending from the Shielded balance to a Core address.",
+      "comment" : "Send › Confirm sheet: note on a withdrawal from Platform to Core: the Dash arrives after the network processes it, which can take up to 10 minutes.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -528642,7 +528813,7 @@
       }
     },
     "The Dash arrives at the recipient's address once the network processes the withdrawal." : {
-      "comment" : "Send › Confirm sheet: text of the 'Processing time' info box when sending from the Platform balance to a Core address.",
+      "comment" : "Send › Confirm sheet: note on a withdrawal from Platform to Core: the Dash arrives once the network processes it.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -539853,6 +540024,9 @@
         }
       }
     },
+    "The maximum amount could not be confirmed. Check the amount and try again. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: message when the Max amount could not be confirmed at send. Max = the largest possible amount."
+    },
     "The merchant did not acknowledge the payment." : {
       "comment" : "Send › Payment request: error when the merchant's server refused or did not acknowledge the payment.",
       "localizations" : {
@@ -540379,8 +540553,11 @@
         }
       }
     },
+    "The merchant received your payment, so it may still complete. Check your transactions before you pay again." : {
+      "comment" : "BIP70 payment error: the merchant acknowledged the payment, the wallet did not finish it"
+    },
     "The minimum amount you can send is %@" : {
-      "comment" : "Coinbase › Transfer Dash: error message when the amount is too small. %@ = a Dash amount with its currency code (e.g. DASH 0.1).",
+      "comment" : "Coinbase › Transfer Dash: error message when the amount is too small. %@ = a Dash amount with its currency code (e.g. DASH 0.1).\nSend › Enter amount: error under the amount. %@ = the smallest amount that can be sent, with its currency.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -543167,6 +543344,9 @@
           }
         }
       }
+    },
+    "The network rejected the payment. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: message when the network rejected the payment."
     },
     "The network uses a newer protocol than this version of the app. Check for available updates." : {
       "comment" : "Home: banner message when the Dash network runs a newer protocol version than this app supports.",
@@ -546662,6 +546842,9 @@
         }
       }
     },
+    "The payment failed. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: general message when the payment failed for another reason."
+    },
     "The payment request could not be read." : {
       "comment" : "Send › Payment request: error when a merchant's payment request (BIP70) could not be read.",
       "localizations" : {
@@ -546924,6 +547107,12 @@
           }
         }
       }
+    },
+    "The payment request has expired. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: message when the payment request is past its expiry time."
+    },
+    "The payment request has no address" : {
+      "comment" : "Send › Address step: error when a fetched payment request has no address to pay."
     },
     "The payment request is missing a payment URL." : {
       "comment" : "Send › Payment request: error when the merchant's payment request has no address to send the payment to.",
@@ -547450,6 +547639,9 @@
           }
         }
       }
+    },
+    "The payment's recipient could not be read yet. Nothing was sent. Try again in a moment." : {
+      "comment" : "Finishing a Core payment to a Platform address stopped before it started"
     },
     "The pending Max transfer completed." : {
       "comment" : "Send: Core drain recovery success",
@@ -551844,6 +552036,9 @@
         }
       }
     },
+    "The Shielded balance is spread over more notes than one payment can carry." : {
+      "comment" : "Send › Enter amount: error when Max from Shielded needs more notes than one payment can carry. Notes = private Shielded coins."
+    },
     "The sign-in may still land: some temporary keys (%lld) may not be placed yet. Disconnect again to be sure they are turned off." : {
       "comment" : "DashConnect › Connections: message after a disconnect. %lld = the number of temporary keys. Land: take effect on the network.",
       "localizations" : {
@@ -552632,6 +552827,9 @@
           }
         }
       }
+    },
+    "The signing key is unavailable. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: message when the key that signs the payment cannot be used."
     },
     "The smallest amount you can withdraw is %@." : {
       "comment" : "Internal transfer, Platform to Core: error, amount below the smallest allowed withdrawal. %@ = an amount with DASH (e.g. 0.01 DASH).",
@@ -554526,6 +554724,9 @@
           }
         }
       }
+    },
+    "The transfer could not be finished. Try again, or finish it later from the transaction details." : {
+      "comment" : "Send › Finish transfer sheet: error message after finishing failed: try again now, or later from the transaction details."
     },
     "The transfer could take up to 10 minutes" : {
       "comment" : "Payments › Internal transfer › Transfer times sheet: description under 'From Shielded balance to Dash Wallet'.",
@@ -565948,6 +566149,9 @@
         }
       }
     },
+    "There is no identity to pay from" : {
+      "comment" : "Send › Select source: reason the Identity source is unavailable, the user has no identity."
+    },
     "There isn't enough free space to prepare your wallet. Free up storage in iPhone Settings, then try again. Your wallet keys are still stored safely on this device." : {
       "comment" : "Wallet start screen, shown when the wallet could not be prepared at launch: message when the device has too little free storage to prepare the wallet.",
       "localizations" : {
@@ -570746,6 +570950,12 @@
           }
         }
       }
+    },
+    "This amount is outside what Platform allows for a withdrawal after the Core fee." : {
+      "comment" : "Send › Enter amount: error when the amount is outside what Platform allows for a withdrawal to Core after the Core fee."
+    },
+    "This amount needs more notes than one payment can carry. Send less." : {
+      "comment" : "Send › Enter amount: error when a Shielded payment needs more notes than one payment can carry. Notes = private Shielded coins."
     },
     "This app asks for more keys than one approval can add. Ask the app to ask for fewer." : {
       "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
@@ -576446,6 +576656,9 @@
         }
       }
     },
+    "This identity could not be found. Your funds were not sent." : {
+      "comment" : "Send › Send failed sheet: message when the recipient identity no longer exists."
+    },
     "This identity is being used for your pending username request." : {
       "comment" : "Identities › identity details: text under This is your main identity while a requested username is still being voted on.",
       "localizations" : {
@@ -580397,6 +580610,9 @@
           }
         }
       }
+    },
+    "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working." : {
+      "comment" : "Send › Enter amount: warning that the amount leaves less than the DashPay reserve, which DashPay actions need."
     },
     "This limit cannot be shared between the app's keys." : {
       "comment" : "DashConnect › Funding limit keypad: error when the typed limit is too small to give each of the app's keys a part of it.",
@@ -584615,8 +584831,11 @@
     "This page says" : {
       "comment" : "DashSpend › Redeem gift card web page: title of a message box opened by the web page, when the page has no address to show."
     },
+    "This payment can't be sent from Shielded right now. Update the app and try again." : {
+      "comment" : "Send › Send failed sheet: message when this kind of payment from Shielded needs a newer app version."
+    },
     "This payment goes to %ld addresses." : {
-      "comment" : "Send › Confirm payment: line saying a payment request pays several addresses. %ld = how many addresses.",
+      "comment" : "Payment confirmation: notice that a payment request pays several addresses. %ld = how many addresses.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -584930,6 +585149,9 @@
           }
         }
       }
+    },
+    "This payment link can only be paid from Core" : {
+      "comment" : "Send › Select source sheet: why a balance other than Core is unavailable: the scanned or opened payment link requires something only a Core payment gives (InstantSend, or a reply to the app that opened it)."
     },
     "This payment request does not use a secure connection." : {
       "comment" : "Send › Payment request: error when a merchant's payment request (BIP70) is not loaded over a secure (HTTPS) connection.",
@@ -585509,6 +585731,12 @@
           }
         }
       }
+    },
+    "This payment was not started. Try again once the other one finishes." : {
+      "comment" : "Send › scan or link: message under 'Another payment is in progress': the new payment was not started."
+    },
+    "This payment went to someone else's Platform address, but its lock no longer says whose. It was not finished, and nothing was sent." : {
+      "comment" : "Finishing a Core payment to someone else's Platform address was refused"
     },
     "This permanently removes all wallets, private keys, and recovery phrases stored by this app on this device. They can only be restored from backups. This cannot be undone." : {
       "comment" : "App launch › wallets found on this device: message of the 'Delete All Wallets?' confirmation alert.",
@@ -588938,6 +589166,9 @@
         }
       }
     },
+    "This tops up your own Identity credits." : {
+      "comment" : "Send › Confirm sheet: note that the payment tops up the credits of the user's own identity."
+    },
     "This transaction is confirmed and can't be removed." : {
       "comment" : "Remove never-accepted transaction: local state says it's on-chain",
       "localizations" : {
@@ -589989,6 +590220,9 @@
           }
         }
       }
+    },
+    "This transfer can't be finished here. Check it in the original transaction's details." : {
+      "comment" : "Send › Finish transfer sheet: message when this kind of held transfer cannot be finished here; the original transaction's details show it."
     },
     "This transfer can't be retried from here." : {
       "comment" : "Asset-lock retry: unsupported funding route",
@@ -591304,6 +591538,9 @@
           }
         }
       }
+    },
+    "This transfer's record is not on this device yet. Try again later; your funds remain locked." : {
+      "comment" : "InternalTransfer recovery: no stored row for the asset lock"
     },
     "This user hasn't set up the keys needed to receive contact requests yet." : {
       "comment" : "DashPay › Add contact: explanation, and an error after a tap, for a user whose account cannot receive contact requests yet.",
@@ -601725,7 +601962,7 @@
       }
     },
     "To" : {
-      "comment" : "Dash DEX › Order preview: label of the row with the coin the user gets. Preposition.\nDashSpend › Confirm gift card purchase sheet: label of the row with the merchant. Preposition, where the money goes.\nHome › Platform payment details: label of the row with the receiving address. Preposition, where the money went.\nHome › Shielded activity › details: row label, a preposition: the address the funds were sent to.\nHome › Shielded activity › details: row label, a preposition: the balance the funds moved to.\nPayments › Internal transfer › Confirm sheet: label of the row with the target balance. Preposition, where the money goes.\nSend to a DashPay contact › Confirm sheet: row label before the contact who gets the payment, a preposition.\nSend › Confirm sheet: row label before the recipient's address, a preposition.\nSend: caption above the recipient, a DashPay contact, a preposition: the payment goes to this person.\nTools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: the address the funds go to.\nTransaction details: row title before the balance the transfer went to, a preposition.",
+      "comment" : "Dash DEX › Order preview: label of the row with the coin the user gets. Preposition.\nDashSpend › Confirm gift card purchase sheet: label of the row with the merchant. Preposition, where the money goes.\nHome › Platform payment details: label of the row with the receiving address. Preposition, where the money went.\nHome › Shielded activity › details: row label, a preposition: the address the funds were sent to.\nHome › Shielded activity › details: row label, a preposition: the balance the funds moved to.\nPayments › Internal transfer › Confirm sheet: label of the row with the target balance. Preposition, where the money goes.\nSend to a DashPay contact › Confirm sheet: row label before the contact who gets the payment, a preposition.\nSend › Confirm sheet: VoiceOver label of the recipient row, which expands to the full address. Preposition, where the money goes.\nSend › Confirm sheet: label of the row with the recipient. Preposition, where the money goes.\nSend › Confirm sheet: row label before the recipient's address, a preposition.\nSend › Sent details screen: label of the row with the recipient. Preposition, where the money went.\nSend: caption above the recipient, a DashPay contact, a preposition: the payment goes to this person.\nTools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: the address the funds go to.\nTransaction details: row title before the balance the transfer went to, a preposition.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -606729,7 +606966,7 @@
       }
     },
     "Total" : {
-      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nCoinbase › Convert crypto › Order preview: row title, the total amount, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
+      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nCoinbase › Convert crypto › Order preview: row title, the total amount, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSend › Confirm sheet: row label of the total, the amount plus the network fee. Noun.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -615933,6 +616170,9 @@
         }
       }
     },
+    "Transfer not finished" : {
+      "comment" : "Send › Finish transfer sheet: title, the transfer started but is not finished, so the Dash is held."
+    },
     "Transfer Out" : {
       "comment" : "Transaction details › Tax category: value for a transfer of money out of the wallet (not a purchase). Keep it short.",
       "localizations" : {
@@ -620673,7 +620913,7 @@
       }
     },
     "Try again" : {
-      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.",
+      "comment" : "Button, a verb: repeat the action that just failed. Shown under an error on many screens.\nSend › Address step: button, a verb: repeat the identity lookup that failed.\nSend › Enter amount › fee error dialog: button, a verb: calculate the network fee again.\nSend › Enter amount: button, a verb: repeat the check that failed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621460,6 +621700,9 @@
           }
         }
       }
+    },
+    "Try again once it finishes." : {
+      "comment" : "External send: the scanner refused while a payment runs"
     },
     "Try again or copy the support address and write to us from your mail app." : {
       "comment" : "Wallet preparation › Help: alert message under 'Couldn't prepare the support message'.",
@@ -634355,7 +634598,7 @@
       }
     },
     "Unverified note: %@" : {
-      "comment" : "Send › Confirm payment: note given by an unsigned (unverified) payment request. %@ = the note text, as the request states it.",
+      "comment" : "Payment confirmation: label of the note of an unsigned payment request. %@ = the note the sender wrote, not verified.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -634461,7 +634704,7 @@
       }
     },
     "Unverified recipient: %@" : {
-      "comment" : "Send › Confirm payment: name given by an unsigned (unverified) payment request. %@ = the name, as the request states it.",
+      "comment" : "Payment confirmation: label of the recipient when an unsigned payment request or a payment link names one. %@ = the name the sender supplied, not verified.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -663416,6 +663659,9 @@
         }
       }
     },
+    "Waiting for the network" : {
+      "comment" : "Send › Confirm sheet: title shown after the payment was sent while the network has not confirmed it yet. Status."
+    },
     "Waiting for the provider" : {
       "comment" : "Home › transaction details: status of a Dash DEX swap waiting for the swap provider to act. Provider = the company that does the swap.",
       "localizations" : {
@@ -677095,6 +677341,12 @@
         }
       }
     },
+    "When sending from Shielded balance to Core the amount and destination becomes public" : {
+      "comment" : "Send › Confirm sheet: warning that a payment from the private Shielded balance to Core makes the amount and the destination public."
+    },
+    "When sending from Shielded balance, the transaction is not instant and takes some time" : {
+      "comment" : "Send › Confirm sheet: warning that a payment from the private Shielded balance is not instant and takes some time."
+    },
     "When will contact requests become private?" : {
       "comment" : "DashPay › About DashPay: question in the FAQ list.",
       "localizations" : {
@@ -686344,6 +686596,9 @@
           }
         }
       }
+    },
+    "You are offline. Check your connection and try again." : {
+      "comment" : "Send › Send failed sheet: message when the device is offline."
     },
     "You are offline. Connect to the internet and try again." : {
       "comment" : "Shielded manual sync requires an internet connection",
@@ -706810,6 +707065,12 @@
         }
       }
     },
+    "Your Dash is held for this transfer. Finish it from the transaction details." : {
+      "comment" : "Send › Finish transfer: toast message after the sheet was left: the Dash is held and can be finished from the transaction details."
+    },
+    "Your Dash is held for this transfer. Finish it now, or later from the transaction details." : {
+      "comment" : "Send › Finish transfer sheet: message: the Dash is held and can be finished now or later from the transaction details."
+    },
     "Your Dash is safe" : {
       "comment" : "Finish shielded transfer sheet: title of the note that reassures the user that the funds are not lost.",
       "localizations" : {
@@ -709999,6 +710260,9 @@
           }
         }
       }
+    },
+    "Your identity" : {
+      "comment" : "Send › Enter amount: name of the recipient when the Identity ID is the user's own identity.\nShielded activity: the wallet's identity as the destination of an internal move"
     },
     "Your Identity balance can't cover this amount plus the network fee. Enter a smaller amount and try again." : {
       "comment" : "Identity withdrawal — Platform refused the amount as more than the balance can cover",
@@ -721526,7 +721790,7 @@
       }
     },
     "Your Shielded balance is split across notes, and at most %@ DASH of it can be sent in one transaction. Send the rest afterwards." : {
-      "comment" : "Internal transfer: error, amount above one private (Shielded) transaction's limit; notes = pieces of the balance. %@ = maximum (Dash).\nSend › Amount: notice after Max when Shielded funds cannot all go in one transaction. %@ = Dash amount, no sign. Notes = balance pieces.",
+      "comment" : "Send › Amount: notice after Max when Shielded funds cannot all go in one transaction. %@ = Dash amount, no sign. Notes = balance pieces.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

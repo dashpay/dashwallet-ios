@@ -71,12 +71,16 @@ NS_ASSUME_NONNULL_BEGIN
     if ([self.presentedViewController isKindOfClass:DWQRScannerController.class]) {
         return;
     }
+    if ([self refusesReaderWhileASendRuns]) {
+        return;
+    }
 
     NSAssert(self.presentedViewController == nil, @"Attempt to present on VC which is already presenting %@",
              self.presentedViewController);
 
     DWQRScannerController *controller = [DWQRScannerController paymentScanner];
     controller.readsDashConnectCodes = self.readsDashConnectCodes;
+    controller.defersPaymentRequests = [self defersPaymentRequests];
     __weak typeof(self) weakSelf = self;
     controller.onPaymentInput = ^(DWPaymentInput *paymentInput) {
         [weakSelf didScanPaymentInput:paymentInput];
@@ -110,6 +114,9 @@ NS_ASSUME_NONNULL_BEGIN
     // must not mark or end the form's hand-off.
     self.paymentSendingDidChange = nil;
 
+    if ([self refusesReaderWhileASendRuns]) {
+        return;
+    }
     __weak typeof(self) weakSelf = self;
     [self.payModel performNFCReadingWithCompletion:^(DWPaymentInput *_Nonnull paymentInput) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -121,14 +128,19 @@ NS_ASSUME_NONNULL_BEGIN
     }];
 }
 
-- (void)performPayToURL:(NSURL *)url {
-    // Not the Send form's payment (`performPayToAddress:amount:`): its link
-    // must not mark or end the form's hand-off.
-    self.paymentSendingDidChange = nil;
+- (BOOL)defersPaymentRequests {
+    return NO;
+}
 
-    DWPaymentInput *paymentInput = [self.payModel paymentInputWithURL:url];
+/// A reader (the scanner, NFC) is refused before it opens while a send runs. Not on the lock screen, which shows
+/// nothing about a send: a code scanned there is held for the unlock (`defersPaymentRequests`), which refuses it
+/// then. The lock screen has no NFC entry.
+- (BOOL)refusesReaderWhileASendRuns {
+    return ![self defersPaymentRequests] && [DWExternalSendLauncher refusesReaderWhileASendRunsOver:self];
+}
 
-    [self processPaymentInput:paymentInput];
+- (void)presentScannedPaymentInput:(DWPaymentInput *)paymentInput {
+    [DWExternalSendLauncher presentScanned:paymentInput from:self];
 }
 
 - (void)performPayToAddress:(NSString *)address amount:(uint64_t)amount {
@@ -213,63 +225,9 @@ NS_ASSUME_NONNULL_BEGIN
     self.view.userInteractionEnabled = NO;
     [self dismissViewControllerAnimated:YES
                              completion:^{
-                                 // A bech32m Platform/Shielded destination can't ride the classic
-                                 // L1 payment processor — open the Send screen prefilled instead
-                                 // (its route model handles all destination forms). Base58 Core
-                                 // scans keep the legacy processor path unchanged.
-                                 DWParsedPaymentURI *parsed = paymentInput.parsedURI;
-                                 if (parsed.requiresSendScreenRouting && parsed.address != nil) {
-                                     // The Send screen shows every balance and the clipboard; while
-                                     // the wallet is locked it stays closed.
-                                     if (self.locksBalance) {
-                                         DWLog(@"Scan to Send: Platform/shielded address refused on the lock screen");
-                                         [self showUnlockRequiredAlert];
-                                     }
-                                     else {
-                                         [self routeScannedBech32Address:parsed];
-                                     }
-                                 }
-                                 else {
-                                     [self processPaymentInput:paymentInput];
-                                 }
-
+                                 [self presentScannedPaymentInput:paymentInput];
                                  self.view.userInteractionEnabled = YES;
                              }];
-}
-
-/// Present the Send screen prefilled with a scanned bech32m destination —
-/// same presentation chrome as the payments landing (hidden-bar navigation
-/// controller, full screen; the screen draws its own X/title header).
-///
-/// Opened on the From picker, with the address step behind it: the scan named
-/// the recipient, so that step has nothing left to ask, and a BIP21 amount
-/// does not become visible until the step after it. Same rule as the landing's
-/// own scan (`pushScannedSend`). An address that did not decode stays on the
-/// address step, which is the screen that says so.
-- (void)routeScannedBech32Address:(DWParsedPaymentURI *)parsed {
-    DWSendScreenViewController *controller = [[DWSendScreenViewController alloc] init];
-    [controller prefillWithAddress:parsed.address amountDuffs:parsed.amount requiresAmount:parsed.requiresAmount];
-    DWNavigationController *navigationController =
-        [[DWNavigationController alloc] initWithRootViewController:controller];
-    if (controller.hasResolvedDestination) {
-        [navigationController setViewControllers:@[ controller, [controller makeSourceStep] ]
-                                        animated:NO];
-    }
-    navigationController.navigationBarHidden = YES;
-    navigationController.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:navigationController animated:YES completion:nil];
-}
-
-- (void)showUnlockRequiredAlert {
-    UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:nil
-                                            message:NSLocalizedString(@"Unlock with your wallet PIN to continue.",
-                                                                      @"PIN prompt message before a protected wallet action (backup, reset, send).")
-                                     preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
-                                              style:UIAlertActionStyleCancel
-                                            handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
 }
 
 #pragma mark - PaymentControllerDelegate
