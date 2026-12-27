@@ -5156,6 +5156,20 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// A Core lock's Max whose coins went over the input budget since Continue is a Max not confirmed before the
+    /// prompt (Send plans it again and says why), never a refusal for its inputs after it.
+    func testACoreLockMaxOverTheInputBudgetIsAMaxNotConfirmed() async throws {
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            balances.spendable = Self.amount * 10
+            let executor = makeExecutor()
+            let max = try await prepare(executor, route, isMax: true)
+            maxLockAnswer = .tooManyInputs
+            await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+            maxLockAnswer = nil
+            XCTAssertTrue(twoStep.runs.isEmpty, "\(route)")
+        }
+    }
+
     /// A minimum that stops Confirm's Send from passing a Max ends it as a Max not confirmed, so Send plans it again;
     /// a typed amount keeps its own refusal.
     func testAMaxThatTheMinimumStopsIsAMaxNotConfirmed() async throws {

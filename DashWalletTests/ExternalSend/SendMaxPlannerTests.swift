@@ -214,6 +214,31 @@ final class SendMaxPlannerTests: XCTestCase {
         XCTAssertNotNil(fundedPlan.plan)
     }
 
+    /// A planned Max is never an amount its route refuses: a Core lock's Max spends every final coin, so with more of
+    /// them than one asset lock may spend (`AssetLockInputPolicy.platformInputBudget`) there is no Max, with the
+    /// drain's reason, instead of a Max that Confirm's Send would refuse for its inputs.
+    func testACoreLockMaxOverTheInputBudgetIsNotPlanned() async {
+        let budget = AssetLockInputPolicy.platformInputBudget
+        let over = [UInt64](repeating: 1_000_000, count: budget + 1)
+        let within = [UInt64](repeating: 1_000_000, count: budget)
+        XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: .init(finalValues: over, allValues: over), platformFeeDuffs: 50_000),
+                       .tooManyInputs)
+        guard case .max = AssetLockFeeQuote.maxLock(
+            coins: .init(finalValues: within, allValues: within), platformFeeDuffs: 50_000) else {
+            return XCTFail("a Max within the budget")
+        }
+        balances.table = [.core: over.reduce(0, +)]
+        estimator.results = [.coreToIdentity: .fee(52_250, assetLockMinerFee: 2_250),
+                             .coreToPlatform: .fee(52_250, assetLockMinerFee: 2_250)]
+        let live = LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
+                                      platformFunding: platformFunding,
+                                      pooledCoins: { .init(finalValues: over, allValues: over) })
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            let plan = await live.maxPlan(route: route)
+            XCTAssertEqual(plan, .unavailable(reason: CoreShieldedDrainMaxController.inputLimitNotice), "\(route)")
+        }
+    }
+
     /// Owner decision (pass 5): 1.0 DASH, of which 0.7 DASH is still confirming, offers no Max from the 0.3 DASH that
     /// is final; it says 0.7 DASH is still confirming, as the old Send did. Prepare reads the same answer.
     func testACoreLockMaxWithCoinsStillConfirmingIsNotOffered() async {

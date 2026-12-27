@@ -436,6 +436,9 @@ enum AssetLockFeeQuote {
         case coversOnceFinal(confirmingDuffs: UInt64, nothingUsableYet: Bool)
         case cannotCover
         case unreadable
+        /// The Max would spend more final coins than one asset lock may (`AssetLockInputPolicy.platformInputBudget`),
+        /// which the send refuses (`AssetLockInputLimit.requireFits`): no Max.
+        case tooManyInputs
     }
 
     nonisolated static func maxLock(coins: PooledCoins?, platformFeeDuffs: UInt64) -> MaxAnswer {
@@ -456,6 +459,8 @@ enum AssetLockFeeQuote {
                 nothingUsableYet: final == nil)
         }
         guard let final else { return .cannotCover }
+        // The Max spends every final coin, so it is a lock the send would refuse once they are over the input budget.
+        guard coins.finalValues.count <= AssetLockInputPolicy.platformInputBudget else { return .tooManyInputs }
         return .max(amountDuffs: final.amount, feeDuffs: final.fee)
     }
 

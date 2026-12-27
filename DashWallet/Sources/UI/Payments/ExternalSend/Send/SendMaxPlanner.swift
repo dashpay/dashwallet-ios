@@ -209,6 +209,8 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
                 confirming, nothingUsableYet: nothingUsableYet).errorDescription)
         case .cannotCover:
             return .unavailable(reason: InternalTransferViewModel.feeReserveExceedsBalanceMessage(.core))
+        case .tooManyInputs:
+            return .unavailable(reason: CoreShieldedDrainMaxController.inputLimitNotice)
         case .unreadable:
             return .unavailable(reason: nil)
         }

@@ -265,6 +265,13 @@ final class CoreShieldedDrainMaxController: ObservableObject {
     // MARK: - Estimate
 
     /// What one drain preview says to the user and puts in the amount field.
+    /// Why a Max of every final coin is not offered when they are more than one asset lock may spend
+    /// (`AssetLockInputPolicy.platformInputBudget`): the drain's words, also a Core lock's Max to an identity or a
+    /// Platform address (`AssetLockFeeQuote.MaxAnswer.tooManyInputs`).
+    static let inputLimitNotice = String(
+        localized: "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead.",
+        comment: "Core drain input limit preview")
+
     struct Estimate: Equatable {
         let notice: String
         /// Whole duffs for the amount field; `nil` clears it.
@@ -295,11 +302,7 @@ final class CoreShieldedDrainMaxController: ObservableObject {
                     comment: "Core drain estimate"),
                 amountDuffs: amountDuffs, isConfirmable: true)
         case .inputLimitMayBeExceeded:
-            return Estimate(
-                notice: String(
-                    localized: "This balance is made of too many separate payments to move with Max in one transfer. Enter a smaller amount instead.",
-                    comment: "Core drain input limit preview"),
-                amountDuffs: amountDuffs, isConfirmable: false)
+            return Estimate(notice: Self.inputLimitNotice, amountDuffs: amountDuffs, isConfirmable: false)
         }
     }
 }

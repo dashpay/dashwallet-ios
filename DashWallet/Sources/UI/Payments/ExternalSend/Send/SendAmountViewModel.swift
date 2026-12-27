@@ -125,7 +125,12 @@ final class SendAmountViewModel: ObservableObject {
 
     /// What Send knows about the source; `state` and Continue derive from it.
     @Published private(set) var facts = SourceFacts(source: .core, route: nil) {
-        didSet { syncFeeFailureDialog() }
+        didSet {
+            syncFeeFailureDialog()
+            // The identity line belongs to Core to Identity, whose owner Continue checks: any other route drops it,
+            // and a return to Core to Identity starts from the read Send has then.
+            if facts.route != .coreToIdentity { isIdentityUnverified = false }
+        }
     }
     @Published private(set) var unit: InternalTransferUnit = .dash
     @Published private(set) var amountText = ""
@@ -797,7 +802,7 @@ final class SendAmountViewModel: ObservableObject {
 
     /// Continue could not confirm whose the destination identity is: Send says so until Try again or a source pick.
     func confirmReportedIdentityUnverified() {
-        guard !isClosed else { return }
+        guard !isClosed, route == .coreToIdentity else { return }
         isIdentityUnverified = true
     }
 

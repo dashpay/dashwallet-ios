@@ -1493,7 +1493,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
                     fee = platformFee + lockFee
                 case .coversOnceFinal, .unreadable:
                     throw ExternalSendError.feeUnavailable
-                case .cannotCover:
+                // Coins over the input budget make no Max: Send plans it again and says why (`SendMaxPlanner`).
+                case .cannotCover, .tooManyInputs:
                     throw ExternalSendError.balanceNotEnough
                 }
             }

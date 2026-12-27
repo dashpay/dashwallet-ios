@@ -3560,6 +3560,26 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isContinueEnabled)
     }
 
+    /// The identity line belongs to Core to Identity: a pick of another route drops it (Continue on, no owner check
+    /// there), and a pick back of Core starts from the read Send has then, not the old line.
+    func testTheIdentityLineBelongsToCoreToIdentityOnly() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        await vm.setAmountText("0.1")
+        vm.confirmReportedIdentityUnverified()
+        XCTAssertEqual(vm.state, .identityUnverified)
+
+        await vm.pickSource(.shielded, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.route, .shieldedToIdentity)
+        XCTAssertNotEqual(vm.state, .identityUnverified)
+        XCTAssertNotEqual(vm.amountErrorMessage, SendAmountViewModel.identityUnverifiedText)
+        XCTAssertTrue(vm.isContinueEnabled, "\(vm.state)")
+
+        await vm.pickSource(.core, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertNotEqual(vm.state, .identityUnverified, "the old line did not come back")
+    }
+
     /// A source picked while Try again reads the identity brings its own, newer read, which stays.
     func testAPickWinsOverTryAgainsIdentityRead() async {
         identity.current = nil
