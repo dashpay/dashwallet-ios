@@ -54,7 +54,7 @@ LINT_CHECK_STEPS = ("Self-test of the empty-test-run guard", "Self-test of the w
 BUILD_MARKERS = ("build_ios.sh", "xcodebuild build", "xcodebuild archive")
 IGNORE_FILES = (".shellcheckrc", ".github/actionlint.yaml", ".github/actionlint.yml")
 # actionlint does not list GitHub's Xcode 27 runner labels yet (#1867); declaring them is the one config it may carry.
-ACTIONLINT_RUNNER_LABELS = ("xcode-27", "xcode-27-xlarge")
+ACTIONLINT_RUNNER_LABELS = ("xcode-27",)
 WAIVER = re.compile(r"#\s*shellcheck\s+disable=")
 WAIVER_WITH_REASON = re.compile(r"#\s*shellcheck\s+disable=SC\d+(,SC\d+)*\s+#\s*\S")
 
@@ -159,7 +159,10 @@ def check_lint_secret_free(workflow_lint):
 
 
 def actionlint_config_declares_only_runner_labels(path):
-    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError:
+        return False
     labels = config["self-hosted-runner"]["labels"] if isinstance(config, dict) and list(config) == ["self-hosted-runner"] \
         and isinstance(config["self-hosted-runner"], dict) and list(config["self-hosted-runner"]) == ["labels"] else None
     return isinstance(labels, list) and bool(labels) and all(label in ACTIONLINT_RUNNER_LABELS for label in labels)
@@ -356,7 +359,8 @@ class StaticChecks(unittest.TestCase):
             (Path(tmp) / ".shellcheckrc").write_text("disable=SC2086\n", encoding="utf-8")
             self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
         for text, allowed in (("self-hosted-runner:\n  labels:\n    - xcode-27\n", True),
-                              ("self-hosted-runner:\n  labels: [xcode-27, xcode-27-xlarge]\n", True),
+                              ("self-hosted-runner:\n  labels: [xcode-27, xcode-27-xlarge]\n", False),
+                              ("self-hosted-runner:\n  labels: [xcode-27\n", False),
                               ("self-hosted-runner:\n  labels: [my-runner]\n", False),
                               ("self-hosted-runner:\n  labels: [xcode-27]\n  extra: 1\n", False),
                               ("self-hosted-runner:\n  labels: []\n", False),
