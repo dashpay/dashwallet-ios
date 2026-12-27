@@ -3207,9 +3207,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             XCTAssertEqual(ExternalSendExecutor.routeMinimum(route), minimum, "\(route)")
         }
         ExternalSendFeeEstimator.minOutputCredits = { nil }
-        for route in [SendRoute.coreToPlatform, .platformToPlatform, .identityToPlatform] {
+        for route in [SendRoute.coreToPlatform, .platformToPlatform] {
             XCTAssertEqual(ExternalSendExecutor.routeMinimum(route), .unreadable, "\(route)")
         }
+        // The Identity send does not run the Platform address wallet: without it, the protocol's minimum stands.
+        XCTAssertEqual(ExternalSendExecutor.routeMinimum(.identityToPlatform), .credits(500_000))
     }
 
     /// Below its route's minimum a payment to a Platform address, an identity top-up from Platform and an identity
@@ -3231,11 +3233,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             _ = await confirmSend(executor, try await prepare(executor, route, amount: minimum))
         }
         XCTAssertEqual(identityCredits.runs.map(\.route), [.identityToPlatform, .identityToIdentity])
-        // A minimum that cannot be read: preparation is Try again.
+        // A minimum that cannot be read: preparation is Try again. Identity to Platform keeps the protocol's.
         ExternalSendFeeEstimator.minOutputCredits = { nil }
-        for route in [SendRoute.platformToPlatform, .identityToPlatform] {
-            await assertPrepareThrows(route, .feeUnavailable, amount: 1_000_000)
-        }
+        await assertPrepareThrows(.platformToPlatform, .feeUnavailable, amount: 1_000_000)
+        await assertRefusedBeforeThePrompt(
+            executor, try await prepare(executor, .identityToPlatform, amount: 499_999), "belowMinimum")
     }
 
     /// A failure before anything was broadcast is not sent with its reason: the coordinator's own refusals, and SDK

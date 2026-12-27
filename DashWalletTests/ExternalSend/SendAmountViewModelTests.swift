@@ -872,7 +872,9 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNotEqual(vm.state, .belowMinimum, "the minimum itself")
 
         ExternalSendFeeEstimator.minOutputCredits = { nil }
-        for route in [SendRoute.coreToPlatform, .platformToPlatform, .identityToPlatform] {
+        // Identity to Platform keeps the protocol's minimum without the address wallet.
+        XCTAssertEqual(SendAmountViewModel.minimumDuffs(.identityToPlatform), 500)
+        for route in [SendRoute.coreToPlatform, .platformToPlatform] {
             XCTAssertNil(SendAmountViewModel.minimumDuffs(route), "\(route)")
             let max = SendMaxPlanResult.planned(SendMaxPlan(duffs: 1_000_000, sweepCredits: nil))
             XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max, route: route), .unavailable(reason: nil), "\(route)")

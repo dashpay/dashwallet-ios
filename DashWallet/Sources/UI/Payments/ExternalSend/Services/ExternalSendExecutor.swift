@@ -1929,6 +1929,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// platform (`rs-platform-version` `system_limits/v1.rs`–`v4.rs`; `rs-drive-abci` `identity_credit_transfer`
     /// structure validation). The SDK does not expose it.
     nonisolated static let minimumIdentityCreditTransferCredits: UInt64 = 100_000
+    /// Platform's minimum address-funds output (`min_output_amount`), 500_000 credits in
+    /// `dpp_state_transition_versions/v1.rs`–`v4.rs`, for a route whose send does not run the Platform address wallet.
+    nonisolated static let minimumAddressOutputCredits: UInt64 = 500_000
 
     /// Platform's `min_identity_funding_amount`, 200_000 credits in every state-transition table of the pinned platform
     /// (`rs-platform-version` `dpp_state_transition_versions/v1.rs`–`v4.rs`): an identity top-up from Platform
@@ -1961,8 +1964,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .coreToIdentity:
             return .credits(ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs(
                 platformFeeDuffs: coreTopUpPlatformFeeDuffs) * perDuff)
-        case .coreToPlatform, .platformToPlatform, .identityToPlatform:
+        case .coreToPlatform, .platformToPlatform:
             return ExternalSendFeeEstimator.minOutputCredits().map { .credits($0) } ?? .unreadable
+        case .identityToPlatform:
+            // The Identity send never uses the Platform address wallet, which a wallet may not run (no Platform
+            // Payment account): the SDK's value while it answers, otherwise the protocol's.
+            return .credits(ExternalSendFeeEstimator.minOutputCredits() ?? minimumAddressOutputCredits)
         case .platformToIdentity:
             return .credits(minimumIdentityFundingCredits)
         case .identityToIdentity:
