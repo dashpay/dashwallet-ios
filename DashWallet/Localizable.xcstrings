@@ -98920,6 +98920,9 @@
         }
       }
     },
+    "CTX" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "CTX gift card" : {
       "comment" : "Explore › Where to Spend: applied filter shown under Filtered by, merchants paid with CTX gift cards. CTX is a provider name.",
       "localizations" : {
@@ -99184,7 +99187,8 @@
       }
     },
     "CTX gift cards" : {
-      "comment" : "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from CTX, a provider name.",
+      "comment" : "Explore Dash: Filters",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -103181,6 +103185,9 @@
         }
       }
     },
+    "CardsRelay" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "Card number" : {
       "comment" : "DashSpend › Gift card details: row title, the gift card's number.",
       "localizations" : {
@@ -103449,9 +103456,6 @@
     },
     "CardsRelay gift card" : {
       "comment" : "Explore Dash: filter summary chip naming the CardsRelay gift card option"
-    },
-    "CardsRelay gift cards" : {
-      "comment" : "Explore Dash: title of the filter row that limits merchants to CardsRelay gift cards"
     },
     "CardsRelay will either accept it or return it to this wallet. Don't send anything more." : {
       "comment" : "DashSpend"
@@ -377697,8 +377701,12 @@
         }
       }
     },
+    "Piggy Cards" : {
+      "comment" : "Explore Dash: Filters"
+    },
     "Piggy Cards gift cards" : {
-      "comment" : "Explore › Where to Spend › Filters › Spending options: option, merchants paid with gift cards from PiggyCards, a provider name.",
+      "comment" : "Explore Dash: Filters",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
