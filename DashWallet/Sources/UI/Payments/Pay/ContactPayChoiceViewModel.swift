@@ -16,6 +16,7 @@
 //
 
 import Foundation
+import SwiftDashSDK
 
 #if DASHPAY
 
@@ -117,9 +118,15 @@ final class ContactPayChoiceViewModel: ObservableObject {
             return
         }
         shielded = .checking
-        let answer = await reader.read(username: username, contactIdentityId: contact.contactIdentityId)
+        // No source is chosen yet: the wallet's Shielded account is read. The pay choice uses only whether the contact
+        // can be paid privately; an earlier payment from the source the send picks is refused at Continue (OD-27).
+        let answer = await reader.read(
+            username: username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
         shielded = Self.state(for: answer)
     }
+
+    /// The account the pay choice's read names: the wallet's Shielded account, as a Shielded payment pays from.
+    static let readSource = ShieldedTipSource.account(0)
 
     private static func hasUsername(_ contact: ContactItem) -> Bool {
         contact.username.map { !$0.isEmpty } ?? false

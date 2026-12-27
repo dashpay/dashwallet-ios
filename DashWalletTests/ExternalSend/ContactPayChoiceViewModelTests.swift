@@ -40,9 +40,12 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
             held = nil
         }
 
-        func read(username: String, contactIdentityId: Data) async -> ContactRecipientAnswer {
+        private(set) var sources: [ShieldedTipSource] = []
+
+        func read(username: String, contactIdentityId: Data, source: ShieldedTipSource) async -> ContactRecipientAnswer {
             calls += 1
             usernames.append(username)
+            sources.append(source)
             if hold { await withCheckedContinuation { held = $0 } }
             return answer
         }
@@ -93,6 +96,16 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
     func testTheContactIsReadUnderItsFullUsername() async {
         _ = await opened(.payable(review), username: "alice.dash")
         XCTAssertEqual(reader.usernames, ["alice.dash"])
+    }
+
+    /// No source is chosen on the pay choice: its read names the wallet's Shielded account, and an earlier payment
+    /// (`maybePaid` included) is not shown here but refused at Continue (OD-27).
+    func testThePayChoiceReadsTheShieldedAccountAndShowsNoEarlierPayment() async {
+        let maybePaid = ShieldedTipReview(
+            recipient: review.recipient, change: .maybePaid(recipient: review.recipient), unresolved: false)
+        let vm = await opened(.payable(maybePaid))
+        XCTAssertEqual(reader.sources, [.account(0)])
+        XCTAssertEqual(vm.shielded, .payable)
     }
 
     func testAContactWithoutAUsernameIsNotReadAndHasNoCheckAgain() async {
