@@ -3278,7 +3278,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// above zero is typed and requested, an identity is in scope with its account, and the source account and
     /// its balance are read (not held).
     /// `replan` asks the planner again for the same amount and answers what it settled on. The review sends
-    /// through the one shared runner, so a route transfer and a review never run together (ADR-0109).
+    /// through the one shared runner, so a route transfer and a review never run together (ADR-0123).
     func makeIdentityShieldedReview(
         sender: IdentityShieldedPlanSending = InternalTransferRunner.shared
     ) -> IdentityShieldedReviewViewModel? {
