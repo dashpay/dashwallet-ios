@@ -1159,6 +1159,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case .coreToShielded, .coreToIdentity, .coreToPlatform:
             if let refusal = assetLockRefusal(
                 prepared.route, prepared.amount, Self.twoStepBindingFee(prepared), prepared.isMax) {
+                // A Max whose lock is now over the input limit is a Max not confirmed: Send plans it again and says why.
+                if prepared.isMax, AssetLockInputLimit.isTooManyInputs(refusal) {
+                    return Self.notConfirmed(prepared, cause: "maxOverInputLimit")
+                }
                 return Self.refusalBeforeAnythingRan(refusal)
             }
         // `checkSendable` checked it.

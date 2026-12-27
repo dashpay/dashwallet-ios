@@ -5170,6 +5170,25 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// A Max whose lock the input check refuses at Confirm's Send (the coins moved since Continue) is a Max not
+    /// confirmed, never a plain failure; a typed amount keeps the failure.
+    func testACoreLockMaxTheInputCheckRefusesIsAMaxNotConfirmed() async throws {
+        let check = AssetLockInputLimit.Check(amountDuffs: Self.amount, inputBudget: 1)
+        for route in [SendRoute.coreToIdentity, .coreToPlatform] {
+            balances.spendable = Self.amount * 10
+            let executor = makeExecutor()
+            let max = try await prepare(executor, route, isMax: true)
+            lockRefusals = [AssetLockInputLimit.TooManyInputsError(check: check)]
+            await assertRefusedBeforeThePrompt(executor, max, "balanceChanged")
+            XCTAssertTrue(loggedLines.last?.hasSuffix("cause=maxOverInputLimit") == true, "\(route) \(loggedLines)")
+            XCTAssertTrue(twoStep.runs.isEmpty, "\(route)")
+        }
+        let executor = makeExecutor()
+        let typed = try await prepare(executor, .coreToPlatform)
+        lockRefusals = [AssetLockInputLimit.TooManyInputsError(check: check)]
+        await assertRefusedBeforeThePrompt(executor, typed, "failed")
+    }
+
     /// A minimum that stops Confirm's Send from passing a Max ends it as a Max not confirmed, so Send plans it again;
     /// a typed amount keeps its own refusal.
     func testAMaxThatTheMinimumStopsIsAMaxNotConfirmed() async throws {
