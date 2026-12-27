@@ -26,7 +26,7 @@ struct ConfirmSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Confirm", comment: "External send"),
+            title: String(localized: "Confirm", comment: "Send › Confirm sheet: sheet title, a verb: check and confirm the payment before it is sent."),
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(!viewModel.isDismissLocked),
             showsCloseButton: viewModel.isCancelVisible,
@@ -73,14 +73,14 @@ struct ConfirmSheet: View {
 
     private var card: some View {
         VStack(spacing: 0) {
-            DashUIKit.List1View(label: String(localized: "From", comment: "External send"),
+            DashUIKit.List1View(label: String(localized: "From", comment: "Send › Confirm sheet: label of the row with the balance the payment comes from. Preposition."),
                                 value: viewModel.fromText)
             recipientRow
-            DashUIKit.List1View(label: String(localized: "Network fee", comment: "External send"),
+            DashUIKit.List1View(label: String(localized: "Network fee", comment: "Send › Confirm sheet: label of the row with the fee paid to the network for this payment."),
                                 value: viewModel.feeRowText)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(viewModel.feeAccessibilityValue)
-            DashUIKit.List1View(label: String(localized: "Total", comment: "External send"),
+            DashUIKit.List1View(label: String(localized: "Total", comment: "Send › Confirm sheet: row label of the total, the amount plus the network fee. Noun."),
                                 value: viewModel.totalRowText)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(viewModel.totalAccessibilityValue)
@@ -92,12 +92,12 @@ struct ConfirmSheet: View {
     /// A tap shows the whole recipient, wrapped, and another shortens it again.
     private var recipientRow: some View {
         Button(action: viewModel.toggleRecipient) {
-            DashUIKit.List1View(label: String(localized: "To", comment: "External send"), value: viewModel.toText)
+            DashUIKit.List1View(label: String(localized: "To", comment: "Send › Confirm sheet: label of the row with the recipient. Preposition, where the money goes."), value: viewModel.toText)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "To", comment: "External send"))
+        .accessibilityLabel(String(localized: "To", comment: "Send › Confirm sheet: VoiceOver label of the recipient row, which expands to the full address. Preposition, where the money goes."))
         .accessibilityValue(viewModel.toAccessibilityValue)
         .accessibilityIdentifier("send_confirm_to")
     }
@@ -129,14 +129,14 @@ struct ConfirmSheet: View {
         if viewModel.isCancelVisible {
             HStack(spacing: 8) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Cancel", comment: "External send"),
+                    text: String(localized: "Cancel", comment: "Send › Confirm sheet: button, a verb: cancel and close the sheet without sending."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray,
                     action: viewModel.cancel)
                     .accessibilityIdentifier("send_confirm_cancel")
                 DashUIKit.DashButton(
-                    text: String(localized: "Confirm", comment: "External send"),
+                    text: String(localized: "Confirm", comment: "Send › Confirm sheet: button, a verb: confirm and send the payment."),
                     isEnabled: viewModel.isConfirmEnabled,
                     fillsWidth: true,
                     size: .large,
@@ -147,36 +147,36 @@ struct ConfirmSheet: View {
         } else if viewModel.isChecking {
             // Send's checks run before its prompt: no Cancel, nothing else to tap.
             DashUIKit.DashButton(
-                text: String(localized: "Confirm", comment: "External send"),
+                text: String(localized: "Confirm", comment: "Send › Confirm sheet: button, a verb: confirm and send the payment."),
                 isLoading: true,
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue)
                 // The busy button shows only a spinner; VoiceOver still names it.
-                .accessibilityLabel(String(localized: "Confirm", comment: "External send"))
+                .accessibilityLabel(String(localized: "Confirm", comment: "Send › Confirm sheet: VoiceOver label of the confirm button, a verb: confirm and send the payment."))
                 .accessibilityIdentifier("send_confirm_checking")
         } else {
             VStack(spacing: 8) {
                 if viewModel.isWaitingForNetwork {
                     DashUIKit.SystemMessageView(
-                        title: String(localized: "Waiting for the network", comment: "External send"),
+                        title: String(localized: "Waiting for the network", comment: "Send › Confirm sheet: title shown after the payment was sent while the network has not confirmed it yet. Status."),
                         subtitle: String(
                             localized: "Confirming this send can take a few minutes. You can close this screen. Don't send it again.",
-                            comment: "External send"),
+                            comment: "Send › Confirm sheet: message under 'Waiting for the network': confirmation can take a few minutes, the screen can be closed, and the payment must not be sent again."),
                         icon: DashIcon.SystemMessage.timerSmall.source,
                         backgroundColor: Color.dash.blueAlpha5)
                         .padding(.bottom, 8)
                 }
                 DashUIKit.DashButton(
-                    text: String(localized: "Sending…", comment: "External send"),
+                    text: String(localized: "Sending…", comment: "Send › Confirm sheet: label of the disabled confirm button while the payment is being sent. Present participle."),
                     isLoading: true,
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue)
-                    .accessibilityLabel(String(localized: "Sending…", comment: "External send"))
+                    .accessibilityLabel(String(localized: "Sending…", comment: "Send › Confirm sheet: VoiceOver label of the confirm button while the payment is being sent. Present participle."))
                 if viewModel.isWaitingForNetwork {
                     DashUIKit.DashButton(
-                        text: String(localized: "Close", comment: "External send"),
+                        text: String(localized: "Close", comment: "Send › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,

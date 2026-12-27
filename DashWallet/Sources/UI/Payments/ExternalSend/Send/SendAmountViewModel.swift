@@ -273,11 +273,11 @@ final class SendAmountViewModel: ObservableObject {
 
     var destinationTypeText: String {
         switch destination.type {
-        case .coreAddress: return String(localized: "Core address", comment: "External send")
-        case .shieldedAddress: return String(localized: "Shielded address", comment: "External send")
-        case .platformAddress: return String(localized: "Platform address", comment: "External send")
-        case .identityID: return String(localized: "Identity", comment: "External send")
-        case .paymentRequest: return String(localized: "Payment request", comment: "External send")
+        case .coreAddress: return String(localized: "Core address", comment: "Send › Enter amount: caption of the destination, a Dash address on the main Dash chain (Core). Noun.")
+        case .shieldedAddress: return String(localized: "Shielded address", comment: "Send › Enter amount: caption of the destination, a private Shielded Dash address. Noun.")
+        case .platformAddress: return String(localized: "Platform address", comment: "Send › Enter amount: caption of the destination, an address on Dash Platform. Noun.")
+        case .identityID: return String(localized: "Identity", comment: "Send › Enter amount: caption of the destination, an identity, an account on Dash Platform. Noun.")
+        case .paymentRequest: return String(localized: "Payment request", comment: "Send › Enter amount: caption of the destination, a payment request opened from a link or scan. Noun.")
         }
     }
 
@@ -385,8 +385,8 @@ final class SendAmountViewModel: ObservableObject {
 
     static let reserveSpentText = String(
         localized: "Everything above the DashPay reserve is already spent, so Max is off. You can still type an amount.",
-        comment: "External send")
-    static let balanceNotEnoughText = String(localized: "Balance not enough", comment: "External send")
+        comment: "Send › Enter amount: notice that the Max button is off because everything above the DashPay reserve is already spent. Max = the largest possible amount.")
+    static let balanceNotEnoughText = String(localized: "Balance not enough", comment: "Send › Enter amount: error under the amount: it is more than the balance of the chosen source.")
 
     /// An Identity amount that can be sent but leaves less than the DashPay reserve (AC-09).
     var reserveWarning: String? {
@@ -401,7 +401,7 @@ final class SendAmountViewModel: ObservableObject {
     var isKeypadVisible: Bool { !isAmountLocked }
 
     var lockedCaption: String? {
-        isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "External send") : nil
+        isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "Send › Enter amount: note under the amount: the payment request fixes it, so it cannot be edited.") : nil
     }
 
     /// Under the amount: why it cannot continue. Under an open fee-failure dialog there is no line (AC-01b). A Core to
@@ -883,13 +883,13 @@ final class SendAmountViewModel: ObservableObject {
 
     // MARK: - Internals
 
-    static let feeFailureHeading = String(localized: "Couldn't calculate the network fee", comment: "External send")
+    static let feeFailureHeading = String(localized: "Couldn't calculate the network fee", comment: "Send › Enter amount › fee error dialog: heading, the network fee could not be estimated.")
     static let identityUnverifiedText = NotSentReason.identityUnverified.localizedMessage
-    static let feeFailureText = String(localized: "Check your connection and try again.", comment: "External send")
+    static let feeFailureText = String(localized: "Check your connection and try again.", comment: "Send › Enter amount › fee error dialog: text under the heading, the connection failed.")
 
     // swiftlint:disable line_length
     static let reserveWarningText = String(
-        localized: "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working.", comment: "External send")
+        localized: "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working.", comment: "Send › Enter amount: warning that the amount leaves less than the DashPay reserve, which DashPay actions need.")
     // swiftlint:enable line_length
 
     /// The address with its first six and last five characters; a payment request names its host.
@@ -967,7 +967,7 @@ final class SendAmountViewModel: ObservableObject {
     /// "Your identity" or the username of an Identity ID recipient; nil when it has neither. `isOwn` is Send's fact
     /// (`SendAmountRequest.isOwnIdentityDestination`), not the lookup's own read.
     static func recipientName(for recipient: IdentityRecipient, isOwn: Bool) -> String? {
-        isOwn ? String(localized: "Your identity", comment: "External send") : recipient.username
+        isOwn ? String(localized: "Your identity", comment: "Send › Enter amount: name of the recipient when the Identity ID is the user's own identity.") : recipient.username
     }
 
     /// The top-up note Confirm shows when the money goes to the Current identity (AC-12b); nil for someone else's
@@ -975,7 +975,7 @@ final class SendAmountViewModel: ObservableObject {
     /// (`SendAmountRequest.isOwnIdentityDestination`).
     static func recipientNotice(isOwnIdentity: Bool) -> String? {
         guard isOwnIdentity else { return nil }
-        return String(localized: "This tops up your own Identity credits.", comment: "External send")
+        return String(localized: "This tops up your own Identity credits.", comment: "Send › Confirm sheet: note that the payment tops up the credits of the user's own identity.")
     }
 
     /// Whole duffs of a DASH amount; nil when it does not fit in `UInt64`.
@@ -1012,7 +1012,7 @@ final class SendAmountViewModel: ObservableObject {
     /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
     /// Why an amount below `minimum` cannot be sent: Send's words for a typed amount and the Max planner's for a Max.
     static func minimumAmountText(_ minimum: UInt64) -> String {
-        String(localized: "The minimum amount you can send is \(minimum.formattedDashAmount)", comment: "External send")
+        String(localized: "The minimum amount you can send is \(minimum.formattedDashAmount)", comment: "Send › Enter amount: error under the amount. %@ = the smallest amount that can be sent, with its currency.")
     }
 
     /// The smallest amount the send path takes on `route`; nil where it takes any (or, for Core to Platform, where
@@ -1046,7 +1046,7 @@ final class SendAmountViewModel: ObservableObject {
               case .unavailable(let reason) = SendPairPolicy.decide(
                   source: pinned, destination: destination, facts: pairFacts) else { return nil }
         let name = replacement.title
-        return String(localized: "\(reason.localizedMessage), so the source was changed to \(name).", comment: "External send")
+        return String(localized: "\(reason.localizedMessage), so the source was changed to \(name).", comment: "Send › Enter amount: notice that the source was changed. First %@ = the reason the earlier source could not pay, second %@ = the name of the new source: Core, Shielded, Platform or Identity.")
     }
 
     /// A source operation: cancels the running operations, starts a fresh snapshot for `newSource`, reads its

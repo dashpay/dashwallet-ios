@@ -79,20 +79,20 @@ final class SendLockHeldViewModel: ObservableObject {
     var title: String { Self.titleText }
 
     private static var titleText: String {
-        String(localized: "Transfer not finished", comment: "External send")
+        String(localized: "Transfer not finished", comment: "Send › Finish transfer sheet: title, the transfer started but is not finished, so the Dash is held.")
     }
 
     /// A held lock whose sheet is gone (the host left while the send ran): a Toast that says where to finish it.
     static var leftFinish: ExternalSendFlow.Finish {
         .toast(title: titleText, message: String(
             localized: "Your Dash is held for this transfer. Finish it from the transaction details.",
-            comment: "External send"))
+            comment: "Send › Finish transfer: toast message after the sheet was left: the Dash is held and can be finished from the transaction details."))
     }
 
     var message: String {
         String(
             localized: "Your Dash is held for this transfer. Finish it now, or later from the transaction details.",
-            comment: "External send")
+            comment: "Send › Finish transfer sheet: message: the Dash is held and can be finished now or later from the transaction details.")
     }
 
     /// The coordinator's text when another attempt is using the lock: shown instead of the plain failure.
@@ -103,7 +103,7 @@ final class SendLockHeldViewModel: ObservableObject {
         if let inProgressText { return inProgressText }
         return String(
             localized: "The transfer could not be finished. Try again, or finish it later from the transaction details.",
-            comment: "External send")
+            comment: "Send › Finish transfer sheet: error message after finishing failed: try again now, or later from the transaction details.")
     }
 
     /// How a Finish ended.
@@ -186,7 +186,7 @@ final class SendLockHeldViewModel: ObservableObject {
     private static var refusedText: String {
         String(
             localized: "This transfer can't be finished here. Check it in the original transaction's details.",
-            comment: "External send")
+            comment: "Send › Finish transfer sheet: message when this kind of held transfer cannot be finished here; the original transaction's details show it.")
     }
 
     static func result(for outcome: AssetLockRecoveryService.Outcome) -> Result {

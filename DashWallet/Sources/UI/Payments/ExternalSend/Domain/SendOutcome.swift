@@ -469,53 +469,53 @@ enum NotSentReason {
         case .offline:
             return String(
                 localized: "You are offline. Check your connection and try again.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the device is offline.")
         case .rejected:
             return String(
                 localized: "The network rejected the payment. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the network rejected the payment.")
         case .earlierPaymentPending:
             return String(
                 localized: "An earlier payment is still being processed. Try again in a moment.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when an earlier payment blocks this one.")
         case .signingKeyUnavailable:
             return String(
                 localized: "The signing key is unavailable. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the key that signs the payment cannot be used.")
         case .identityNotFound:
             return String(
                 localized: "This identity could not be found. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the recipient identity no longer exists.")
         case .belowMinimum:
             return String(
                 localized: "The amount is below the minimum for this payment. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the amount is below the smallest allowed.")
         case .amountOutOfRange:
             return String(
                 localized: "The amount is outside the limits for a withdrawal to Core. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the amount is outside the limits of a withdrawal from Platform to Core.")
         case .needsRecovery:
             return String(
                 localized: "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the Shielded balance must finish recovering before it can send.")
         case .shieldedNeedsUpdate:
             return String(
                 localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when this kind of payment from Shielded needs a newer app version.")
         case .expired:
             return String(
                 localized: "The payment request has expired. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the payment request is past its expiry time.")
         case .balanceChanged:
             return String(
                 localized: "The maximum amount could not be confirmed. Check the amount and try again. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the Max amount could not be confirmed at send. Max = the largest possible amount.")
         case .identityUnverified:
-            return String(localized: "Can't check this identity right now. Try again.", comment: "External send")
+            return String(localized: "Can't check this identity right now. Try again.", comment: "Send › Enter amount or Confirm: message when the app cannot yet tell whose the recipient identity is, so nothing was sent; Try again checks it again.")
         case .failed:
             return String(
                 localized: "The payment failed. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: general message when the payment failed for another reason.")
         }
     }
 }

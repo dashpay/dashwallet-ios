@@ -29,10 +29,10 @@ extension SendSource {
     /// The source's name on Select source and Send.
     var title: String {
         switch self {
-        case .core: return String(localized: "Core", comment: "External send")
-        case .shielded: return String(localized: "Shielded", comment: "External send")
-        case .platform: return String(localized: "Platform", comment: "External send")
-        case .identity: return String(localized: "Identity", comment: "External send")
+        case .core: return String(localized: "Core", comment: "Send › Select source and Enter amount: name of the balance on the main Dash chain (Dash Core). Keep it short.")
+        case .shielded: return String(localized: "Shielded", comment: "Send › Select source and Enter amount: name of the private Shielded balance. Adjective used as a name; keep it short.")
+        case .platform: return String(localized: "Platform", comment: "Send › Select source and Enter amount: name of the balance on Dash Platform, a proper name. Keep it short.")
+        case .identity: return String(localized: "Identity", comment: "Send › Select source and Enter amount: name of the balance of the user's identity, an account on Dash Platform. Keep it short.")
         }
     }
 }

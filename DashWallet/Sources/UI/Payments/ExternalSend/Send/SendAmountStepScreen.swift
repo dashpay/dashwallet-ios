@@ -34,7 +34,7 @@ struct SendAmountScreen: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    DashUIKit.TopIntroView(title: String(localized: "Send", comment: "External send"))
+                    DashUIKit.TopIntroView(title: String(localized: "Send", comment: "Send › Enter amount: screen title, a verb: send Dash to the destination shown below it."))
                     amountField
                     endpoints
                     amountError
@@ -112,7 +112,7 @@ struct SendAmountScreen: View {
         }
         if viewModel.isFeeRetryOffered {
             DashUIKit.DashButton(
-                text: String(localized: "Try again", comment: "External send"),
+                text: String(localized: "Try again", comment: "Send › Enter amount: button, a verb: repeat the check that failed."),
                 size: .small,
                 style: .tintedBlue,
                 action: { Task { await viewModel.retryFee() } })
@@ -163,10 +163,10 @@ struct SendAmountScreen: View {
                 icon: .warning,
                 heading: SendAmountViewModel.feeFailureHeading,
                 paragraphs: [SendAmountViewModel.feeFailureText],
-                primaryAction: .init(title: String(localized: "Try again", comment: "External send")) {
+                primaryAction: .init(title: String(localized: "Try again", comment: "Send › Enter amount › fee error dialog: button, a verb: calculate the network fee again.")) {
                     Task { await viewModel.retryFee() }
                 },
-                secondaryAction: .init(title: String(localized: "Close", comment: "External send")) {
+                secondaryAction: .init(title: String(localized: "Close", comment: "Send › Enter amount › fee error dialog: button, a verb: closes the dialog.")) {
                     viewModel.dismissFeeFailureDialog()
                 })
                 .padding(.horizontal, 20)
@@ -183,14 +183,14 @@ struct SendAmountScreen: View {
                 value: Binding(get: { viewModel.amountText },
                                set: { text in Task { await viewModel.keypadInput(text) } }),
                 showDecimalSeparator: true,
-                actionButtonText: String(localized: "Continue", comment: "External send"),
+                actionButtonText: String(localized: "Continue", comment: "Send › Enter amount: button, a verb: go on to Confirm with the entered amount."),
                 actionEnabled: viewModel.isContinueEnabled,
                 inProgress: viewModel.isKeypadLocked,
                 actionHandler: { Task { await viewModel.proceed() } })
                 .accessibilityIdentifier("send_amount_keypad")
         } else {
             DashUIKit.DashButton(
-                text: String(localized: "Continue", comment: "External send"),
+                text: String(localized: "Continue", comment: "Send › Enter amount: button, a verb: go on to Confirm with the entered amount."),
                 isEnabled: viewModel.isContinueEnabled,
                 isLoading: viewModel.isContinueLoading,
                 fillsWidth: true,

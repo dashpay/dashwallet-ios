@@ -106,7 +106,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
     nonisolated static var maximumWithdrawalMessage: String {
         let formatted = (maximumWithdrawalCredits / 1000).formattedDashAmountWithoutCurrencySymbol
         return String(localized: "One withdrawal can carry at most \(formatted) DASH. Enter an amount up to that.",
-                      comment: "Withdrawal to Core above Platform's maximum withdrawal")
+                      comment: "Withdraw to Core: error under the amount when it is above the largest withdrawal Platform allows. %@ = that maximum, a number of Dash.")
     }
 
     /// Platform's minimum fee for the transition a withdrawal to `target`
