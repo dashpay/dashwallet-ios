@@ -41,8 +41,9 @@ enum SendMaxPlanResult: Equatable {
 
 /// The Max for one route, or why there is none.
 protocol SendMaxPlanning {
-    /// `limit` is the source's read of the route's funding limit, which a Platform to Shielded Max is.
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult
+    /// `limit` is the source's read of the route's funding limit, which a Platform to Shielded Max is. `destination`
+    /// is the one a Shielded withdrawal's sweep is planned for (`LiveShieldedSpendPlanner`).
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult
     /// The route's funding step (`PlatformSendFundingChecking.fundingCheck`); `fee` is the estimate, nil when unknown,
     /// `isMax` exempts a Max the seam sizes itself, as preparation does, and `limit` is the source's one read of it.
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
@@ -125,11 +126,13 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         return .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum))
     }
 
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         switch route {
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded, .shieldedToIdentity:
             guard let feeKind = ExternalSendExecutor.shieldedFeeKind(route) else { return .unavailable(reason: nil) }
-            return await sweepPlan(route, feeKind: feeKind)
+            return await sweepPlan(
+                route, feeKind: feeKind,
+                toCoreAddress: LiveShieldedSpendPlanner.coreAddress(route: route, destination: destination))
         case .coreToShielded:
             return await coreDrainMax()
         // One SDK answer gives the Max or says why there is none, as on the old Send.
@@ -269,7 +272,9 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
 
     /// The SDK's sweep plan of the route's spend; a sweep waiting for an earlier spend to confirm says an earlier
     /// payment is pending, without asking the SDK.
-    private func sweepPlan(_ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind) async -> SendMaxPlanResult {
+    private func sweepPlan(
+        _ route: SendRoute, feeKind: PlatformWalletManager.ShieldedFeeKind, toCoreAddress: String?
+    ) async -> SendMaxPlanResult {
         switch await MainActor.run(body: { shieldedSpendWaiting() }) {
         case .clear:
             break
@@ -282,7 +287,7 @@ struct LiveSendMaxPlanner: SendMaxPlanning {
         }
         let planned: Result<PlannedShieldedSpend, ShieldedRefusal>
         do {
-            planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll))
+            planned = .success(try await shieldedPlans.plan(route: route, amount: .sweepAll, toCoreAddress: toCoreAddress))
         } catch {
             let waiting = await MainActor.run(body: { shieldedSpendWaiting() })
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: waiting)

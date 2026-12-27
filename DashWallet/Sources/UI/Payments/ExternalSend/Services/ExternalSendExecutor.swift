@@ -357,20 +357,24 @@ enum ShieldedRefusal: Error, Equatable {
         localized: "From Shielded the recipient would get less than requested.", comment: "Send › Enter amount: error when a payment from Shielded would give the recipient less than the payment link requested.")
 }
 
-/// Plans a Shielded-source spend with the SDK. Throws what `shieldedPlanSpend` throws (`ShieldedRefusal.read`).
+/// Plans a Shielded-source spend with the SDK. Throws what `shieldedPlanSpend` and `shieldedPlanWithdrawal` throw
+/// (`ShieldedRefusal.read`). `toCoreAddress` is a withdrawal's destination, which its plan is made for.
 protocol ShieldedSpendPlanning {
-    func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend
+    func plan(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws -> PlannedShieldedSpend
 }
 
 /// The SDK planner over the active wallet's account 0, the account the coordinator spends from. A withdrawal is
-/// planned at `coreFeePerByte(_:)`, the rate the coordinator then withdraws at.
+/// planned for its destination's own Core script (`shieldedPlanWithdrawal`), at `coreFeePerByte(_:)`: the address
+/// and the rate the coordinator then withdraws to and at, so a P2SH destination is planned as it is spent.
 struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
-    /// No wallet or manager is open, or the route spends no notes: nothing was planned.
+    /// No wallet or manager is open, the route spends no notes, or a withdrawal has no destination: nothing was
+    /// planned.
     struct PlanUnavailable: Error {}
 
-    func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+    func plan(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws
+        -> PlannedShieldedSpend {
         do {
-            return try await planOnMain(route: route, amount: amount)
+            return try await planOnMain(route: route, amount: amount, toCoreAddress: toCoreAddress)
         } catch {
             DWLogger.log("External send: no Shielded plan route=\(route) sweep=\(amount == .sweepAll) "
                 + "cause=\(SendDecision.errorName(error))")
@@ -379,14 +383,28 @@ struct LiveShieldedSpendPlanner: ShieldedSpendPlanning {
     }
 
     @MainActor
-    private func planOnMain(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+    private func planOnMain(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws
+        -> PlannedShieldedSpend {
         guard let kind = Self.kind(of: route),
               let manager = SwiftDashSDKHost.shared.manager,
               let wallet = SwiftDashSDKHost.shared.wallet
         else { throw PlanUnavailable() }
-        let plan = try await manager.shieldedPlanSpend(
-            walletId: wallet.walletId, account: 0, kind: kind, amount: amount, coreFeePerByte: Self.coreFeePerByte(kind))
-        return PlannedShieldedSpend(plan)
+        switch kind {
+        case .withdrawal:
+            guard let toCoreAddress else { throw PlanUnavailable() }
+            return PlannedShieldedSpend(try await manager.shieldedPlanWithdrawal(
+                walletId: wallet.walletId, account: 0, toCoreAddress: toCoreAddress, amount: amount,
+                coreFeePerByte: ShieldedTransferCoordinator.withdrawalCoreFeePerByte))
+        case .transfer, .unshield, .identityTopUp:
+            return PlannedShieldedSpend(try await manager.shieldedPlanSpend(
+                walletId: wallet.walletId, account: 0, kind: kind, amount: amount, coreFeePerByte: nil))
+        }
+    }
+
+    /// The destination a plan of `route` to `destination` is made for: the Core address of a withdrawal; nil for the
+    /// other routes.
+    nonisolated static func coreAddress(route: SendRoute, destination: Destination) -> String? {
+        route == .shieldedToCore ? destination.text : nil
     }
 
     /// The Core fee rate a plan of `kind` is made at: the coordinator's withdrawal rate for a withdrawal, which runs
@@ -1547,9 +1565,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             }
         }
         let isWithdrawal = route == .shieldedToCore && !isMax
+        let coreAddress = LiveShieldedSpendPlanner.coreAddress(route: route, destination: destination)
         let plan = isWithdrawal
-            ? try await withdrawalPlan(amountCredits, route: route)
-            : try await plannedOrRefused(route: route, amount: isMax ? .sweepAll : .exact(amountCredits), isMax: isMax)
+            ? try await withdrawalPlan(amountCredits, route: route, toCoreAddress: coreAddress)
+            : try await plannedOrRefused(
+                route: route, amount: isMax ? .sweepAll : .exact(amountCredits), toCoreAddress: coreAddress, isMax: isMax)
         if isMax, plan.amountCredits != (sweepCredits ?? amountCredits) {
             DWLogger.log("External send: Shielded Max route=\(route) is no longer the whole sweep; planned again")
             throw ExternalSendError.balanceNotEnough
@@ -1572,10 +1592,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     }
 
     /// The SDK's plan of `amount`, or the refusal Continue reports (`ShieldedRefusal.read`, `continueError`).
-    private func plannedOrRefused(route: SendRoute, amount: ShieldedSpendAmount, isMax: Bool) async throws
-        -> PlannedShieldedSpend {
+    private func plannedOrRefused(
+        route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?, isMax: Bool
+    ) async throws -> PlannedShieldedSpend {
         do {
-            return try await shieldedPlans.plan(route: route, amount: amount)
+            return try await shieldedPlans.plan(route: route, amount: amount, toCoreAddress: toCoreAddress)
         } catch {
             let refusal = ShieldedRefusal.read(error, earlierSpendWaiting: shieldedSpendWaiting())
             DWLogger.log("External send: Shielded plan refused route=\(route) max=\(isMax) refusal=\(refusal)")
@@ -1588,9 +1609,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// quote of what the recipient receives must reach the amount: one short (the protocol took more than that fee) is
     /// `recipientShortOfLink` (Continue off). Every refusal of the plan reads as for any typed amount.
     /// TODO(platform#7143): an SDK plan aimed at the recipient's amount would replace the app's Core fee constant.
-    private func withdrawalPlan(_ recipientCredits: UInt64, route: SendRoute) async throws -> PlannedShieldedSpend {
+    private func withdrawalPlan(
+        _ recipientCredits: UInt64, route: SendRoute, toCoreAddress: String?
+    ) async throws -> PlannedShieldedSpend {
         let gross = WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits)
-        let plan = try await plannedOrRefused(route: route, amount: .exact(gross), isMax: false)
+        let plan = try await plannedOrRefused(route: route, amount: .exact(gross), toCoreAddress: toCoreAddress, isMax: false)
         guard plan.recipientCredits >= recipientCredits else {
             DWLogger.log("External send: Shielded withdrawal route=\(route) quote short of the amount")
             throw ExternalSendError.amountRefused(.recipientShortOfLink)
@@ -2781,7 +2804,9 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
 
     /// The reader of a Shielded Max's sweep before its spend; the coordinator's spend runs the same one
     /// (`ShieldedTransferCoordinator.sweepRefusal`).
-    var sweepRefusal: @MainActor (ShieldedSpendPlan) async -> Error? = { await Self.liveSweepRefusal($0) }
+    var sweepRefusal: @MainActor (ShieldedSpendPlan, _ toCoreAddress: String?) async -> Error? = {
+        await Self.liveSweepRefusal($0, toCoreAddress: $1)
+    }
     /// The reader of Platform to Shielded's shield capacity for the credits; `performShield` runs the same one
     /// (`ShieldedTransferCoordinator.shieldCapacityRefusal`).
     var shieldCapacityRefusal: @MainActor (UInt64) async -> Error? = {
@@ -2841,7 +2866,8 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
             }
             // Only a Max re-plans its sweep before the spend; a typed amount runs its plan as it is.
             guard request.isMax, let sdkPlan = request.shieldedPlan?.sdkPlan else { return nil }
-            found = await sweepRefusal(sdkPlan)
+            found = await sweepRefusal(
+                sdkPlan, LiveShieldedSpendPlanner.coreAddress(route: request.route, destination: request.destination))
         case .platformToShielded:
             guard shieldedRaw43(request.destination) != nil else { return CoordinatorError.noShieldedAddress }
             found = await shieldCapacityRefusal(request.credits)
@@ -2868,11 +2894,12 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
     /// The active wallet's re-plan of `plan`'s sweep. Without an open wallet there is nothing to re-plan here; the
     /// spend then refuses before it starts (`notStarted` or the coordinator's own environment check).
     @MainActor
-    private static func liveSweepRefusal(_ plan: ShieldedSpendPlan) async -> Error? {
+    private static func liveSweepRefusal(_ plan: ShieldedSpendPlan, toCoreAddress: String?) async -> Error? {
         guard let manager = SwiftDashSDKHost.shared.manager, let wallet = SwiftDashSDKHost.shared.wallet else {
             return nil
         }
-        return await ShieldedTransferCoordinator.sweepRefusal(plan: plan, manager: manager, walletId: wallet.walletId)
+        return await ShieldedTransferCoordinator.sweepRefusal(
+            plan: plan, toCoreAddress: toCoreAddress, manager: manager, walletId: wallet.walletId)
     }
 
     @MainActor

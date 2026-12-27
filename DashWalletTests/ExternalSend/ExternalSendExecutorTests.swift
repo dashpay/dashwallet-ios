@@ -347,9 +347,13 @@ final class ExternalSendExecutorTests: XCTestCase {
         /// Awaited inside `plan` after the call is recorded, to hold a preparation while planning.
         var suspension: (() async -> Void)?
         private(set) var calls: [(route: SendRoute, amount: ShieldedSpendAmount)] = []
+        /// The withdrawal destination each plan was asked for, in order.
+        private(set) var coreAddresses: [String?] = []
 
-        func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+        func plan(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws
+            -> PlannedShieldedSpend {
             calls.append((route, amount))
+            coreAddresses.append(toCoreAddress)
             await suspension?()
             if let error { throw error }
             if let error = errorFor?(amount) { throw error }
@@ -3383,10 +3387,11 @@ final class ExternalSendExecutorTests: XCTestCase {
         shieldedPlans.feeCredits = 500_000
         let executor = makeExecutor()
         for route in shieldedCoordinatorRoutes {
-            let prepared = try await prepare(executor, route, amount: 6_082, isMax: true, sweepCredits: 6_082_800)
+            // A sweep above the Core fee a withdrawal's sweep carries (`WithdrawalCoreFee`), so the range admits it.
+            let prepared = try await prepare(executor, route, amount: 60_828, isMax: true, sweepCredits: 60_828_800)
             await assertAuthorized(executor, prepared)
         }
-        XCTAssertEqual(prompt.spendAmounts, shieldedCoordinatorRoutes.map { _ in 6_583 })
+        XCTAssertEqual(prompt.spendAmounts, shieldedCoordinatorRoutes.map { _ in 61_329 })
     }
 
     /// Continue plans every Shielded spend, Max and typed, for each route's own spend; Confirm shows the plan's fee as
@@ -3425,6 +3430,29 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(prepared.amount, Self.amount)
         XCTAssertEqual(prepared.fee, Self.twoStepFee + WithdrawalCoreFee.feeDuffs, "the pool fee and the Core fee")
         XCTAssertEqual(prepared.recipientAmount, Self.amount)
+    }
+
+    /// A withdrawal to Core is planned for its destination (a P2SH address has a longer script than the P2PKH the SDK
+    /// assumes without one), typed, a link amount and a Max alike; the plan is the one the spend runs. The other
+    /// Shielded routes plan with no Core address. The seam's sweep re-plan reads the same destination
+    /// (`LiveShieldedSpendPlanner.coreAddress`).
+    func testAShieldedWithdrawalIsPlannedForItsDestination() async throws {
+        let executor = makeExecutor()
+        for route in shieldedCoordinatorRoutes {
+            let max = try await prepare(executor, route, amount: 60_828, isMax: true, sweepCredits: 60_828_000)
+            let typed = try await prepare(executor, route)
+            let expected = route == .shieldedToCore ? Self.coreAddress : nil
+            XCTAssertEqual(shieldedPlans.coreAddresses.suffix(2), [expected, expected], "\(route)")
+            XCTAssertEqual(LiveShieldedSpendPlanner.coreAddress(route: route, destination: destination(for: route)),
+                           expected, "\(route)")
+            _ = await confirmSend(executor, typed)
+            XCTAssertEqual(credits.runs.last?.planCredits, typed.shieldedPlan?.amountCredits, "\(route): the plan runs")
+            executor.discard(max)
+        }
+        _ = try await executor.prepare(
+            route: .shieldedToCore, destination: linkDestination(), amount: Self.linkAmount, isMax: false,
+            sweepCredits: nil, destinationOwner: .unknownToSite)
+        XCTAssertEqual(shieldedPlans.coreAddresses.last, Self.coreAddress)
     }
 
     /// Every plan failure is not sent; the wallet does not allow running these again.
@@ -5523,7 +5551,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         var capacityReads: [UInt64] = []
         var sweepReads = 0
         let live = LiveShieldedPlatformSend(
-            sweepRefusal: { _ in sweepReads += 1; return nil },
+            sweepRefusal: { _, _ in sweepReads += 1; return nil },
             shieldCapacityRefusal: {
                 capacityReads.append($0)
                 return CoordinatorError.platformShieldCapacityChanged(maxShieldableCredits: 1)

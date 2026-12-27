@@ -788,12 +788,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// The credits a Shielded spend submits; `amountCredits` is what the recipient receives. With an SDK plan the SDK
     /// checks the plan against the notes when it spends, so the planned amount (`ShieldedSpendPlan.amount`, which for a
     /// withdrawal carries the Core fee) is submitted as is. A sweep (a Max) goes only while it is still the whole sweep
-    /// (`sweepRefusalAtSpend`). nil after the failure is reported.
+    /// (`sweepRefusalAtSpend`), re-planned for the withdrawal's destination `toCoreAddress`. nil after the failure is
+    /// reported.
     private func submittableAmount(
         _ amountCredits: UInt64,
         sweepAll: Bool,
         feeKind: PlatformWalletManager.ShieldedFeeKind,
         plan: ShieldedSpendPlan?,
+        toCoreAddress: String? = nil,
         manager: PlatformWalletManager,
         walletId: Data
     ) async -> UInt64? {
@@ -801,7 +803,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
         guard sweepAll else { return plan.amount }
         // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
         // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
-        if let refusal = await Self.sweepRefusal(plan: plan, manager: manager, walletId: walletId) {
+        if let refusal = await Self.sweepRefusal(
+            plan: plan, toCoreAddress: toCoreAddress, manager: manager, walletId: walletId) {
             handleFailure(refusal)
             return nil
         }
@@ -809,13 +812,23 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// Why the sweep `plan` is no longer sent now (`sweepRefusalAtSpend`), re-planned over `manager`'s account 0 at
-    /// the plan's own kind and Core fee rate. The one reading of a Shielded Max: `submittableAmount` runs it at spend,
-    /// and the external send runs it before Confirm's prompt (`LiveShieldedPlatformSend.refusalBeforeSend`).
-    static func sweepRefusal(plan: ShieldedSpendPlan, manager: PlatformWalletManager, walletId: Data) async -> Error? {
+    /// the plan's own kind and Core fee rate, a withdrawal for its destination `toCoreAddress` as it was planned
+    /// (`LiveShieldedSpendPlanner`). The one reading of a Shielded Max: `submittableAmount` runs it at spend, and the
+    /// external send runs it before Confirm's prompt (`LiveShieldedPlatformSend.refusalBeforeSend`).
+    static func sweepRefusal(
+        plan: ShieldedSpendPlan, toCoreAddress: String?, manager: PlatformWalletManager, walletId: Data
+    ) async -> Error? {
         await sweepRefusalAtSpend(plannedDigest: plan.digest, isSpendWaiting: { Self.spendWaitingForConfirmation() }) {
-            try await manager.shieldedPlanSpend(
-                walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
-                coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
+            switch plan.kind {
+            case .withdrawal:
+                guard let toCoreAddress else { throw ShieldedSpendPlanRefused(reason: .failed) }
+                return try await manager.shieldedPlanWithdrawal(
+                    walletId: walletId, account: 0, toCoreAddress: toCoreAddress, amount: .sweepAll,
+                    coreFeePerByte: plan.coreFeePerByte).digest
+            case .transfer, .unshield, .identityTopUp:
+                return try await manager.shieldedPlanSpend(
+                    walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll, coreFeePerByte: nil).digest
+            }
         }
     }
 
@@ -1837,7 +1850,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         guard let submittedAmount = await submittableAmount(
-            amountCredits, sweepAll: sweepAll, feeKind: .withdrawal, plan: plan,
+            amountCredits, sweepAll: sweepAll, feeKind: .withdrawal, plan: plan, toCoreAddress: destinationOverride,
             manager: env.manager, walletId: env.walletId)
         else { return }
 

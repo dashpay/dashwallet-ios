@@ -208,7 +208,7 @@ final class SendAmountViewModelTests: XCTestCase {
         }
 
         /// Platform to Core answers as the live planner does, from the SDK's Max lookup (`withdrawalProbe`).
-        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
             requested.append(route)
             let result: SendMaxPlanResult
             if route == .platformToCore {
@@ -4263,7 +4263,9 @@ private extension SendMaxPlanResult {
 private extension LiveSendMaxPlanner {
     /// The plan on a fresh read of the route's funding limit, as a source read gives it.
     func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
-        await maxPlan(route: route, limit: await fundingLimit(route: route))
+        await maxPlan(
+            route: route, destination: Destination(type: .coreAddress, text: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr"),
+            limit: await fundingLimit(route: route))
     }
 
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {

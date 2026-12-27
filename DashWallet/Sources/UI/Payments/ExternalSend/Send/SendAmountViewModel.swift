@@ -1234,11 +1234,14 @@ final class SendAmountViewModel: ObservableObject {
             } else if route.isDecidedBySDKPreflight {
                 // The SDK's Max lookup, one SDK call at a time.
                 let planner = self.maxPlanner
-                guard let answer = await self.serializedSDKCall({ await planner.maxPlan(route: route, limit: .none) })
-                else { return }
+                let destination = self.destination
+                guard let answer = await self.serializedSDKCall({
+                    await planner.maxPlan(route: route, destination: destination, limit: .none)
+                }) else { return }
                 planned = answer
             } else {
-                planned = await self.maxPlanner.maxPlan(route: route, limit: await self.fundingLimit())
+                planned = await self.maxPlanner.maxPlan(
+                    route: route, destination: self.destination, limit: await self.fundingLimit())
             }
             guard !Task.isCancelled else { return }
             // The one check of every source's Max against the route's minimum (Identity to Core's included).
