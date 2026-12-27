@@ -134,6 +134,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         func fiat(forDuffs duffs: UInt64) -> Decimal? { nil }
         func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
         func fiatText(forDuffs duffs: UInt64) -> String? { nil }
+        func fiatText(forCredits credits: UInt64) -> String? { nil }
     }
 
     private struct Identity: CurrentIdentityReading {

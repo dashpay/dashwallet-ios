@@ -79,6 +79,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         func fiat(forDuffs duffs: UInt64) -> Decimal? { nil }
         func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
         func fiatText(forDuffs duffs: UInt64) -> String? { nil }
+        func fiatText(forCredits credits: UInt64) -> String? { nil }
     }
 
     private let executor = Executor()
@@ -103,7 +104,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         XCTAssertEqual(vm.fromText, "Identity Shielded")
         XCTAssertEqual(vm.toText, "Alice Smith\n@alice", "the username on a line of its own: neither breaks mid-word")
         XCTAssertTrue(vm.isFeeExact)
-        XCTAssertEqual(vm.feeText, UInt64(114_141).formattedDashAmount)
+        XCTAssertEqual(vm.feeText, PlatformCreditsFormatter.dashString(114_140_001), "the plan's exact credits")
         XCTAssertEqual(vm.warnings, ["This contact won't see who sent the payment"])
         XCTAssertTrue(vm.isConfirmEnabled)
     }
