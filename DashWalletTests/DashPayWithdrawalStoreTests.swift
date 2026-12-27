@@ -847,6 +847,33 @@ final class DashPayWithdrawalStoreTests: XCTestCase {
         }
     }
 
+    /// A refusal classed not sent that another payment may have caused
+    /// (`mayBeBlockedByAnotherPayment`) may describe this same withdrawal:
+    /// it proves nothing, so the contact stays locked, as History reads it.
+    @MainActor
+    func testANotSentRefusalAnotherPaymentMayCauseProvesNothing() throws {
+        let blocked: [PlatformWalletError] = [
+            .walletOperation(
+                "input mid broadcast", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)),
+            .unknown("folded", payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)),
+            .pendingOperationInProgress(
+                operationId: Data(repeating: 0x01, count: 32),
+                payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)),
+        ]
+        for error in blocked {
+            XCTAssertTrue(error.mayBeBlockedByAnotherPayment, "\(error)")
+            XCTAssertFalse(ShieldedTransferCoordinator.provesWithdrawalNotSubmitted(error), "\(error)")
+            XCTAssertEqual(ShieldedTransferCoordinator.provesWithdrawalNotSubmitted(error),
+                           SpendFailureProof.sentNothing(error, afterSpendCall: true), "\(error)")
+        }
+        let (coordinator, attempt) = try coordinatorAndAttempt()
+        defer { WalletSendService.shared.unknownContactPaymentOutcomes.removeAll(walletIds: [scope.walletId]) }
+        XCTAssertTrue(coordinator.concludeUncertainContactWithdrawal(attempt, error: blocked[0]))
+        XCTAssertEqual(try store.entries(scope: scope, contactIdentityId: contact).map(\.status), [.unconfirmed])
+        XCTAssertTrue(try store.hasUnresolvedEntry(scope: scope, contactIdentityId: contact, since: .distantPast))
+        XCTAssertTrue(coordinator.contactWithdrawalOutcomeUnknown)
+    }
+
     // MARK: - What the coordinator does with a failed contact withdrawal
 
     @MainActor

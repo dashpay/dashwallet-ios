@@ -2984,13 +2984,16 @@ final class ShieldedTransferCoordinator: ObservableObject {
     /// helper's own refusal where its case says it is thrown before the SDK
     /// call (`isRaisedBeforeItsSDKCall`), any SDK error Rust classed
     /// `.notSent` (such as an account left with only dust when the SDK plans
-    /// the inputs), and the shielded failures the SDK documents as not
-    /// broadcast (or definitively rejected) with every note released. An
-    /// unclassified or `.maybeSent` error proves nothing, whether or not it
-    /// is retryable.
+    /// the inputs) unless another payment may have caused it, and the
+    /// shielded failures the SDK documents as not broadcast (or definitively
+    /// rejected) with every note released. An unclassified or `.maybeSent`
+    /// error proves nothing, whether or not it is retryable. A `.notSent`
+    /// refusal another payment may cause (`mayBeBlockedByAnotherPayment`)
+    /// proves nothing either, as in `SpendFailureProof`: that payment may be
+    /// this one, so the journal and the History row read it alike.
     static func provesWithdrawalNotSubmitted(_ error: Error) -> Bool {
         if let walletError = error as? PlatformWalletError, walletError.delivery == .notSent {
-            return true
+            return !walletError.mayBeBlockedByAnotherPayment
         }
         if let refusal = error as? PlatformAddressSyncCoordinator.SendError {
             return refusal.isRaisedBeforeItsSDKCall
