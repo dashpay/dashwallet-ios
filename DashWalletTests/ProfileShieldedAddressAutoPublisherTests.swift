@@ -296,16 +296,18 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 3)
     }
 
-    func testANetworkThatCannotHoldTheAddressEndsTheRunsAttempts() async {
+    func testANetworkThatCannotHoldTheAddressIsAskedAgainOnlyAfterAnHour() async {
         _ = ready()
-        store.outcomes = [.notSent(.unsupported)]
+        store.outcomes = [.notSent(.unsupported), .published]
         await tick()
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH skipped reason=unsupported"), "\(lines)")
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH waiting reason=retryNotDue unsupported"), "\(lines)")
         await pass(60)
         await tick()
-        await pass(60)
-        XCTAssertEqual(store.executions.count, 1, "an unsupported network was asked again in the same run")
-        XCTAssertEqual(lines.last, "AUTO-PUBLISH skipped reason=attemptUsed")
+        await pass(30 * 60)
+        await tick()
+        XCTAssertEqual(store.executions.count, 1, "an unsupported network was asked again within the hour")
+        await pass(30 * 60)
+        XCTAssertEqual(store.executions.count, 2, "a protocol upgrade during the run was never noticed")
     }
 
     // MARK: - Outcomes
