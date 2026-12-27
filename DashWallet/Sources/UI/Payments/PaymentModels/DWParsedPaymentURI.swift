@@ -160,8 +160,16 @@ final class ParsedPaymentURI: NSObject {
     /// arms are compiled out under `SHAPESHIFT_ENABLED`, undefined in this app), widened to accept
     /// every payable address form (bech32m Platform/Shielded included).
     @objc var isValidDashPaymentIntent: Bool {
-        scheme == "dash" && !hasUnsupportedRequirement
+        scheme == "dash" && !hasUnsupportedRequirement && !hasMalformedRequiredRequest
             && ((isAddressPayableForCurrentNetwork && !hasInvalidAmount && !requiresRequest) || rURL != nil)
+    }
+
+    /// The link requires its payment request and its URL is not one a request is fetched from in any build (an
+    /// http(s) URL with a host, `BIP70URI.fetchableRequestURL`): nothing in the link is payable. Debug's allowance for
+    /// an http request with a host is left to the transport.
+    @objc var hasMalformedRequiredRequest: Bool {
+        guard requiresRequest, let rURL else { return false }
+        return BIP70URI.fetchableRequestURL(rURL) == nil
     }
 
     /// A plain https payment-request URL read whole (BIP73), the one form without a `dash:`
@@ -294,10 +302,14 @@ final class ParsedPaymentURI: NSObject {
         let classified = address.flatMap(DashAddressClassifier.classify)
         // InstantSend and a callback are met only by a Core payment (`SendPairPolicy`): a link that requires either
         // for a Platform, Shielded or Identity destination cannot be honored, as the new Send refuses it too.
+        // Judged on the link's own address, also when the merchant's request replaces it as the payee.
         let requiresCoreOnly = uri.requiredFields.contains("IS") || uri.requiredFields.contains("sender")
+        let linkAddressIsCore = uri.address?.isValidDashAddressForCurrentNetwork ?? false
+        let linkAddressIsOther = uri.address.flatMap(DashAddressClassifier.classify) != nil
+            || isIdentityDestination(uri.address)
         let hasUnsupportedRequirement = uri.hasUnsupportedRequirement
             || (!honorsCallback && uri.requiredFields.contains("sender"))
-            || (requiresCoreOnly && !addressValid && (classified != nil || isIdentityDestination(address)))
+            || (requiresCoreOnly && !linkAddressIsCore && linkAddressIsOther)
 
         return ParsedPaymentURI(rawString: raw,
                                 scheme: uri.scheme,

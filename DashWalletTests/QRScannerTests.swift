@@ -961,8 +961,33 @@ final class QRScannerTests: XCTestCase {
             XCTAssertFalse(isOffer(scanner.status), code)
             XCTAssertTrue(recorder.results.isEmpty, code)
         }
+        // Also when a malformed amount leaves the payee to the merchant's request: the link's own address decides.
+        let request = "r=https%3A%2F%2Fmerchant.invalid%2Fpr"
+        let withRequest = ParsedPaymentURI.parse(paymentString: "dash:\(Self.platformAddress)?amount=abc&\(request)&req-IS=1")
+        XCTAssertTrue(withRequest.hasUnsupportedRequirement)
+        XCTAssertFalse(QRScannerViewModel.isOfferablePayment(withRequest))
         XCTAssertFalse(ParsedPaymentURI.parse(paymentString: "dash:\(Self.address)?amount=1&req-IS=1")
             .hasUnsupportedRequirement)
+    }
+
+    /// A required request without a host is no request at all: refused as
+    /// an invalid payment request by the scanner and the processor.
+    func testAHostlessRequiredRequestIsAnInvalidPaymentRequest() {
+        let link = "dash:?req-r=https%3A%2F%2F%2Fpr"
+        let parsed = ParsedPaymentURI.parse(paymentString: link)
+        XCTAssertTrue(parsed.hasMalformedRequiredRequest)
+        XCTAssertFalse(parsed.isValidDashPaymentIntent)
+        let (scanner, recorder) = makeScanner(.payment)
+        scanner.didDetectCodes([link])
+        XCTAssertTrue(recorder.results.isEmpty)
+        guard case .invalid(_, let message) = scanner.status else { return XCTFail("refused") }
+        XCTAssertEqual(message, String(localized: "Invalid Payment Request"))
+        let delegate = ProcessorDelegate()
+        let processor = DWPaymentProcessor()
+        processor.delegate = delegate
+        processor.processPaymentInput(DWPaymentInputBuilder().paymentInput(withParsedURI: parsed, source: .pasteboard))
+        XCTAssertFalse(delegate.confirmed)
+        XCTAssertEqual(delegate.failure?.title, String(localized: "Invalid Payment Request"))
     }
 
     /// An addressless link refused by its own terms reaches the processor from

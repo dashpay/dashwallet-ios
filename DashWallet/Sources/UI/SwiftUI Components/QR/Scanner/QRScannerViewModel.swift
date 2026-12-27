@@ -498,7 +498,8 @@ final class QRScannerViewModel: ObservableObject {
         if parsed.scheme == "dash", parsed.hasInvalidAmount {
             return String(localized: "Invalid payment amount", comment: "QR scanner: error when the scanned Dash payment QR code has an invalid amount.")
         }
-        if parsed.scheme == "dash", parsed.hasUnsupportedRequirement || (parsed.requiresRequest && parsed.rURL == nil) {
+        if parsed.scheme == "dash", parsed.hasUnsupportedRequirement || parsed.hasMalformedRequiredRequest
+            || (parsed.requiresRequest && parsed.rURL == nil) {
             return String(localized: "Invalid Payment Request", comment: "QR scanner and Send: alert title when a scanned or opened payment request cannot be used.")
         }
         if parsed.hasExplicitScheme, parsed.scheme == "dash", let address = parsed.address, address.count > 1 {
