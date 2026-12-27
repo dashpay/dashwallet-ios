@@ -78,10 +78,12 @@ final class ProfileShieldedAddressPublishRecord {
         announceChange()
     }
 
-    /// Every credits message but `scope`'s: once another identity, wallet or network is the session's, the
-    /// messages of the others no longer apply.
-    func clearCreditsMessages(keeping scope: IdentityShieldedScope) {
-        let keep = Self.key(Self.creditsMessageBase, scope)
+    /// Every credits message but `kept`'s, or every one without `kept`: once another identity, wallet or network,
+    /// or no identity, is the session's, the messages of the others no longer apply.
+    func clearCreditsMessages(keeping kept: ProfileShieldedAddressScopeKey?) {
+        let keep = kept.flatMap {
+            Self.key(Self.creditsMessageBase, network: $0.network, walletId: $0.walletId, identityId: $0.identityId)
+        }
         let prefix = Self.prefix(Self.creditsMessageBase)
         let stale = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) && $0 != keep }
         guard !stale.isEmpty else { return }
@@ -189,8 +191,11 @@ final class ProfileShieldedAddressPublishRecord {
 
     /// `<base>.v1.<network>.<walletIdHex>.<identityIdHex>`, or none for a scope without a wallet or identity id.
     private static func key(_ base: String, _ scope: IdentityShieldedScope) -> String? {
-        guard !scope.walletId.isEmpty, !scope.identityId.isEmpty else { return nil }
-        let wallet = scope.walletId.hexEncodedString(), identity = scope.identityId.hexEncodedString()
-        return "\(prefix(base))\(scope.network).\(wallet).\(identity)"
+        key(base, network: scope.network, walletId: scope.walletId, identityId: scope.identityId)
+    }
+
+    private static func key(_ base: String, network: String, walletId: Data, identityId: Data) -> String? {
+        guard !walletId.isEmpty, !identityId.isEmpty else { return nil }
+        return "\(prefix(base))\(network).\(walletId.hexEncodedString()).\(identityId.hexEncodedString())"
     }
 }

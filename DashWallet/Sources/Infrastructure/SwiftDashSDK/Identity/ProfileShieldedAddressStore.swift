@@ -103,6 +103,21 @@ final class ProfileShieldedAddressStore: ObservableObject {
     @Published private(set) var sessionId: UInt64 = 0
     /// The last decided scope's wallet, network and identity; nil after a decided «no active identity».
     private var sessionKey: ProfileShieldedAddressScopeKey?
+    /// Whether the scope owner decided a scope yet in this run.
+    private var hasDecidedScope = false
+
+    /// What the scope owner last decided: nothing yet in this run, no active identity, or an identity of a wallet on
+    /// a network. A scope only not known for a while (`scopeUnresolved`) keeps the last decision.
+    enum DecidedScope: Equatable {
+        case notYet
+        case noIdentity
+        case identity(ProfileShieldedAddressScopeKey)
+    }
+
+    var decidedScope: DecidedScope {
+        guard hasDecidedScope else { return .notYet }
+        return sessionKey.map(DecidedScope.identity) ?? .noIdentity
+    }
     /// Whether a My Profile section is open; the automatic publish waits while it is.
     @Published private(set) var isProfileOpen = false
 
@@ -124,6 +139,7 @@ final class ProfileShieldedAddressStore: ObservableObject {
     /// no longer shown (its late outcome is logged and dropped). The change's own wallet, network and identity
     /// keep both, whatever SDK manager the scope now has.
     func setScope(_ newScope: IdentityShieldedScope?) {
+        hasDecidedScope = true
         scope = newScope
         let newKey = newScope.map(ProfileShieldedAddressScopeKey.init)
         guard newKey != sessionKey else { return }

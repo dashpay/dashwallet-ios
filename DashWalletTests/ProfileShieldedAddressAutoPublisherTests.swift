@@ -18,6 +18,11 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
     @MainActor
     final class FakeStore: ProfileShieldedAutoPublishStore {
         var scope: IdentityShieldedScope?
+        /// Follows `scope` (a nil one as «no identity decided»), unless a test sets it.
+        var decidedOverride: ProfileShieldedAddressStore.DecidedScope?
+        var decidedScope: ProfileShieldedAddressStore.DecidedScope {
+            decidedOverride ?? scope.map { .identity(ProfileShieldedAddressScopeKey($0)) } ?? .notYet
+        }
         var isProfileOpen = false
         var scopeState: ProfileShieldedAddressScopeState = .idle
         var outcomes: [ProfileShieldedAddressAutomaticOutcome] = []
@@ -52,6 +57,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         }
 
         func reset() {
+            decidedOverride = nil
             executions.removeAll()
             admissions.removeAll()
             outcomes.removeAll()
@@ -406,6 +412,31 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             store.reset()
             lines.removeAll()
         }
+    }
+
+    func testADecidedNoActiveIdentityClearsEveryCreditsMessage() async {
+        let publisher = freshPublisher()
+        let active = ready()
+        store.outcomes = [.refusedCredits]
+        publisher.tick()
+        await settle()
+        store.scope = nil
+        store.decidedOverride = .noIdentity
+        publisher.tick()
+        await settle()
+        XCTAssertFalse(record.hasCreditsMessage(active), "a wallet or network with no identity kept the old message")
+    }
+
+    func testACreditsRefusalThatEndsAfterNoIdentityWasDecidedLeavesNoMessage() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits]
+        store.hold = true
+        await tick()
+        store.scope = nil
+        store.decidedOverride = .noIdentity
+        store.release()
+        await settle()
+        XCTAssertFalse(record.hasCreditsMessage(active), "a refusal of an identity no longer active left its message")
     }
 
     func testNoScopeForAWhileKeepsTheCreditsMessage() async {

@@ -100,6 +100,8 @@ enum ProfileShieldedAutoPublishDecision {
 @MainActor
 protocol ProfileShieldedAutoPublishStore: AnyObject {
     var scope: IdentityShieldedScope? { get }
+    /// The scope owner's last decision, which a scope only not known for a while keeps.
+    var decidedScope: ProfileShieldedAddressStore.DecidedScope { get }
     var isProfileOpen: Bool { get }
 
     func state(for scope: IdentityShieldedScope) -> ProfileShieldedAddressScopeState
@@ -205,10 +207,14 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     // MARK: - Internals
 
     /// A decided scope is the session's: the credits messages of any other identity, wallet or network no longer
-    /// apply. A scope that is not known for a while keeps them, since it may come back.
+    /// apply, and none applies once no identity is active. Before the first decision of the run, and while a scope
+    /// is only not known for a while, they are kept: the same scope may come back.
     private func clearCreditsMessagesOfOtherScopes() {
-        guard let scope = store.scope else { return }
-        record.clearCreditsMessages(keeping: scope)
+        switch store.decidedScope {
+        case .notYet: return
+        case .noIdentity: record.clearCreditsMessages(keeping: nil)
+        case .identity(let key): record.clearCreditsMessages(keeping: key)
+        }
     }
 
     private func currentInputs() -> Decision.Inputs {

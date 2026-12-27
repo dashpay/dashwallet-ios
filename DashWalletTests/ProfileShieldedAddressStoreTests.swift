@@ -1178,6 +1178,17 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .idle, "never feature 2's «sent, not confirmed» mark")
     }
 
+    func testTheDecidedScopeTellsNoIdentityFromAScopeNotKnownForAWhile() {
+        XCTAssertEqual(store.decidedScope, .notYet)
+        let a = scope()
+        store.setScope(a)
+        XCTAssertEqual(store.decidedScope, .identity(ProfileShieldedAddressScopeKey(a)))
+        store.scopeUnresolved()
+        XCTAssertEqual(store.decidedScope, .identity(ProfileShieldedAddressScopeKey(a)), "a scope not known keeps it")
+        store.setScope(nil)
+        XCTAssertEqual(store.decidedScope, .noIdentity)
+    }
+
     func testACreateThatMeetsAProfileItDidNotReadIsNotSentAndReadAgain() async {
         // A read that did not show the profile Edit Profile's first save just created: the create is refused as a
         // duplicate, nothing was applied, and the automatic publish reads again instead of using its attempt.
