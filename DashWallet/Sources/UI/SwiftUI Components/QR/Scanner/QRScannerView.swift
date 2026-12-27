@@ -22,9 +22,11 @@ struct QRScannerView: View {
 
     init(mode: QRScannerMode,
          readsDashConnect: Bool = false,
+         defersPaymentRequests: Bool = false,
          onResult: @escaping (QRScanResult) -> Void,
          onCancel: @escaping () -> Void) {
-        _viewModel = StateObject(wrappedValue: QRScannerViewModel(mode: mode, readsDashConnect: readsDashConnect))
+        _viewModel = StateObject(wrappedValue: QRScannerViewModel(mode: mode, readsDashConnect: readsDashConnect,
+                                                                  defersPaymentRequests: defersPaymentRequests))
         self.onResult = onResult
         self.onCancel = onCancel
     }
