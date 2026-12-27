@@ -352,9 +352,9 @@ enum ShieldedBalanceHoldPredicate {
         case .failed:
             return nil
         case .confirmed, .unknown:
-            // A row rebuilt from a sync (no creation time, or no fee): the scan that wrote it found its notes. It may
-            // also fold several payments into one row.
-            guard row.hasFee, row.createdAtMs != 0 else { return nil }
+            // A row rebuilt from a sync, or one with no fee: the scan that wrote it found its notes. It may also fold
+            // several payments into one row.
+            guard row.hasFee, !row.isRebuiltBySync else { return nil }
             let outputs = chunks(row.noteCmxs)
             let found = outputs.filter { noteCmxs.contains($0) }.count
             guard found < outputs.count else { return nil }
@@ -522,4 +522,12 @@ func runShieldedSpend<T>(
         gate.endShieldedSpend(ticket, sentNothing: SpendFailureProof.sentNothing(error, afterSpendCall: true))
         throw error
     }
+}
+
+extension PersistentShieldedActivity {
+    /// Whether a sync rebuilt this row from the notes it found, rather than the SDK recording a payment it made. Such a
+    /// row may fold several payments together, and its height is the scan batch's bound, not its block. The SDK marks
+    /// it with no creation time (a first scan or a restore) or with a note position (a later sync that dated it); a
+    /// payment the SDK records itself has neither.
+    var isRebuiltBySync: Bool { createdAtMs == 0 || hasMinNotePosition }
 }

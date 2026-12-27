@@ -2449,8 +2449,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             status: ShieldedActivityItem.Status(rawValue: row.status) ?? .unknown,
             amount: amount, fee: row.hasFee ? row.fee : nil,
             counterparty: row.counterparty, noteCmxs: cmxs,
-            // The SDK records a payment it makes with its time; a row a sync rebuilt has none.
-            isScanDerived: row.createdAtMs == 0)
+            isScanDerived: row.isRebuiltBySync)
     }
 
     /// Explicit snapshot inputs keep the persistence reader usable without starting the wallet runtime.

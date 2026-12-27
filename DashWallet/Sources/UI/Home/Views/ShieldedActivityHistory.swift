@@ -78,6 +78,7 @@ struct ShieldedActivityItem: Identifiable {
     let amountDuffs: UInt64
     /// Exact fee in duffs, when the entry recorded one.
     let feeDuffs: UInt64?
+    /// The block the entry is in; nil while pending, when unknown, or when a sync rebuilt the row.
     let blockHeight: UInt64?
     /// Sort/grouping key. `Date.distantPast` when `hasKnownDate == false`
     /// so unknown-age entries sink to the oldest end of the history —
@@ -159,7 +160,8 @@ struct ShieldedActivityItem: Identifiable {
         status = awaitingReceipt ? .pending : storedStatus
         amountDuffs = ownTransfer?.amountDuffs ?? Self.duffs(fromCredits: amountCreditsOverride ?? row.amount)
         feeDuffs = row.hasFee ? Self.duffs(fromCredits: row.fee) : nil
-        blockHeight = row.hasBlockHeight ? row.blockHeight : nil
+        // A row a sync rebuilt carries the scan batch's bound as its height, not the block it is in: it shows none.
+        blockHeight = row.hasBlockHeight && !row.isRebuiltBySync ? row.blockHeight : nil
         hasKnownDate = row.createdAtMs > 0
         date = hasKnownDate
             ? Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0)
