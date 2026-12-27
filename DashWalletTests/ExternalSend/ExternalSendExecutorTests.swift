@@ -505,6 +505,8 @@ final class ExternalSendExecutorTests: XCTestCase {
     private static let identityA = Data(repeating: 0xA1, count: 32)
     private var currentIdentityId: Data? = identityA
     private var identityContextReady = true
+    /// The Current identity's snapshot is still loading (or its recovery not settled): not known yet.
+    private var identityLoading = false
     /// What the Core asset-lock routes' own refusal answers (`LiveCoreTwoStepSend.lockRefusal`), one per call; none
     /// left (or nil) is no refusal.
     private var lockRefusals: [Error?] = []
@@ -532,7 +534,10 @@ final class ExternalSendExecutorTests: XCTestCase {
             isBlockedByInitialRestoreSync: { [unowned self] in restoreSyncBlocks },
             currentContext: { [unowned self] in context },
             currentIdentityId: { [unowned self] in currentIdentityId },
-            isIdentityContextReady: { [unowned self] in identityContextReady },
+            topUpIdentityRead: { [unowned self] in
+                guard identityContextReady, !identityLoading else { return .unknown }
+                return currentIdentityId.map { .identity($0) } ?? KnownCurrentIdentity.none
+            },
             logOutcome: { [unowned self] in logged.append($0); loggedLines.append($1) },
             slowNetworkDelay: slowNetworkDelay,
             paymentNetwork: { paymentNetwork },
@@ -5006,42 +5011,56 @@ final class ExternalSendExecutorTests: XCTestCase {
         currentIdentityId = Self.identityA
     }
 
-    /// Unknown never sends: while the identity context is not ready, whatever Send named, and when Send named the
-    /// Current identity of another wallet or no owner at all.
+    /// Unknown never sends: while the identity context is not ready or the identity is still loading, whatever Send
+    /// named, and when Send named the Current identity of another wallet or no owner at all.
     func testContinueRefusesACoreTopUpWhoseOwnerCannotBeConfirmed() async {
         identityContextReady = false
         await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
         await assertTopUpUnverified(of: Self.identityB, owner: .someoneElse)
         identityContextReady = true
+        identityLoading = true
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
+        await assertTopUpUnverified(of: Self.identityB, owner: .someoneElse)
+        identityLoading = false
         await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Data([9])))
         await assertTopUpUnverified(of: Self.identityA, owner: .unknownToSite)
         await assertTopUpUnverified(of: Self.identityB, owner: .unknownToSite)
     }
 
-    /// The identity context stopped being ready after Continue: Confirm's Send refuses before the prompt, and after it
-    /// as the last check before the seam. Nothing runs.
+    /// The identity context stopped being ready, or the identity is loading again, after Continue: Confirm's Send
+    /// refuses with the identity line (`identityUnverified`, Send's Try again) before the prompt, and after it as the
+    /// last check before the seam; a Max too. Nothing runs.
     func testACoreTopUpWhoseIdentityContextStoppedBeingReadyIsNotSent() async throws {
         balances.spendable = Self.amount * 10
         for identityId in [Self.identityA, Self.identityB] {
             let executor = makeExecutor()
-            let before = try await prepareTopUp(executor, of: identityId)
-            identityContextReady = false
-            await assertRefusedBeforeThePrompt(executor, before, "failed")
-            identityContextReady = true
+            for isMax in [false, true] {
+                let before = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                identityContextReady = false
+                await assertRefusedBeforeThePrompt(executor, before, "identityUnverified")
+                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=ownerUnverified") == true, "\(loggedLines)")
+                identityContextReady = true
 
-            let after = try await prepareTopUp(executor, of: identityId)
-            await assertAuthorized(executor, after)
-            identityContextReady = false
-            let outcome = await executor.send(after)
-            XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
-            XCTAssertTrue(loggedLines.last?.hasSuffix("cause=contextChanged") == true, "\(loggedLines)")
-            identityContextReady = true
+                let after = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                await assertAuthorized(executor, after)
+                identityContextReady = false
+                let outcome = await executor.send(after)
+                XCTAssertTrue(isNotSent(outcome, "identityUnverified"), "\(outcome)")
+                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=ownerUnverified") == true, "\(loggedLines)")
+                identityContextReady = true
+
+                // Context ready, the identity still loading: not known either.
+                let loading = try await prepareTopUp(executor, of: identityId, isMax: isMax)
+                identityLoading = true
+                await assertRefusedBeforeThePrompt(executor, loading, "identityUnverified")
+                identityLoading = false
+            }
         }
         XCTAssertTrue(twoStep.runs.isEmpty)
     }
 
     /// The Current identity switched after Confirm's prompt: what Continue verified no longer holds, so the send is
-    /// refused, nothing runs; also before the prompt. Typed and Max, own and someone else's identity.
+    /// refused with the identity line, nothing runs; also before the prompt. Typed and Max, own and someone else's.
     func testACoreTopUpWhoseCurrentIdentitySwitchedIsNotSent() async throws {
         balances.spendable = Self.amount * 10
         for isMax in [false, true] {
@@ -5052,17 +5071,26 @@ final class ExternalSendExecutorTests: XCTestCase {
                 await assertAuthorized(executor, prepared)
                 currentIdentityId = Data(repeating: 0xC3, count: 32)
                 let outcome = await executor.send(prepared)
-                XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
-                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=contextChanged") == true, "\(loggedLines)")
+                XCTAssertTrue(isNotSent(outcome, "identityUnverified"), "\(outcome)")
+                XCTAssertTrue(loggedLines.last?.hasSuffix("cause=ownerUnverified") == true, "\(loggedLines)")
 
                 currentIdentityId = Self.identityA
                 let before = try await prepareTopUp(executor, of: identityId, isMax: isMax)
                 currentIdentityId = nil
-                await assertRefusedBeforeThePrompt(executor, before, "failed")
+                await assertRefusedBeforeThePrompt(executor, before, "identityUnverified")
             }
         }
         XCTAssertTrue(twoStep.runs.isEmpty)
         currentIdentityId = Self.identityA
+    }
+
+    /// No identity is not known while the snapshot loads or identity recovery has not settled: DashConnect's username
+    /// state and the Current identity Send and the executor read use this one predicate.
+    func testNoIdentityIsUnknownWhileLoadingOrRecovering() {
+        XCTAssertTrue(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: true, recoveryPending: false, hasIdentity: false))
+        XCTAssertTrue(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: false, recoveryPending: true, hasIdentity: false))
+        XCTAssertFalse(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: false, recoveryPending: false, hasIdentity: false))
+        XCTAssertFalse(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: true, recoveryPending: true, hasIdentity: true))
     }
 
     private static let identityB = Data(repeating: 0xB2, count: 32)

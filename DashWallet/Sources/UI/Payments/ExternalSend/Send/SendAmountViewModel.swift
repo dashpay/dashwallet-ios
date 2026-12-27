@@ -36,9 +36,12 @@ struct SendAmountRequest: Equatable {
     /// The wallet the Current identity was read for, when the destination is that identity; nil otherwise or when
     /// the read named no wallet.
     let ownIdentityWalletId: Data?
+    /// Whether Send's read knew the Current identity (`SendPairFacts.isIdentityKnown`).
+    let isIdentityKnown: Bool
 
     init(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64? = nil,
-         isOwnIdentityDestination: Bool, ownIdentityWalletId: Data? = nil) {
+         isOwnIdentityDestination: Bool, ownIdentityWalletId: Data? = nil, isIdentityKnown: Bool = true) {
+        self.isIdentityKnown = isIdentityKnown
         self.route = route
         self.destination = destination
         self.amount = amount
@@ -54,6 +57,9 @@ struct SendAmountRequest: Equatable {
     var destinationOwner: CreditSendDestinationOwner {
         switch destination.type {
         case .identityID:
+            // A Core top-up on a read that did not know the Current identity names no owner, and Continue refuses it.
+            // The other routes to an identity keep their reading (dashwallet-ios#1860).
+            if route == .coreToIdentity, !isIdentityKnown { return .unknownToSite }
             guard isOwnIdentityDestination else { return .someoneElse }
             return ownIdentityWalletId.map { .spendingWallet($0) } ?? .unknownToSite
         case .coreAddress, .shieldedAddress, .platformAddress, .paymentRequest:
@@ -541,13 +547,13 @@ final class SendAmountViewModel: ObservableObject {
         // A source operation: a source picked while the balances are read cancels it, and the pick stays.
         sourceTask?.cancel()
         let reading = Task {
-            let identity = await currentIdentity.currentIdentity()
+            let identity = await currentIdentity.currentIdentityRead()
             let core = await balances.spendableBalance(of: .core)
             let shielded = await balances.spendableBalance(of: .shielded)
             let platform = await balances.spendableBalance(of: .platform)
             // A pick overtook this load: its read of the identity is newer than this one, which changes nothing.
             guard !Task.isCancelled else { return }
-            pairFacts = SendPairFacts(identity: identity)
+            pairFacts = SendPairFacts(read: identity)
             let starting = SendPairPolicy.startingSource(
                 destination: destination, balances: SendBalances(core: core, shielded: shielded, platform: platform),
                 pinned: pinnedSource, facts: pairFacts)
@@ -640,7 +646,8 @@ final class SendAmountViewModel: ObservableObject {
         }
         pairFacts = facts
         pickCount += 1
-        isIdentityUnverified = false
+        // The identity line goes with a pick only when the pick's read knew the Current identity.
+        if facts.isIdentityKnown { isIdentityUnverified = false }
         let isSameSource = newSource == source
         sourceChangedNotice = nil
         maxNotice = nil
@@ -747,17 +754,36 @@ final class SendAmountViewModel: ObservableObject {
     /// The dialog's Try again: closes it, reads the balance again and estimates anew: the last read may be stale,
     /// not only failed. A Max is planned again on the new balance. A failure of this retry stays in the streak, so
     /// the dialog does not reopen for it.
+    /// When Try again answers the identity line (`identityUnverified`), the Current identity is read again first, so
+    /// the To row and the next Continue carry the fresh read; on every other line the read Send has stays.
     func retryFee() async {
         isFeeFailureDialogPresented = false
         preparationFailed = false
-        isIdentityUnverified = false
-        // The Current identity is read again first, so the To row and the next Continue carry the fresh read. A pick
-        // made while it is read brings its own, newer read and wins.
-        let picks = pickCount
-        let identity = await currentIdentity.currentIdentity()
-        guard pickCount == picks, !isClosed else { return }
-        pairFacts = SendPairFacts(identity: identity)
+        if isIdentityUnverified {
+            guard await rereadIdentity() else { return }
+        }
         await rereadSource()
+    }
+
+    /// Reads the Current identity again for the identity line. The line, and Continue off with it, stays until a read
+    /// that knows the identity lands in `pairFacts`. A pick made meanwhile brings its own, newer read and wins; a read
+    /// under which the source on screen has no route changes nothing, as a refused pick does. Returns whether the read
+    /// landed.
+    private func rereadIdentity() async -> Bool {
+        let picks = pickCount
+        let facts = SendPairFacts(read: await currentIdentity.currentIdentityRead())
+        guard pickCount == picks, !isClosed else { return false }
+        guard facts.isIdentityKnown else {
+            DWLogger.log("External send: Try again could not read the Current identity yet")
+            return false
+        }
+        guard case .route = SendPairPolicy.decide(source: source, destination: destination, facts: facts) else {
+            DWLogger.log("External send: the source on screen cannot pay this destination on the fresh identity read")
+            return false
+        }
+        pairFacts = facts
+        isIdentityUnverified = false
+        return true
     }
 
     /// Continue could not confirm whose the destination identity is: Send says so until Try again or a source pick.
@@ -790,7 +816,8 @@ final class SendAmountViewModel: ObservableObject {
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
                                             sweepCredits: sweepCredits,
                                             isOwnIdentityDestination: isOwnIdentityDestination,
-                                            ownIdentityWalletId: pairFacts.ownIdentityWalletId))
+                                            ownIdentityWalletId: pairFacts.ownIdentityWalletId,
+                                            isIdentityKnown: pairFacts.isIdentityKnown))
         isContinuing = false
         if rereadsWhenContinueEnds {
             rereadsWhenContinueEnds = false
@@ -834,8 +861,7 @@ final class SendAmountViewModel: ObservableObject {
     // MARK: - Internals
 
     static let feeFailureHeading = String(localized: "Couldn't calculate the network fee", comment: "External send")
-    static let identityUnverifiedText = String(
-        localized: "Can't check this identity right now. Try again.", comment: "External send")
+    static let identityUnverifiedText = NotSentReason.identityUnverified.localizedMessage
     static let feeFailureText = String(localized: "Check your connection and try again.", comment: "External send")
 
     // swiftlint:disable line_length

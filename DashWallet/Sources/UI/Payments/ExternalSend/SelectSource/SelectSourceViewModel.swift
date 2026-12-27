@@ -26,23 +26,47 @@ struct SelectSourceIdentity: Equatable {
     var walletId: Data? = nil
 }
 
+/// One read of the Current identity: known (nil is none) or not known yet.
+enum CurrentIdentityRead: Equatable {
+    case unknown
+    case known(SelectSourceIdentity?)
+}
+
 /// The one place Select source reads the Current identity of the active wallet. Faked in tests.
 protocol CurrentIdentityReading {
     func currentIdentity() async -> SelectSourceIdentity?
+    /// The same read, telling an identity not known yet from none (`KnownCurrentIdentity`).
+    func currentIdentityRead() async -> CurrentIdentityRead
 }
 
-/// The identity `DWCurrentUserIdentityInfo` resolves for the active wallet, once its network context is ready
-/// (the same gate as `WalletCurrentIdentityProvider`).
+extension CurrentIdentityReading {
+    /// A reader that never reads an identity not known yet.
+    func currentIdentityRead() async -> CurrentIdentityRead { .known(await currentIdentity()) }
+}
+
+/// The identity `DWCurrentUserIdentityInfo` resolves for the active wallet, as far as it is known
+/// (`knownCurrentIdentity`: the network context ready, the snapshot read, identity recovery settled).
 struct WalletCurrentIdentityReader: CurrentIdentityReading {
     @MainActor
     func currentIdentity() async -> SelectSourceIdentity? {
+        guard case .known(let identity) = await currentIdentityRead() else { return nil }
+        return identity
+    }
+
+    @MainActor
+    func currentIdentityRead() async -> CurrentIdentityRead {
         let info = DWCurrentUserIdentityInfo.shared
-        guard info.isCurrentNetworkContextReady else { return nil }
-        let snapshot = info.refreshedSnapshot()
-        guard let id = snapshot.identityId?.toBase58String() else { return nil }
-        // The Current identity is the active wallet's, read in the same main-actor step.
-        return SelectSourceIdentity(
-            id: id, username: snapshot.username, walletId: SwiftDashSDKHost.shared.wallet?.walletId)
+        switch info.knownCurrentIdentity() {
+        case .unknown:
+            return .unknown
+        case .none:
+            return .known(nil)
+        case .identity(let identityId):
+            // The Current identity is the active wallet's, read in the same main-actor step.
+            return .known(SelectSourceIdentity(
+                id: identityId.toBase58String(), username: info.snapshotForReading.username,
+                walletId: SwiftDashSDKHost.shared.wallet?.walletId))
+        }
     }
 }
 
@@ -90,7 +114,7 @@ final class SelectSourceViewModel: ObservableObject {
     func load() async {
         isLoading = true
         defer { isLoading = false }
-        let facts = SendPairFacts(identity: await currentIdentity.currentIdentity())
+        let facts = SendPairFacts(read: await currentIdentity.currentIdentityRead())
         self.facts = facts
         var built: [Row] = []
         for source in SendSource.allCases {

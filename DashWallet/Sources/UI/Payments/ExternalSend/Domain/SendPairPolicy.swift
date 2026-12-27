@@ -42,17 +42,30 @@ struct SendPairFacts: Equatable {
     let ownIdentityHasUsername: Bool
     /// The wallet the Current identity was read for; nil without one.
     let ownIdentityWalletId: Data?
+    /// Whether the read knew the Current identity (nil `ownIdentityID` is then none). Not known, an Identity ID
+    /// destination is no one's on this read: a Core to Identity send names no owner, and Continue refuses it.
+    let isIdentityKnown: Bool
 
-    init(ownIdentityID: String?, ownIdentityHasUsername: Bool, ownIdentityWalletId: Data? = nil) {
+    init(ownIdentityID: String?, ownIdentityHasUsername: Bool, ownIdentityWalletId: Data? = nil,
+         isIdentityKnown: Bool = true) {
         self.ownIdentityID = ownIdentityID
         self.ownIdentityHasUsername = ownIdentityHasUsername
         self.ownIdentityWalletId = ownIdentityWalletId
+        self.isIdentityKnown = isIdentityKnown
     }
 
     /// The facts of one read of the Current identity.
     init(identity: SelectSourceIdentity?) {
         self.init(ownIdentityID: identity?.id, ownIdentityHasUsername: identity?.username?.isEmpty == false,
                   ownIdentityWalletId: identity?.walletId)
+    }
+
+    /// The facts of one read that may not know the Current identity yet.
+    init(read: CurrentIdentityRead) {
+        switch read {
+        case .unknown: self.init(ownIdentityID: nil, ownIdentityHasUsername: false, isIdentityKnown: false)
+        case .known(let identity): self.init(identity: identity)
+        }
     }
 }
 

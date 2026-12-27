@@ -272,6 +272,11 @@ final class ConfirmViewModel: ObservableObject {
         case .refused(let outcome):
             // The executor discarded the send and wrote its outcome line.
             self.prepared = nil
+            // A Core top-up whose identity's owner no longer verifies goes back to Send's identity line, before the PIN.
+            if case .notSent(.identityUnverified) = outcome {
+                backToSend(.identityUnverified)
+                return
+            }
             isClosed = true
             onOutcome?(outcome)
             return

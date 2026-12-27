@@ -345,6 +345,17 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(executor.sentCalls, 0)
     }
 
+    /// A Core top-up whose identity's owner no longer verifies at Confirm's Send goes back to Send's identity line
+    /// before the PIN, never a Send failed outcome.
+    func testAnOwnerThatNoLongerVerifiesGoesBackToSendsIdentityLine() async {
+        let vm = await readyVM(route: .coreToIdentity)
+        executor.authorizeResults = [.refused(.notSent(.identityUnverified))]
+        await vm.confirm()
+        XCTAssertEqual(backToSend, [.identityUnverified])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
     /// The flow closes Confirm while its checks run: the send is discarded, nothing is reported, and an answer that
     /// comes afterwards (abandoned, or a refusal) reports nothing either.
     func testAConfirmClosedWhileItsChecksRunReportsNothing() async {

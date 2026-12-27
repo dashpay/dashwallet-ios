@@ -570,6 +570,11 @@ final class ExternalSendFlow: ObservableObject {
             if case .notSent(.balanceChanged) = outcome, let sendViewModel {
                 Task { await sendViewModel.confirmReportedNotEnough() }
             }
+            // A Core top-up whose identity's owner no longer verified after the PIN: Retry lands on Send's identity
+            // line, whose Try again reads the Current identity again.
+            if case .notSent(.identityUnverified) = outcome, let sendViewModel {
+                sendViewModel.confirmReportedIdentityUnverified()
+            }
         case .lockHeld(let lock):
             // The host left while the send ran: the holder finishes the lock from its transaction details.
             if isDetached {

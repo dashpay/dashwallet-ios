@@ -825,9 +825,9 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     private let isBlockedByInitialRestoreSync: () -> Bool
     private let currentContext: @MainActor () -> ExternalSendContext
     private let currentIdentityId: @MainActor () -> Data?
-    /// Whether the Current identity of the running network can be read (`DWCurrentUserIdentityInfo`'s context gate,
-    /// the one Send's read waits for).
-    private let isIdentityContextReady: @MainActor () -> Bool
+    /// The Current identity as far as it is known (`DWCurrentUserIdentityInfo.knownCurrentIdentity`, the predicate
+    /// Send's read uses too), which a Core top-up's owner is verified against.
+    private let topUpIdentityRead: @MainActor () -> KnownCurrentIdentity
     /// Writes a send's outcome line (`SendDecision.logLine`).
     private let logOutcome: (SendOutcome, String) -> Void
     private let slowNetworkDelay: Duration
@@ -871,8 +871,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         currentIdentityId: @escaping @MainActor () -> Data? = {
             DWCurrentUserIdentityInfo.shared.refreshedSnapshot().identityId
         },
-        isIdentityContextReady: @escaping @MainActor () -> Bool = {
-            DWCurrentUserIdentityInfo.shared.isCurrentNetworkContextReady
+        topUpIdentityRead: @escaping @MainActor () -> KnownCurrentIdentity = {
+            DWCurrentUserIdentityInfo.shared.knownCurrentIdentity()
         },
         logOutcome: @escaping (SendOutcome, String) -> Void = { DWLogger.log($1) },
         slowNetworkDelay: Duration = .seconds(20),
@@ -911,7 +911,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         self.isBlockedByInitialRestoreSync = isBlockedByInitialRestoreSync
         self.currentContext = currentContext
         self.currentIdentityId = currentIdentityId
-        self.isIdentityContextReady = isIdentityContextReady
+        self.topUpIdentityRead = topUpIdentityRead
         self.logOutcome = logOutcome
         self.slowNetworkDelay = slowNetworkDelay
         self.paymentNetwork = paymentNetwork
@@ -925,16 +925,14 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             throw ExternalSendError.initialRestoreSync
         }
         let context = currentContext()
-        let identityAtPrepare = route.source == .identity || route == .coreToIdentity ? currentIdentityId() : nil
-        if route == .coreToIdentity {
-            try verifyTopUpOwner(
-                destinationOwner, of: destination, currentIdentityId: identityAtPrepare, walletId: context.walletId)
-        }
+        let identityAtPrepare = route.source == .identity ? currentIdentityId() : nil
+        let topUpIdentity = route == .coreToIdentity
+            ? try verifyTopUpOwner(destinationOwner, of: destination, walletId: context.walletId) : nil
         let prepared = try await prepareRoute(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits)
         prepared.context = context
-        prepared.sourceIdentityId = route.source == .identity ? identityAtPrepare : nil
-        if route == .coreToIdentity { prepared.topUpCurrentIdentityId = identityAtPrepare }
+        prepared.sourceIdentityId = identityAtPrepare
+        prepared.topUpCurrentIdentityId = topUpIdentity
         prepared.destinationOwner = destinationOwner
         return prepared
     }
@@ -944,12 +942,19 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// (`identityUnverified`) when it cannot: the context is not ready, Send named the Current identity of another
     /// wallet or one that is not the Current identity now, named someone else's identity that is the Current one, or
     /// named no owner. An unknown owner never sends.
+    /// Returns the Current identity it verified against (nil: known to have none).
     private func verifyTopUpOwner(
-        _ owner: CreditSendDestinationOwner, of destination: Destination, currentIdentityId: Data?, walletId: Data?
-    ) throws {
-        guard isIdentityContextReady() else {
-            DWLogger.log("External send refused: the identity context is not ready to check a Core top-up's owner")
+        _ owner: CreditSendDestinationOwner, of destination: Destination, walletId: Data?
+    ) throws -> Data? {
+        let currentIdentityId: Data?
+        switch topUpIdentityRead() {
+        case .unknown:
+            DWLogger.log("External send refused: the Current identity is not known yet to check a Core top-up's owner")
             throw ExternalSendError.identityUnverified
+        case .none:
+            currentIdentityId = nil
+        case .identity(let identityId):
+            currentIdentityId = identityId
         }
         let destinationId = LiveCoreTwoStepSend.identityId(of: destination)
         let isCurrent = destinationId != nil && destinationId == currentIdentityId
@@ -966,6 +971,19 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             DWLogger.log("External send refused: Send's owner of a Core top-up's identity does not match the live read")
             throw ExternalSendError.identityUnverified
         }
+        return currentIdentityId
+    }
+
+    /// What Continue verified a Core top-up's owner against still holds: the Current identity is known and is the
+    /// one it was then. Checked before the PIN and as the last check before the seam (`syncRefusal`).
+    private func isTopUpOwnerStillVerified(_ prepared: PreparedExternalSend) -> Bool {
+        let now: Data?
+        switch topUpIdentityRead() {
+        case .unknown: return false
+        case .none: now = nil
+        case .identity(let identityId): now = identityId
+        }
+        return now == prepared.topUpCurrentIdentityId
     }
 
     /// Whether preparation refuses a typed amount on `route` only by checks Send makes too (the same fee estimate in
@@ -1116,6 +1134,11 @@ final class ExternalSendExecutor: ExternalSendExecuting {
     /// send.
     private func syncRefusal(_ prepared: PreparedExternalSend) -> SendDecision? {
         guard isStillPreparedFor(prepared) else { return SendDecision(.notSent(.failed), cause: "contextChanged") }
+        // A Core top-up whose owner no longer verifies goes back to Send's identity line, a Max too.
+        if prepared.route == .coreToIdentity, !isTopUpOwnerStillVerified(prepared) {
+            DWLogger.log("External send refused: the Current identity moved or is not known since Continue")
+            return SendDecision(.notSent(.identityUnverified), cause: "ownerUnverified")
+        }
         guard prepared.holdsPlan else { return SendDecision(.notSent(.failed), cause: "noPlan") }
         do {
             try prepared.checkSendable()
@@ -1374,6 +1397,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound,
                  .belowMinimum, .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged:
                 return .refused(reason)
+            case .identityUnverified:
+                return .identityUnverified
             case .failed:
                 return .feeUnavailable
             }
@@ -1624,13 +1649,6 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         if prepared.route.source == .identity,
            prepared.sourceIdentityId == nil || prepared.sourceIdentityId != currentIdentityId() {
             DWLogger.log("External send refused: the Current identity changed since it was prepared")
-            return false
-        }
-        // Continue verified a Core top-up's owner against the Current identity then (`verifyTopUpOwner`): it holds only
-        // while the identity context is still ready and the Current identity has not moved.
-        if prepared.route == .coreToIdentity,
-           !isIdentityContextReady() || prepared.topUpCurrentIdentityId != currentIdentityId() {
-            DWLogger.log("External send refused: the Current identity changed or cannot be read since Continue")
             return false
         }
         return true

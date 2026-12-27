@@ -85,6 +85,14 @@ final class SendAmountViewModelTests: XCTestCase {
     @MainActor
     private final class FakeIdentity: CurrentIdentityReading {
         var current: SelectSourceIdentity?
+        /// The read does not know the Current identity yet (its context or snapshot is loading).
+        var isUnknown = false
+
+        func currentIdentityRead() async -> CurrentIdentityRead {
+            let unknown = isUnknown
+            let identity = await currentIdentity()
+            return unknown ? .unknown : .known(identity)
+        }
         /// When set, a read suspends until `release` and answers what `current` was when it began.
         var hold = false
         private var held: CheckedContinuation<Void, Never>?
@@ -3476,6 +3484,53 @@ final class SendAmountViewModelTests: XCTestCase {
         await vm.setAmountText("0.1")
         await vm.proceed()
         XCTAssertEqual(continued.last?.destinationOwner, .spendingWallet(Data([1])), "the next Continue carries it")
+    }
+
+    /// Continue stays off until Try again's identity read lands: a tap meanwhile does nothing, and a read that still
+    /// does not know the identity keeps the line.
+    func testContinueStaysOffUntilTryAgainsIdentityReadLands() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        await vm.setAmountText("0.1")
+        vm.confirmReportedIdentityUnverified()
+        identity.isUnknown = true
+        identity.hold = true
+        let retry = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.proceed()
+        XCTAssertTrue(continued.isEmpty, "Continue during the read does nothing")
+        identity.release()
+        await retry.value
+        XCTAssertEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.amountErrorMessage, "Can't check this identity right now. Try again.")
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+
+    /// Try again on any other line (here the fee failure on Identity to Core) reads no identity: Send's read and the
+    /// route stay, even while the identity is not known.
+    func testAFeeFailureTryAgainLeavesTheIdentityReadAlone() async {
+        let vm = await makeVM(pinned: .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+        vm.confirmReportedFeeFailure()
+        identity.isUnknown = true
+        identity.current = nil
+        await vm.retryFee()
+        XCTAssertEqual(vm.source, .identity)
+        XCTAssertEqual(vm.route, .identityToCore)
+    }
+
+    /// A Current identity still loading is not known: Send names no owner for a Core top-up (Continue refuses it with
+    /// the identity line), never someone else's.
+    func testALoadingIdentityIsNotSomeoneElses() async {
+        identity.current = nil
+        identity.isUnknown = true
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        await vm.setAmountText("0.1")
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.destinationOwner, .unknownToSite)
     }
 
     /// A source picked while Try again reads the identity brings its own, newer read, which stays.
