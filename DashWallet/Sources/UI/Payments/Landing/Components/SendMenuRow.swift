@@ -27,9 +27,9 @@ enum SendMenuRow {
 
     var title: String {
         switch self {
-        case .sendToUsername: return String(localized: "Send to username", comment: "Payments")
-        case .sendToAddress: return String(localized: "Send to Dash address", comment: "Payments")
-        case .scanQR: return String(localized: "Scan Dash QR", comment: "Payments")
+        case .sendToUsername: return String(localized: "Send to username", comment: "Payments › Send: menu row that opens sending to a DashPay username.")
+        case .sendToAddress: return String(localized: "Send to Dash address", comment: "Payments › Send: menu row that opens sending to a Dash address.")
+        case .scanQR: return String(localized: "Scan Dash QR", comment: "Payments › Send: menu row that opens the camera to scan a Dash payment QR code.")
         }
     }
 }

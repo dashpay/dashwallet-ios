@@ -78,7 +78,8 @@ extension CoreShieldedDrainConfirmation {
         self.init(
             context: context, candidateBalanceDuffs: quote.candidateBalanceDuffs,
             estimatedRecipientCredits: quote.estimatedRecipientCredits,
-            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits)
+            estimatedL1FeeDuffs: quote.estimatedL1FeeDuffs, poolFeeCredits: quote.poolFeeCredits,
+            estimatedLockDuffs: quote.estimatedLockDuffs)
     }
 }
 @MainActor struct CoreShieldedDrainService {
@@ -470,6 +471,7 @@ final class UnrelatedPerWalletState {
 enum RetiredCrowdNodeDefaults { static func removePerWalletKeys(forWalletIdHex: String) {} }
 typealias CoinJoinWithdrawalStore = UnrelatedPerWalletState
 typealias ShieldedWithdrawalStore = UnrelatedPerWalletState
+typealias ContactPaymentRecipientStore = UnrelatedPerWalletState
 typealias AssetLockProbeStore = UnrelatedPerWalletState
 enum GeneratedWalletIdentityMarker { static func clear(walletId: Data) {} }
 enum DashConnectStores { static func removeAll(walletIdHex: String, in defaults: UserDefaults) {} }

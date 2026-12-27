@@ -45,7 +45,7 @@ final class BuyDashModel: CoinbaseAmountModel {
     var dashPriceDisplayString: String {
         guard let rate = try? Coinbase.shared.currencyExchanger.rate(for: App.fiatCurrency),
               let fiatBalanceFormatted = localFormatter.string(from: rate as NSNumber) else {
-            return String(localized: "Syncing...", comment: "Price")
+            return String(localized: "Syncing...", comment: "Shown instead of an amount, a price or a status while the data is still syncing. Present participle.")
         }
 
         let dashAmount = kOneDash

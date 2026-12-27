@@ -61,13 +61,15 @@ final class BuyReceiveViewModel: ObservableObject {
     var title: String {
         let network = SwapCryptoCurrency.chainDisplayName(coin.chain)
         guard !network.isEmpty else {
-            return String(localized: "Send \(coinCode) to this address", comment: "Dash DEX")
+            return String(localized: "Send \(coinCode) to this address", comment: "Dash DEX › Buy Dash › Deposit address screen: title. %@ = the coin's ticker (e.g. BTC).")
         }
-        return String(localized: "Send \(coinCode) (\(network)) to this address", comment: "Dash DEX")
+        return String(localized: "Send \(coinCode) (\(network)) to this address",
+            comment: "Dash DEX › Buy Dash › Deposit address screen: title. First %@ = the coin's ticker (e.g. USDC), second %@ = the coin's network (e.g. Ethereum).")
     }
 
     var subtitle: String {
-        String(localized: "Once the network confirms your transfer, we'll convert it to Dash and deposit it in your DashPay wallet", comment: "Dash DEX / dex_receive_description")
+        String(localized: "Once the network confirms your transfer, we'll convert it to Dash and deposit it in your DashPay wallet",
+            comment: "Dash DEX › Buy Dash › Deposit address screen: description under the title. DashPay is the app's name.")
     }
 
     var copyText: String {
@@ -103,10 +105,7 @@ final class BuyReceiveViewModel: ObservableObject {
 
     private static func generateQRCode(from string: String) -> UIImage? {
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let data = trimmed.data(using: .utf8) else {
-            return nil
-        }
-        return UIImage.dw_image(withQRCodeData: data, color: CIColor(color: UIColor.label))
+        guard !trimmed.isEmpty else { return nil }
+        return QRCodeGenerator.image(for: Data(trimmed.utf8), foregroundColor: .label)
     }
 }

@@ -28,7 +28,7 @@ struct IdentityShieldedReviewSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Confirm", comment: "Payments"),
+            title: String(localized: "Confirm", comment: "Payments › Internal transfer › Shielded ↔ Identity Shielded review sheet: sheet title, a verb: check and confirm the transfer."),
             showBackButton: .constant(false),
             // Neither the swipe nor the close button may take the sheet away while the check or the
             // send runs: its outcome would have no sheet to report on.
@@ -77,7 +77,7 @@ struct IdentityShieldedReviewSheet: View {
 
                 HStack(spacing: 20) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Cancel", comment: "Payments"),
+                        text: String(localized: "Cancel", comment: "Payments › Internal transfer › Shielded ↔ Identity Shielded review sheet: button, a verb: close the sheet without sending the transfer."),
                         isEnabled: viewModel.isCancelEnabled,
                         fillsWidth: true,
                         size: .large,
@@ -85,7 +85,7 @@ struct IdentityShieldedReviewSheet: View {
                         action: onCancel)
 
                     DashUIKit.DashButton(
-                        text: String(localized: "Confirm", comment: "Payments"),
+                        text: String(localized: "Confirm", comment: "Payments › Internal transfer › Shielded ↔ Identity Shielded review sheet: button, a verb: confirm and send the transfer."),
                         isEnabled: viewModel.isConfirmEnabled,
                         isLoading: viewModel.isConfirming,
                         fillsWidth: true,

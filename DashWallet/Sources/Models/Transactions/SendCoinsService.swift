@@ -125,10 +125,14 @@ public final class SendCoinsService: NSObject {
                         validate: @escaping (Confirmation) async throws -> Void) async throws -> Data {
         // The link's terms are judged as every reader judges them (`BIP70URI.amountSource`): one that leaves what it
         // asks open, a malformed or contradictory required amount among them, is refused like any invalid link. The
-        // invoice is paid as fetched, so a malformed optional amount is left to it.
-        guard let uri = BIP70URI(paymentUrlString), uri.amountSource != nil,
+        // invoice is paid as fetched, so a malformed optional amount is left to it. No app asked for this payment,
+        // so none is called back: a checkout that requires an app callback cannot be met here, and an optional one
+        // is ignored. Another currency's request is not Dash's to pay.
+        guard let uri = BIP70URI(paymentUrlString), uri.scheme == "dash", !uri.hasUnsupportedRequirement,
+              !uri.requiredFields.contains("sender"), uri.amountSource != nil,
               let requestURL = uri.fetchableRequestURL else {
-            throw DashSpendError.paymentProcessingError(String(localized: "Invalid payment request", comment: "DashSpend"))
+            throw DashSpendError.paymentProcessingError(String(localized: "Invalid payment request",
+                comment: "DashSpend › buy a gift card: error when the payment link from the gift card provider is not a valid payment request."))
         }
 
         let network = try PaymentNetworkResolver.current()
@@ -140,7 +144,7 @@ public final class SendCoinsService: NSObject {
             try SendInFlight.refuseIfActive()
             result = try await service.confirmAndSendHeadless(
                 from: requestURL, scheme: uri.scheme, network: network,
-                callbackScheme: uri.callbackScheme, awaitAcceptance: awaitAcceptance,
+                callbackScheme: nil, awaitAcceptance: awaitAcceptance,
                 validate: validate, holdingSend: { try await SendInFlight.holding($0) })
         } catch BIP70Error.paymentNotAcknowledged(let txHashDisplay, let reason) {
             // The merchant may already hold the signed bytes; hand the caller the txid so the

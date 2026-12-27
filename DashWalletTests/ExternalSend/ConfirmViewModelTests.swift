@@ -40,6 +40,10 @@ final class ConfirmViewModelTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        resetFakes()
+    }
+
+    private func resetFakes() {
         executor = FakeExecutor()
         backToSend = []
         outcomes = []
@@ -98,7 +102,7 @@ final class ConfirmViewModelTests: XCTestCase {
             return shieldedDestination
         case .coreToIdentity, .shieldedToIdentity, .platformToIdentity, .identityToIdentity:
             return Destination(type: .identityID, text: "7Zp3MqIdentityIDxxxxxxxxxxxxxxxxxxxxxxoVyBn")
-        case .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
+        case .coreToPlatform, .shieldedToPlatform, .platformToPlatform, .identityToPlatform:
             return Destination(type: .platformAddress, text: "dash1platformaddressabcdefghijklmnop")
         case .coreToCore, .shieldedToCore, .platformToCore, .identityToCore:
             return coreDestination
@@ -120,7 +124,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     // MARK: - Preparing (AC-01)
 
-    func testStartAuthenticatesAndPreparesTheExactSendWhileShowingPreparing() async {
+    func testStartPreparesTheExactSendWhileShowingPreparing() async {
         executor.prepareResults = [.success(fee)]
         let vm = makeVM(route: .coreToCore, amount: 2 * oneDash, isMax: true)
         XCTAssertEqual(vm.state, .preparing)
@@ -194,7 +198,7 @@ final class ConfirmViewModelTests: XCTestCase {
     // MARK: - Exact or estimated fee (ADR-0043)
 
     private let estimateRoutes: [SendRoute] = [
-        .coreToShielded, .coreToIdentity,
+        .coreToShielded, .coreToIdentity, .coreToPlatform,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity
     ]
@@ -254,33 +258,161 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(executor.discarded, 1)
     }
 
-    // MARK: - Auth cancelled / failed, balance not enough
+    // MARK: - The PIN on Send (ADR-0093), balance not enough
 
-    func testAuthenticationCancelledGoesBackToSendWithNothingPrepared() async {
-        executor.prepareResults = [.failure(.authenticationCancelled)]
-        let vm = makeVM(route: .coreToCore)
-        await vm.start()
-        XCTAssertEqual(backToSend, [.authenticationNotCompleted])
+    func testStartDoesNotPromptAndSendPromptsBeforeItSends() async {
+        let vm = await readyVM(route: .coreToCore)
+        XCTAssertEqual(executor.events, [], "Confirm opens without a prompt")
+
+        await vm.confirm()
+
+        XCTAssertEqual(executor.events, [.authorize, .send], "the prompt comes before the send")
+        XCTAssertEqual(outcomes.count, 1)
+    }
+
+    /// ADR-0093: a cancelled or failed prompt sends nothing, releases the prepared send and goes back to Send.
+    func testARefusedPromptReleasesThePreparedSendAndGoesBackToSend() async {
+        let vm = await readyVM(route: .platformToCore)
+        executor.authorizeResults = [.promptRefused]
+
+        await vm.confirm()
+
+        XCTAssertEqual(executor.events, [.authorize])
+        XCTAssertEqual(executor.discarded, 1, "the prepared send is released")
+        XCTAssertEqual(backToSend, [.cancelled])
+        XCTAssertTrue(outcomes.isEmpty, "a refused prompt is not an outcome")
+
+        await vm.confirm()
+        XCTAssertEqual(executor.events, [.authorize], "nothing is sent from the closed sheet")
+    }
+
+    func testSendIsOffWhileThePromptIsUp() async {
+        let vm = await readyVM(route: .coreToCore)
+        executor.holdAuthorize = true
+
+        let first = Task { await vm.confirm() }
+        while vm.state != .authorizing { await Task.yield() }
         XCTAssertFalse(vm.isConfirmEnabled)
+        XCTAssertTrue(vm.isCancelVisible, "Cancel stays while the prompt is up")
+        XCTAssertFalse(vm.isDismissLocked)
+        await vm.confirm()
+        XCTAssertEqual(executor.events, [.authorize], "a second tap while the prompt is up asks nothing")
+
+        executor.releaseAuthorize()
+        await first.value
+        XCTAssertEqual(executor.events, [.authorize, .send])
+    }
+
+    /// While Send's checks run (before the prompt): Send busy and off, no Cancel, no swipe, Cancel and a second tap do
+    /// nothing; then the prompt opens and the send goes on.
+    func testWhileSendsChecksRunConfirmIsInProgress() async {
+        let vm = await readyVM(route: .platformToCore)
+        executor.holdChecks = true
+
+        let first = Task { await vm.confirm() }
+        while !executor.isHoldingChecks { await Task.yield() }
+        XCTAssertEqual(vm.state, .checking)
+        XCTAssertTrue(vm.isChecking)
+        XCTAssertFalse(vm.isConfirmEnabled)
+        XCTAssertFalse(vm.isCancelVisible)
+        XCTAssertTrue(vm.isDismissLocked)
         vm.cancel()
-        XCTAssertEqual(executor.discarded, 0, "nothing was prepared")
+        await vm.confirm()
+        XCTAssertEqual(executor.events, [.authorize], "a second tap while the checks run asks nothing")
+        XCTAssertEqual(executor.discarded, 0, "Cancel does nothing while the checks run")
+        XCTAssertEqual(backToSend, [])
+
+        executor.releaseChecks()
+        await first.value
+        XCTAssertEqual(executor.events, [.authorize, .send])
+        XCTAssertEqual(outcomes.count, 1)
+    }
+
+    /// A refusal the checks found before the prompt is the send's outcome, once; the executor already discarded the
+    /// send and wrote its line.
+    func testARefusalFoundByTheChecksIsTheOutcomeOnce() async {
+        let vm = await readyVM(route: .platformToCore)
+        executor.authorizeResults = [.refused(.notSent(.balanceChanged))]
+
+        await vm.confirm()
+        await vm.confirm()
+
+        XCTAssertEqual(executor.events, [.authorize])
+        guard outcomes.count == 1, case .notSent(.balanceChanged) = outcomes[0] else {
+            return XCTFail("expected one balanceChanged outcome, got \(outcomes)")
+        }
+        XCTAssertEqual(backToSend, [])
         XCTAssertEqual(executor.sentCalls, 0)
     }
 
-    func testAuthenticationFailedGoesBackToSendWithNothingPrepared() async {
-        executor.prepareResults = [.failure(.authenticationFailed)]
-        let vm = makeVM(route: .platformToCore)
-        await vm.start()
-        XCTAssertEqual(backToSend, [.authenticationNotCompleted])
-        XCTAssertFalse(vm.isConfirmEnabled)
+    /// A Core top-up whose identity's owner no longer verifies at Confirm's Send goes back to Send's identity line
+    /// before the PIN, never a Send failed outcome.
+    func testAnOwnerThatNoLongerVerifiesGoesBackToSendsIdentityLine() async {
+        let vm = await readyVM(route: .coreToIdentity)
+        executor.authorizeResults = [.refused(.notSent(.identityUnverified))]
+        await vm.confirm()
+        XCTAssertEqual(backToSend, [.identityUnverified])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// The flow closes Confirm while its checks run: the send is discarded, nothing is reported, and an answer that
+    /// comes afterwards (abandoned, or a refusal) reports nothing either.
+    func testAConfirmClosedWhileItsChecksRunReportsNothing() async {
+        for answer in [ConfirmAuthorization.abandoned, .refused(.notSent(.offline)), .authorized] {
+            resetFakes()
+            let vm = await readyVM(route: .platformToCore)
+            executor.holdChecks = true
+            executor.authorizeResults = [answer]
+            let first = Task { await vm.confirm() }
+            while !executor.isHoldingChecks { await Task.yield() }
+
+            vm.close()
+            executor.releaseChecks()
+            await first.value
+
+            XCTAssertEqual(executor.discarded, 1, "\(answer)")
+            XCTAssertTrue(outcomes.isEmpty, "\(answer)")
+            XCTAssertEqual(backToSend, [], "\(answer)")
+            XCTAssertEqual(executor.sentCalls, 0, "\(answer)")
+        }
+    }
+
+    /// A Core lock only coins still confirming would fund goes back to Send with how much is confirming, never as the
+    /// fee failure; only a fee that cannot be read is that.
+    func testACoreLockFundedOnlyOnceFinalGoesBackToSendAsStillConfirming() async {
+        for route in [SendRoute.coreToShielded, .coreToIdentity, .coreToPlatform] {
+            for isMax in [false, true] where !(isMax && route == .coreToShielded) {
+                resetFakes()
+                executor.prepareResults = [.failure(.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: isMax))]
+                await makeVM(route: route, isMax: isMax).start()
+                XCTAssertEqual(backToSend, [.fundsStillConfirming(confirmingDuffs: 7, nothingUsableYet: isMax)],
+                               "\(route) isMax: \(isMax)")
+            }
+            resetFakes()
+            executor.prepareResults = [.failure(.feeUnavailable)]
+            await makeVM(route: route).start()
+            XCTAssertEqual(backToSend, [.feeFailed], "\(route)")
+        }
+    }
+
+    func testAPreparationThatReportsAPromptGoesBackToSendAsCancelled() async {
+        for refusal in [ExternalSendError.authenticationCancelled, .authenticationFailed] {
+            resetFakes()
+            executor.prepareResults = [.failure(refusal)]
+            let vm = makeVM(route: .coreToCore)
+            await vm.start()
+            XCTAssertEqual(backToSend, [.cancelled], "\(refusal)")
+            XCTAssertFalse(vm.isConfirmEnabled)
+            XCTAssertEqual(executor.events, [])
+        }
     }
 
     /// A Shielded spend runs the SDK plan made at Continue, so the amount, its pool fee and the total are exact. A
     /// withdrawal's Core fee is only the plan's quote: Confirm says what the recipient receives after it, "about".
-    func testAShieldedSpendShowsThePlansExactPoolFeeAndQuotesAWithdrawalsRecipient() async {
+    func testAShieldedSpendShowsThePlansExactFee() async {
         for route in [SendRoute.shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity] {
             executor = FakeExecutor()
-            executor.recipientShortfall = route == .shieldedToCore ? 226 : 0
             executor.prepareResults = [.success(fee)]
             let vm = makeVM(route: route)
             await vm.start()
@@ -288,12 +420,8 @@ final class ConfirmViewModelTests: XCTestCase {
             XCTAssertEqual(vm.amountDuffs, Int64(oneDash), "\(route)")
             XCTAssertEqual(vm.feeText, fee.formattedDashAmount, "\(route)")
             XCTAssertEqual(vm.totalText, (oneDash + fee).formattedDashAmount, "\(route)")
-            let quote = vm.warnings.filter { $0.contains("The recipient receives about") }
-            if route == .shieldedToCore {
-                XCTAssertEqual(quote, ["The recipient receives about \((oneDash - 226).formattedDashAmount) after the Core network fee."])
-            } else {
-                XCTAssertTrue(quote.isEmpty, "\(route)")
-            }
+            // A withdrawal to Core carries its Core fee on top: the recipient receives the amount, with no quote.
+            XCTAssertTrue(vm.warnings.allSatisfy { !$0.contains("The recipient receives about") }, "\(route)")
         }
     }
 
@@ -304,6 +432,17 @@ final class ConfirmViewModelTests: XCTestCase {
         let vm = makeVM(route: .shieldedToCore)
         await vm.start()
         XCTAssertEqual(backToSend, [.amountRefused(.outsideWithdrawalRange)])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// A Core top-up whose identity's owner Continue could not confirm goes back to Send, which says it cannot check
+    /// the identity now; nothing is sent and no outcome is written.
+    func testACoreTopUpWhoseOwnerIsUnverifiedGoesBackToSend() async {
+        executor.prepareResults = [.failure(.identityUnverified)]
+        let vm = makeVM(route: .coreToIdentity)
+        await vm.start()
+        XCTAssertEqual(backToSend, [.identityUnverified])
         XCTAssertTrue(outcomes.isEmpty)
         XCTAssertEqual(executor.sentCalls, 0)
     }
@@ -446,10 +585,10 @@ final class ConfirmViewModelTests: XCTestCase {
 
         // Max fills the balance less the fee, and the executor drains the wallet.
         let drain = await readyVM(route: .coreToShielded, amount: coreBalance - fee, isMax: true)
-        XCTAssertTrue(drain.warnings.contains { $0.contains("Sends all eligible Transparent funds") },
+        XCTAssertTrue(drain.warnings.contains { $0.contains("Sends all eligible Core funds") },
                       "\(drain.warnings)")
         let notMax = await readyVM(route: .coreToShielded, amount: coreBalance)
-        XCTAssertFalse(notMax.warnings.contains { $0.contains("Sends all eligible Transparent funds") },
+        XCTAssertFalse(notMax.warnings.contains { $0.contains("Sends all eligible Core funds") },
                        "\(notMax.warnings)")
 
         let platform = await readyVM(route: .platformToCore)
@@ -495,6 +634,55 @@ final class ConfirmViewModelTests: XCTestCase {
 
         let typed = await readyVM(route: .identityToCore, amount: amount, identityCredits: below, feeToUse: feeCredits)
         XCTAssertTrue(typed.isConfirmEnabled)
+    }
+
+    /// A refusal that needs no PIN, raised while preparing, is the send's outcome in its own words (Send failed, with
+    /// Retry), not a return to Send as a fee failure.
+    func testARefusalBeforeThePINIsReportedAsNotSent() async {
+        executor.prepareResults = [.failure(.refused(.offline))]
+        let vm = makeVM(route: .coreToCore)
+        await vm.start()
+        XCTAssertFalse(vm.isConfirmEnabled)
+        XCTAssertEqual(backToSend, [])
+        guard outcomes.count == 1, case .notSent(.offline) = outcomes[0] else {
+            return XCTFail("expected one not-sent offline outcome, got \(outcomes)")
+        }
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
+    /// The same refusal found by Confirm's Send before its prompt is the send's outcome too: the prepared send is
+    /// dropped and nothing is sent.
+    func testARefusalAtSendBeforeThePromptIsReportedAsNotSent() async {
+        let vm = await readyVM(route: .coreToCore)
+        executor.authorizeResults = [.refused(.notSent(.offline))]
+
+        await vm.confirm()
+
+        XCTAssertEqual(executor.events, [.authorize])
+        XCTAssertEqual(executor.discarded, 0, "the executor dropped the prepared send itself")
+        XCTAssertEqual(backToSend, [])
+        guard outcomes.count == 1, case .notSent(.offline) = outcomes[0] else {
+            return XCTFail("expected one not-sent offline outcome, got \(outcomes)")
+        }
+        await vm.confirm()
+        XCTAssertEqual(executor.events, [.authorize], "a second tap asks nothing")
+    }
+
+    /// A sheet closed while the prompt was up sends nothing, even when the prompt then passes.
+    func testCancelWhileThePromptIsUpSendsNothing() async {
+        let vm = await readyVM(route: .coreToCore)
+        executor.holdAuthorize = true
+        let first = Task { await vm.confirm() }
+        while vm.state != .authorizing { await Task.yield() }
+
+        vm.cancel()
+        executor.releaseAuthorize()
+        await first.value
+
+        XCTAssertEqual(executor.events, [.authorize])
+        XCTAssertEqual(executor.discarded, 1)
+        XCTAssertEqual(backToSend, [.cancelled])
+        XCTAssertTrue(outcomes.isEmpty)
     }
 
     /// An Identity Max whose balance Confirm cannot read is not offered either (dispatch would refuse it): Send shows
@@ -705,30 +893,32 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(details.feeText?.hasPrefix("~"), true, details.feeText ?? "nil")
     }
 
-    /// The withdrawals to Core and Core → Identity pay out another amount than the one shown, typed or Max; a Core →
-    /// Shielded Max shields what the drain picks; every other route pays the amount shown.
+    /// Core → Identity pays out another amount than the one shown, typed or Max; a Core → Shielded Max pays what is
+    /// left at execution; every other route, the withdrawals to Core included, typed or Max (their Core fee is carried
+    /// on top, and a Platform Max goes only at the amount Confirm showed), pays the amount shown.
     func testTheRecipientGetsAnEstimateOnlyWhereThePayoutDiffersFromTheAmount() {
         for route in [SendRoute.coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded,
                       .shieldedToPlatform, .shieldedToIdentity, .platformToCore, .platformToShielded,
                       .platformToPlatform, .platformToIdentity, .identityToCore, .identityToPlatform,
                       .identityToIdentity] {
-            let always = [SendRoute.platformToCore, .identityToCore, .coreToIdentity].contains(route)
+            let always = route == .coreToIdentity
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: false), always, "\(route) typed")
             XCTAssertEqual(ConfirmViewModel.recipientGetsAnEstimate(route, isMax: true),
                            always || route == .coreToShielded, "\(route) Max")
         }
     }
 
-    /// What this sheet showed as an estimate stays one on the success screen: a Shielded withdrawal whose recipient
-    /// the plan quotes below the amount, and a Shielded Max whose sweep was rounded to duffs. An exact Shielded spend
-    /// stays exact.
-    func testSentDetailsMarkAShieldedQuoteOrRoundedSweepAsAnEstimate() async {
+    /// What this sheet showed as an estimate stays one on the success screen: a Shielded Max whose sweep was rounded
+    /// to duffs. An exact Shielded spend stays exact, a typed withdrawal to Core included (its Core fee is on top).
+    func testSentDetailsMarkARoundedSweepAsAnEstimate() async {
         let date = Date(timeIntervalSince1970: 1_796_000_000)
-        executor.recipientShortfall = 226
-        let quoted = await readyVM(route: .shieldedToCore)
-        XCTAssertTrue(quoted.sentDetails(at: date).isAmountEstimate, "the recipient gets the quote, not the amount")
+        let withdrawal = await readyVM(route: .shieldedToCore)
+        XCTAssertFalse(withdrawal.sentDetails(at: date).isAmountEstimate, "the recipient receives the amount")
+        for route in [SendRoute.identityToCore, .platformToCore] {
+            let typed = await readyVM(route: route)
+            XCTAssertFalse(typed.sentDetails(at: date).isAmountEstimate, "\(route): the recipient receives the amount")
+        }
 
-        executor.recipientShortfall = 0
         executor.isAmountRounded = true
         let roundedMax = await readyVM(route: .shieldedToPlatform, isMax: true)
         XCTAssertTrue(roundedMax.sentDetails(at: date).isAmountEstimate, "the sweep was rounded to duffs")
@@ -738,9 +928,17 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertFalse(exact.sentDetails(at: date).isAmountEstimate)
     }
 
-    /// A Max amount is the balance less the fee: with an estimated fee it is an estimate too, marked and read so.
+    /// A Core → Shielded Max shields what the drain picks at build time: an estimate, marked and read so. A Platform →
+    /// Core Max submits the amount Confirm showed: exact.
     func testSentDetailsOfAMaxWithAnEstimatedFeeMarkTheAmountAsAnEstimate() async {
-        let estimated = await readyVM(route: .platformToCore, amount: 1_000_000, isMax: true)
+        let platformToCoreMax = await readyVM(route: .platformToCore, amount: 1_000_000, isMax: true)
+        let exactMax = platformToCoreMax.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000))
+        XCTAssertFalse(exactMax.isAmountEstimate, "a Platform → Core Max submits the confirmed amount")
+        XCTAssertFalse(exactMax.amountAccessibilityText.contains("about "), exactMax.amountAccessibilityText)
+        if let fiat = exactMax.fiatText { XCTAssertFalse(fiat.hasPrefix("~ "), fiat) }
+
+        executor = FakeExecutor()
+        let estimated = await readyVM(route: .coreToShielded, amount: 1_000_000, isMax: true)
         let details = estimated.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000))
         XCTAssertTrue(details.isAmountEstimate)
         XCTAssertTrue(details.amountAccessibilityText.hasPrefix("about "), details.amountAccessibilityText)
@@ -758,10 +956,10 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertFalse(exact.sentDetails(at: Date()).isAmountEstimate, "a Shielded fee is exact")
         executor = FakeExecutor()
         let typed = await readyVM(route: .platformToCore, amount: 1_000_000)
-        XCTAssertTrue(typed.sentDetails(at: Date()).isAmountEstimate, "a withdrawal's Core fee comes out of the amount")
+        XCTAssertFalse(typed.sentDetails(at: Date()).isAmountEstimate, "a typed withdrawal carries its Core fee on top")
         executor = FakeExecutor()
         let identity = await readyVM(route: .identityToCore, amount: 1_000_000)
-        XCTAssertTrue(identity.sentDetails(at: Date()).isAmountEstimate, "an identity withdrawal too")
+        XCTAssertFalse(identity.sentDetails(at: Date()).isAmountEstimate, "an identity withdrawal too")
         executor = FakeExecutor()
         let toIdentity = await readyVM(route: .coreToIdentity, amount: 1_000_000)
         XCTAssertTrue(toIdentity.sentDetails(at: Date()).isAmountEstimate, "the identity gets the unused fee too")
@@ -832,7 +1030,7 @@ final class ConfirmViewModelTests: XCTestCase {
 
     func testNoOtherRouteMentionsTheUnusedPlatformFee() async {
         let routes: [SendRoute] = [
-            .coreToCore, .coreToShielded, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+            .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
             .identityToCore, .identityToPlatform, .identityToIdentity
         ]
@@ -841,6 +1039,31 @@ final class ConfirmViewModelTests: XCTestCase {
             XCTAssertFalse(vm.warnings.contains { $0.contains("unused part of the Platform fee") },
                            "\(route): \(vm.warnings)")
         }
+    }
+
+    // MARK: - The sheet's bound
+
+    /// The sheet lowers its bound only for an overflow that lasts: the first report starts one wait, reports that keep
+    /// coming (every layout) do not restart it and only update the overflow it applies, and a report that the body
+    /// fits ends it.
+    func testTheSheetsOverflowWaitSettlesWhileReportsKeepComing() {
+        var settle = OverflowSettle()
+        XCTAssertEqual(settle.report(0), .keep, "fits: nothing to wait for")
+        XCTAssertEqual(settle.report(40), .start)
+        for overflow in [41, 42, 43] as [CGFloat] {
+            XCTAssertEqual(settle.report(overflow), .keep, "a later report never restarts the wait")
+        }
+        XCTAssertEqual(settle.fire(), 43, "the latest overflow is applied")
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(30), .start)
+        XCTAssertEqual(settle.report(0.2), .cancel, "the body came to fit")
+        XCTAssertNil(settle.fire())
+
+        // The sheet left the screen while a wait ran: shown again, the first overflow starts a new wait.
+        XCTAssertEqual(settle.report(25), .start)
+        settle.reset()
+        XCTAssertNil(settle.fire())
+        XCTAssertEqual(settle.report(26), .start)
     }
 
     // MARK: - Cancel (ADR-0039)
@@ -1023,7 +1246,6 @@ private final class FakeExecutor: ExternalSendExecuting {
     var prepareResults: [Result<UInt64, ExternalSendError>] = []
     var sendOutcome: SendOutcome = .sent
     /// Taken from the amount for what the recipient receives, as a Shielded withdrawal's Core fee is.
-    var recipientShortfall: UInt64 = 0
     /// The prepared amount or fee was rounded from the plan's credits.
     var isRounded = false
     /// The prepared amount itself was rounded from the plan's credits.
@@ -1042,11 +1264,23 @@ private final class FakeExecutor: ExternalSendExecuting {
     /// The send reports a late lock proof (as the executor does past its delay) before it holds.
     var reportsSlowNetwork = false
     private(set) var prepareCalls: [PrepareCall] = []
+    enum Event: Equatable { case authorize, send }
+
+    /// What `authorize` answers, one per call; none left authorizes.
+    var authorizeResults: [ConfirmAuthorization] = []
+    /// Holds `authorize` in its checks, before the prompt opens, until `releaseChecks`.
+    var holdChecks = false
+    /// Holds `authorize` with the prompt up, until `releaseAuthorize`.
+    var holdAuthorize = false
+    private var checksGate: CheckedContinuation<Void, Never>?
+    var isHoldingChecks: Bool { checksGate != nil }
+    private(set) var events: [Event] = []
     private(set) var sentCalls = 0
     /// The last send handed to `send`, so a test can fire its callbacks after it returned.
     private(set) var lastSent: PreparedExternalSend?
     private(set) var discarded = 0
     private var gate: CheckedContinuation<Void, Never>?
+    private var authorizeGate: CheckedContinuation<Void, Never>?
 
     private(set) var owners: [CreditSendDestinationOwner] = []
 
@@ -1065,8 +1299,7 @@ private final class FakeExecutor: ExternalSendExecuting {
         switch prepareResults.removeFirst() {
         case .success(let fee):
             return PreparedExternalSend(
-                route: route, amount: amount, recipientAmount: amount - recipientShortfall,
-                recipientIsQuote: recipientShortfall > 0, fee: fee, isRounded: isRounded,
+                route: route, amount: amount, fee: fee, isRounded: isRounded,
                 isAmountRounded: isAmountRounded, isMax: isMax,
                 plan: .routed(destination: destination))
         case .failure(let error):
@@ -1074,7 +1307,29 @@ private final class FakeExecutor: ExternalSendExecuting {
         }
     }
 
+    func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+        -> ConfirmAuthorization {
+        events.append(.authorize)
+        if holdChecks { await withCheckedContinuation { checksGate = $0 } }
+        let result = authorizeResults.isEmpty ? .authorized : authorizeResults.removeFirst()
+        guard case .authorized = result else { return result }
+        promptOpens()
+        if holdAuthorize { await withCheckedContinuation { authorizeGate = $0 } }
+        return result
+    }
+
+    func releaseChecks() {
+        checksGate?.resume()
+        checksGate = nil
+    }
+
+    func releaseAuthorize() {
+        authorizeGate?.resume()
+        authorizeGate = nil
+    }
+
     func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
+        events.append(.send)
         sentCalls += 1
         lastSent = prepared
         if reportsSlowNetwork { prepared.onSlowNetwork?() }

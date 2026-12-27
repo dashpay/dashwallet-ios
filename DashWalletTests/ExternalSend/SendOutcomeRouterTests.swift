@@ -30,7 +30,7 @@ final class SendOutcomeRouterTests: XCTestCase {
 
     // `SendRoute` is not `CaseIterable`; the list is explicit so a new route is a conscious test change.
     private let allRoutes: [SendRoute] = [
-        .coreToCore, .coreToShielded, .coreToIdentity,
+        .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform,
         .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity,
         .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
         .identityToCore, .identityToPlatform, .identityToIdentity

@@ -56,8 +56,9 @@ extension IdentityShieldedSpendPlan {
     }
 }
 
-/// Credits shown as duffs (1 duff is 1000 credits). What a transfer debits or still needs is never shown as less
-/// than it is, so it rounds up; what it can carry or leaves behind is never shown as more, so it rounds down.
+/// Credits as duffs (1 duff is 1000 credits), for the form's keypad and its refusal texts; the review shows a plan's
+/// exact credits (`PlatformCreditsFormatter`). What a transfer still needs is never shown as less than it is, so it
+/// rounds up; what it can carry is never shown as more, so it rounds down.
 enum IdentityShieldedCreditsDisplay {
     static let creditsPerDuff: UInt64 = 1000
 
@@ -67,26 +68,6 @@ enum IdentityShieldedCreditsDisplay {
 
     static func duffsRoundedDown(_ credits: UInt64) -> UInt64 {
         credits / creditsPerDuff
-    }
-}
-
-/// A plan's figures as shown, in duffs: the total rounds up (never less than is debited), the amount rounds down
-/// (never more than arrives), and the fee is their difference, so the three always add up.
-struct IdentityShieldedPlanDuffs: Equatable {
-    let amount: UInt64
-    let fee: UInt64
-    let total: UInt64
-
-    init(_ plan: IdentityShieldedSpendPlan) {
-        self.init(amountCredits: plan.amount, totalDebitedCredits: plan.totalDebited)
-    }
-
-    /// The same figures from credits alone: what arrives and what the spend debits. Confirm of a Shielded or contact
-    /// send and a Sent row or own transfer in History use it, so History shows the fee Confirm showed.
-    init(amountCredits: UInt64, totalDebitedCredits: UInt64) {
-        total = IdentityShieldedCreditsDisplay.duffsRoundedUp(totalDebitedCredits)
-        amount = min(IdentityShieldedCreditsDisplay.duffsRoundedDown(amountCredits), total)
-        fee = total - amount
     }
 }
 
@@ -117,12 +98,10 @@ extension IdentityShieldedStays {
         case .none:
             return nil
         case .movable(let credits), .notJudged(let credits):
-            return .init(
-                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
-                note: nil)
+            return .init(title: title, amountText: PlatformCreditsFormatter.dashString(credits), note: nil)
         case .unmovableRemainder(let credits):
             return .init(
-                title: title, amountText: IdentityShieldedCreditsDisplay.duffsRoundedDown(credits).formattedDashAmount,
+                title: title, amountText: PlatformCreditsFormatter.dashString(credits),
                 note: String(localized: "cannot be moved", comment: "Identity Shielded review: an unmovable remainder"))
         }
     }
@@ -163,13 +142,13 @@ extension IdentityShieldedPlanOutcome {
             return String.localizedStringWithFormat(
                 String(
                     localized: "You need %@ DASH more to cover this amount and the transfer fee",
-                    comment: "Shielded transfer or contact payment: amount plus fee exceeds the balance"),
+                    comment: "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount plus its fee is more than the Shielded or Identity Shielded balance. %@ = the missing amount, a number of Dash."),
                 IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
         case .refusedEmptySource(let credits):
             return String.localizedStringWithFormat(
                 String(
                     localized: "You need %@ DASH more to cover this amount",
-                    comment: "Shielded transfer or contact payment: the source is empty, so no fee is known yet"),
+                    comment: "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount is more than the Shielded or Identity Shielded balance, which is empty, so no fee is known yet. %@ = the missing amount, a number of Dash."),
                 IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
         case .refusedAboveOneTransfer(let max):
             return String.localizedStringWithFormat(
@@ -177,7 +156,7 @@ extension IdentityShieldedPlanOutcome {
                     localized: """
                     Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer
                     """,
-                    comment: "Shielded transfer or contact payment: one transfer cannot carry the amount"),
+                    comment: "Payments › Internal transfer › Enter amount, and Send › Enter amount of a private payment to a contact: error when the amount is more than one transfer can carry, because the balance is split into notes (separate private coins). %@ = the largest amount one transfer can send, a number of Dash."),
                 IdentityShieldedCreditsDisplay.duffsRoundedDown(max).formattedDashAmountWithoutCurrencySymbol)
         case .refusedUnmovableRemainder(.notLargerThanFee):
             return String(

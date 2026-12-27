@@ -105,11 +105,13 @@ enum DevnetConfiguration {
         guard !name.isEmpty else { return nil }
         if name.rangeOfCharacter(from: .whitespacesAndNewlines) != nil {
             return String(
-                localized: "The devnet name cannot contain spaces.", comment: "Devnet")
+                localized: "The devnet name cannot contain spaces.",
+                    comment: "Settings › Network › Devnet: error under the devnet name field when the typed name contains a space.")
         }
         if name.contains("/") {
             return String(
-                localized: "The devnet name cannot contain a slash.", comment: "Devnet")
+                localized: "The devnet name cannot contain a slash.",
+                    comment: "Settings › Network › Devnet: error under the devnet name field when the typed name contains a slash character.")
         }
         return nil
     }

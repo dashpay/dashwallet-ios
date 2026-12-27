@@ -140,6 +140,7 @@ enum DestinationParser {
         let requestURL = link.fetchableRequestURL
         let callbackScheme = openedByApp ? link.callbackScheme : nil
         let requiresCallback = link.requiredFields.contains("sender")
+        let requiresInstantSend = link.requiredFields.contains("IS")
         guard let amountSource = link.amountSource else { return .failure(.invalid) }
         let requiresRequest = link.requiredFields.contains("r") || amountSource == .paymentRequest
         guard link.requiredFields.isSubset(of: keptRequiredFields),
@@ -152,7 +153,8 @@ enum DestinationParser {
             return .success(Destination(type: .paymentRequest, text: "", amountDuffs: link.amount,
                                         label: link.label, message: link.message, paymentRequestURL: requestURL,
                                         isPaymentRequestRequired: requiresRequest, callbackScheme: callbackScheme,
-                                        isCallbackRequired: requiresCallback))
+                                        isCallbackRequired: requiresCallback,
+                                        isInstantSendRequired: requiresInstantSend))
         }
 
         return address(linkAddress, network: network).flatMap { destination in
@@ -162,13 +164,17 @@ enum DestinationParser {
                                             isScriptForm: destination.isScriptForm, amountDuffs: link.amount,
                                             label: link.label, message: link.message, paymentRequestURL: requestURL,
                                             isPaymentRequestRequired: requiresRequest, callbackScheme: callbackScheme,
-                                            isCallbackRequired: requiresCallback))
+                                            isCallbackRequired: requiresCallback,
+                                            isInstantSendRequired: requiresInstantSend))
             case .platformAddress, .shieldedAddress, .identityID:
                 // Receive's payment request on Platform, Shielded or Identity: the address or the bare Identity ID,
                 // then `amount=` in DASH, with the link's label and message as a Core link keeps them. A payment
                 // request is a Core merchant's: paying this address instead would skip its verification, so a link
                 // that carries one is refused, whether or not its URL parses.
-                guard link.paymentRequestCount == 0, !requiresCallback else { return .failure(.invalid) }
+                // InstantSend locks a Core payment only: a link that requires it is a Core address's.
+                guard link.paymentRequestCount == 0, !requiresCallback, !requiresInstantSend else {
+                    return .failure(.invalid)
+                }
                 return .success(Destination(type: destination.type, text: destination.text,
                                             isScriptForm: destination.isScriptForm, amountDuffs: link.amount,
                                             label: link.label, message: link.message))
@@ -179,9 +185,12 @@ enum DestinationParser {
         }
     }
 
-    /// The `req-` fields a `Destination` keeps: the amount, label, message, calling app, and the payment request.
-    /// `user`, `currency` and `local` are parsed but not carried, so a link that requires one cannot be honored.
-    private static let keptRequiredFields: Set<String> = ["amount", "label", "message", "sender", "r"]
+    /// The `req-` fields a `Destination` keeps: the amount, label, message, calling app, and the payment request,
+    /// plus `IS` (InstantSend, Dash Android's `req-IS`), which a Core payment meets: the network locks it
+    /// automatically (`BIP70URI.understoodFields`). Another route is not locked by it, so such a link is paid from
+    /// Core only (`SendPairPolicy`). `user`, `currency` and `local` are parsed but not carried, so a
+    /// link that requires one cannot be honored.
+    private static let keptRequiredFields: Set<String> = ["amount", "label", "message", "sender", "r", "IS"]
 
     /// `url` when it is an http(s) URL with a host, the only form a payment request is fetched from.
     static func paymentRequestURL(_ url: URL) -> URL? {

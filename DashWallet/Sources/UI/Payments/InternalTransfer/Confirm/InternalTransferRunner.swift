@@ -215,7 +215,7 @@ final class InternalTransferRunner: ObservableObject {
     private var isCoreDrainRecovery = false
 
     /// Private: one transfer at a time holds only while every Internal Transfer route and the Identity Shielded
-    /// review go through `shared` (ADR-0109), whose coordinator also sends the review (`sendReviewedPlan(_:)`).
+    /// review go through `shared` (ADR-0123), whose coordinator also sends the review (`sendReviewedPlan(_:)`).
     private convenience init() {
         self.init(coordinator: ShieldedTransferCoordinator())
     }
@@ -675,7 +675,7 @@ extension InternalTransferRunner: ContactPaymentSending {}
 
 extension InternalTransferRunner: IdentityShieldedPlanSending {
     /// Sends a reviewed Identity Shielded plan through the runner's coordinator, so one transfer at a time
-    /// holds across every Internal Transfer route (ADR-0109). Refused while a route transfer runs or waits
+    /// holds across every Internal Transfer route (ADR-0123). Refused while a route transfer runs or waits
     /// for its PIN; holds that same door while the review is checked and sent, so no route starts meanwhile.
     func sendReviewedPlan(_ review: IdentityShieldedReview) async -> IdentityShieldedSendOutcome {
         guard let outcome = await throughReviewDoor({ await self.coordinator.sendReviewedPlan(review) }) else {

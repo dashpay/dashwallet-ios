@@ -187,7 +187,7 @@ struct InternalTransferScreen: View {
             style: .loading,
             message: String(
                 localized: "Wait until the chain is fully synced to make transfers",
-                comment: "Transfer blocked during a restored wallet's initial sync"))
+                comment: "Payments › Internal transfer: notice over the keypad while a restored wallet is still syncing; transfers are blocked until it finishes."))
         .conditionToast(
             isVisible: viewModel.identityShieldedErrorMessage != nil,
             style: .error,
@@ -245,7 +245,7 @@ struct InternalTransferScreen: View {
     // MARK: - Header
 
     private var header: some View {
-        Text(String(localized: "Internal transfer", comment: ""))
+        Text(String(localized: "Internal transfer", comment: "Payments › Internal transfer: screen title, a transfer between the user's own balances."))
             .font(.system(size: 24, weight: .bold))
             .foregroundColor(.dash.primaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -294,7 +294,7 @@ struct InternalTransferScreen: View {
         HardwareNumericKeyboardView(
             value: keypadBinding,
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Continue", comment: ""),
+            actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
             inProgress: viewModel.isCoreDrainLoading || viewModel.isIdentityShieldedPlanning,
             actionHandler: presentConfirmation

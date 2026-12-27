@@ -34,7 +34,7 @@ struct SendAmountScreen: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    DashUIKit.TopIntroView(title: String(localized: "Send", comment: "External send"))
+                    DashUIKit.TopIntroView(title: String(localized: "Send", comment: "Send › Enter amount: screen title, a verb: send Dash to the destination shown below it."))
                     amountField
                     endpoints
                     amountError
@@ -115,7 +115,7 @@ struct SendAmountScreen: View {
         }
         if viewModel.isFeeRetryOffered {
             DashUIKit.DashButton(
-                text: String(localized: "Try again", comment: "External send"),
+                text: String(localized: "Try again", comment: "Send › Enter amount: button, a verb: repeat the check that failed."),
                 size: .small,
                 style: .tintedBlue,
                 action: { Task { await viewModel.retryFee() } })
@@ -166,10 +166,10 @@ struct SendAmountScreen: View {
                 icon: .warning,
                 heading: SendAmountViewModel.feeFailureHeading,
                 paragraphs: [SendAmountViewModel.feeFailureText],
-                primaryAction: .init(title: String(localized: "Try again", comment: "External send")) {
+                primaryAction: .init(title: String(localized: "Try again", comment: "Send › Enter amount › fee error dialog: button, a verb: calculate the network fee again.")) {
                     Task { await viewModel.retryFee() }
                 },
-                secondaryAction: .init(title: String(localized: "Close", comment: "External send")) {
+                secondaryAction: .init(title: String(localized: "Close", comment: "Send › Enter amount › fee error dialog: button, a verb: closes the dialog.")) {
                     viewModel.dismissFeeFailureDialog()
                 })
                 .padding(.horizontal, 20)
@@ -186,14 +186,14 @@ struct SendAmountScreen: View {
                 value: Binding(get: { viewModel.amountText },
                                set: { text in Task { await viewModel.keypadInput(text) } }),
                 showDecimalSeparator: true,
-                actionButtonText: String(localized: "Continue", comment: "External send"),
+                actionButtonText: String(localized: "Continue", comment: "Send › Enter amount: button, a verb: go on to Confirm with the entered amount."),
                 actionEnabled: viewModel.isContinueEnabled,
                 inProgress: viewModel.isKeypadLocked,
                 actionHandler: { Task { await viewModel.proceed() } })
                 .accessibilityIdentifier("send_amount_keypad")
         } else {
             DashUIKit.DashButton(
-                text: String(localized: "Continue", comment: "External send"),
+                text: String(localized: "Continue", comment: "Send › Enter amount: button, a verb: go on to Confirm with the entered amount."),
                 isEnabled: viewModel.isContinueEnabled,
                 isLoading: viewModel.isContinueLoading,
                 fillsWidth: true,
@@ -225,7 +225,9 @@ private struct PreviewEstimator: SendFeeEstimating {
 }
 
 private struct PreviewPlanner: SendMaxPlanning {
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        .unavailable(reason: nil)
+    }
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
         -> SendFundingCheck { .notChecked }
     func fundingLimit(route: SendRoute) async -> SendFundingLimit { .none }
@@ -274,6 +276,7 @@ private func previewScreen(
 
 #Preview("Amount empty") { previewScreen() }
 
+#if DASHPAY
 /// A contact payment (pay-contact-shielded SCR-04): the contact's name and @username on the To card.
 private func previewContact(name: String? = "Alice Smith", username: String = "alice") -> Destination {
     let contact = ContactItem(
@@ -325,6 +328,7 @@ private func previewContact(name: String? = "Alice Smith", username: String = "a
     previewScreen(previewContact(name: "Alexandria Montgomery-Wellington", username: "alexandria-montgomery"),
                   source: .shielded, balance: 300_000_000)
 }
+#endif
 
 #Preview("Ready") { previewScreen(text: "1.5", duffs: 150_000_000) }
 
@@ -435,9 +439,8 @@ private let previewOwnRecipient = IdentityRecipient(id: previewIdentityID, usern
 }
 
 #Preview("Source changed notice") {
-    previewScreen(Destination(type: .identityID, text: previewIdentityID), source: .shielded,
-                  recipient: IdentityRecipient(id: previewIdentityID, username: "bob", isOwnCurrentIdentity: false),
-                  changedNotice: "Core can't pay someone else's identity, so the source was changed to Shielded.")
+    previewScreen(Destination(type: .platformAddress, text: "tdash1script", isScriptForm: true), source: .shielded,
+                  changedNotice: "Core can't pay this kind of Platform address, so the source was changed to Shielded.")
 }
 
 #Preview("Long text, large Dynamic Type") {

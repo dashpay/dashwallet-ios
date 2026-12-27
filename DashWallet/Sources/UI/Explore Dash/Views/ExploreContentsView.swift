@@ -66,8 +66,10 @@ class ExploreContentsView: UIView {
         if isTestnet {
             let getTestDashItem = createItem(
                 image: UIImage(named: "dashCurrency"),
-                title: String(localized: "Get Test Dash", comment: ""),
-                subtitle: String(localized: "Test Dash is free and can be obtained from what is called a faucet.", comment: "")
+                title: String(localized: "Get Test Dash",
+                    comment: "Explore menu: title of the item that opens a faucet website, shown only on testnet. Test Dash = coins of the test network, with no value."),
+                subtitle: String(localized: "Test Dash is free and can be obtained from what is called a faucet.",
+                    comment: "Explore menu: subtitle of the Get Test Dash item. Faucet = a website that gives out free test coins.")
             ) { [weak self] in
                 self?.getTestDashHandler?()
             }
@@ -76,8 +78,8 @@ class ExploreContentsView: UIView {
         
         let merchantsItem = createItem(
             image: UIImage(named: "image.explore.dash.wheretospend"),
-            title: String(localized: "Where to Spend?", comment: ""),
-            subtitle: String(localized: "Find merchants that accept Dash payments.", comment: "")
+            title: String(localized: "Where to Spend?", comment: "Explore menu: title of the item that opens the list of merchants that accept Dash."),
+            subtitle: String(localized: "Find merchants that accept Dash payments.", comment: "Explore menu: subtitle of the Where to Spend? item.")
         ) { [weak self] in
             self?.whereToSpendHandler?()
         }
@@ -85,8 +87,8 @@ class ExploreContentsView: UIView {
         
         let atmItem = createItem(
             image: UIImage(named: "image.explore.dash.atm"),
-            title: String(localized: "ATMs", comment: ""),
-            subtitle: String(localized: "Find ATMs where you can buy or sell Dash.", comment: "")
+            title: String(localized: "ATMs", comment: "Explore menu: title of the item that opens the list of ATMs that buy or sell Dash. ATM = cash machine."),
+            subtitle: String(localized: "Find ATMs where you can buy or sell Dash.", comment: "Explore menu: subtitle of the ATMs item. ATM = cash machine.")
         ) { [weak self] in
             self?.atmHandler?()
         }

@@ -71,6 +71,11 @@ private final class FakeTipSDK: ShieldedSpendSDK {
     ) async throws -> ShieldedSpendPlan {
         throw PlatformWalletError.shieldedPlanChanged("not exercised")
     }
+    func shieldedPlanWithdrawal(
+        account: UInt32, toCoreAddress: String, amount: ShieldedSpendAmount, coreFeePerByte: UInt32
+    ) async throws -> ShieldedSpendPlan {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
     func shieldedIdentityTopUpFromPool(
         account: UInt32, identityId: Data, amount: UInt64, plan: ShieldedSpendPlan?
     ) async throws {}

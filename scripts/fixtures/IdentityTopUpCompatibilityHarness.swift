@@ -24,7 +24,10 @@ struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
 /// The block reading `SpendFailureProof` consults (PlatformPaymentBlocking.swift, not copied: it names every SDK
 /// case); these fixtures carry no refusal another payment causes.
-extension PlatformWalletError { var mayBeBlockedByAnotherPayment: Bool { false } }
+extension PlatformWalletError {
+    var mayBeBlockedByAnotherPayment: Bool { false }
+    var isRetryable: Bool { false }
+}
 enum TestBoundaryError: Error { case unusedRoute }
 final class ModelContainer {}
 struct TestAuthorizer { func authorize() async throws {} }
@@ -108,6 +111,7 @@ enum Network: Hashable { case testnet, mainnet }
 @MainActor final class PlatformAddressSyncCoordinator {
     struct Address { let address: String }
     struct Addresses { var nextReceiveAddress: Address? = .init(address: "destination") }
+    enum SendError: Error { var isRaisedBeforeItsSDKCall: Bool { switch self {} } }
     static let shared = PlatformAddressSyncCoordinator()
     var derivedAddresses = Addresses()
     func syncNow() async {}
@@ -154,7 +158,9 @@ func runShieldedSpend<T>(
 
 // SDK and logging edges for the production input-limit policy.
 enum ShieldedTransferCoordinator {
-    enum CoordinatorError: Error { case transferFailed(Error) }
+    enum CoordinatorError: Error {
+        case transferFailed(Error), drainPreviewUnreadable(Error), platformShieldPreflightFailed(Error)
+    }
 }
 enum DWIdentityRegistrationCoordinator {
     enum CoordinatorError: Error { case identityRegistration(Error), identityTopUp(Error), purchase(Error) }

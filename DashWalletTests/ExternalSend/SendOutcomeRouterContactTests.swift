@@ -55,6 +55,13 @@ final class SendOutcomeRouterContactTests: XCTestCase {
         XCTAssertEqual(try failed(.contactAddressChanged)?.title, "Send failed")
     }
 
+    /// An earlier payment may be this same one and may already have paid: the info line makes no claim that the money
+    /// is still in the balance.
+    func testAnEarlierPaymentMakesNoClaimAboutTheBalance() throws {
+        XCTAssertEqual(try failed(.earlierPaymentMayArrive)?.info,
+                       "This payment was not sent. The earlier one may still take money from your Identity Shielded balance.")
+    }
+
     func testTheInfoLineNamesTheSource() throws {
         XCTAssertEqual(try failed(.rejected)?.info,
                        "Nothing was sent. Your money is still in your Identity Shielded balance.")

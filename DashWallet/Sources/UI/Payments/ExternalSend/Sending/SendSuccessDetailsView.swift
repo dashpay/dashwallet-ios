@@ -35,7 +35,7 @@ struct SendSuccessDetailsView: View {
                 .padding(.bottom, 24)
             }
             DashUIKit.DashButton(
-                text: String(localized: "Close", comment: "External send"),
+                text: String(localized: "Close", comment: "Send › Sent details screen: button, a verb: closes the screen."),
                 fillsWidth: true,
                 size: .large,
                 style: .filledBlue,
@@ -59,7 +59,7 @@ struct SendSuccessDetailsView: View {
                 .padding(.top, 48)
                 .padding(.bottom, 8)
 
-            Text(String(localized: "Sent", comment: "External send"))
+            Text(String(localized: "Sent", comment: "Send › Sent details screen: title, past participle: the payment was sent."))
                 .dashFont(.headline)
                 .foregroundStyle(Color.dash.primaryText)
                 .accessibilityAddTraits(.isHeader)
@@ -101,16 +101,16 @@ struct SendSuccessDetailsView: View {
 
     private var card: some View {
         VStack(spacing: 0) {
-            DashUIKit.List1View(label: String(localized: "From", comment: "External send"), value: details.fromText)
+            DashUIKit.List1View(label: String(localized: "From", comment: "Send › Sent details screen: label of the row with the balance the payment came from. Preposition."), value: details.fromText)
                 .accessibilityElement(children: .combine)
-            DashUIKit.List1View(label: String(localized: "To", comment: "External send"), value: details.toText)
+            DashUIKit.List1View(label: String(localized: "To", comment: "Send › Sent details screen: label of the row with the recipient. Preposition, where the money went."), value: details.toText)
                 .accessibilityElement(children: .combine)
             if let feeText = details.feeText {
-                DashUIKit.List1View(label: String(localized: "Network fee", comment: "External send"), value: feeText)
+                DashUIKit.List1View(label: String(localized: "Network fee", comment: "Send › Sent details screen: label of the row with the fee paid to the network for this payment."), value: feeText)
                     .accessibilityElement(children: .combine)
                     .accessibilityValue(details.feeAccessibilityText)
             }
-            DashUIKit.List1View(label: String(localized: "Date", comment: "External send"), value: details.dateText)
+            DashUIKit.List1View(label: String(localized: "Date", comment: "Send › Sent details screen: label of the row with the date and time of the payment. Noun."), value: details.dateText)
                 .accessibilityElement(children: .combine)
         }
         .modifier(DashUIKit.MenuViewModifier())
