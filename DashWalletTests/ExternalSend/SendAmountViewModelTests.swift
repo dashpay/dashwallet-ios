@@ -1592,7 +1592,8 @@ final class SendAmountViewModelTests: XCTestCase {
 
     /// A Core lock only coins still confirming would fund, at Continue: Send says they are still confirming, in the
     /// old Send's words, never the fee failure or not enough. A typed amount keeps Continue on (it prepares again)
-    /// until a balance reread or an edit clears the reason; a Max is planned again, and the planner's confirming reason shows.
+    /// until an edit clears the reason (as "not enough": the next Continue asks again); a Max is planned again, and
+    /// the planner's confirming reason shows.
     func testACoreLockFundedOnlyOnceFinalSaysTheFundsAreStillConfirming() async {
         let confirming = SendAmountError.fundsStillConfirming(70_000_000, nothingUsableYet: false).errorDescription
         let cases: [(Destination, SendRoute, Destination.Kind)] = [
@@ -1609,10 +1610,6 @@ final class SendAmountViewModelTests: XCTestCase {
             XCTAssertEqual(vm.state, .ready, "\(route)")
             XCTAssertEqual(vm.amountErrorMessage, confirming, "\(route)")
             XCTAssertTrue(vm.isContinueEnabled, "\(route): Continue prepares again")
-            await vm.retryFee()
-            XCTAssertNil(vm.amountErrorMessage, "\(route): a balance reread clears it; the next Continue asks again")
-            await vm.confirmReportedStillConfirming(70_000_000, nothingUsableYet: false)
-            XCTAssertEqual(vm.amountErrorMessage, confirming, "\(route)")
             await vm.setAmountText("0.5")
             XCTAssertNil(vm.amountErrorMessage, "\(route): an edit clears it")
         }

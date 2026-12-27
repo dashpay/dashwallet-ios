@@ -1163,11 +1163,8 @@ final class SendAmountViewModel: ObservableObject {
     /// A Max line goes once the SDK's answer about the amount that follows lands, as on the old Send
     /// (`PlatformWithdrawalAmountPolicy.amountAnswerClearsMaxNotice`: a check still running replaces nothing); a Max
     /// planned again sets its own.
-    /// A refusal that coins still confirming caused ends with them: a reread drops it, and the next Continue asks again.
     private func rereadSource() async {
-        var kept = facts.confirmRefusal
-        if case .stillConfirming? = kept { kept = nil }
-        await readSource(source, max: rereadIntent, confirmRefusal: kept) {
+        await readSource(source, max: rereadIntent, confirmRefusal: facts.confirmRefusal) {
             guard await self.replanMaxIfStillMax() else { return }
             await self.runEstimate()
         }

@@ -168,6 +168,9 @@ Code comments name the screens by these ids.
 - **Coins that turn non-final at Confirm's Send**: a typed Core lock amount whose coins are no longer
   final when Send is tapped on Confirm ends as a plain Send failed, with nothing sent; Continue says the
   funds are still confirming ([#1863](https://github.com/dashpay/dashwallet-ios/issues/1863)).
+- **The "still confirming" line stays until the next try**: like "Balance not enough", the line under a
+  typed Core lock amount stays until the amount or the source changes or Continue is tapped again,
+  even once the coins confirm; Continue stays on and checks again.
 - **Protocol version 16 and classical Platform addresses**: from protocol 16 Platform credits no
   P2PKH address, which the Core routes to a Platform address pay, and a lock held for one has no
   refund in the SDK at this pin. Handled with the post-quantum addresses in feature/pv16
