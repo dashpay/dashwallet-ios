@@ -55,7 +55,7 @@ final class String_DashWallet: XCTestCase {
 
             if !isCurrencySymbolAtTheBeginning && !isCurrencySymbolAtTheEnd {
                 // A format that opens with a left-to-right mark (Persian "fa", "fa_IR"; "en_SA" since iOS 27)
-                // is the right-to-left case that `extractCurrencySymbol` handles for every locale.
+                // takes the shortcut in `extractCurrencySymbol`, whatever the locale.
                 if format.hasPrefix(nullAndLeftToRight) {
                     continue;
                 }
