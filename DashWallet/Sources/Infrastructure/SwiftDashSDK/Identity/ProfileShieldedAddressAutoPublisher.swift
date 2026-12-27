@@ -170,10 +170,6 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private var tickMetOperation = false
     private var retryTimer: Task<Void, Never>?
     private var lastLogged: Decision.Result?
-    /// The attempt a first Edit Profile save is carrying, until that save ends.
-    private var firstSaveKey: AttemptKey?
-    /// The scope the last support check proved; only a claim for that same scope may carry.
-    private var supportedScope: IdentityShieldedScope?
 
     init(store: ProfileShieldedAutoPublishStore, reader: ProfileShieldedAddressStateReading,
          record: ProfileShieldedAddressPublishRecord, clock: ProfileShieldedAddressClock? = nil, sources: Sources,
@@ -186,95 +182,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         self.log = { log("AUTO-PUBLISH " + $0) }
     }
 
-    /// Whether the first Edit Profile save that creates the profile may carry the address: the automatic publish
-    /// may publish for the scope now, and the network is proved to hold the field. The only await of the carry; it
-    /// records only the scope it proved, so `claimFirstSaveAddress` decides again right before the write.
-    func firstSaveSupported(identityId: Data) async -> Bool {
-        supportedScope = nil
-        guard let scope = store.scope, scope.identityId == identityId else {
-            log("firstSave carries=no reason=noScope")
-            return false
-        }
-        if let reason = carryStop(scope) {
-            log("firstSave carries=no reason=\(reason)")
-            return false
-        }
-        let supported = await reader.supportsShieldedAddress(scope: scope)
-        let failed: String? = supported == nil ? "supportUnknown" : supported == false ? "unsupported" : nil
-        if let failed {
-            log("firstSave carries=no reason=\(failed)")
-            return false
-        }
-        supportedScope = scope
-        return true
-    }
-
-    /// The default address the carrying save writes, with the session's attempt recorded; nil, with the reason
-    /// logged, when the automatic publish may not publish for the scope now. Synchronous: the profile coordinator
-    /// calls it on the line before the write, so nothing it checked can change before signing.
-    func claimFirstSaveAddress(identityId: Data) -> Data? {
-        let proved = supportedScope
-        supportedScope = nil
-        guard let scope = store.scope, scope.identityId == identityId, scope == proved else {
-            log("firstSave carries=no reason=scopeChanged")
-            return nil
-        }
-        if let reason = carryStop(scope) {
-            log("firstSave carries=no reason=\(reason)")
-            return nil
-        }
-        guard let address = reader.defaultAddress(scope: scope) else {
-            log("firstSave carries=no reason=notReady")
-            return nil
-        }
-        let key = AttemptKey(scope)
-        usedAttempts.insert(key)
-        firstSaveKey = key
-        log("firstSave carries=yes")
-        return address
-    }
-
-    /// Why the carry may not publish for `scope`: the same table rows the automatic publish skips or waits on,
-    /// with the admission the automatic write asks.
-    private func carryStop(_ scope: IdentityShieldedScope) -> String? {
-        if !Decision.runsOn(scope) { return "networkNotAllowed" }
-        switch admissionStop(scope) {
-        case .marked: return "marked"
-        case .unconfirmedMark: return "unconfirmedMark"
-        case .writing: return "anotherWrite"
-        case nil: break
-        }
-        if !sources.hasRegisteredUsername(scope) { return "noUsername" }
-        if usedAttempts.contains(AttemptKey(scope)) { return "attemptUsed" }
-        return nil
-    }
-
-    /// The one admission both the automatic write and the carry ask: the device's mark and the store's state for
-    /// the scope.
+    /// The admission the automatic write asks: the device's mark and the store's state for the scope.
     private func admissionStop(_ scope: IdentityShieldedScope) -> ProfileShieldedAutomaticAdmission.Stop? {
         ProfileShieldedAutomaticAdmission.stop(isMarked: record.isMarked(scope), storeState: store.state(for: scope))
-    }
-
-    /// The carrying save ended. Written or not known: the attempt stays used and the address is read back at the
-    /// next tick, never written again. Refused for certain: the attempt stays used and nothing is read back; the
-    /// holder already saw the save fail, so no mark and no message. Flipped to update or stopped before signing:
-    /// the attempt is given back. What follows is decided at the tick that ends the pending save.
-    func firstSaveEnded(identityId: Data, outcome: DWFirstSaveOutcome) {
-        guard let key = firstSaveKey, key.identityId == identityId else { return }
-        firstSaveKey = nil
-        switch outcome {
-        case .written, .unknown:
-            readBackPending.insert(key)
-            lastReadAt[key] = nil
-        case .refused(let credits):
-            log("firstSave refused kind=\(credits ? "credits" : "other")")
-        case .flippedToUpdate:
-            usedAttempts.remove(key)
-            log("firstSave carries=no reason=profileExists")
-        case .notSent:
-            usedAttempts.remove(key)
-            log("firstSave carries=no reason=notSent")
-        }
     }
 
     /// The credits message refused for `scope` was shown; a message pending for another scope stays.
@@ -519,5 +429,3 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         }
     }
 }
-
-extension ProfileShieldedAddressAutoPublisher: DWFirstSaveShieldedAddressProviding {}

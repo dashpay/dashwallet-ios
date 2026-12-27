@@ -71,9 +71,6 @@ struct ProfileShieldedAddressExecution: Equatable {
 protocol ProfileShieldedAddressStateReading: AnyObject {
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult
     func defaultAddress(scope: IdentityShieldedScope) -> Data?
-    /// Whether the scope's network can hold a shielded address in a profile; nil when the check fails or does not
-    /// finish in time.
-    func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool?
 }
 
 /// The PIN or biometric check; throws when it is cancelled or fails.
@@ -518,7 +515,7 @@ final class ProfileShieldedAddressStore: ObservableObject {
     /// or holding a lock may have been applied, even with a consensus code; otherwise a consensus code is a certain
     /// refusal; not sent when the SDK classed the failure as never having left the wallet; anything else may have
     /// been applied (OD-37).
-    static func classify(_ error: Error) -> ProfileShieldedAddressOutcome {
+    private static func classify(_ error: Error) -> ProfileShieldedAddressOutcome {
         // The wallet's own check that the credits do not cover the change: the credits refusal (AC-04).
         if case .insufficientIdentityCredits? = error as? PlatformWalletError { return .refusedCredits }
         let delivery = (error as? PlatformWalletError)?.delivery

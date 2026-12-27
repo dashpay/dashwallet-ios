@@ -118,11 +118,6 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
                                                           usernames: ["alice2"]))
     }
 
-    func testTheCoordinatorOwnsOneAutoPublisherAndHandsItToTheFirstSave() {
-        _ = coordinator
-        XCTAssertIdentical(profileCoordinator.firstSaveAddresses, coordinator.profileShieldedAddressAutoPublisher)
-    }
-
     func testTheAutoPublisherReadsTheGivenRecord() async throws {
         await waitingScope()
         record.recordMark(try XCTUnwrap(store.scope))
@@ -220,46 +215,38 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertEqual(writer.writes.count, 1)
     }
 
-    // MARK: - A first save, decided when its pending save ends
+    func testTheReleaseOfTheProfileWriteSlotTicks() async throws {
+        let target = ProfileWriteTarget(walletId: walletId, network: "1", identityId: Data(repeating: 1, count: 32))
+        let slot = try XCTUnwrap(profileCoordinator.reserve(.shieldedAddress, target: target))
+        setScope()
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty)
+        XCTAssertEqual(lines.last, "AUTO-PUBLISH waiting reason=anotherWrite")
+        profileCoordinator.release(slot)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 1)
+    }
+
+    // MARK: - The first save, then the automatic publish
 
     private func firstSave() async throws {
         try await profileCoordinator.updateProfile(displayName: "Alice", publicMessage: nil, avatarUrl: nil,
                                                    avatarBytes: nil)
     }
 
-    func testAFirstSaveThatGivesItsAttemptBackIsDecidedWhenItsPendingSaveEnds() async throws {
+    func testTheAddressIsPublishedRightAfterTheFirstSaveCreatesTheProfile() async throws {
         await waitingScope()
-        reader.supportValue = nil
         profileWriter.holdWrites = true
         let save = Task { try await self.firstSave() }
         for _ in 0..<100 where profileWriter.heldCount == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
-        await settle()
         guard profileWriter.heldCount == 1 else { return XCTFail("the save never reached its write") }
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH firstSave carries=no reason=supportUnknown"), "\(lines)")
-        XCTAssertTrue(writer.writes.isEmpty, "the attempt is free, but the save is still pending")
+        await settle()
+        XCTAssertTrue(writer.writes.isEmpty, "the automatic publish wrote while the holder's save was pending")
         profileWriter.release()
         try await save.value
         await settle()
-        XCTAssertEqual(writer.writes.count, 1, "the end of the pending save decides the given-back attempt")
-    }
-
-    func testAFirstSaveThatFlipsToUpdateIsDecidedWhenItsPendingSaveEnds() async throws {
-        await waitingScope()
-        profileWriter.errors = [PlatformWalletError.consensusRejection(
-            PlatformConsensusError(code: PlatformConsensusCode.duplicateUniqueIndex, kind: .state),
-            "duplicate unique index")]
-        try await firstSave()
-        XCTAssertEqual(profileWriter.writes.map(\.verb), [.create, .update])
-        await settle()
-        XCTAssertEqual(writer.writes.count, 1, "the end of the pending save decides the given-back attempt")
-    }
-
-    func testAFirstSaveThatCarriedTheAddressIsReadBackWhenItsPendingSaveEnds() async throws {
-        await waitingScope()
-        try await firstSave()
         XCTAssertEqual(profileWriter.writes.map(\.verb), [.create])
-        await settle()
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH readBack result=none"), "\(lines)")
-        XCTAssertTrue(writer.writes.isEmpty, "the first save used the attempt")
+        XCTAssertEqual(profileWriter.writes.first?.update.shieldedAddress, .keep)
+        XCTAssertEqual(writer.writes.count, 1, "the end of the save did not publish at once")
     }
 }

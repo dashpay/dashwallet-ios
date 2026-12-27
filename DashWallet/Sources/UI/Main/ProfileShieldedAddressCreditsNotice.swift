@@ -80,10 +80,11 @@ final class ProfileShieldedAddressCreditsNotice {
     }
 
     private func showIfDue() {
-        guard autoPublisher.isCreditsMessageDue else { return }
-        // While the message is due it is looked at again after every delay, also while a dialog is up: that
-        // dialog may still go without OK.
+        guard autoPublisher.isCreditsMessagePending else { return }
+        // While the message is pending it is looked at again after every delay: its scope may come back while no
+        // other event checks it, and a dialog that is up may still go without OK.
         defer { scheduleRetry() }
+        guard autoPublisher.isCreditsMessageDue else { return }
         guard dialog == nil else { return }
         if wasShown {
             wasShown = false

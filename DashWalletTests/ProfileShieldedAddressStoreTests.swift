@@ -23,16 +23,6 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         }
 
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { defaultAddressValue }
-
-        /// The support answer; nil when the check fails or does not finish.
-        var supportValue: Bool? = true
-        /// Runs before the support check answers, e.g. to switch the scope while it runs.
-        var beforeSupport: (() -> Void)?
-
-        func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool? {
-            beforeSupport?()
-            return supportValue
-        }
     }
 
     @MainActor
@@ -112,8 +102,6 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         }
 
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { Data(repeating: 1, count: 43) }
-
-        func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool? { true }
 
         func answer(_ result: ProfileShieldedAddressReadResult) {
             guard !waiting.isEmpty else { return }
@@ -517,29 +505,6 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         let execution = await store.execute(intent(.publish, reading(.none, profile: false)))
         XCTAssertEqual(execution.withoutSession, ProfileShieldedAddressExecution(outcome: .refused, read: again))
         XCTAssertEqual(store.state, .idle)
-    }
-
-    func testOneClassifierSortsEveryPlatformRefusalForBothWritesThatCarryTheAddress() {
-        let codes: [UInt32] = [
-            PlatformConsensusCode.assetLockOutPointAlreadyConsumed, PlatformConsensusCode.documentNotFound,
-            PlatformConsensusCode.duplicateUniqueIndex, PlatformConsensusCode.identityInsufficientBalance,
-            PlatformConsensusCode.masternodeNotFound, PlatformConsensusCode.votePollNotFound,
-            PlatformConsensusCode.votePollNotAvailableForVoting, PlatformConsensusCode.masternodeVotedTooManyTimes,
-            PlatformConsensusCode.masternodeVoteAlreadyPresent, PlatformConsensusCode.masternodeIncorrectVotingAddress,
-            PlatformConsensusCode.masternodeIncorrectVoterIdentityId, PlatformConsensusCode.addressNotEnoughFunds,
-            PlatformConsensusCode.addressesNotEnoughFunds, 49_999,
-        ]
-        for code in codes {
-            let credits = code == PlatformConsensusCode.identityInsufficientBalance
-            XCTAssertEqual(ProfileShieldedAddressStore.classify(rejection(code)),
-                           credits ? .refusedCredits : .refused, "\(code)")
-            XCTAssertEqual(DWProfileUpdateCoordinator.firstSaveOutcome(of: rejection(code)),
-                           .refused(credits: credits), "\(code)")
-        }
-        for error: Error in [PlatformWalletError.unknown("connection lost"), FakeFailure()] {
-            XCTAssertEqual(ProfileShieldedAddressStore.classify(error), .unconfirmed, "\(error)")
-            XCTAssertEqual(DWProfileUpdateCoordinator.firstSaveOutcome(of: error), .unknown, "\(error)")
-        }
     }
 
     func testAnErrorWithoutAConsensusCodeIsNotConfirmedNeverNotSent() async {

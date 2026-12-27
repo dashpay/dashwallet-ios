@@ -472,7 +472,6 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             .sink { [weak self] _ in self?.refreshIdentityShieldedScope(trigger: "wallet-change") }
             .store(in: &balanceObservers)
         #if DASHPAY
-        profileCoordinator.firstSaveAddresses = profileShieldedAddressAutoPublisher
         observeAutoPublishTicks(identityShieldedStore: identityShieldedStore, profileCoordinator: profileCoordinator,
                                 notificationCenter: notificationCenter)
         #endif
@@ -493,6 +492,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         store.$isProfileOpen.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
         identityShieldedStore.$state.sink { _ in tick() }.store(in: &autoPublishObservers)
         profileCoordinator.$savePending.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
+        profileCoordinator.$reservation.filter { $0 == nil }.sink { _ in tick() }.store(in: &autoPublishObservers)
         for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
             notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
         }

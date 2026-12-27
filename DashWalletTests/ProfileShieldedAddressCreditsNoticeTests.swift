@@ -199,6 +199,21 @@ final class ProfileShieldedAddressCreditsNoticeTests: XCTestCase {
         XCTAssertTrue(presentations.isEmpty)
     }
 
+    func testAMessageWhoseScopeComesBackWithNoOtherEventIsShownAtTheNextRetry() async {
+        isActive = false
+        await refuseForCredits()
+        let refused = store.scope
+        store.scope = nil
+        isActive = true
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle()
+        XCTAssertTrue(presentations.isEmpty)
+        store.scope = refused
+        clock.pass(ProfileShieldedAddressCreditsNotice.retryDelay)
+        await settle()
+        XCTAssertEqual(presentations.count, 1, "the scope came back and the pending message was never shown")
+    }
+
     /// The credit gate's dialog may meet this message's dialog on the same editor: an awaited dialog always
     /// answers, so the save waiting on it never hangs with its pending mark.
     func testAnAwaitedDialogThatUIKitCannotPresentAnswersUnansweredAtOnce() async {

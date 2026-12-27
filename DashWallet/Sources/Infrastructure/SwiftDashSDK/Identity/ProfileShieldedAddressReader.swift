@@ -86,29 +86,13 @@ final class ProfileShieldedAddressReader {
         try? calls.defaultAddress(scope: scope)
     }
 
-    /// The network's support alone, within the read's time limit; nil when the check fails or times out.
-    func supportsShieldedAddress(scope: IdentityShieldedScope) async -> Bool? {
-        let deadline = clock.now.addingTimeInterval(Self.timeLimit)
-        let supported: Bool? = await withinLimit(deadline: deadline, timedOut: nil, cancelled: nil) {
-            do {
-                return try await self.calls.supportsShieldedAddress(scope: scope)
-            } catch {
-                DWLogger.log("PROFILE-SHIELDED support failed kind=\(Self.caseName(error))")
-                return nil
-            }
-        }
-        if supported == nil { DWLogger.log("PROFILE-SHIELDED support notKnown") }
-        return supported
-    }
-
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
         let started = clock.now
         // Taken before the read's first await: a wipe while it runs leaves its reading unrecorded.
         let ticket = record.ticket(scope)
         DWLogger.log("PROFILE-SHIELDED read started")
         let deadline = started.addingTimeInterval(Self.timeLimit)
-        let outcome = await withinLimit(deadline: deadline, timedOut: Outcome.failed("timedOut"),
-                                        cancelled: .failed("cancelled")) { await self.readUnbounded(scope: scope) }
+        let outcome = await withinLimit(deadline: deadline) { await self.readUnbounded(scope: scope) }
         let elapsed = String(format: "%.1f", clock.now.timeIntervalSince(started))
         switch outcome {
         case .answered(let result):
@@ -156,9 +140,8 @@ final class ProfileShieldedAddressReader {
     /// for; with `timedOut` when the deadline passes first or the outcome completes after it, however late the
     /// timer or the completion got to run; with `cancelled` when the caller is cancelled. The SDK call cannot be
     /// cancelled; a late answer finds its task cancelled, stops at its next step and is dropped.
-    private func withinLimit<Value>(deadline: Date, timedOut: Value, cancelled: Value,
-                                    _ work: @escaping @MainActor () async -> Value) async -> Value {
-        let gate = OnceGate<Value>()
+    private func withinLimit(deadline: Date, _ work: @escaping @MainActor () async -> Outcome) async -> Outcome {
+        let gate = OnceGate<Outcome>()
         let worker = Task { @MainActor in await work() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -168,17 +151,17 @@ final class ProfileShieldedAddressReader {
                     if remaining > 0 { await clock.sleep(seconds: remaining) }
                     guard !Task.isCancelled else { return }
                     worker.cancel()
-                    gate.resume(timedOut)
+                    gate.resume(.failed("timedOut"))
                 }
                 Task { @MainActor [clock] in
                     let outcome = await worker.value
                     timer.cancel()
-                    gate.resume(clock.now < deadline ? outcome : timedOut)
+                    gate.resume(clock.now < deadline ? outcome : .failed("timedOut"))
                 }
             }
         } onCancel: {
             worker.cancel()
-            gate.resume(cancelled)
+            gate.resume(.failed("cancelled"))
         }
     }
 

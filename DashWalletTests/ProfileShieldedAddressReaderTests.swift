@@ -182,7 +182,6 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         var holdQuery = false
         /// Runs inside the synchronous default-address call, as a slow SDK call on the main actor would.
         var onDefaultAddress: (() -> Void)?
-        var holdSupport = false
         private var heldQuery: CheckedContinuation<Void, Never>?
         private(set) var calls: [String] = []
 
@@ -194,7 +193,6 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
 
         func supportsShieldedAddress(scope: IdentityShieldedScope) async throws -> Bool {
             calls.append("support")
-            if holdSupport { await withCheckedContinuation { heldQuery = $0 } }
             return try support.get()
         }
 
@@ -462,31 +460,6 @@ final class ProfileShieldedAddressReaderTests: XCTestCase {
         let result = await read.value
         XCTAssertEqual(result.reading?.address, ShieldedAddressReading.Address.none)
         clock.pass(31)
-    }
-
-    func testTheSupportCheckAloneAnswersYesNoOrNotKnown() async {
-        let calls = FakeCalls()
-        let yes = await reader(calls).supportsShieldedAddress(scope: scope)
-        calls.support = .success(false)
-        let no = await reader(calls).supportsShieldedAddress(scope: scope)
-        calls.support = .failure(FakeFailure())
-        let failed = await reader(calls).supportsShieldedAddress(scope: scope)
-        XCTAssertEqual([yes, no, failed], [true, false, nil])
-        XCTAssertEqual(Set(calls.calls), ["support"])
-    }
-
-    func testASupportCheckThatTakesLongerThanThirtySecondsIsNotKnown() async {
-        let calls = FakeCalls()
-        calls.holdSupport = true
-        let clock = FakeClock()
-        let sut = reader(calls, clock)
-        let check = Task { await sut.supportsShieldedAddress(scope: self.scope) }
-        await settle()
-        XCTAssertEqual(clock.sleeps, [30])
-        clock.pass(31)
-        let result = await check.value
-        XCTAssertNil(result)
-        calls.releaseQuery()
     }
 
     func testReadingNeverWrites() async {
