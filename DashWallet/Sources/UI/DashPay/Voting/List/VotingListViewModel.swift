@@ -210,23 +210,25 @@ final class VotingListViewModel: ObservableObject {
     /// vote to tell, so the types that read them have nothing to go on.
     var myVotesUnavailableReason: String? {
         if store.historyUnavailable {
-            return String(localized: "Pull down to try again.", comment: "Voting")
+            return String(localized: "Pull down to try again.", comment: "Username voting: tells the user to pull the list down to reload it.")
         }
         if store.nodeListMayBeIncomplete {
             return String(
                 localized: "Some of your masternodes may be missing from this list: a voting key on this device couldn't be read. Pull down to try again.",
-                comment: "Voting")
+                comment: "Username voting › Filters: reason the list cannot be filtered by the user's own votes; a voting key could not be read.")
         }
         if !store.nodeListSynced {
-            return String(localized: "The masternode list is still syncing. Try again in a moment.", comment: "Voting")
+            return String(localized: "The masternode list is still syncing. Try again in a moment.",
+                comment: "Username voting: error that the list of masternodes is still being downloaded, so the key or filter cannot be checked yet.")
         }
         if !store.canVote {
             return String(
                 localized: "This wallet's masternode voting keys aren't available right now, so it has no votes to filter by.",
-                comment: "Voting")
+                comment: "Username voting › Filters: reason the list cannot be filtered by the user's own votes; the wallet's voting keys cannot be read now.")
         }
         if !store.isVotingSetUp {
-            return String(localized: "Set up voting to filter by your votes.", comment: "Voting")
+            return String(localized: "Set up voting to filter by your votes.",
+                comment: "Username voting › Filters: reason the list cannot be filtered by the user's own votes; voting is not set up yet.")
         }
         return nil
     }
@@ -407,21 +409,27 @@ final class VotingListViewModel: ObservableObject {
     func headerAccessibilityHint(for contest: DPNSContest) -> String? {
         guard !contest.contenders.isEmpty else { return nil }
         guard isExpandable(contest) else {
-            return String(localized: "Opens the request details", comment: "Voting")
+            return String(localized: "Opens the request details",
+                comment: "Username voting › contest list: VoiceOver hint of a username request; tapping it opens its Request details screen.")
         }
         return isExpanded(contest.normalizedLabel)
-            ? String(localized: "Hides the requests for this name", comment: "Voting")
-            : String(localized: "Opens the requests for this name", comment: "Voting")
+            ? String(localized: "Hides the requests for this name",
+                comment: "Username voting › contest list: VoiceOver hint of an opened username with several requests; tapping it hides them.")
+            : String(localized: "Opens the requests for this name",
+                comment: "Username voting › contest list: VoiceOver hint of a username asked for by several people; tapping it shows the list of their requests.")
     }
 
     func requestCountText(for contest: DPNSContest) -> String {
-        String(localized: "\(contest.contenders.count) requests", comment: "Voting")
+        String(localized: "\(contest.contenders.count) requests",
+            comment: "Username voting › contest list: how many people asked for the same username. Requests = requests to register the name. %lld = the number of requests.")
     }
 
     func expandAccessibilityLabel(for contest: DPNSContest, isExpanded: Bool) -> String {
         let format = isExpanded
-            ? String(localized: "Hide requests for %@", comment: "Voting")
-            : String(localized: "Show requests for %@", comment: "Voting")
+            ? String(localized: "Hide requests for %@",
+                comment: "Username voting › contest list: VoiceOver label of the button that hides the requests of a username. %@ = the username.")
+            : String(localized: "Show requests for %@",
+                comment: "Username voting › contest list: VoiceOver label of the button that shows the requests of a username. %@ = the username.")
         return String(format: format, contest.displayTitle)
     }
 
@@ -475,11 +483,13 @@ struct VotingRequestRow: Equatable {
     }
 
     var accessibilityLabel: String {
-        String(localized: "Approve \(spokenIdentity)", comment: "Voting")
+        String(localized: "Approve \(spokenIdentity)",
+            comment: "Username voting: VoiceOver label of the approve button (vote for this request). %@ = the username, or a short identity id.")
     }
 
     var accessibilityValue: String {
-        String(localized: "\(votes) votes", comment: "Voting")
+        String(localized: "\(votes) votes",
+            comment: "Username voting and marketplace: masternode votes for a choice (VoiceOver value or a row's tally). %lld = the number of votes.")
     }
 }
 
@@ -515,26 +525,30 @@ enum VotingListMessage: Equatable {
     var title: String {
         switch self {
         case .historyUnavailable:
-            return String(localized: "Couldn't read your vote history.", comment: "Voting")
+            return String(localized: "Couldn't read your vote history.",
+                comment: "Username voting: error that the wallet's record of its own past votes could not be read; also a reason a vote was not cast.")
         case .refreshFailed:
-            return String(localized: "Couldn't refresh the list.", comment: "Voting")
+            return String(localized: "Couldn't refresh the list.", comment: "Username voting: title of the message when reloading the contest list failed.")
         case .nodeListIncomplete:
-            return String(localized: "Some masternodes may be missing.", comment: "Voting")
+            return String(localized: "Some masternodes may be missing.", comment: "Username voting: title of the message when some of the user's masternodes may not be listed.")
         case .ownNodesCannotVote:
-            return String(localized: "Your masternodes can't vote from this wallet.", comment: "Voting")
+            return String(localized: "Your masternodes can't vote from this wallet.",
+                comment: "Username voting: title of the message when the wallet's masternodes cannot vote from this wallet.")
         }
     }
 
     var subtitle: String? {
         switch self {
         case .historyUnavailable:
-            return String(localized: "Voting is paused.", comment: "Voting")
+            return String(localized: "Voting is paused.", comment: "Username voting: subtitle under 'Couldn't read your vote history.'; voting is stopped until it can be read.")
         case .refreshFailed:
             return nil
         case .nodeListIncomplete:
-            return String(localized: "A voting key on this device couldn't be read.", comment: "Voting")
+            return String(localized: "A voting key on this device couldn't be read.",
+                comment: "Username voting: subtitle under 'Some masternodes may be missing.', telling the reason.")
         case .ownNodesCannotVote:
-            return String(localized: "It has no masternode voting-key account.", comment: "Voting")
+            return String(localized: "It has no masternode voting-key account.",
+                comment: "Username voting: subtitle of a message. It = this wallet; voting-key account = the wallet part that holds voting keys.")
         }
     }
 
@@ -587,11 +601,13 @@ struct VotingListSection: Identifiable, Equatable {
     var title: String {
         switch daysLeft {
         case nil:
-            return String(localized: "Voting end unknown", comment: "Voting")
+            return String(localized: "Voting end unknown",
+                comment: "Username voting: header of the contest group whose voting end date is not known, and the reason a vote was not cast.")
         case 0:
-            return String(localized: "Voting ends today", comment: "Voting")
+            return String(localized: "Voting ends today", comment: "Username voting › contest list: header of the group of usernames whose voting ends today.")
         case let days?:
-            return String(localized: "Voting ends in \(days) days", comment: "Voting")
+            return String(localized: "Voting ends in \(days) days",
+                comment: "Username voting › contest list: header of a group of usernames. %lld = the number of days until voting ends.")
         }
     }
 
@@ -650,14 +666,14 @@ struct VotingToast: Identifiable, Equatable {
 
     static func voted(username: String) -> VotingToast {
         VotingToast(
-            message: String(localized: "Voted \(username) username", comment: "Voting"),
+            message: String(localized: "Voted \(username) username", comment: "Username voting: toast after a vote was cast. %@ = the username voted on."),
             style: .success)
     }
 
     /// Every abstain of a cancel landed (AC-17).
     static func voteCancelled(username: String) -> VotingToast {
         VotingToast(
-            message: String(localized: "Vote cancelled on \(username)", comment: "Voting"),
+            message: String(localized: "Vote cancelled on \(username)", comment: "Username voting: toast after the user's vote was taken back. %@ = the username."),
             style: .success)
     }
 
@@ -668,21 +684,24 @@ struct VotingToast: Identifiable, Equatable {
 
     /// A vote every ticked masternode already holds: nothing was sent (AC-12).
     static func alreadyVoted(username: String) -> VotingToast {
-        let format = String(localized: "Already voted this way on %@", comment: "Voting")
+        let format = String(localized: "Already voted this way on %@",
+            comment: "Username voting: toast when the masternodes already hold the same vote, so nothing was sent. %@ = the username.")
         return VotingToast(message: String(format: format, username), style: .success, isAlreadyVoted: true)
     }
 
     /// Every vote of a Quick voting run landed (AC-18).
     static func quickVotingDone() -> VotingToast {
         VotingToast(
-            message: String(localized: "Quick voting done", comment: "Voting"),
+            message: String(localized: "Quick voting done",
+                comment: "Username voting: toast after Quick voting cast all its votes. Quick voting = voting on all filtered usernames at once."),
             style: .success)
     }
 
     /// A vote on a contest whose voting end has passed (AC-03).
     static func votingEnded(username: String) -> VotingToast {
         VotingToast(
-            message: String(localized: "Voting on \(username) has ended", comment: "Voting"),
+            message: String(localized: "Voting on \(username) has ended",
+                comment: "Username voting: error toast when voting on a username closed before the vote. %@ = the username."),
             style: .error)
     }
 }

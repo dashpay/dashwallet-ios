@@ -26,7 +26,7 @@ struct SelectSourceSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Select source", comment: "External send"),
+            title: String(localized: "Select source", comment: "Send › Select source sheet: sheet title, a verb: choose the balance to pay from."),
             showBackButton: .constant(false),
             onClose: onClose,
             content: { CappedSheetBody { sheetContent } })
@@ -51,7 +51,7 @@ struct SelectSourceSheet: View {
             HStack {
                 Spacer()
                 SwiftUI.ProgressView()
-                    .accessibilityLabel(String(localized: "Loading", comment: "External send"))
+                    .accessibilityLabel(String(localized: "Loading", comment: "Send › Select source sheet: VoiceOver label of a balance that is still loading. Status."))
                 Spacer()
             }
             .padding(.vertical, 48)
@@ -105,7 +105,7 @@ private struct UnavailableSourceRow: View {
                 DashIcon.NavigationBar.info.image
                     .resizable()
                     .frame(width: 24, height: 24)
-                    .accessibilityLabel(String(localized: "Not available", comment: "External send"))
+                    .accessibilityLabel(String(localized: "Not available", comment: "Send › Select source sheet: VoiceOver label of a balance that cannot pay this destination. Status."))
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 54)

@@ -99,7 +99,7 @@ class PointOfUseLocationServicePopup: UIView {
         textStackView.addArrangedSubview(label)
         let continueButton = ActionButton()
         continueButton.translatesAutoresizingMaskIntoConstraints = false
-        continueButton.setTitle(String(localized: "Continue", comment: ""), for: .normal)
+        continueButton.setTitle(String(localized: "Continue", comment: "Button, a verb: go on to the next step."), for: .normal)
         continueButton.addTarget(self, action: #selector(continueButtonAction), for: .touchUpInside)
         stackView.addArrangedSubview(continueButton)
         NSLayoutConstraint.activate([

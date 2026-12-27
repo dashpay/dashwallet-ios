@@ -41,6 +41,7 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
 
 @property WCSession *session;
 @property id balanceObserver;
+@property NSArray *lockReadingObservers;
 // Coalesces bursts of context sends (every balance tick fires one) into a
 // single delayed send — building the context is expensive (recent-tx
 // snapshot + CoreImage QR render) and `sendApplicationContext` runs on a
@@ -78,6 +79,19 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
                                                                       [self scheduleApplicationContextSend];
                                                               }];
 
+            // A lock read anew (an already-spent report, a consumed lock) changes a row's direction without a balance
+            // change: send a new context, coalesced like every other.
+            NSMutableArray *observers = [NSMutableArray array];
+            for (NSString *name in [DWAppleWatchSnapshotProvider lockReadingChangeNotificationNames]) {
+                [observers addObject:[[NSNotificationCenter defaultCenter] addObserverForName:name
+                                                                                       object:nil
+                                                                                        queue:nil
+                                                                                   usingBlock:^(NSNotification *_Nonnull note) {
+                                                                                       [self scheduleApplicationContextSend];
+                                                                                   }]];
+            }
+            self.lockReadingObservers = observers;
+
             [[SyncingActivityMonitor shared] addObserver:self];
         }
     }
@@ -88,6 +102,8 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
 - (void)dealloc {
     if (self.balanceObserver)
         [[NSNotificationCenter defaultCenter] removeObserver:self.balanceObserver];
+    for (id observer in self.lockReadingObservers)
+        [[NSNotificationCenter defaultCenter] removeObserver:observer];
     [[SyncingActivityMonitor shared] removeObserver:self];
 }
 
@@ -255,16 +271,17 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
     NSString *transactionTypeString;
     switch ((BRAWTransactionType)transaction.typeRawValue) {
         case BRAWTransactionTypeSent:
-            transactionTypeString = NSLocalizedString(@"Sent", @"Sent transaction");
+            transactionTypeString = NSLocalizedString(@"Sent",
+                                                      @"Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.");
             break;
         case BRAWTransactionTypeReceive:
-            transactionTypeString = NSLocalizedString(@"Received", @"Received transaction");
+            transactionTypeString = NSLocalizedString(@"Received", @"Apple Watch › transaction list: type of a transaction, an adjective: money that came into the wallet.");
             break;
         case BRAWTransactionTypeMove:
             transactionTypeString = NSLocalizedString(@"Internal Transfer", @"Transaction within the wallet, transfer of own funds");
             break;
         case BRAWTransactionTypeInvalid:
-            transactionTypeString = NSLocalizedString(@"Invalid", @"Invalid transaction");
+            transactionTypeString = NSLocalizedString(@"Invalid", @"Transaction list and Apple Watch: status of a transaction the network rejected. Adjective.");
             break;
     }
 

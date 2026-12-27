@@ -57,14 +57,14 @@ struct SendFailedSheet: View {
             }
             HStack(spacing: 8) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: "External send"),
+                    text: String(localized: "Close", comment: "Send › Send failed sheet: button, a verb: closes the sheet."),
                     fillsWidth: true,
                     size: .large,
                     style: .tintedGray,
                     action: onClose)
                     .accessibilityIdentifier("send_failed_close")
                 DashUIKit.DashButton(
-                    text: String(localized: "Retry", comment: "External send"),
+                    text: String(localized: "Retry", comment: "Send › Send failed sheet: button, a verb: go back to Send and try the payment again."),
                     isEnabled: !isRetrying,
                     isLoading: isRetrying,
                     fillsWidth: true,

@@ -23,7 +23,8 @@ enum CoreTxConstants {
     }
 
     static var minimumOutputMessage: String {
-        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)", comment: "Send Dash")
+        String(localized: "Dash payments can't be less than \(minOutputAmount.formattedDashAmount)",
+            comment: "Send: error when the payment amount is below the smallest amount the Dash network accepts. %@ = that minimum amount with the Dash sign.")
     }
 }
 
@@ -1192,10 +1193,11 @@ final class WalletSendService: NSObject {
         if nsError.domain == errorDomain, nsError.code == ErrorCode.coinJoinSweepPartial.rawValue {
             return String(
                 localized: "Some of your CoinJoin funds were moved. Please try again to move the rest.",
-                comment: "CoinJoin")
+                comment: "Home › Move CoinJoin funds: error when only part of the mixed funds were moved. CoinJoin = the coin mixing feature.")
         }
         return String(
-            localized: "Couldn't move your CoinJoin funds. Please try again.", comment: "CoinJoin")
+            localized: "Couldn't move your CoinJoin funds. Please try again.",
+                comment: "Home › Move your mixed coins: error message when moving the CoinJoin coins failed. CoinJoin = a coin mixing feature, keep as is.")
     }
 
     private func buildPreparedStandardSend(address: String, amount: UInt64) throws -> PreparedStandardSend {
@@ -1315,13 +1317,13 @@ final class SendAuthorizer {
             WalletSendService.logger.info("💸 TXSEND :: user cancelled authentication")
             throw WalletSendService.makeError(
                 code: .authenticationCancelled,
-                description: String(localized: "Authentication cancelled", comment: "Send error")
+                description: String(localized: "Authentication cancelled", comment: "Send: error when the user cancelled the PIN or Face ID check, so the payment was not sent.")
             )
         case .failed, .timedOut:
             WalletSendService.logger.error("💸 TXSEND :: authentication failed (\(outcome == .timedOut ? "timed out" : "failed", privacy: .public))")
             throw WalletSendService.makeError(
                 code: .authenticationFailed,
-                description: String(localized: "Authentication failed", comment: "")
+                description: String(localized: "Authentication failed", comment: "Send: error when the PIN or Face ID check failed or timed out, so the payment was not sent.")
             )
         }
     }
@@ -1378,12 +1380,14 @@ extension WalletSendService {
         case .transactionBroadcastUnconfirmed(let reason, _):
             return makeError(
                 code: .broadcastUnknown,
-                description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)", comment: "Send: broadcast outcome unknown; the argument is the SDK's reason")
+                description: String(localized: "We couldn't confirm whether the transaction was accepted. Don't send it again; wait for wallet synchronization. \(reason)",
+                    comment: "Send: error after sending, when the network did not confirm it accepted the payment. %@ = a technical reason from the wallet, in English.")
             )
         case .transactionBroadcastRejected(let reason, _):
             return makeError(
                 code: .broadcastRejected,
-                description: String(localized: "The transaction wasn't sent. You can try again. \(reason)", comment: "Send: broadcast rejected; the argument is the SDK's reason")
+                description: String(localized: "The transaction wasn't sent. You can try again. \(reason)",
+                    comment: "Send: error when the network refused the payment and nothing was sent. %@ = a technical reason from the wallet engine, in English.")
             )
         case .staleReservationToken:
             // Either the reserved inputs aged out while the user confirmed (a
@@ -1408,7 +1412,7 @@ extension WalletSendService {
             code: .dashPayPaymentUnavailable,
             description: String(
                 localized: "This contact's payment channel isn't ready yet. It's still being set up in the background — please try again in a few minutes.",
-                comment: "DashPay Contacts"))
+                comment: "Send to a DashPay contact: error when the payment link with this contact is still being set up in the background."))
     }
 }
 

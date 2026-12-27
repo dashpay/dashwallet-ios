@@ -50,9 +50,11 @@ final class DWInvitationService: DWInvitationServicing {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready for identity registration", comment: "DashPay")
+                return String(localized: "Wallet is not ready for identity registration",
+                    comment: "DashPay › Invitations: error when no wallet is loaded yet to register an identity. Identity = the user's account on Dash Platform.")
             case .inviterNotFound(let username):
-                return String(localized: "\(username) couldn't be found on the Dash network to send them a contact request.", comment: "DashPay Invitations")
+                return String(localized: "\(username) couldn't be found on the Dash network to send them a contact request.",
+                    comment: "DashPay › Invitations: error when the person who sent the invitation could not be found. %@ = that person's username.")
             }
         }
     }

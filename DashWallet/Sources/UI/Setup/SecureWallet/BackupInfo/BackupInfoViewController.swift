@@ -86,7 +86,7 @@ final class BackupInfoViewController: BaseViewController {
     @IBOutlet private var showRecoveryPhraseButton: UIButton!
     @IBOutlet private var skipButton: UIButton!
 
-    private var closeButton: UIBarButtonItem!
+    private let navigationBar = NavigationBarModel()
     private var seedPhraseModel: DWPreviewSeedPhraseModel!
 
     /// `true` when this screen is the onboarding create-wallet step and no
@@ -198,14 +198,19 @@ final class BackupInfoViewController: BaseViewController {
 
 extension BackupInfoViewController {
     private func configureHierarchy() {
-        titleLabel.text = String(localized: "Backup your recovery phrase", comment: "Back up wallet")
+        titleLabel.text = String(localized: "Backup your recovery phrase",
+            comment: "Back up wallet › info screen: screen title, a verb phrase asking the user to back up the recovery phrase.")
         subtitleLabel
             .text = String(localized: "You will need this recovery phrase to access your funds if this device is lost, damaged or if Dash Wallet is uninstalled from this device.",
-                                      comment: "Back up wallet")
-        showRecoveryPhraseButton.setTitle(String(localized: "Show Recovery Phrase", comment: "Back up wallet"), for: .normal)
-        skipButton.setTitle(String(localized: "Skip", comment: "Back up wallet"), for: .normal)
+                                      comment: "Back up wallet › info screen: description under the title. Dash Wallet is the app's name.")
+        showRecoveryPhraseButton.setTitle(String(localized: "Show Recovery Phrase",
+            comment: "Back up wallet › info screen: button, a verb phrase: show the recovery phrase (the secret words) to write it down."), for: .normal)
+        skipButton.setTitle(String(localized: "Skip",
+            comment: "Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check)."), for: .normal)
         showRecoveryPhraseButton.accessibilityIdentifier = "show_recovery_button"
         skipButton.accessibilityIdentifier = "backup_skip_button"
+
+        installNavigationBar(navigationBar)
 
         show(item: .notStoredByDash)
         show(item: .unableToRestore)
@@ -217,6 +222,10 @@ extension BackupInfoViewController {
     }
 
     private func reloadView() {
+        navigationBar.leading = isAllActionHidden
+            ? .init(element: .back) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+            : nil
+
         if isAllActionHidden {
             hideCloseButton()
             bottomButtonStack.isHidden = true
@@ -290,15 +299,11 @@ extension BackupInfoViewController {
     }
 
     private func showCloseButton() {
-        let item = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(closeAction))
-        navigationItem.rightBarButtonItem = item
-
-        closeButton = item
+        navigationBar.trailing = .init(element: .close) { [weak self] in self?.closeAction() }
     }
 
     private func hideCloseButton() {
-        navigationItem.rightBarButtonItem = nil
-        closeButton = nil
+        navigationBar.trailing = nil
     }
 }
 
@@ -311,5 +316,5 @@ extension BackupInfoViewController {
 // MARK: NavigationBarDisplayable
 
 extension BackupInfoViewController: NavigationBarDisplayable {
-    var isBackButtonHidden: Bool { isAllActionHidden == false }
+    var isNavigationBarHidden: Bool { true }
 }

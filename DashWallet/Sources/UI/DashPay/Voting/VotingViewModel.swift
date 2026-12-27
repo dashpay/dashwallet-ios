@@ -92,7 +92,8 @@ final class VotingViewModel: ObservableObject {
     /// list and what VoiceOver says as the run starts. `nil` when none runs.
     var quickVotingStatus: String? {
         store.quickVotingProgress.map {
-            String(format: String(localized: "Quick voting… %1$d of %2$d done", comment: "Voting"), $0.done, $0.total)
+            String(format: String(localized: "Quick voting… %1$d of %2$d done",
+                comment: "Username voting: progress toast while Quick voting runs. %1$d = usernames done, %2$d = usernames in total."), $0.done, $0.total)
         }
     }
     var votableNodes: [VoterNode] { store.votableNodes }
@@ -122,10 +123,10 @@ final class VotingViewModel: ObservableObject {
         let ticked = store.isVotingSetUp ? store.tickedNodeIDs ?? [] : []
         let chosen = votableNodes.filter { ticked.contains($0.proTxHash) }
         guard !chosen.isEmpty else {
-            return String(localized: "Select nodes", comment: "Voting")
+            return String(localized: "Select nodes", comment: "Username voting › Voting with row: value when no masternode is chosen to vote; tapping opens the selection.")
         }
         if chosen.count == votableNodes.count {
-            return String(localized: "All \(chosen.count) nodes", comment: "Voting")
+            return String(localized: "All \(chosen.count) nodes", comment: "Username voting › Voting with row: value when all masternodes vote. %lld = the number of masternodes.")
         }
         return chosen.map(\.displayName).joined(separator: ", ")
     }
@@ -150,7 +151,7 @@ final class VotingViewModel: ObservableObject {
         guard vault.removeKey(for: node.proTxHash, role: .voting) else {
             return String(
                 localized: "Could not remove the voting key. Try again.",
-                comment: "Voting")
+                comment: "Username voting › Add your voting keys: error when the voting key could not be removed from the iPhone's keychain.")
         }
         // Untrack only once every other key of the node is confirmed gone. A
         // read that fails says nothing about the key, and untracking a node
@@ -303,7 +304,8 @@ extension VotingViewModel: VoteAttemptHosting {
     }
 
     func reportHistoryUnavailable() {
-        list.showToast(.failed(String(localized: "Couldn't read your vote history.", comment: "Voting")))
+        list.showToast(.failed(String(localized: "Couldn't read your vote history.",
+            comment: "Username voting: error that the wallet's record of its own past votes could not be read; also a reason a vote was not cast.")))
     }
 }
 
@@ -315,7 +317,8 @@ extension VotingViewModel: QuickVotingHosting {
     var nodeListMayMissNodes: Bool { store.nodeListMayMissNodes }
 
     func reportNodeListMayMissNodes() {
-        list.showToast(.failed(String(localized: "Some of your masternodes may be missing from this list.", comment: "Voting")))
+        list.showToast(.failed(String(localized: "Some of your masternodes may be missing from this list.",
+            comment: "Username voting: error that some of the user's masternodes may not be listed, so the vote did not start or was not cast.")))
     }
 
     func reloadVoteHistory() async -> Bool {

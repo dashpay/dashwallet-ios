@@ -55,7 +55,8 @@ static CGFloat const PHRASE_WARNING_PADDING = 36.0;
 
         DWCheckbox *confirmationCheckbox = [[DWCheckbox alloc] initWithFrame:CGRectZero];
         confirmationCheckbox.translatesAutoresizingMaskIntoConstraints = NO;
-        confirmationCheckbox.title = NSLocalizedString(@"I wrote it down", nil);
+        confirmationCheckbox.title = NSLocalizedString(@"I wrote it down",
+                                                       @"Back up wallet › recovery phrase screen: checkbox label confirming the user wrote the recovery phrase down on paper.");
         confirmationCheckbox.alpha = 0.0;
         [confirmationCheckbox addTarget:self
                                  action:@selector(confirmationCheckboxAction:)
@@ -75,8 +76,10 @@ static CGFloat const PHRASE_WARNING_PADDING = 36.0;
         warningLabel.adjustsFontForContentSizeCategory = YES;
         warningLabel.textColor = [UIColor dw_redColor];
         warningLabel.text = [NSString stringWithFormat:@"%@\n%@",
-                                                       NSLocalizedString(@"WARNING", nil),
-                                                       NSLocalizedString(@"Do not take a screenshot", nil)];
+                                                       NSLocalizedString(@"WARNING",
+                                                                         @"Title of a security warning (jailbroken device, screenshot of the recovery phrase). Written in capitals on purpose."),
+                                                       NSLocalizedString(@"Do not take a screenshot",
+                                                                         @"Back up wallet › recovery phrase screen: warning under 'WARNING' above the recovery phrase.")];
 
         UIStackView *screenshotWarningStackView = [[UIStackView alloc] initWithArrangedSubviews:@[ warningImageView, warningLabel ]];
         screenshotWarningStackView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -89,7 +92,9 @@ static CGFloat const PHRASE_WARNING_PADDING = 36.0;
         PlainButton *screenshotDescriptionButton = [[PlainButton alloc] init];
         screenshotDescriptionButton.translatesAutoresizingMaskIntoConstraints = NO;
         screenshotDescriptionButton.configuration.buttonSize = UIButtonConfigurationSizeSmall;
-        [screenshotDescriptionButton setTitle:NSLocalizedString(@"Why I should not take a screenshot?", nil) forState:UIControlStateNormal];
+        [screenshotDescriptionButton setTitle:NSLocalizedString(@"Why I should not take a screenshot?",
+                                                                @"Back up wallet › recovery phrase screen: link button that explains why screenshots of the recovery phrase are unsafe.")
+                                     forState:UIControlStateNormal];
         [screenshotDescriptionButton addTarget:self action:@selector(screenshotDescriptionButtonAction) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:screenshotDescriptionButton];
         _screenshotDescriptionButton = screenshotDescriptionButton;
@@ -157,7 +162,8 @@ static CGFloat const PHRASE_WARNING_PADDING = 36.0;
             self.confirmationCheckbox.hidden = NO;
             self.screenshotDescriptionButton.hidden = YES;
             self.screenshotWarningStackView.hidden = YES;
-            self.seedPhraseView.title = NSLocalizedString(@"Please write it down", nil);
+            self.seedPhraseView.title = NSLocalizedString(@"Please write it down",
+                                                          @"Back up wallet › recovery phrase screen: title above the recovery phrase words, write them on paper.");
 
             break;
         }
@@ -208,12 +214,14 @@ static CGFloat const PHRASE_WARNING_PADDING = 36.0;
 }
 
 - (void)showScreenshotDetectedErrorMessage {
-    self.seedPhraseView.title = NSLocalizedString(@"Screenshot detected. New recovery phrase:", nil);
+    self.seedPhraseView.title = NSLocalizedString(@"Screenshot detected. New recovery phrase:",
+                                                  @"Back up wallet › recovery phrase screen: error title after the user took a screenshot; a new recovery phrase is shown below it.");
     self.seedPhraseView.titleStyle = DWSeedPhraseTitledViewTitleStyle_Error;
 
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(SCREENSHOT_ERROR_MSG_DELAY * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        weakSelf.seedPhraseView.title = NSLocalizedString(@"Please write it down", nil);
+        weakSelf.seedPhraseView.title = NSLocalizedString(@"Please write it down",
+                                                          @"Back up wallet › recovery phrase screen: title above the recovery phrase words, write them on paper.");
         weakSelf.seedPhraseView.titleStyle = DWSeedPhraseTitledViewTitleStyle_Default;
     });
 }

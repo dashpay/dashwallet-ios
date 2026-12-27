@@ -36,13 +36,14 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         account: UInt32 = 0, kind: Int = 3, status: Int = 1, amount rowAmount: UInt64? = nil, hasFee: Bool = true,
         counterparty: Data? = nil,
         cmxs: [UInt8]? = nil, nullifiers: [UInt8]? = nil, createdAtMs: UInt64 = 1_800_000_000_000, entry: UInt8 = 1,
-        wallet: Data? = nil
+        wallet: Data? = nil, minNotePosition: UInt64? = nil
     ) -> PersistentShieldedActivity {
         PersistentShieldedActivity(
             walletId: wallet ?? walletId, accountIndex: account, entryId: Data(repeating: entry, count: 32),
             kindTag: kind, direction: 1, status: status, amount: rowAmount ?? amount, fee: hasFee ? fee : 0,
             hasFee: hasFee,
-            blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs, identityId: Data(),
+            blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs,
+            minNotePosition: minNotePosition ?? 0, hasMinNotePosition: minNotePosition != nil, identityId: Data(),
             counterparty: counterparty ?? ownAddress, memo: Data(),
             noteCmxs: Data((cmxs ?? [paidCmx, changeCmx]).flatMap { Array(repeating: $0, count: 32) }),
             spentNullifiers: Data((nullifiers ?? [spentNullifier]).flatMap { Array(repeating: $0, count: 32) }))
@@ -191,6 +192,12 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         let rebuilt = row(counterparty: otherAddress, cmxs: [paidCmx, 0xC3, changeCmx, 0xC4], createdAtMs: 0)
         let change = note(account: 0, cmx: changeCmx, nullifier: 0xF2, value: 300)
         XCTAssertEqual(held([rebuilt], [spentNote(), change]), [:])
+    }
+
+    // A later sync that dates the row it rebuilt keeps its note position: the row is still rebuilt and holds nothing.
+    func testARebuiltRowALaterSyncDatedHoldsNothing() {
+        let rebuilt = row(counterparty: otherAddress, cmxs: [paidCmx, 0xC3, changeCmx, 0xC4], minNotePosition: 5)
+        XCTAssertEqual(held([rebuilt], [spentNote()]), [:])
     }
 
     // A payment the app sent to two people: with the spent notes' values known, the change alone decides.

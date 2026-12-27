@@ -140,7 +140,7 @@ public class ExploreDash {
         let isFileExists = FileManager.default.fileExists(atPath: destinationPath.path)
         guard !isFileExists else { 
             // Check if existing database has old schema and remove it
-            if ExploreDatabaseConnection.hasOldMerchantIdSchema(at: destinationPath) {
+            if ExploreDatabaseConnection.hasOutdatedSchema(at: destinationPath) {
                 try? FileManager.default.removeItem(at: destinationPath)
                 // Don't copy bundled database as it also has old schema
                 // Wait for new database to be downloaded
@@ -154,7 +154,7 @@ public class ExploreDash {
         }
         
         // Check if bundled database has old schema before copying
-        if ExploreDatabaseConnection.hasOldMerchantIdSchema(at: dbURL) {
+        if ExploreDatabaseConnection.hasOutdatedSchema(at: dbURL) {
             // Don't copy bundled database with old schema
             // Wait for new database to be downloaded
             return

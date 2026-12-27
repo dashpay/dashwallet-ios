@@ -118,7 +118,7 @@ extension PaymentController {
 
     private func showAlert(with title: String?, message: String?) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        let okAction = UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel)
+        let okAction = UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."), style: .cancel)
         alert.addAction(okAction)
         show(modalController: alert)
     }
@@ -151,9 +151,11 @@ extension PaymentController {
 
 extension PaymentController: ConfirmPaymentViewControllerDelegate {
     func confirmPaymentViewControllerDidConfirm(_ controller: ConfirmPaymentViewController) {
+        // The output on screen at the tap, not whatever arrives during the dismissal.
+        let output = controller.model.dataSource as? DWPaymentOutput
         delegate?.paymentControllerWillSendTransaction?(self)
         controller.dismiss(animated: true) { [weak self] in
-            if let output = self?.paymentOutput {
+            if let output {
                 self?.paymentProcessor.confirmPaymentOutput(output)
             }
         }

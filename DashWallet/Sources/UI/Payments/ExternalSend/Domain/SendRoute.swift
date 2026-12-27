@@ -21,8 +21,11 @@ import Foundation
 enum SendRoute: Equatable {
     case coreToCore
     case coreToShielded
-    /// Core asset lock, then the Platform step (a top-up of the Current identity).
+    /// Core asset lock, then the Platform step: a top-up of the Current identity, or of someone else's identity
+    /// through a lock that records it (platform#5931).
     case coreToIdentity
+    /// Core asset lock paying someone else's Platform address; the lock records its recipients (platform#5930).
+    case coreToPlatform
     case shieldedToCore
     case shieldedToShielded
     case shieldedToPlatform
@@ -40,7 +43,7 @@ extension SendRoute {
     /// The source the route spends from.
     var source: SendSource {
         switch self {
-        case .coreToCore, .coreToShielded, .coreToIdentity: return .core
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform: return .core
         case .shieldedToCore, .shieldedToShielded, .shieldedToPlatform, .shieldedToIdentity: return .shielded
         case .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity: return .platform
         case .identityToCore, .identityToPlatform, .identityToIdentity: return .identity
