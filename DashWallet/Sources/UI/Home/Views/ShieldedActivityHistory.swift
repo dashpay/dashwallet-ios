@@ -78,8 +78,8 @@ struct ShieldedActivityItem: Identifiable {
     let amountDuffs: UInt64
     /// Exact fee in duffs, when the entry recorded one.
     let feeDuffs: UInt64?
-    /// The block the entry is in; nil while pending, when unknown, or when a sync rebuilt the row.
-    let blockHeight: UInt64?
+    // No block height: the SDK's height is the scan batch's at-or-before bound for every row, recorded or rebuilt, not the
+    // block the payment is in, and is for ordering only.
     /// Sort/grouping key. `Date.distantPast` when `hasKnownDate == false`
     /// so unknown-age entries sink to the oldest end of the history —
     /// only ever rendered through the `hasKnownDate` gate.
@@ -160,8 +160,6 @@ struct ShieldedActivityItem: Identifiable {
         status = awaitingReceipt ? .pending : storedStatus
         amountDuffs = ownTransfer?.amountDuffs ?? Self.duffs(fromCredits: amountCreditsOverride ?? row.amount)
         feeDuffs = row.hasFee ? Self.duffs(fromCredits: row.fee) : nil
-        // A row a sync rebuilt carries the scan batch's bound as its height, not the block it is in: it shows none.
-        blockHeight = row.hasBlockHeight && !row.isRebuiltBySync ? row.blockHeight : nil
         hasKnownDate = row.createdAtMs > 0
         date = hasKnownDate
             ? Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0)
@@ -524,9 +522,6 @@ struct ShieldedActivityDetailsView: View {
             }
         }
         infoRow(String(localized: "Status", comment: "Home › Shielded activity › details: row label, a noun: the state of the operation (e.g. Confirmed)."), item.detailsStatusText)
-        if let height = item.blockHeight {
-            infoRow(String(localized: "Block", comment: "Block height of a confirmed shielded operation"), "\(height)")
-        }
         if let fee = item.feeDuffs, fee > 0 {
             amountRow(String(localized: "Network fee", comment: "Home › Shielded activity › details: row label: the fee paid to the network for this operation."), fee)
         }
@@ -545,9 +540,6 @@ struct ShieldedActivityDetailsView: View {
         // A settled transfer keeps the Status line every shielded sheet shows; a pending one already has it.
         if ownTransfer.trailingStatusText == nil {
             infoRow(String(localized: "Status", comment: "Home › Shielded activity › details: row label, a noun: the state of the operation (e.g. Confirmed)."), item.detailsStatusText)
-        }
-        if let height = item.blockHeight {
-            infoRow(String(localized: "Block", comment: "Block height of a confirmed shielded operation"), "\(height)")
         }
     }
 
@@ -878,7 +870,7 @@ enum ShieldedOwnTransferPairing {
 private extension ShieldedActivityItem {
     /// Fixed mock item for previews: no SDK row, no singletons.
     init(
-        previewOwnTransfer kind: ShieldedPairedRowKind, status: Status = .confirmed, blockHeight: UInt64? = 2_400_000
+        previewOwnTransfer kind: ShieldedPairedRowKind, status: Status = .confirmed
     ) {
         entryId = Data([0xAB, 0xCD])
         accountIndex = 0
@@ -889,7 +881,6 @@ private extension ShieldedActivityItem {
         ownTransfer = presentation
         amountDuffs = presentation?.amountDuffs ?? 0
         feeDuffs = nil
-        self.blockHeight = blockHeight
         date = Date(timeIntervalSince1970: 1_780_000_000)
         hasKnownDate = true
         minNotePosition = nil
@@ -937,7 +928,7 @@ private func ownTransferRowPreview(
 #Preview("Details - pending") {
     ShieldedActivityDetailsView(
         item: ShieldedActivityItem(
-            previewOwnTransfer: OwnTransferPreviewData.pending, status: .pending, blockHeight: nil))
+            previewOwnTransfer: OwnTransferPreviewData.pending, status: .pending))
 }
 #Preview("Details - fee not known") {
     ShieldedActivityDetailsView(item: ShieldedActivityItem(previewOwnTransfer: OwnTransferPreviewData.feeNotKnown))

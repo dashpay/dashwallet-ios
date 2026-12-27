@@ -249,7 +249,6 @@ final class ShieldedWithdrawalHistoryTests: XCTestCase {
             try fixture.container.mainContext.save()
             try fixture.reload()
             XCTAssertEqual(fixture.items.first?.entryId, row.entryId)
-            XCTAssertEqual(fixture.items.first?.blockHeight, 100)
             XCTAssertEqual(fixture.items.first?.status, .pending)
             XCTAssertEqual(fixture.items.first?.isAwaitingTransparentReceipt, true)
             XCTAssertTrue(fixture.destinationTagged)

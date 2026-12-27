@@ -37,22 +37,6 @@ final class ShieldedIdentityActivityTests: XCTestCase {
             noteCmxs: Data(), spentNullifiers: Data())
     }
 
-    // A row a sync rebuilt carries the scan batch's bound as its height, not its block: only a recorded payment shows one.
-    func testOnlyARecordedPaymentShowsItsBlockHeight() {
-        func item(createdAtMs: UInt64, minNotePosition: UInt64?) -> ShieldedActivityItem {
-            ShieldedActivityItem(row: PersistentShieldedActivity(
-                walletId: Data(repeating: 1, count: 32), accountIndex: 0, entryId: Data(repeating: 2, count: 32),
-                kindTag: ShieldedActivityItem.Kind.received.rawValue,
-                direction: ShieldedActivityItem.Direction.incoming.rawValue, status: 1, amount: 10_000_000, fee: 0,
-                hasFee: false, blockHeight: 2_400, hasBlockHeight: true, createdAtMs: createdAtMs,
-                minNotePosition: minNotePosition ?? 0, hasMinNotePosition: minNotePosition != nil,
-                identityId: Data(), counterparty: Data(), memo: Data(), noteCmxs: Data(), spentNullifiers: Data()))
-        }
-        XCTAssertEqual(item(createdAtMs: 1_800_000_000_000, minNotePosition: nil).blockHeight, 2_400)
-        XCTAssertNil(item(createdAtMs: 1_800_000_000_000, minNotePosition: 3).blockHeight, "dated by a later sync")
-        XCTAssertNil(item(createdAtMs: 0, minNotePosition: 3).blockHeight, "a first scan or a restore")
-    }
-
     func testATopUpOfSomeoneElsesIdentityFromShieldedIsSent() {
         let item = ShieldedActivityItem(row: row(kind: .identityTopUp, direction: .outgoing),
                                         destinationAddress: recipient, isExternalDestination: true)
