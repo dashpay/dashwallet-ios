@@ -161,7 +161,7 @@ def check_lint_secret_free(workflow_lint):
 def actionlint_config_declares_only_runner_labels(path):
     try:
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError:
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
         return False
     labels = config["self-hosted-runner"]["labels"] if isinstance(config, dict) and list(config) == ["self-hosted-runner"] \
         and isinstance(config["self-hosted-runner"], dict) and list(config["self-hosted-runner"]) == ["labels"] else None
