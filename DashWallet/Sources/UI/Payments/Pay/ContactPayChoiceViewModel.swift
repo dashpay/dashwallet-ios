@@ -40,17 +40,17 @@ final class ContactPayChoiceViewModel: ObservableObject {
         var reason: String {
             switch self {
             case .checking:
-                return String(localized: "Checking…", comment: "Pay contact")
+                return String(localized: "Checking…", comment: "Send to a contact › Pay choice sheet: text under the Shielded option while the app reads the contact's profile. Present participle.")
             case .payable:
-                return String(localized: "Private payment. The contact won't see who sent it.", comment: "Pay contact")
+                return String(localized: "Private payment. The contact won't see who sent it.", comment: "Send to a contact › Pay choice sheet: text under the Shielded option: the payment is private, and the contact will not see who paid.")
             case .usernameNotKnown:
-                return String(localized: "This contact's username is not known yet", comment: "Pay contact")
+                return String(localized: "This contact's username is not known yet", comment: "Send to a contact › Pay choice sheet: text under the Shielded option while the contact's DashPay username has not loaded, so a private payment cannot be offered.")
             case .usernameMoved:
-                return String(localized: "This contact's username now belongs to someone else", comment: "Pay contact")
+                return String(localized: "This contact's username now belongs to someone else", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's username was moved to another DashPay user.")
             case .notPublished:
-                return String(localized: "This contact has not published a shielded address", comment: "Pay contact")
+                return String(localized: "This contact has not published a shielded address", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
             case .couldNotBeChecked:
-                return String(localized: "Could not be checked", comment: "Pay contact")
+                return String(localized: "Could not be checked", comment: "Send to a contact › Pay choice sheet: text under the Shielded option, the contact's profile could not be read; the Check again button below tries again.")
             }
         }
     }
@@ -68,7 +68,7 @@ final class ContactPayChoiceViewModel: ObservableObject {
 
     /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
     var title: String {
-        String(localized: "Pay \(contact.displayTitle)", comment: "Pay contact")
+        String(localized: "Pay \(contact.displayTitle)", comment: "Send to a contact › Pay choice sheet: title of the sheet, a verb: pay the contact. %@ = the contact's name.")
     }
 
     init(contact: ContactItem, reader: ContactRecipientReading) {
