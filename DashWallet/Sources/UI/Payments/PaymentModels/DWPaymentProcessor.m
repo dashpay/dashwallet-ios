@@ -43,6 +43,9 @@ static NSString *DWReversedHexString(NSData *data) {
 
 /// Retains the BIP70 coordinator for the duration of an async fetch/confirm-and-send.
 @property (nullable, nonatomic, strong) id bip70Coordinator;
+/// The current payment's merchant-request fetch. Replaced or reset, the old one is cancelled
+/// (on release) and its late answer ignored.
+@property (nullable, nonatomic, strong) DWBIP70InteractiveCoordinator *fetchCoordinator;
 
 @property (nonatomic, assign) uint64_t amount;
 /// The app-side send carrier for a plain-dash: send, set on the URI path. C8 step 4.
@@ -77,7 +80,7 @@ static NSString *DWReversedHexString(NSData *data) {
     // case shows the amount screen (prefilled); everything else routes through the parsed URI
     // (BIP70 rURL / plain send → confirmPaymentIntent:). C8 step 4.
     if (paymentInput.paymentIntent) {
-        if ((paymentInput.source == DWPaymentInputSource_ScanQR || paymentInput.source == DWPaymentInputSource_DeepLink) && paymentInput.parsedURI.isValidDashPaymentIntent) {
+        if ((paymentInput.source == DWPaymentInputSource_ScanQR || paymentInput.source == DWPaymentInputSource_DeepLink) && paymentInput.parsedURI.isValidDashPaymentIntent && !paymentInput.parsedURI.hasInvalidAmount && !paymentInput.parsedURI.requiresRequest) {
             [self requestAmountForPaymentIntent:paymentInput.paymentIntent];
         }
         else {
@@ -124,7 +127,7 @@ static NSString *DWReversedHexString(NSData *data) {
     NSError *notSendable = nil;
     if (![preparedSend checkSendableAndReturnError:&notSendable]) {
         [self failedWithError:notSendable
-                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                        title:NSLocalizedString(@"Couldn't make payment", @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                       message:notSendable.localizedDescription];
         return;
     }
@@ -146,7 +149,7 @@ static NSString *DWReversedHexString(NSData *data) {
         return;
     }
     [self failedWithError:error
-                    title:NSLocalizedString(@"Couldn't make payment", nil)
+                    title:NSLocalizedString(@"Couldn't make payment", @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                   message:error.localizedDescription];
 }
 
@@ -157,9 +160,10 @@ static NSString *DWReversedHexString(NSData *data) {
     if (!preparedSend) {
         NSError *error = [NSError errorWithDomain:@"DashWallet.PaymentProcessor"
                                              code:-1
-                                         userInfo:@{NSLocalizedDescriptionKey : NSLocalizedString(@"Missing prepared transaction", nil)}];
+                                         userInfo:@{NSLocalizedDescriptionKey : NSLocalizedString(@"Missing prepared transaction",
+                                                                                                  @"Send: error message when the payment's transaction was not built before sending; an internal error.")}];
         [self failedWithError:error
-                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                        title:NSLocalizedString(@"Couldn't make payment", @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                       message:error.localizedDescription];
         return;
     }
@@ -174,12 +178,12 @@ static NSString *DWReversedHexString(NSData *data) {
         dispatch_async(dispatch_get_main_queue(), ^{
             (void)delegate;
             if (error) {
-                NSString *title = NSLocalizedString(@"Couldn't make payment", nil);
+                NSString *title = NSLocalizedString(@"Couldn't make payment", @"Send: alert title when a payment could not be made; the reason follows as the alert's message.");
                 if ([DWWalletSendService isBroadcastUnknownError:error]) {
-                    title = NSLocalizedString(@"Transaction status unknown", nil);
+                    title = NSLocalizedString(@"Transaction status unknown", @"Send: alert title when the app cannot tell whether the network accepted the payment.");
                 }
                 else if ([DWWalletSendService isBroadcastRejectedError:error]) {
-                    title = NSLocalizedString(@"Transaction not sent", nil);
+                    title = NSLocalizedString(@"Transaction not sent", @"Send: alert title when the network refused the payment, so nothing was sent.");
                 }
                 [self failedWithError:error
                                 title:title
@@ -202,39 +206,66 @@ static NSString *DWReversedHexString(NSData *data) {
     if (parsed == nil) {
         // Defensive: every live input carries a parsed URI (`attachParsedURI:` is the only
         // `paymentIntent` producer). Fail visibly rather than guess a route.
-        [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address", nil) message:nil];
+        [self failedWithError:nil
+                        title:NSLocalizedString(@"Not a valid Dash address",
+                                                @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.")
+                      message:nil];
         return;
     }
 
-    if (!parsed.isValidDashPaymentIntent) {
+    if (!parsed.isValidDashPaymentIntent && parsed.hasInvalidAmount) {
+        // The payer asked for an amount the wallet can't pay: say so, rather than send nothing silently.
+        NSString *title = NSLocalizedString(@"Invalid payment amount", @"Send: alert title when the payment link asks for an amount the wallet cannot pay.");
+        NSError *error = [NSError errorWithDomain:@"DashWallet.PaymentProcessor"
+                                             code:-2
+                                         userInfo:@{NSLocalizedDescriptionKey : title}];
+        [self failedWithError:error title:title message:nil];
+    }
+    else if (!parsed.isValidDashPaymentIntent && (parsed.requiresRequest || parsed.hasUnsupportedRequirement)) {
+        // A required merchant request that can't be read (or was given twice), or a required parameter
+        // the wallet doesn't understand: nothing to verify, and the address alone may not be paid.
+        NSString *title = NSLocalizedString(@"Invalid Payment Request", @"QR scanner and Send: alert title when a scanned or opened payment request cannot be used.");
+        NSError *error = [NSError errorWithDomain:@"DashWallet.PaymentProcessor"
+                                             code:-3
+                                         userInfo:@{NSLocalizedDescriptionKey : title}];
+        [self failedWithError:error title:title message:nil];
+    }
+    else if (!parsed.isValidDashPaymentIntent) {
         // Not a payable dash: intent and no BIP70 request URL → reject. (Paper-wallet sweep — the old
         // WIF/BIP38 arm here — was dropped in C8 step 5; it needs an arbitrary-address UTXO FFI to return.)
-        [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address", nil) message:nil];
+        [self failedWithError:nil
+                        title:NSLocalizedString(@"Not a valid Dash address",
+                                                @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.")
+                      message:nil];
     }
     else if (parsed.rURL != nil) { // payment protocol over HTTP (app-side BIP70)
         __weak typeof(self) weakSelf = self;
         DWBIP70InteractiveCoordinator *coordinator = [[DWBIP70InteractiveCoordinator alloc] init];
-        self.bip70Coordinator = coordinator;
+        __weak DWBIP70InteractiveCoordinator *weakCoordinator = coordinator;
+        DWPaymentIntent *intent = self.paymentInput.paymentIntent;
+        self.fetchCoordinator = coordinator;
         [coordinator fetchAndVerifyWithRequestURL:parsed.rURL
                                            scheme:parsed.scheme
                                    callbackScheme:self.paymentInput.callbackScheme
                                        completion:^(DWBIP70ConfirmationBox *_Nullable box, NSError *_Nullable error) {
                                            __strong typeof(weakSelf) strongSelf = weakSelf;
-                                           if (!strongSelf) {
+                                           DWBIP70InteractiveCoordinator *strongCoordinator = weakCoordinator;
+                                           if (!strongSelf || !strongCoordinator || strongSelf.fetchCoordinator != strongCoordinator) {
                                                return;
                                            }
-                                           strongSelf.bip70Coordinator = nil;
+                                           strongSelf.fetchCoordinator = nil;
 
                                            if (box) {
                                                [strongSelf confirmBIP70Output:box];
                                            }
-                                           else if (parsed.isAddressValidForCurrentNetwork) {
+                                           else if (parsed.isAddressValidForCurrentNetwork && !parsed.hasInvalidAmount && !parsed.requiresRequest && !parsed.hasUnsupportedRequirement) {
                                                // fetch failed but there's a valid fallback address → plain send (app-side, C8 step 4)
-                                               [strongSelf confirmPaymentIntent:strongSelf.paymentInput.paymentIntent];
+                                               [strongSelf confirmPaymentIntent:intent];
                                            }
                                            else {
                                                [strongSelf failedWithError:error
-                                                                     title:NSLocalizedString(@"Couldn't make payment", nil)
+                                                                     title:NSLocalizedString(@"Couldn't make payment",
+                                                                                             @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                                                                    message:error.localizedDescription];
                                            }
                                        }];
@@ -259,7 +290,7 @@ static NSString *DWReversedHexString(NSData *data) {
     NSError *refusal = DWSendInFlight.currentRefusal;
     if (refusal) {
         [self failedWithError:refusal
-                        title:NSLocalizedString(@"Couldn't make payment", nil)
+                        title:NSLocalizedString(@"Couldn't make payment", @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                       message:refusal.localizedDescription];
         return;
     }
@@ -314,7 +345,8 @@ static NSString *DWReversedHexString(NSData *data) {
 
                          if (error || result == nil) {
                              [self failedWithError:error
-                                             title:NSLocalizedString(@"Couldn't make payment", nil)
+                                             title:NSLocalizedString(@"Couldn't make payment",
+                                                                     @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                                            message:error.localizedDescription];
                              return;
                          }
@@ -353,7 +385,10 @@ static NSString *DWReversedHexString(NSData *data) {
 
     NSString *address = intent.address;
     if (address.length == 0) {
-        [self failedWithError:nil title:NSLocalizedString(@"Not a valid Dash address", nil) message:nil];
+        [self failedWithError:nil
+                        title:NSLocalizedString(@"Not a valid Dash address",
+                                                @"Send: alert title when the scanned or pasted text is not a valid Dash address or payment link.")
+                      message:nil];
         return;
     }
 
@@ -396,7 +431,8 @@ static NSString *DWReversedHexString(NSData *data) {
                                                                                                @"Payment on the lock screen: building the transaction failed; its own error is not shown there because it can carry wallet figures")
                                                                            : error.localizedDescription;
                                                    [self failedWithError:error
-                                                                   title:NSLocalizedString(@"Couldn't make payment", nil)
+                                                                   title:NSLocalizedString(@"Couldn't make payment",
+                                                                                           @"Send: alert title when a payment could not be made; the reason follows as the alert's message.")
                                                                  message:message];
                                                    return;
                                                }
@@ -462,6 +498,7 @@ static NSString *DWReversedHexString(NSData *data) {
 }
 
 - (void)reset {
+    self.fetchCoordinator = nil;
     self.paymentInput = nil;
     self.paymentIntent = nil;
     [self cancel];

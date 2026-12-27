@@ -24,11 +24,11 @@ static NSString *TitleForOptionType(DWPayOptionModelType type) {
         case DWPayOptionModelType_ScanQR:
             return NSLocalizedString(@"Scan QR code", @"(Send by) Scanning QR code");
         case DWPayOptionModelType_Pasteboard:
-            return NSLocalizedString(@"Send to copied address or QR code", nil);
+            return NSLocalizedString(@"Send to copied address or QR code", @"Pay screen: option to pay to the address or QR code copied to the clipboard.");
         case DWPayOptionModelType_NFC:
-            return NSLocalizedString(@"NFC device", nil);
+            return NSLocalizedString(@"NFC device", @"Pay screen: option to pay to a nearby NFC device. Noun, a device that supports NFC.");
         case DWPayOptionModelType_DashPayUser:
-            return NSLocalizedString(@"Send to contact", nil);
+            return NSLocalizedString(@"Send to contact", @"Pay screen: option to pay to a DashPay contact.");
     }
 }
 

@@ -84,11 +84,12 @@ extension UIViewController {
             _ = await showModalDialog(
                 style: .warning,
                 icon: .system("exclamationmark.triangle.fill"),
-                heading: String(localized: "Platform credits error", comment: "Credits"),
+                heading: String(localized: "Platform credits error",
+                    comment: "DashPay › Edit profile › Save, credits warning: title when the credit balance could not be read. Credits pay Dash Platform fees."),
                 textBlock1: String(
                     localized: "Your credit balance could not be read. Check your connection and try again.",
-                    comment: "Credits"),
-                positiveButtonText: String(localized: "OK", comment: ""))
+                    comment: "DashPay › Edit profile › Save, credits warning: text of the error 'Platform credits error'."),
+                positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."))
             return .stop
         }
 
@@ -98,18 +99,32 @@ extension UIViewController {
             style: .warning,
             icon: .system("exclamationmark.triangle.fill"),
             heading: balance.isEmpty
-                ? String(localized: "Your credit balance has been fully depleted", comment: "Credits")
-                : String(localized: "Your credit balance is low", comment: "Credits"),
+                ? String(localized: "Your credit balance has been fully depleted",
+                    comment: "DashPay › Edit profile › Save, credits warning: title when no credits are left. Credits pay Dash Platform fees.")
+                : String(localized: "Your credit balance is low",
+                    comment: "DashPay › Edit profile › Save, credits warning: title when few credits are left. Credits pay Dash Platform fees."),
             textBlock1: balance.isEmpty
                 ? String(
                     localized: "You can continue to use DashPay for payments but you cannot update your profile or add more contacts until you top up your credit balance",
-                    comment: "Credits")
+                    comment: "DashPay › Edit profile › Save, credits warning: text when no credits are left. Top up = add credits.")
                 : String(
                     localized: "Top-up your credits to continue making changes to your profile and adding contacts",
-                    comment: "Credits"),
-            positiveButtonText: String(localized: "Buy credits", comment: ""),
-            negativeButtonText: String(localized: "Maybe later", comment: ""))
+                    comment: "DashPay › Edit profile › Save, credits warning: text when few credits are left. Top up = add credits."),
+            positiveButtonText: String(localized: "Buy credits",
+                comment: "DashPay › Edit profile › Save, credits warning: button, a verb: open the screen to buy more Platform credits."),
+            negativeButtonText: String(localized: "Maybe later", comment: "DashPay › Edit profile › Save, credits warning: button that closes the warning without buying credits."))
 
+        return IdentityCreditGate.afterWarning(answer: buysCredits, isWarning: balance.isWarning,
+                                               isEmpty: balance.isEmpty)
+    }
+}
+
+extension IdentityCreditGate {
+    /// What the low or empty balance warning's answer lets the write do. `answer` is `true` for «Buy credits»,
+    /// `false` for «Maybe later», and `nil` when the warning was not shown or not answered: the write then does not
+    /// go ahead, since it never goes ahead unwarned.
+    static func afterWarning(answer: Bool?, isWarning: Bool, isEmpty: Bool) -> IdentityCreditGate {
+        guard let buysCredits = answer else { return .stop }
         if buysCredits {
             // Answered here, presented by the caller. This screen is dismissed
             // the moment the gate says no, so anything pushed onto it now would
@@ -120,7 +135,7 @@ extension UIViewController {
 
         // Warned but still able to pay for this one: let it through, as Android
         // does. Empty means there is nothing to pay with.
-        return balance.isWarning && !balance.isEmpty ? .proceed : .stop
+        return isWarning && !isEmpty ? .proceed : .stop
     }
 }
 

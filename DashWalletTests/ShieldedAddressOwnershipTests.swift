@@ -387,13 +387,15 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
     private func insert(
         _ context: ModelContext, wallet: Data? = nil, id: UInt8, account: UInt32, kind: ShieldedActivityItem.Kind,
         status: ShieldedActivityItem.Status = .confirmed, cmxs: [UInt8] = [], counterparty: Data = Data(),
-        hasFee: Bool = true, amount: UInt64 = 1_000_000_000, createdAtMs: UInt64 = 1_800_000_000_000
+        hasFee: Bool = true, amount: UInt64 = 1_000_000_000, createdAtMs: UInt64 = 1_800_000_000_000,
+        minNotePosition: UInt64? = nil
     ) {
         context.insert(PersistentShieldedActivity(
             walletId: wallet ?? walletId, accountIndex: account, entryId: cmx(id),
             kindTag: kind.rawValue, direction: kind == .received ? 0 : 1, status: status.rawValue,
             amount: amount, fee: hasFee ? 114_140_000 : 0, hasFee: hasFee,
             blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs,
+            minNotePosition: minNotePosition ?? 0, hasMinNotePosition: minNotePosition != nil,
             identityId: Data(), counterparty: counterparty, memo: Data(),
             noteCmxs: cmxs.reduce(into: Data()) { $0.append(cmx($1)) },
             spentNullifiers: Data()))
@@ -504,6 +506,17 @@ final class ShieldedAddressOwnershipTests: XCTestCase {
         })
         XCTAssertEqual(whole.count, 1)
         XCTAssertTrue(isOwnTransfer(whole.first, from: shielded, to: identity, fee: .notKnown))
+    }
+
+    // A later sync dates the row it rebuilt (a creation time) and keeps its note position: it is still rebuilt.
+    func testARowALaterSyncRebuiltAndDatedGetsNoOwnershipFallback() throws {
+        let rows = try read({
+            self.insert($0, id: 0x26, account: self.shielded, kind: .sent, cmxs: [0xD1, 0xD2], counterparty: self.addressA,
+                        hasFee: false, amount: 3_000_000_000, minNotePosition: 7)
+            self.insert($0, id: 0x27, account: self.identity, kind: .received, cmxs: [0xD1], minNotePosition: 8)
+        }, owns: { _, _ in true })
+        XCTAssertEqual(rows.count, 2, "it also paid someone else: both rows stay")
+        XCTAssertFalse(rows.contains { self.isOwnTransfer($0, from: self.shielded, to: self.identity, fee: .notKnown) })
     }
 
     func testAnotherIdentityOfTheWalletIsAskedAndItsOwnTransferIsOneRow() throws {

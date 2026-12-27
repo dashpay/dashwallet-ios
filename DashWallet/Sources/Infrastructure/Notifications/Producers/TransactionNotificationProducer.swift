@@ -368,7 +368,8 @@ final class TransactionNotificationProducer {
                 id: "platform-activity.\(record.id)",
                 topic: .transactions,
                 title: nil,
-                body: String(format: String(localized: "Received %@ (%@)", comment: ""), amountText, fiatText),
+                body: String(format: String(localized: "Received %@ (%@)",
+                    comment: "Notification of incoming money: text. First %@ = the Dash amount received, second %@ = the same amount in local currency."), amountText, fiatText),
                 sound: UNNotificationSound(named: UNNotificationSoundName(rawValue: "coinflip.aiff")),
                 // No txid to open: a Platform-address receive has no Core
                 // transaction of its own, so this lands on the feed.
@@ -489,7 +490,8 @@ final class TransactionNotificationProducer {
             id: id,
             topic: .transactions,
             title: nil,
-            body: String(format: String(localized: "Received %@ (%@)", comment: ""), amountText, fiatText),
+            body: String(format: String(localized: "Received %@ (%@)",
+                comment: "Notification of incoming money: text. First %@ = the Dash amount received, second %@ = the same amount in local currency."), amountText, fiatText),
             // The bundled resource is "coinflip.aiff" — without the
             // extension the sound name does not resolve and iOS delivers
             // the notification silently.
@@ -510,14 +512,16 @@ final class TransactionNotificationProducer {
         DWGlobalOptions.sharedInstance().notificationCatchUpDate
     }
 
-    /// Whether a SwiftData save inserted `PersistentTransaction` rows — only
+    /// Whether a SwiftData save inserted transaction or accounting rows — only
     /// inserts can carry a not-yet-notified transaction. Fails open on a
     /// save whose payload cannot be inspected (a redundant bounded scan is
     /// cheap and the store dedups), mirroring `HomeViewModel`'s save filter.
     static func saveInsertsTransactionRows(_ notification: Notification) -> Bool {
         guard let userInfo = notification.userInfo else { return true }
         guard let inserted = userInfo[NSInsertedObjectsKey] as? Set<NSManagedObject> else { return false }
-        return inserted.contains { $0.entity.name == "PersistentTransaction" }
+        return inserted.contains {
+            $0.entity.name == "PersistentTransaction" || $0.entity.name == "PersistentTransactionAccounting"
+        }
     }
 
     /// Production rows: `TransactionObserver`'s bounded SwiftData scan,

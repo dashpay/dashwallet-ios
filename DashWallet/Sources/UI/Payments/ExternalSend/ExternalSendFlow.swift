@@ -479,7 +479,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     private static func requestFailure(_ error: Error) -> RequestFailure {
-        RequestFailure(title: String(localized: "Couldn't make payment", comment: "External send"),
+        RequestFailure(title: String(localized: "Couldn't make payment", comment: "Send › Address step: title of the error shown when the payment request behind a link or scan could not be fetched."),
                        message: error.localizedDescription)
     }
 
@@ -555,7 +555,7 @@ final class ExternalSendFlow: ObservableObject {
         case .cancelled:
             finish(.closed)
         case .planChanged, .sourceHeld, .balanceNotEnough, .feeFailed, .initialRestoreSync, .amountRefused,
-             .contactRefused:
+             .contactRefused, .fundsStillConfirming, .identityUnverified:
             route(.notSent(.failed), request: request, sentDetails: nil)
         }
     }
@@ -565,8 +565,11 @@ final class ExternalSendFlow: ObservableObject {
         switch reason {
         case .balanceNotEnough: Task { await sendViewModel.confirmReportedNotEnough() }
         case .amountRefused(let refusal): Task { await sendViewModel.confirmReportedAmountRefused(refusal) }
+        case let .fundsStillConfirming(confirming, nothingUsableYet):
+            Task { await sendViewModel.confirmReportedStillConfirming(confirming, nothingUsableYet: nothingUsableYet) }
         case .feeFailed: sendViewModel.confirmReportedFeeFailure()
         case .initialRestoreSync: sendViewModel.confirmReportedRestoreSync()
+        case .identityUnverified: sendViewModel.confirmReportedIdentityUnverified()
         case .contactRefused(let refusal): sendViewModel.confirmReportedContactRefusal(refusal)
         case .planChanged: Task { await sendViewModel.confirmReportedPlanChanged() }
         case .sourceHeld: Task { await sendViewModel.confirmReportedSourceHeld() }
@@ -613,6 +616,11 @@ final class ExternalSendFlow: ObservableObject {
             // balance as it is now, or with the SDK's reason and Try again.
             if case .notSent(.balanceChanged) = outcome, let sendViewModel {
                 Task { await sendViewModel.confirmReportedNotEnough() }
+            }
+            // A Core top-up whose identity's owner no longer verified after the PIN: Retry lands on Send's identity
+            // line, whose Try again reads the Current identity again.
+            if case .notSent(.identityUnverified) = outcome, let sendViewModel {
+                sendViewModel.confirmReportedIdentityUnverified()
             }
         case .lockHeld(let lock):
             // The host left while the send ran: the holder finishes the lock from its transaction details.

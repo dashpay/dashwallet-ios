@@ -19,8 +19,10 @@ import Foundation
 import SwiftDashSDK
 
 /// An amount below what Platform accepts for the route, refused before anything was built.
-struct MinimumAmountRefusal: Error {
+struct MinimumAmountRefusal: LocalizedError {
     let minimumCredits: UInt64
+
+    var errorDescription: String? { NotSentReason.belowMinimum.localizedMessage }
 }
 
 /// A Max the route's own check at send could not confirm (the amount it can pay moved, or the check could not be
@@ -56,7 +58,8 @@ struct PaymentMayHaveLeft: Error {
 /// not finished: the outpoint and route that
 /// `AssetLockRecoveryService.retry` resumes.
 struct HeldAssetLock: Equatable {
-    /// `PersistentAssetLock.fundingTypeRaw` of the lock: 5 for Core to Shielded, the two-step route External Send has.
+    /// `PersistentAssetLock.fundingTypeRaw` of the lock: 5 for Core to Shielded, 2 for Core to someone else's
+    /// identity, 4 for Core to someone else's Platform address. Each resumes to the recipient the lock recorded.
     let fundingTypeRaw: Int
     let txidWire: Data
     let vout: UInt32
@@ -306,9 +309,8 @@ enum SendOutcome {
              .privateContactStoreNotRead, .sdkPinnedBelowProtocolVersion, .publicContactRequestUnconfirmed,
              .shieldedPlanChanged, .shieldedSpendTooManyNotes, .shieldedWithdrawalAmountOutOfRange,
              .networkProtocolVersionUnsupported, .balanceHistoryInconsistentHeights,
-             .shieldedOperationInProgress, .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy,
+             .shieldedTipPending, .shieldedTipRecipientMismatch, .shieldedBalanceBusy, .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
              .shieldedTipNameNotFound, .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged,
-             .walletAlreadyExists, .shieldedBroadcastUnconfirmed, .shieldedIdentityCreateInputsConsumed,
              .shieldedSpendUnconfirmed, .shieldedMerkleWitnessUnavailable, .withdrawalAmountOutOfRange,
              .transactionBroadcastUnconfirmed, .masternodeWithdrawalUnconfirmed, .masternodeListUnavailable,
              .shutdownIncomplete, .spvProcessRestartRequired, .reservationTokenConsumed, .reservationWalletMismatch,
@@ -316,7 +318,17 @@ enum SendOutcome {
              .assetLockInputConflict, .assetLockInputContested, .persisterLoadTransient, .persisterLoadFatal,
              .persisterStoreTransient, .persisterStoreFatal, .persisterStoreConstraint, .persisterRestore,
              .shieldedIdentityDebitPending, .shieldedRecoveryCorrupted, .shieldedRecoveryKeysRequired, .notFound,
-             .consensusRejection, .unknown:
+             .consensusRejection, .unknown, .pendingOperationInProgress, .earlierOperationExecuted, .keyExchangePending,
+             .identityFundingBelowMinimum, .pendingOperationStore, .pendingOperationNotAbandoned,
+             .newIdentityClassicalDashPayKeys, .identityUpdateKeysAlreadyHeld, .p2pqkhAddressStorageUnsupported,
+             .pendingBatchStoreUnavailable, .pendingBatchNotFound, .pendingBatchLookup, .pendingBatchResolution,
+             .assetLockRegistrationSlotMismatch, .identityKeysNotDerivedAtSlot, .addressFeeAboveLimit,
+             .newIdentityKeysRefused, .documentTypeClosedToNewDocuments, .identityKeysUpdateRefused,
+             .keyExchangeNoShieldedFunds, .keyExchangeShieldedBalanceNotKnown, .keyExchangeSigningKeyMissing,
+             .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
+             .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
+             .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
             return .inFlight
         }
     }
@@ -442,8 +454,14 @@ enum NotSentReason {
     case shieldedNeedsUpdate
     case expired
     /// A Max could not be confirmed at send: the balance it pays changed after Confirm showed it (for a Shielded Max,
-    /// the notes its SDK plan selected), or could not be read again. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max again behind it.
+    /// the notes its SDK plan selected) or could not be read again, its fee rose or could not be read, or the checks
+    /// did not answer in time. Nothing was sent; Send failed says so, and with the screen up the flow plans the Max
+    /// again behind it.
     case balanceChanged
+    /// A Core to Identity send whose identity's owner could no longer be confirmed at Confirm's Send (the identity
+    /// context not ready, the Current identity moved or still loading). Nothing was sent; the holder is back on Send
+    /// with its line and Try again.
+    case identityUnverified
     case failed
     // A contact payment's refusals (ADR-0007 of pay-contact-shielded).
     /// The contact's shielded address changed after the review (AC-13).
@@ -473,7 +491,7 @@ enum NotSentReason {
         switch self {
         case .offline, .rejected, .earlierPaymentPending, .signingKeyUnavailable, .identityNotFound, .belowMinimum,
              .amountOutOfRange, .needsRecovery, .shieldedNeedsUpdate, .expired, .balanceChanged, .failed,
-             .contactAddressChanged, .anotherPaymentSending, .contactNoAddress:
+             .contactAddressChanged, .anotherPaymentSending, .contactNoAddress, .identityUnverified:
             return true
         case .contactUsernameMoved, .contactNameGone, .contactNotEstablished, .earlierPaymentMayArrive,
              .contactCannotBePaid, .notActiveOnNetwork, .contactScopeChanged:
@@ -494,6 +512,7 @@ enum NotSentReason {
         case .shieldedNeedsUpdate: return "shieldedNeedsUpdate"
         case .expired: return "expired"
         case .balanceChanged: return "balanceChanged"
+        case .identityUnverified: return "identityUnverified"
         case .failed: return "failed"
         case .contactAddressChanged: return "contactAddressChanged"
         case .anotherPaymentSending: return "anotherPaymentSending"
@@ -513,85 +532,87 @@ enum NotSentReason {
         case .offline:
             return String(
                 localized: "You are offline. Check your connection and try again.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the device is offline.")
         case .rejected:
             return String(
                 localized: "The network rejected the payment. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the network rejected the payment.")
         case .earlierPaymentPending:
             return String(
                 localized: "An earlier payment is still being processed. Try again in a moment.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when an earlier payment blocks this one.")
         case .signingKeyUnavailable:
             return String(
                 localized: "The signing key is unavailable. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the key that signs the payment cannot be used.")
         case .identityNotFound:
             return String(
                 localized: "This identity could not be found. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the recipient identity no longer exists.")
         case .belowMinimum:
             return String(
                 localized: "The amount is below the minimum for this payment. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the amount is below the smallest allowed.")
         case .amountOutOfRange:
             return String(
                 localized: "The amount is outside the limits for a withdrawal to Core. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the amount is outside the limits of a withdrawal from Platform to Core.")
         case .needsRecovery:
             return String(
                 localized: "Shielded can't send until its recovery finishes. Sync again, or restore the wallet if it stays.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the Shielded balance must finish recovering before it can send.")
         case .shieldedNeedsUpdate:
             return String(
                 localized: "This payment can't be sent from Shielded right now. Update the app and try again.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when this kind of payment from Shielded needs a newer app version.")
         case .expired:
             return String(
                 localized: "The payment request has expired. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the payment request is past its expiry time.")
         case .balanceChanged:
             return String(
                 localized: "The maximum amount could not be confirmed. Check the amount and try again. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message when the Max amount could not be confirmed at send. Max = the largest possible amount.")
+        case .identityUnverified:
+            return String(localized: "Can't check this identity right now. Try again.", comment: "Send › Enter amount or Confirm: message when the app cannot yet tell whose the recipient identity is, so nothing was sent; Try again checks it again.")
         case .failed:
             return String(
                 localized: "The payment failed. Your funds were not sent.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: general message when the payment failed for another reason.")
         case .contactAddressChanged:
-            return String(localized: "This contact's shielded address has changed.", comment: "External send")
+            return String(localized: "This contact's shielded address has changed.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's shielded address changed since Confirm.")
         case .anotherPaymentSending:
-            return String(localized: "Another payment is still being sent.", comment: "External send")
+            return String(localized: "Another payment is still being sent.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because another private payment of the wallet is still being sent.")
         case .contactUsernameMoved:
             return String(
                 localized: "This contact's username now belongs to someone else. Trying again won't help.",
-                comment: "External send")
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username was moved to another DashPay user.")
         case .contactNameGone:
             return String(
                 localized: "This contact's username no longer exists. Trying again won't help.",
-                comment: "External send")
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact's username no longer exists.")
         case .contactNotEstablished:
             return String(
-                localized: "This contact can't be paid now. Trying again won't help.", comment: "External send")
+                localized: "This contact can't be paid now. Trying again won't help.", comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the user is no longer an established contact.")
         case .earlierPaymentMayArrive:
             return String(
                 localized:
                     "An earlier payment from this wallet is still being sent. Check History before paying again.",
-                comment: "External send")
+                comment: "Send › Send failed sheet: message, nothing was sent now; an earlier payment from this wallet is still being sent and may take money.")
         case .contactCannotBePaid:
             return String(
                 localized: "This contact can't be paid privately now. Trying again won't help.",
-                comment: "External send")
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the contact cannot receive a private payment now.")
         case .notActiveOnNetwork:
             return String(
                 localized: "Private payments to contacts aren't available on this network. Trying again won't help.",
-                comment: "External send")
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the connected network does not support private payments to contacts yet.")
         case .contactNoAddress:
-            return String(localized: "This contact has not published a shielded address", comment: "External send")
+            return String(localized: "This contact has not published a shielded address", comment: "Send › Enter amount of a private payment to a contact: error, the contact has no shielded (private) address on their DashPay profile, so they cannot be paid privately.")
         case .contactScopeChanged:
             return String(
                 localized: "The wallet, network or identity changed. Start the payment again from the contact.",
-                comment: "External send")
+                comment: "Send › Send failed sheet, private payment to a contact: message, nothing was sent because the wallet, network or identity changed after the payment was reviewed.")
         }
     }
 }

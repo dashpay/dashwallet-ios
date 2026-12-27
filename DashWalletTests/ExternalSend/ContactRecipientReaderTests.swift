@@ -22,7 +22,7 @@ import XCTest
 @MainActor
 private final class StubReview: ContactTipReviewing {
     var result: Result<ShieldedTipReview, Error> = .failure(PlatformWalletError.unknown("not set"))
-    var calls: [(username: String, contactIdentityId: Data)] = []
+    var calls: [(username: String, contactIdentityId: Data, source: ShieldedTipSource)] = []
     var hold = false
     private var held: CheckedContinuation<Void, Never>?
 
@@ -33,8 +33,10 @@ private final class StubReview: ContactTipReviewing {
         held = nil
     }
 
-    func reviewShieldedTip(username: String, contactIdentityId: Data) async throws -> ShieldedTipReview {
-        calls.append((username, contactIdentityId))
+    func reviewShieldedTip(
+        source: ShieldedTipSource, username: String, contactIdentityId: Data
+    ) async throws -> ShieldedTipReview {
+        calls.append((username, contactIdentityId, source))
         if hold { await withCheckedContinuation { held = $0 } }
         return try result.get()
     }
@@ -108,7 +110,7 @@ final class ContactRecipientReaderTests: XCTestCase {
     private func answer(for error: Error) async -> ContactRecipientAnswer {
         let f = makeFixture()
         f.sdk.result = .failure(error)
-        return await f.reader.read(username: "alice", contactIdentityId: contactId)
+        return await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0))
     }
 
     // MARK: - Each answer
@@ -116,11 +118,39 @@ final class ContactRecipientReaderTests: XCTestCase {
     func testAReviewIsPayableAndReadOnce() async {
         let f = makeFixture()
         f.sdk.result = .success(review)
-        let answer = await f.reader.read(username: "alice", contactIdentityId: contactId)
+        let answer = await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0))
         XCTAssertEqual(answer, .payable(review))
         XCTAssertEqual(f.sdk.calls.count, 1)
         XCTAssertEqual(f.sdk.calls.first?.username, "alice")
         XCTAssertEqual(f.sdk.calls.first?.contactIdentityId, contactId)
+    }
+
+    /// The review reads what is on file for the account the send pays from, so it is given that account.
+    func testTheReviewIsGivenTheReadsSource() async {
+        let identity = ShieldedTipSource.identity(Data(repeating: 0xA1, count: 32))
+        for source in [ShieldedTipSource.account(0), identity] {
+            let f = makeFixture()
+            f.sdk.result = .success(review)
+            _ = await f.reader.read(username: "alice", contactIdentityId: contactId, source: source)
+            XCTAssertEqual(f.sdk.calls.map(\.source), [source])
+        }
+    }
+
+    /// AC-15 with the SDK's `maybePaid` (owner, 2026-12-22): read as an earlier payment that may still arrive, like
+    /// an unresolved one; the other changes are not.
+    func testAMaybePaidReviewIsAnEarlierPaymentThatMayArrive() {
+        let recipient = review.recipient
+        let rows: [(ShieldedTipRecipientChange, Bool, Bool)] = [
+            (.maybePaid(recipient: recipient), false, true),
+            (.new, false, false),
+            (.unchanged, false, false),
+            (.changed(previous: recipient), false, false),
+            (.new, true, true)
+        ]
+        for (change, unresolved, expected) in rows {
+            let review = ShieldedTipReview(recipient: recipient, change: change, unresolved: unresolved)
+            XCTAssertEqual(review.earlierPaymentMayArrive, expected, "\(change) unresolved=\(unresolved)")
+        }
     }
 
     func testTheTypedRefusalsHaveTheirOwnAnswers() async {
@@ -130,6 +160,9 @@ final class ContactRecipientReaderTests: XCTestCase {
         XCTAssertEqual(notPublished, .notPublished)
         let nameGone = await answer(for: PlatformWalletError.shieldedTipNameNotFound("x"))
         XCTAssertEqual(nameGone, .nameGone)
+        // The review does not answer a changed recipient; if it did, it is a read that could not be checked.
+        let changed = await answer(for: PlatformWalletError.shieldedTipRecipientChanged("x"))
+        XCTAssertEqual(changed, .couldNotBeChecked)
     }
 
     /// A failed read is never shown as «has not published».
@@ -148,7 +181,7 @@ final class ContactRecipientReaderTests: XCTestCase {
         let f = makeFixture()
         f.sdk.result = .success(review)
         f.sdk.hold = true
-        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId) }
+        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0)) }
         await spin { f.sdk.isHeld && f.deadline.isArmed }
         f.deadline.fire()
         let answer = await read.value
@@ -161,7 +194,7 @@ final class ContactRecipientReaderTests: XCTestCase {
         let f = makeFixture()
         f.sdk.result = .success(review)
         f.readiness.isReady = false
-        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId) }
+        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0)) }
         await spin { f.readiness.isWaitedFor }
         XCTAssertTrue(f.sdk.calls.isEmpty, "no review before the accounts are ready")
         f.readiness.becomeReady()
@@ -174,7 +207,7 @@ final class ContactRecipientReaderTests: XCTestCase {
         let f = makeFixture()
         f.sdk.result = .success(review)
         f.readiness.isReady = false
-        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId) }
+        let read = Task { await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0)) }
         await spin { f.readiness.isWaitedFor && f.deadline.isArmed }
         f.deadline.fire()
         let answer = await read.value
@@ -191,7 +224,7 @@ final class ContactRecipientReaderTests: XCTestCase {
         DDLog.add(capture, with: .all)
         let f = makeFixture()
         f.sdk.result = .success(review)
-        _ = await f.reader.read(username: "alice", contactIdentityId: contactId)
+        _ = await f.reader.read(username: "alice", contactIdentityId: contactId, source: .account(0))
         DDLog.flushLog()
         DDLog.remove(capture)
         XCTAssertEqual(capture.texts.count, 2, "\(capture.texts)")

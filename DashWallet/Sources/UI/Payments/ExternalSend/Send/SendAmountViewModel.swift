@@ -37,9 +37,12 @@ struct SendAmountRequest: Equatable {
     /// The wallet the Current identity was read for, when the destination is that identity; nil otherwise or when
     /// the read named no wallet.
     let ownIdentityWalletId: Data?
+    /// Whether Send's read knew the Current identity (`SendPairFacts.isIdentityKnown`).
+    let isIdentityKnown: Bool
 
     init(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64? = nil,
-         isOwnIdentityDestination: Bool, ownIdentityWalletId: Data? = nil) {
+         isOwnIdentityDestination: Bool, ownIdentityWalletId: Data? = nil, isIdentityKnown: Bool = true) {
+        self.isIdentityKnown = isIdentityKnown
         self.route = route
         self.destination = destination
         self.amount = amount
@@ -61,6 +64,9 @@ struct SendAmountRequest: Equatable {
     var destinationOwner: CreditSendDestinationOwner {
         switch destination.type {
         case .identityID:
+            // A Core top-up on a read that did not know the Current identity names no owner, and Continue refuses it.
+            // The other routes to an identity keep their reading (dashwallet-ios#1860).
+            if route == .coreToIdentity, !isIdentityKnown { return .unknownToSite }
             guard isOwnIdentityDestination else { return .someoneElse }
             return ownIdentityWalletId.map { .spendingWallet($0) } ?? .unknownToSite
         case .coreAddress, .shieldedAddress, .platformAddress, .paymentRequest, .dashPayContact:
@@ -166,7 +172,7 @@ struct LiveContactSourcePlanChecks: ContactSourcePlanChecking {
     func maxRefusal(route: SendRoute) async -> ContactPrepareRefusal? {
         // The SDK's plan does not stop when a newer amount overtakes the check: its answer is then not logged.
         do {
-            _ = try await LiveShieldedSpendPlanner().plan(route: route, amount: .sweepAll)
+            _ = try await LiveShieldedSpendPlanner().plan(route: route, amount: .sweepAll, toCoreAddress: nil)
             if !Task.isCancelled { DWLogger.log("Contact payment Max check: planned, no refusal") }
             return nil
         } catch let error as PlatformWalletError {
@@ -194,7 +200,7 @@ struct LiveContactSourcePlanChecks: ContactSourcePlanChecking {
             return 0
         case .identityShieldedToContact:
             return PlatformAddressSyncCoordinator.shared.identityShielded.accountIndex
-        case .coreToCore, .coreToShielded, .coreToIdentity, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
+        case .coreToCore, .coreToShielded, .coreToIdentity, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
              .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
              .identityToCore, .identityToPlatform, .identityToIdentity:
             return nil
@@ -219,10 +225,9 @@ final class SendAmountViewModel: ObservableObject {
         /// The amount is above the balance less the fee or more than the route's funding step can pay, or the source
         /// holds nothing.
         case notEnough
-        /// Below the smallest amount the send path takes on the route (`minimumDuffs`): a Core payment below the Core
-        /// output minimum, a Core top-up of an Identity
-        /// below the SDK's minimum (`DWIdentityRegistrationCoordinator`), or a Shielded or Identity withdrawal to Core
-        /// below Platform's minimum withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`).
+        /// Below the smallest amount the send path takes on the route (`minimumDuffs`, `ExternalSendExecutor
+        /// .routeMinimum`): a Core output's, a Core top-up's, Platform's minimum output to a Platform address, an
+        /// identity top-up's or credit transfer's, or Platform's minimum withdrawal to Core.
         case belowMinimum
         /// Platform to Core: the SDK refused this amount (`SourceFacts.Funding.refusedBySDK`); its reason or range is
         /// the message, and Try again asks it again, as a refusal can be temporary.
@@ -234,12 +239,20 @@ final class SendAmountViewModel: ObservableObject {
         /// unknown), or the source is held after a transfer on any route: nothing can be paid until it is read, and
         /// it is not a failure to show. It is read again once it can be.
         case sourceNotRead
+        /// Continue could not confirm whose the identity is (`ExternalSendError.identityUnverified`): Send says so,
+        /// with Try again, which reads the Current identity again. Continue stays off until then or a source pick.
+        case identityUnverified
         case ready
     }
 
     /// What Send knows about the source; `state` and Continue derive from it.
     @Published private(set) var facts = SourceFacts(source: .core, route: nil) {
-        didSet { syncFeeFailureDialog() }
+        didSet {
+            syncFeeFailureDialog()
+            // The identity line belongs to Core to Identity, whose owner Continue checks: any other route drops it,
+            // and a return to Core to Identity starts from the read Send has then.
+            if facts.route != .coreToIdentity { isIdentityUnverified = false }
+        }
     }
     @Published private(set) var unit: InternalTransferUnit = .dash
     @Published private(set) var amountText = ""
@@ -339,7 +352,12 @@ final class SendAmountViewModel: ObservableObject {
     /// Send's own Max reason, while the amount is still the Max with no plan it was given for: a typed amount, or a
     /// Max planned, drops it at once, before that amount's checks answer (AC-17).
     private var sendMaxRefusal: ContactPrepareRefusal? { facts.max == .unplanned ? contactMaxRefusal : nil }
-    private var pairFacts = SendPairFacts(identity: nil)
+    /// Send's read of the Current identity; not known until `load` reads it. Written only through `adopt`.
+    private var pairFacts = SendPairFacts(read: .unknown)
+    /// Source picks taken so far: a Try again's identity read that a pick overtook is dropped (`retryFee`).
+    private var pickCount = 0
+    /// Continue's last answer was that whose the identity is could not be confirmed (`confirmReportedIdentityUnverified`).
+    @Published private var isIdentityUnverified = false
     /// `load` has run: the screen's `.task` runs again whenever the view reappears, and that must not reset a picked
     /// source or a typed amount.
     private var didLoad = false
@@ -449,12 +467,12 @@ final class SendAmountViewModel: ObservableObject {
 
     var destinationTypeText: String {
         switch destination.type {
-        case .coreAddress: return String(localized: "Core address", comment: "External send")
-        case .shieldedAddress: return String(localized: "Shielded address", comment: "External send")
-        case .platformAddress: return String(localized: "Platform address", comment: "External send")
-        case .identityID: return String(localized: "Identity", comment: "External send")
-        case .paymentRequest: return String(localized: "Payment request", comment: "External send")
-        case .dashPayContact: return String(localized: "Contact", comment: "External send")
+        case .coreAddress: return String(localized: "Core address", comment: "Send › Enter amount: caption of the destination, a Dash address on the main Dash chain (Core). Noun.")
+        case .shieldedAddress: return String(localized: "Shielded address", comment: "Send › Enter amount: caption of the destination, a private Shielded Dash address. Noun.")
+        case .platformAddress: return String(localized: "Platform address", comment: "Send › Enter amount: caption of the destination, an address on Dash Platform. Noun.")
+        case .identityID: return String(localized: "Identity", comment: "Send › Enter amount: caption of the destination, an identity, an account on Dash Platform. Noun.")
+        case .paymentRequest: return String(localized: "Payment request", comment: "Send › Enter amount: caption of the destination, a payment request opened from a link or scan. Noun.")
+        case .dashPayContact: return String(localized: "Contact", comment: "Send › Enter amount: caption of the destination, one of the user's DashPay contacts, paid by username. Noun.")
         }
     }
 
@@ -574,8 +592,8 @@ final class SendAmountViewModel: ObservableObject {
 
     static let reserveSpentText = String(
         localized: "Everything above the DashPay reserve is already spent, so Max is off. You can still type an amount.",
-        comment: "External send")
-    static let balanceNotEnoughText = String(localized: "Balance not enough", comment: "External send")
+        comment: "Send › Enter amount: notice that the Max button is off because everything above the DashPay reserve is already spent. Max = the largest possible amount.")
+    static let balanceNotEnoughText = String(localized: "Balance not enough", comment: "Send › Enter amount: error under the amount: it is more than the balance of the chosen source.")
 
     /// An Identity amount that can be sent but leaves less than the DashPay reserve (AC-09).
     var reserveWarning: String? {
@@ -590,7 +608,7 @@ final class SendAmountViewModel: ObservableObject {
     var isKeypadVisible: Bool { !isAmountLocked }
 
     var lockedCaption: String? {
-        isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "External send") : nil
+        isAmountLocked ? String(localized: "The amount is set by the payment request.", comment: "Send › Enter amount: note under the amount: the payment request fixes it, so it cannot be edited.") : nil
     }
 
     /// Under the amount: why it cannot continue. Under an open fee-failure dialog there is no line (AC-01b). A Core to
@@ -605,6 +623,7 @@ final class SendAmountViewModel: ObservableObject {
         if let message = contactMinimumMessage { return message }
         if let refusal = contactPlanRefusal { return refusal }
         if state == .feeFailed { return Self.feeFailureHeading }
+        if state == .identityUnverified { return Self.identityUnverifiedText }
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
@@ -617,7 +636,7 @@ final class SendAmountViewModel: ObservableObject {
             }
             return Self.balanceNotEnoughText
         case .belowMinimum:
-            return String(localized: "The minimum amount you can send is \((route.flatMap(Self.minimumDuffs) ?? 0).formattedDashAmount)", comment: "External send")
+            return Self.minimumAmountText(route.flatMap(Self.minimumDuffs) ?? 0)
         // The dialog says it once per failure streak; while the failure lasts, Send keeps saying it (above).
         case .feeFailed:
             return nil
@@ -629,7 +648,7 @@ final class SendAmountViewModel: ObservableObject {
             // A live verdict (an earlier spend still confirming) wins over the last Continue's reason.
             if facts.funding == .waitsForEarlierPayment { return NotSentReason.earlierPaymentPending.localizedMessage }
             return confirmRefusalReason
-        case .amountEmpty, .estimating, .maxUnavailable, .sourceNotRead:
+        case .amountEmpty, .estimating, .maxUnavailable, .sourceNotRead, .identityUnverified:
             return nil
         }
     }
@@ -668,6 +687,7 @@ final class SendAmountViewModel: ObservableObject {
     /// funding verdict, except for a typed amount the balance cannot pay with its fee, which is not enough. A source
     /// held after a transfer, and Identity Shielded or a contact's Shielded not read, is not read (no failure).
     var state: State {
+        if isIdentityUnverified { return .identityUnverified }
         if facts.balance == .loading { return .estimating }
         if facts.balance == .held { return .sourceNotRead }
         if source == .identityShielded || (source == .shielded && isContact), facts.balance == .unknown {
@@ -695,6 +715,8 @@ final class SendAmountViewModel: ObservableObject {
         if facts.funding == .unknown && (amountDuffs == 0 || isMaxAmount || fitsBalanceLessFee),
            !(facts.confirmRefusal?.waitsForEarlierPayment == true && !isMax && amountDuffs > 0) { return .feeFailed }
         if amountDuffs == 0 { return .amountEmpty }
+        // An amount whose route minimum cannot be read is not checked, so it does not go (Try again).
+        if let route, ExternalSendExecutor.routeMinimum(route) == .unreadable { return .feeFailed }
         if let minimum = route.flatMap(Self.minimumDuffs), amountDuffs < minimum { return .belowMinimum }
         if isMax { return facts.funding == .refused ? .notEnough : .ready }
         return isAffordable && facts.confirmRefusal?.blocksContinue != true ? .ready : .notEnough
@@ -708,6 +730,8 @@ final class SendAmountViewModel: ObservableObject {
         switch facts.confirmRefusal {
         case .shielded(let refusal)?: return refusal.typedReason
         case .notEnough?: return Self.balanceNotEnoughText
+        case let .stillConfirming(confirming, nothingUsableYet)?:
+            return SendAmountError.fundsStillConfirming(confirming, nothingUsableYet: nothingUsableYet).errorDescription
         case .coreMarked?, nil: return nil
         }
     }
@@ -780,13 +804,13 @@ final class SendAmountViewModel: ObservableObject {
         // A source operation: a source picked while the balances are read cancels it, and the pick stays.
         sourceTask?.cancel()
         let reading = Task {
-            let identity = await currentIdentity.currentIdentity()
+            let identity = await currentIdentity.currentIdentityRead()
             let core = await balances.spendableBalance(of: .core)
             let shielded = await balances.spendableBalance(of: .shielded)
             let platform = await balances.spendableBalance(of: .platform)
             // A pick overtook this load: its read of the identity is newer than this one, which changes nothing.
             guard !Task.isCancelled else { return }
-            pairFacts = SendPairFacts(identity: identity)
+            adopt(SendPairFacts(read: identity))
             // A contact's starting source reads the policy with the identity just read.
             let contactStart = isContact ? await contactStartingSource() : nil
             guard !Task.isCancelled else { return }
@@ -902,15 +926,21 @@ final class SendAmountViewModel: ObservableObject {
     /// read as its own, newer one, so the pick and every decision after it (the route, the To row) read one fact.
     /// Picking the source already on screen is no change: a refusal of the amount on it (Confirm's, or preparation's)
     /// and the Max request (`rereadIntent`) stay.
-    func pickSource(_ newSource: SendSource, facts: SendPairFacts) async {
+    func pickSource(_ newSource: SendSource, facts picked: SendPairFacts) async {
         guard !isClosed else { return }
+        // A pick's read that does not know the Current identity keeps Send's known one (`adopted`).
+        let facts = pairFacts.adopted(picked)
         // A refused pick changes nothing, its read included; a taken one adopts the read before its source read
         // cancels a running load, so no older read lands after it.
         guard case .route = SendPairPolicy.decide(source: newSource, destination: destination, facts: facts) else {
             DWLogger.log("External send: a picked source cannot pay this destination")
             return
         }
-        pairFacts = facts
+        adopt(facts)
+        pickCount += 1
+        // The identity line goes with a pick only when the pick's own read knew the Current identity: the adopted
+        // facts may carry Send's older read, which the line already doubted.
+        if picked.isIdentityKnown { isIdentityUnverified = false }
         let isSameSource = newSource == source
         sourceChangedNotice = nil
         maxNotice = nil
@@ -992,6 +1022,13 @@ final class SendAmountViewModel: ObservableObject {
         if contactContinueRefusal?.canContinue == true { contactContinueRefusal = nil }
     }
 
+    /// Only coins still confirming would fund the Core lock Continue prepared: a typed amount says so under it until an
+    /// edit, a source change or the next Continue, which prepares again; a Max is planned again, and its plan says the
+    /// same (`SendMaxPlanner`).
+    func confirmReportedStillConfirming(_ confirmingDuffs: UInt64, nothingUsableYet: Bool) async {
+        await confirmReportedRefusal(.stillConfirming(confirmingDuffs, nothingUsableYet: nothingUsableYet))
+    }
+
     /// The send was refused for the restore sync: reads the gate again, as the refusal can come before its sync state
     /// change reaches Send.
     func confirmReportedRestoreSync() {
@@ -1043,10 +1080,47 @@ final class SendAmountViewModel: ObservableObject {
     /// The dialog's Try again: closes it, reads the balance again and estimates anew: the last read may be stale,
     /// not only failed. A Max is planned again on the new balance. A failure of this retry stays in the streak, so
     /// the dialog does not reopen for it.
+    /// When Try again answers the identity line (`identityUnverified`), the Current identity is read again first, so
+    /// the To row and the next Continue carry the fresh read; on every other line the read Send has stays.
     func retryFee() async {
         isFeeFailureDialogPresented = false
         preparationFailed = false
+        if isIdentityUnverified {
+            guard await rereadIdentity() else { return }
+        }
         await rereadSource()
+    }
+
+    /// The one writer of `pairFacts`: only a read that knows the Current identity replaces a known one.
+    private func adopt(_ facts: SendPairFacts) {
+        pairFacts = pairFacts.adopted(facts)
+    }
+
+    /// Reads the Current identity again for the identity line. The line, and Continue off with it, stays until a read
+    /// that knows the identity lands in `pairFacts`. A pick made meanwhile brings its own, newer read and wins; a read
+    /// under which the source on screen has no route changes nothing, as a refused pick does. Returns whether the read
+    /// landed.
+    private func rereadIdentity() async -> Bool {
+        let picks = pickCount
+        let facts = SendPairFacts(read: await currentIdentity.currentIdentityRead())
+        guard pickCount == picks, !isClosed else { return false }
+        guard facts.isIdentityKnown else {
+            DWLogger.log("External send: Try again could not read the Current identity yet")
+            return false
+        }
+        guard case .route = SendPairPolicy.decide(source: source, destination: destination, facts: facts) else {
+            DWLogger.log("External send: the source on screen cannot pay this destination on the fresh identity read")
+            return false
+        }
+        adopt(facts)
+        isIdentityUnverified = false
+        return true
+    }
+
+    /// Continue could not confirm whose the destination identity is: Send says so until Try again or a source pick.
+    func confirmReportedIdentityUnverified() {
+        guard !isClosed, route == .coreToIdentity else { return }
+        isIdentityUnverified = true
     }
 
     /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed: a
@@ -1055,7 +1129,7 @@ final class SendAmountViewModel: ObservableObject {
     var isFeeRetryOffered: Bool {
         !isDrainWaitingForSync
             && (state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused
-                || state == .maxUnavailable)
+                || state == .maxUnavailable || state == .identityUnverified)
     }
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
@@ -1075,7 +1149,8 @@ final class SendAmountViewModel: ObservableObject {
         await onContinue?(SendAmountRequest(route: route, destination: destination, amount: amountDuffs, isMax: isMax,
                                             sweepCredits: sweepCredits,
                                             isOwnIdentityDestination: isOwnIdentityDestination,
-                                            ownIdentityWalletId: pairFacts.ownIdentityWalletId))
+                                            ownIdentityWalletId: pairFacts.ownIdentityWalletId,
+                                            isIdentityKnown: pairFacts.isIdentityKnown))
         isContinuing = false
         if rereadsWhenContinueEnds {
             rereadsWhenContinueEnds = false
@@ -1118,12 +1193,13 @@ final class SendAmountViewModel: ObservableObject {
 
     // MARK: - Internals
 
-    static let feeFailureHeading = String(localized: "Couldn't calculate the network fee", comment: "External send")
-    static let feeFailureText = String(localized: "Check your connection and try again.", comment: "External send")
+    static let feeFailureHeading = String(localized: "Couldn't calculate the network fee", comment: "Send › Enter amount › fee error dialog: heading, the network fee could not be estimated.")
+    static let identityUnverifiedText = NotSentReason.identityUnverified.localizedMessage
+    static let feeFailureText = String(localized: "Check your connection and try again.", comment: "Send › Enter amount › fee error dialog: text under the heading, the connection failed.")
 
     // swiftlint:disable line_length
     static let reserveWarningText = String(
-        localized: "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working.", comment: "External send")
+        localized: "This leaves less than the DashPay reserve. DashPay actions, like contact requests and profile updates, may stop working.", comment: "Send › Enter amount: warning that the amount leaves less than the DashPay reserve, which DashPay actions need.")
     // swiftlint:enable line_length
 
     /// A contact's title on the To card and Confirm's To row: its own name, or «Identity Shielded», the account it is
@@ -1211,7 +1287,7 @@ final class SendAmountViewModel: ObservableObject {
     /// "Your identity" or the username of an Identity ID recipient; nil when it has neither. `isOwn` is Send's fact
     /// (`SendAmountRequest.isOwnIdentityDestination`), not the lookup's own read.
     static func recipientName(for recipient: IdentityRecipient, isOwn: Bool) -> String? {
-        isOwn ? String(localized: "Your identity", comment: "External send") : recipient.username
+        isOwn ? String(localized: "Your identity", comment: "Send › Enter amount: name of the recipient when the Identity ID is the user's own identity.") : recipient.username
     }
 
     /// The top-up note Confirm shows when the money goes to the Current identity (AC-12b); nil for someone else's
@@ -1219,7 +1295,7 @@ final class SendAmountViewModel: ObservableObject {
     /// (`SendAmountRequest.isOwnIdentityDestination`).
     static func recipientNotice(isOwnIdentity: Bool) -> String? {
         guard isOwnIdentity else { return nil }
-        return String(localized: "This tops up your own Identity credits.", comment: "External send")
+        return String(localized: "This tops up your own Identity credits.", comment: "Send › Confirm sheet: note that the payment tops up the credits of the user's own identity.")
     }
 
     /// Shielded's or Identity Shielded's balance turning readable or unreadable, once per turn each way: Shielded is
@@ -1281,13 +1357,19 @@ final class SendAmountViewModel: ObservableObject {
         return parts.count < 2 || parts[1].count <= (unit == .dash ? 8 : 2)
     }
 
-    /// The smallest amount the send path takes on `route`, in duffs: a Core output's minimum (the build refuses one
-    /// below it, `SwiftDashSDKTransactionSender.refuseOutputsBelowMinimum`), a Core top-up's floor, Platform's minimum
-    /// withdrawal (`ExternalSendExecutor.minimumWithdrawalCredits`, rounded up; Platform to Core is the SDK's to say).
-    private static func minimumDuffs(_ route: SendRoute) -> UInt64? {
-        if route == .coreToCore { return CoreTxConstants.minOutputAmount }
-        if route == .coreToIdentity { return ExternalSendFeeEstimator.minimumCoreTopUpAmountDuffs() }
-        return ExternalSendExecutor.minimumWithdrawalCredits(route).map(PlatformWithdrawalAmountPolicy.minimumDuffs)
+    /// Why an amount below `minimum` cannot be sent: Send's words for a typed amount and the Max planner's for a Max.
+    static func minimumAmountText(_ minimum: UInt64) -> String {
+        String(localized: "The minimum amount you can send is \(minimum.formattedDashAmount)", comment: "Send › Enter amount: error under the amount. %@ = the smallest amount that can be sent, with its currency.")
+    }
+
+    /// The smallest amount the send path takes on `route` (`ExternalSendExecutor.routeMinimum`), in duffs rounded up;
+    /// nil where it takes any, or where the minimum cannot be read now (Send then shows the fee failure).
+    @MainActor
+    static func minimumDuffs(_ route: SendRoute) -> UInt64? {
+        switch ExternalSendExecutor.routeMinimum(route) {
+        case .credits(let credits): return PlatformWithdrawalAmountPolicy.minimumDuffs(credits)
+        case .none, .unreadable: return nil
+        }
     }
 
     /// Not asked for Platform to Core, which the SDK's answer decides (`sdkDecidedState`).
@@ -1311,7 +1393,7 @@ final class SendAmountViewModel: ObservableObject {
               case .unavailable(let reason) = SendPairPolicy.decide(
                   source: pinned, destination: destination, facts: pairFacts) else { return nil }
         let name = replacement.title
-        return String(localized: "\(reason.localizedMessage), so the source was changed to \(name).", comment: "External send")
+        return String(localized: "\(reason.localizedMessage), so the source was changed to \(name).", comment: "Send › Enter amount: notice that the source was changed. First %@ = the reason the earlier source could not pay, second %@ = the name of the new source: Core, Shielded, Platform or Identity.")
     }
 
     /// A source operation: cancels the running operations, starts a fresh snapshot for `newSource`, reads its
@@ -1508,19 +1590,24 @@ final class SendAmountViewModel: ObservableObject {
                 DWLogger.log("External send: no Identity Max, the DashPay reserve is spent")
                 return
             }
-            let result: SendMaxPlanResult
+            let planned: SendMaxPlanResult
             if self.source == .identity {
-                result = self.identityMax()
+                planned = self.identityMax()
             } else if route.isDecidedBySDKPreflight {
                 // The SDK's Max lookup, one SDK call at a time.
                 let planner = self.maxPlanner
-                guard let answer = await self.serializedSDKCall({ await planner.maxPlan(route: route, limit: .none) })
-                else { return }
-                result = answer
+                let destination = self.destination
+                guard let answer = await self.serializedSDKCall({
+                    await planner.maxPlan(route: route, destination: destination, limit: .none)
+                }) else { return }
+                planned = answer
             } else {
-                result = await self.maxPlanner.maxPlan(route: route, limit: await self.fundingLimit())
+                planned = await self.maxPlanner.maxPlan(
+                    route: route, destination: self.destination, limit: await self.fundingLimit())
             }
             guard !Task.isCancelled else { return }
+            // The one check of every source's Max against the route's minimum (Identity to Core's included).
+            let result = LiveSendMaxPlanner.checkingMinimum(planned, route: route)
             let reason: String?
             switch result {
             case .planned(let plan) where plan.duffs > 0:

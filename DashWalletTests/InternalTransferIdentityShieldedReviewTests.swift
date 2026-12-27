@@ -85,19 +85,22 @@ final class IdentityShieldedReviewTests: XCTestCase {
         stays: IdentityShieldedStays = .none,
         direction: IdentityShieldedDirection = .shieldedToIdentity,
         sender: FakeSender,
-        replans: Replans? = nil
+        replans: Replans? = nil,
+        fiat: @escaping (UInt64) -> String = { "fiat of \($0) credits" }
     ) -> IdentityShieldedReviewViewModel {
         let source: UInt32 = direction == .shieldedToIdentity ? 0 : identityAccount
         let destination: UInt32 = direction == .shieldedToIdentity ? identityAccount : 0
         return IdentityShieldedReviewViewModel(
             plan: plan ?? self.plan(), stays: stays, direction: direction,
             sourceAccount: source, destinationAccount: destination, scope: scope,
-            replan: { [replans] in replans?.next() ?? .failed }, sender: sender)
+            replan: { [replans] in replans?.next() ?? .failed }, sender: sender, fiat: fiat)
     }
 
     private func dash(_ credits: UInt64) -> String {
-        (credits / 1000).formattedDashAmount
+        PlatformCreditsFormatter.dashString(credits)
     }
+
+    private var separator: String { Locale.current.decimalSeparator ?? "." }
 
     private func waitUntilConfirming(_ model: IdentityShieldedReviewViewModel) async {
         for _ in 0..<400 where !model.isConfirming { try? await Task.sleep(nanoseconds: 5_000_000) }
@@ -108,35 +111,53 @@ final class IdentityShieldedReviewTests: XCTestCase {
     func testReviewShowsAmountFeeAndTotalOfThePlan() {
         let plan = plan(amount: 1_000_000_000, fee: 1_141_000)
         let model = model(plan: plan, sender: FakeSender([]))
-        XCTAssertEqual(model.amountText, (plan.amount / 1000).formattedDashAmountWithoutCurrencySymbol)
+        XCTAssertEqual(model.amountText, PlatformCreditsFormatter.numberString(plan.amount))
+        XCTAssertEqual(model.fiatText, "fiat of \(plan.amount) credits")
         XCTAssertEqual(model.feeText, dash(plan.fee))
         XCTAssertEqual(model.totalText, dash(plan.totalDebited))
         XCTAssertEqual(model.feeTitle, "Transfer fee")
         XCTAssertEqual(model.totalTitle, "Total")
     }
 
-    // Precheck P2: the total is never shown as less than is debited and the amount never as more than arrives;
-    // the fee is their difference.
-    func testATotalThatIsNotWholeDuffsRoundsUpTheAmountDownAndTheFeeIsTheirDifference() {
+    // thepastaclaw B1: the review shows the credits the confirm sends, not duffs rounded from them. A plan with parts of
+    // a duff shows its exact amount, fee and total, and they add up.
+    func testAPlanWithPartsOfADuffShowsItsExactCredits() {
         let plan = IdentityShieldedSpendPlan(
             amount: 2_000_000_600, fee: 114_140_700, totalInput: 2_114_141_300, totalDebited: 2_114_141_300,
             noteCount: 2, digest: Data(repeating: 1, count: 32))
-        let model = model(plan: plan, sender: FakeSender([]))
-        XCTAssertEqual(model.totalText, UInt64(2_114_142).formattedDashAmount)
-        XCTAssertEqual(model.amountText, UInt64(2_000_000).formattedDashAmountWithoutCurrencySymbol)
-        XCTAssertEqual(model.feeText, UInt64(114_142).formattedDashAmount)
-        let shown = IdentityShieldedPlanDuffs(plan)
-        XCTAssertEqual(shown.amount + shown.fee, shown.total, "the three shown figures add up")
+        var fiatOf: [UInt64] = []
+        let model = model(plan: plan, sender: FakeSender([]), fiat: { fiatOf.append($0); return "$1" })
+        XCTAssertEqual(model.amountText, "0\(separator)020000006")
+        XCTAssertEqual(model.feeText, "0\(separator)001141407 DASH")
+        XCTAssertEqual(model.totalText, "0\(separator)021141413 DASH")
+        XCTAssertEqual(model.fiatText, "$1")
+        XCTAssertEqual(fiatOf, [plan.amount], "fiat is computed from the exact credits")
+        XCTAssertEqual(
+            PlatformCreditsFormatter.dashDecimal(plan.amount) + PlatformCreditsFormatter.dashDecimal(plan.fee),
+            PlatformCreditsFormatter.dashDecimal(plan.totalDebited), "the three shown figures add up")
     }
 
-    func testTheRoundingExampleOfTheSecondRound() {
+    func testAPlanBelowOneDuffIsNotShownAsZeroOrRounded() {
         let plan = IdentityShieldedSpendPlan(
             amount: 10_100, fee: 1_950, totalInput: 12_050, totalDebited: 12_050,
             noteCount: 1, digest: Data(repeating: 1, count: 32))
         let model = model(plan: plan, sender: FakeSender([]))
-        XCTAssertEqual(model.totalText, UInt64(13).formattedDashAmount)
-        XCTAssertEqual(model.amountText, UInt64(10).formattedDashAmountWithoutCurrencySymbol)
-        XCTAssertEqual(model.feeText, UInt64(3).formattedDashAmount)
+        XCTAssertEqual(model.amountText, "0\(separator)000000101")
+        XCTAssertEqual(model.feeText, "0\(separator)0000000195 DASH")
+        XCTAssertEqual(model.totalText, "0\(separator)0000001205 DASH")
+    }
+
+    func testWhatStaysIsShownAtCreditPrecision() {
+        let model = model(stays: .unmovableRemainder(500_500), sender: FakeSender([]))
+        XCTAssertEqual(model.staysRow?.amountText, "0\(separator)000005005 DASH")
+    }
+
+    func testTheNumberAloneIsTheDashStringWithoutItsUnit() {
+        let german = Locale(identifier: "de_DE")
+        XCTAssertEqual(PlatformCreditsFormatter.numberString(2_000_000_600, locale: german), "0,020000006")
+        XCTAssertEqual(PlatformCreditsFormatter.numberString(200_000_000_000, locale: german), "2")
+        XCTAssertEqual(PlatformCreditsFormatter.dashString(2_000_000_600, locale: german), "0,020000006 DASH")
+        XCTAssertEqual(PlatformCreditsFormatter.dashDecimal(2_000_000_600), Decimal(string: "0.020000006"))
     }
 
     func testTheSharedConversionRoundsDebitsUpAndWhatIsLeftDown() {
@@ -276,7 +297,7 @@ final class IdentityShieldedReviewTests: XCTestCase {
         XCTAssertEqual(model.staleTitle, "The transfer changed", line: line)
         XCTAssertEqual(model.feeText, dash(fresh.fee), line: line)
         XCTAssertEqual(model.totalText, dash(fresh.totalDebited), line: line)
-        XCTAssertEqual(model.amountText, (fresh.amount / 1000).formattedDashAmountWithoutCurrencySymbol, line: line)
+        XCTAssertEqual(model.amountText, PlatformCreditsFormatter.numberString(fresh.amount), line: line)
         XCTAssertEqual(model.staysRow?.amountText, dash(7_000_000), line: line)
         XCTAssertTrue(model.isConfirmEnabled, line: line)
         XCTAssertNil(model.notice, line: line)

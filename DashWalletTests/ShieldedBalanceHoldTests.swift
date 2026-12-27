@@ -36,13 +36,14 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         account: UInt32 = 0, kind: Int = 3, status: Int = 1, amount rowAmount: UInt64? = nil, hasFee: Bool = true,
         counterparty: Data? = nil,
         cmxs: [UInt8]? = nil, nullifiers: [UInt8]? = nil, createdAtMs: UInt64 = 1_800_000_000_000, entry: UInt8 = 1,
-        wallet: Data? = nil
+        wallet: Data? = nil, minNotePosition: UInt64? = nil
     ) -> PersistentShieldedActivity {
         PersistentShieldedActivity(
             walletId: wallet ?? walletId, accountIndex: account, entryId: Data(repeating: entry, count: 32),
             kindTag: kind, direction: 1, status: status, amount: rowAmount ?? amount, fee: hasFee ? fee : 0,
             hasFee: hasFee,
-            blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs, identityId: Data(),
+            blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs,
+            minNotePosition: minNotePosition ?? 0, hasMinNotePosition: minNotePosition != nil, identityId: Data(),
             counterparty: counterparty ?? ownAddress, memo: Data(),
             noteCmxs: Data((cmxs ?? [paidCmx, changeCmx]).flatMap { Array(repeating: $0, count: 32) }),
             spentNullifiers: Data((nullifiers ?? [spentNullifier]).flatMap { Array(repeating: $0, count: 32) }))
@@ -70,14 +71,20 @@ final class ShieldedBalanceHoldTests: XCTestCase {
 
     private var since: Date { Date(timeIntervalSince1970: 1_800_000_000) }
 
+    /// The key of the row `row(account:entry:)` builds.
+    private func key(_ entry: UInt8 = 1, account: UInt32 = 0) -> ShieldedHoldRowKey {
+        ShieldedHoldRowKey(accountIndex: account, entryId: Data(repeating: entry, count: 32))
+    }
+
     // MARK: Two-output own transfer (change + paid output into the identity account)
 
     func testTwoOutputOwnTransferHoldsSourceAndTargetUntilBothOutputsAreFound() {
         let notes = [spentNote()]
         XCTAssertEqual(
             held([row()], notes),
-            [0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300),
-             identityAccount: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: amount)])
+            [0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key()]),
+             identityAccount: ShieldedBalanceHold(
+                reason: .awaitingScan, since: since, missingCredits: amount, rows: [key()])])
     }
 
     func testTwoOutputOwnTransferStaysHeldWhenOneOutputIsFound() {
@@ -110,7 +117,7 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         let payment = row(counterparty: otherAddress)
         XCTAssertEqual(
             held([payment], [spentNote()]),
-            [0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300)],
+            [0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key()])],
             "only the source is held; the paid output never enters the note store")
         let change = note(account: 0, cmx: changeCmx, nullifier: 0xF2, value: 300)
         XCTAssertEqual(held([payment], [spentNote(), change]), [:])
@@ -168,8 +175,8 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         ]
         XCTAssertEqual(
             held([row(status: 0)], notes),
-            [0: ShieldedBalanceHold(reason: .pending, since: since, missingCredits: 0),
-             identityAccount: ShieldedBalanceHold(reason: .pending, since: since, missingCredits: 0)])
+            [0: ShieldedBalanceHold(reason: .pending, since: since, missingCredits: 0, rows: [key()]),
+             identityAccount: ShieldedBalanceHold(reason: .pending, since: since, missingCredits: 0, rows: [key()])])
     }
 
     func testFailedHoldsNothing() {
@@ -185,6 +192,12 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         let rebuilt = row(counterparty: otherAddress, cmxs: [paidCmx, 0xC3, changeCmx, 0xC4], createdAtMs: 0)
         let change = note(account: 0, cmx: changeCmx, nullifier: 0xF2, value: 300)
         XCTAssertEqual(held([rebuilt], [spentNote(), change]), [:])
+    }
+
+    // A later sync that dates the row it rebuilt keeps its note position: the row is still rebuilt and holds nothing.
+    func testARebuiltRowALaterSyncDatedHoldsNothing() {
+        let rebuilt = row(counterparty: otherAddress, cmxs: [paidCmx, 0xC3, changeCmx, 0xC4], minNotePosition: 5)
+        XCTAssertEqual(held([rebuilt], [spentNote()]), [:])
     }
 
     // A payment the app sent to two people: with the spent notes' values known, the change alone decides.
@@ -215,7 +228,7 @@ final class ShieldedBalanceHoldTests: XCTestCase {
             held([newer, older], [spentNote()]),
             [0: ShieldedBalanceHold(
                 reason: .pending, since: Date(timeIntervalSince1970: 1_700_000_000),
-                latest: Date(timeIntervalSince1970: 1_800_000_000), missingCredits: 600)],
+                latest: Date(timeIntervalSince1970: 1_800_000_000), missingCredits: 600, rows: [key(1), key(2)])],
             "each row's change is still to be found: the two add up")
     }
 
@@ -269,8 +282,9 @@ final class ShieldedBalanceHoldTests: XCTestCase {
         try writer.save()
 
         let expected: [UInt32: ShieldedBalanceHold] = [
-            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 0),
-            identityAccount: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: amount),
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 0, rows: [key()]),
+            identityAccount: ShieldedBalanceHold(
+                reason: .awaitingScan, since: since, missingCredits: amount, rows: [key()]),
         ]
         XCTAssertEqual(
             ShieldedBalanceHoldPredicate.read(
@@ -388,15 +402,20 @@ final class ShieldedBalanceHoldTests: XCTestCase {
     func testKeepingANewerRowOrAHoldOnlyTheCheckSawPublishesNoFigure() {
         let later = since.addingTimeInterval(60)
         let published: [UInt32: ShieldedBalanceHold] = [
-            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300)]
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key(1)])]
         let fresh: [UInt32: ShieldedBalanceHold] = [
-            0: ShieldedBalanceHold(reason: .pending, since: since, latest: later, missingCredits: 600),
+            0: ShieldedBalanceHold(reason: .pending, since: since, latest: later, missingCredits: 600, rows: [key(2)]),
             identityAccount: ShieldedBalanceHold(reason: .pending, since: later, missingCredits: 600),
         ]
         let kept = ShieldedBalanceHoldPredicate.keeping(published, fresh)
         XCTAssertNil(kept[0]?.missingCredits, "a transfer the read does not reflect yet")
         XCTAssertEqual(kept[0]?.reason, .pending)
         XCTAssertEqual(kept[0]?.latest, later)
+        // A clock set back: the new row is older by its time, and still a new row by its key.
+        let backdated: [UInt32: ShieldedBalanceHold] = [
+            0: ShieldedBalanceHold(
+                reason: .pending, since: since.addingTimeInterval(-60), missingCredits: 600, rows: [key(1), key(2)])]
+        XCTAssertNil(ShieldedBalanceHoldPredicate.keeping(published, backdated)[0]?.missingCredits)
         XCTAssertNil(kept[identityAccount]?.missingCredits, "a hold no pass has read beside yet")
     }
 
@@ -404,28 +423,29 @@ final class ShieldedBalanceHoldTests: XCTestCase {
     /// transfer (the first may have started before it).
     func testAFigureIsPublishedOnlyTwoPassesAfterItsNewestRowWasSeen() {
         var baseline = ShieldedHoldFigureBaseline()
-        let hold = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300)
+        let hold = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key(1)])
         XCTAssertNil(baseline.publishing([0: hold], passCount: 5)[0]?.missingCredits, "first seen")
         XCTAssertNil(baseline.publishing([0: hold], passCount: 6)[0]?.missingCredits, "one pass since")
         XCTAssertEqual(baseline.publishing([0: hold], passCount: 7)[0]?.missingCredits, 300, "two passes since")
+        // An earlier time than the first row (a clock set back): a new row by its key all the same.
         let newer = ShieldedBalanceHold(
-            reason: .pending, since: since, latest: since.addingTimeInterval(1), missingCredits: 600)
-        XCTAssertNil(baseline.publishing([0: newer], passCount: 7)[0]?.missingCredits, "a newer row starts again")
+            reason: .pending, since: since.addingTimeInterval(-60), missingCredits: 600, rows: [key(1), key(2)])
+        XCTAssertNil(baseline.publishing([0: newer], passCount: 7)[0]?.missingCredits, "a new row starts again")
         XCTAssertNil(baseline.publishing([0: newer], passCount: 8)[0]?.missingCredits)
         XCTAssertEqual(baseline.publishing([0: newer], passCount: 9)[0]?.missingCredits, 600)
         XCTAssertTrue(baseline.publishing([:], passCount: 9).isEmpty)
         XCTAssertNil(baseline.publishing([0: newer], passCount: 10)[0]?.missingCredits, "an ended hold starts again")
     }
 
-    /// Only a newer row waits again: when the newest holding row stops holding and an older one still holds, the
-    /// figure stays.
+    /// Only a new row waits again: when one holding row stops holding and another still holds, the figure stays.
     func testAnOlderNewestRowKeepsThePublishedFigure() {
         var baseline = ShieldedHoldFigureBaseline()
         let newer = ShieldedBalanceHold(
-            reason: .awaitingScan, since: since, latest: since.addingTimeInterval(1), missingCredits: 600)
+            reason: .awaitingScan, since: since, latest: since.addingTimeInterval(1), missingCredits: 600,
+            rows: [key(1), key(2)])
         _ = baseline.publishing([0: newer], passCount: 1)
         XCTAssertEqual(baseline.publishing([0: newer], passCount: 3)[0]?.missingCredits, 600)
-        let older = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300)
+        let older = ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key(1)])
         XCTAssertEqual(baseline.publishing([0: older], passCount: 3)[0]?.missingCredits, 300)
     }
 
@@ -476,5 +496,74 @@ final class ShieldedBalanceHoldTests: XCTestCase {
             previous: [0: ShieldedBalanceHold(reason: .awaitingScan, since: earlier, missingCredits: 300)],
             candidates: [0], now: Date(timeIntervalSince1970: 50))
         XCTAssertEqual(held, [0: ShieldedBalanceHold(reason: .awaitingScan, since: earlier)])
+    }
+
+    // MARK: The rows holding each account, and growth over the published read
+
+    func testEveryHeldAccountCarriesTheKeysOfTheRowsHoldingIt() {
+        let first = row(status: 0, counterparty: otherAddress, entry: 1)
+        let second = row(status: 0, counterparty: otherAddress, createdAtMs: 1_700_000_000_000, entry: 2)
+        let ownPayment = row(status: 0, entry: 3)
+        let fromIdentity = row(account: identityAccount, status: 0, counterparty: otherAddress, entry: 1)
+        let result = held([first, second, ownPayment, fromIdentity], [spentNote()])
+        XCTAssertEqual(result[0]?.rows, [key(1), key(2), key(3)], "two rows of its own and a payment it made")
+        XCTAssertEqual(
+            result[identityAccount]?.rows, [key(3), key(1, account: identityAccount)],
+            "the payer's row it was paid by, and its own row: the same entry on another account is another row")
+    }
+
+    func testKeepingHoldsAnAccountByTheRowsOfBothReads() {
+        let published: [UInt32: ShieldedBalanceHold] = [
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, rows: [key(1)])]
+        let fresh: [UInt32: ShieldedBalanceHold] = [
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, rows: [key(2)]),
+            identityAccount: ShieldedBalanceHold(reason: .pending, since: since, rows: [key(2)]),
+        ]
+        let kept = ShieldedBalanceHoldPredicate.keeping(published, fresh)
+        XCTAssertEqual(kept[0]?.rows, [key(1), key(2)])
+        XCTAssertEqual(kept[identityAccount]?.rows, [key(2)])
+        XCTAssertTrue(ShieldedBalanceHoldPredicate.changes(published, to: kept))
+    }
+
+    func testANewAccountARowOrAReleasedHoldChangesTheSetAndARepublishDoesNot() {
+        let published = held([row(status: 0, counterparty: otherAddress)], [spentNote()])
+        XCTAssertTrue(ShieldedBalanceHoldPredicate.changes(nil, to: [:]), "no published read: the first read of a wallet")
+        XCTAssertFalse(ShieldedBalanceHoldPredicate.changes(published, to: published), "the same pairs again")
+        XCTAssertTrue(ShieldedBalanceHoldPredicate.changes(published, to: [:]), "a hold released")
+        let pending: [UInt32: ShieldedBalanceHold] = [
+            0: ShieldedBalanceHold(reason: .pending, since: since, rows: [key(1)])]
+        let awaiting: [UInt32: ShieldedBalanceHold] = [
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, rows: [key(1)])]
+        XCTAssertTrue(ShieldedBalanceHoldPredicate.changes(pending, to: awaiting), "a pending hold released")
+        XCTAssertFalse(
+            ShieldedBalanceHoldPredicate.changes(pending, to: [0: pending[0]!.withMissingCredits(300)]),
+            "a figure is not part of the set")
+        let flipped = held([row(status: 1, counterparty: otherAddress)], [spentNote()])
+        XCTAssertNotEqual(flipped[0]?.reason, published[0]?.reason)
+        XCTAssertFalse(
+            ShieldedBalanceHoldPredicate.changes(published, to: ShieldedBalanceHoldPredicate.keeping(published, flipped)),
+            "pending to confirmed keeps the row's key")
+        let another = held(
+            [row(status: 0, counterparty: otherAddress), row(status: 0, counterparty: otherAddress, entry: 2)],
+            [spentNote()])
+        XCTAssertTrue(ShieldedBalanceHoldPredicate.changes(published, to: another), "another row on a held account")
+        let paid = held([row(status: 0)], [spentNote()])
+        XCTAssertTrue(ShieldedBalanceHoldPredicate.changes(published, to: paid), "an account held newly")
+    }
+
+    func testAFailedReadKeepsTheRowsOfEveryPreviousHoldAndHoldsANewCandidateByNone() {
+        let previous: [UInt32: ShieldedBalanceHold] = [
+            0: ShieldedBalanceHold(reason: .awaitingScan, since: since, missingCredits: 300, rows: [key(1)])]
+        let failed = ShieldedBalanceHoldPredicate.heldAfterFailedRead(
+            previous: previous, candidates: [0, identityAccount], now: since)
+        XCTAssertEqual(failed[0]?.rows, [key(1)])
+        XCTAssertEqual(failed[identityAccount]?.rows, [])
+        XCTAssertTrue(ShieldedBalanceHoldPredicate.changes(previous, to: failed), "a candidate held newly")
+        XCTAssertFalse(
+            ShieldedBalanceHoldPredicate.changes(
+                failed,
+                to: ShieldedBalanceHoldPredicate.heldAfterFailedRead(
+                    previous: failed, candidates: [0, identityAccount], now: since.addingTimeInterval(10))),
+            "failed reads in a row change nothing")
     }
 }

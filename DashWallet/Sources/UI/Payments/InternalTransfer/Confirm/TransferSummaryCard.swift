@@ -46,7 +46,8 @@ struct TransferSummaryCard: View {
     init(
         from: String,
         to: String,
-        networkFeeLabel: String = String(localized: "Network fee", comment: ""),
+        networkFeeLabel: String = String(localized: "Network fee",
+            comment: "Payments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction."),
         networkFee: String,
         total: String
     ) {
@@ -59,10 +60,13 @@ struct TransferSummaryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            row(label: String(localized: "From", comment: ""), value: from)
-            row(label: String(localized: "To", comment: ""), value: to)
+            row(label: String(localized: "From",
+                comment: "Payments › Internal transfer › Confirm sheet: label of the row with the source balance. Preposition, where the money comes from."), value: from)
+            row(label: String(localized: "To",
+                comment: "Payments › Internal transfer › Confirm sheet: label of the row with the target balance. Preposition, where the money goes."), value: to)
             row(label: networkFeeLabel, value: networkFee)
-            row(label: String(localized: "Total", comment: ""), value: total)
+            row(label: String(localized: "Total",
+                comment: "Payments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum."), value: total)
         }
         .modifier(MenuViewModifier())
     }

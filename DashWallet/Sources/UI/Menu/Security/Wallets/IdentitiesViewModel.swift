@@ -150,13 +150,14 @@ final class IdentitiesViewModel: ObservableObject {
     /// contacts snapshots.
     func setMainIdentity(_ row: IdentityRowModel) {
         guard let activeWalletId = SwiftDashSDKHost.shared.wallet?.walletId else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "Identities")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Settings › Security › Wallets › Identities: error when the wallet is not loaded yet and the main identity cannot be changed.")
             return
         }
         guard row.walletId == activeWalletId else {
             errorMessage = String(
                 localized: "The main identity can only be chosen from the active wallet",
-                comment: "Identities")
+                comment: "Identities › identity details: note or error shown for an identity of another wallet; only the active wallet's identity can become the main one.")
             return
         }
 
@@ -173,7 +174,8 @@ final class IdentitiesViewModel: ObservableObject {
     /// the new pick immediately.
     func setMainName(_ name: String, for row: IdentityRowModel) {
         guard let container = SwiftDashSDKHost.shared.modelContainer else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "Identities")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Settings › Security › Wallets › Identities: error when the wallet is not loaded yet and the main username cannot be changed.")
             return
         }
         // Only an owned (non-pending) label can be displayed.
@@ -183,7 +185,8 @@ final class IdentitiesViewModel: ObservableObject {
         let context = container.mainContext
         guard let identity = PersistentIdentity.fetch(in: context, identityId: row.identityId) else {
             logger.error("IdentitiesViewModel: main name not set — identity \(row.idBase58.prefix(8), privacy: .public) is not in the store")
-            errorMessage = String(localized: "Something went wrong", comment: "")
+            errorMessage = String(localized: "Something went wrong",
+                comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings).")
             reload()
             return
         }
@@ -193,7 +196,8 @@ final class IdentitiesViewModel: ObservableObject {
             // Core Data errors carry paths and stored values: codes only.
             let codes = WalletPreparationFailure(error: error).codes.joined(separator: ",")
             logger.error("IdentitiesViewModel: main name save failed for identity \(row.idBase58.prefix(8), privacy: .public): \(codes, privacy: .public)")
-            errorMessage = String(localized: "Something went wrong", comment: "")
+            errorMessage = String(localized: "Something went wrong",
+                comment: "Generic error message when an action failed for an unknown reason (Uphold transfer, identities in Settings).")
             reload()
             return
         }
@@ -293,7 +297,8 @@ final class IdentitiesViewModel: ObservableObject {
         try? container.mainContext.save()
 
         if failures > 0 {
-            errorMessage = String(localized: "Could not refresh \(failures) identities", comment: "Identities")
+            errorMessage = String(localized: "Could not refresh \(failures) identities",
+                comment: "Identities: error message when some identities could not be updated from the network. %lld = the number of identities that failed.")
         }
     }
 
@@ -311,7 +316,8 @@ final class IdentitiesViewModel: ObservableObject {
     func discoverIdentities() async {
         guard !isDiscovering else { return }
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
-            errorMessage = String(localized: "Wallet is not ready", comment: "Identities")
+            errorMessage = String(localized: "Wallet is not ready",
+                comment: "Settings › Security › Wallets › Identities: error when the wallet is not loaded yet and the search for identities cannot start.")
             return
         }
         isDiscovering = true
@@ -324,11 +330,13 @@ final class IdentitiesViewModel: ObservableObject {
             if found.isEmpty {
                 infoMessage = String(
                     localized: "No new identities were found for this wallet",
-                    comment: "Identities")
+                    comment: "Identities › Find identities alert: message when the search found no identities that were not listed already.")
             } else {
                 infoMessage = found.count == 1
-                    ? String(localized: "Found 1 new identity", comment: "Identities")
-                    : String(localized: "Found \(found.count) new identities", comment: "Identities")
+                    ? String(localized: "Found 1 new identity",
+                        comment: "Identities › Find identities alert: message when the search found one identity that was not listed before.")
+                    : String(localized: "Found \(found.count) new identities",
+                        comment: "Identities › Find identities alert: message when the search found several identities that were not listed before. %lld = their number.")
             }
             // Backfill balances / usernames, THEN adopt. Run this even when
             // the scan found no new row: an earlier discovery may already be
