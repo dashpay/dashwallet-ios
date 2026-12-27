@@ -64,7 +64,8 @@ struct IdentityStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "ID (Base58)", value: record.identityIdBase58)
                 FieldRow(label: "ID (Hex)", value: record.identityIdString)
                 FieldRow(label: "Balance", value: record.formattedBalance)
@@ -77,7 +78,7 @@ struct IdentityStorageDetailView: View {
                 FieldRow(label: "DPNS Name", value: record.dpnsName ?? "None")
                 FieldRow(label: "Main DPNS Name", value: record.mainDpnsName ?? "None")
             }
-            Section("Keys") {
+            Section(String(localized: "Keys", comment: "Menu › Tools › Storage Explorer › record: section title, a noun: the keys of the stored identity.")) {
                 FieldRow(label: "Owner Key", value: record.ownerPrivateKeyIdentifier != nil ? "Present" : "Not set")
                 FieldRow(label: "Voting Key", value: record.votingPrivateKeyIdentifier != nil ? "Present" : "Not set")
                 FieldRow(label: "Payout Key", value: record.payoutPrivateKeyIdentifier != nil ? "Present" : "Not set")
@@ -119,7 +120,8 @@ struct DocumentStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Document ID", value: record.documentId)
                 FieldRow(label: "Type", value: record.documentType)
                 FieldRow(label: "Revision", value: "\(record.revision)")
@@ -149,7 +151,8 @@ struct DataContractStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "ID (Base58)", value: record.idBase58)
                 FieldRow(label: "Name", value: record.name)
                 FieldRow(label: "Version", value: record.version.map { "\($0)" } ?? "None")
@@ -188,7 +191,8 @@ struct PublicKeyStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Key ID", value: "\(record.keyId)")
                 FieldRow(label: "Purpose", value: record.purpose)
                 FieldRow(label: "Security Level", value: record.securityLevel)
@@ -216,7 +220,8 @@ struct TokenStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "ID", value: hexString(record.id))
                 FieldRow(label: "Contract (Base58)", value: record.contractIdBase58)
                 FieldRow(label: "Name", value: record.name)
@@ -245,7 +250,8 @@ struct TokenBalanceStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Token ID", value: record.tokenId)
                 FieldRow(label: "Identity ID", value: hexString(record.identityId))
                 FieldRow(label: "Balance", value: "\(record.balance)")
@@ -274,7 +280,8 @@ struct TokenHistoryStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Event Type", value: record.eventType)
                 FieldRow(label: "Transaction ID", value: record.transactionId.map { hexString($0) } ?? "None")
                 FieldRow(label: "Block Height", value: record.blockHeight.map { "\($0)" } ?? "None")
@@ -285,7 +292,8 @@ struct TokenHistoryStorageDetailView: View {
                 FieldRow(label: "To", value: record.toIdentity.map { hexString($0) } ?? "None")
                 FieldRow(label: "Performed By", value: hexString(record.performedByIdentity))
             }
-            Section("Balance") {
+            Section(String(localized: "Balance",
+                comment: "Menu › Tools › Storage Explorer › record: section title, a noun: the balance before and after a stored token event.")) {
                 FieldRow(label: "Before", value: record.balanceBefore.map { "\($0)" } ?? "None")
                 FieldRow(label: "After", value: record.balanceAfter.map { "\($0)" } ?? "None")
             }
@@ -305,7 +313,8 @@ struct DocumentTypeStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Name", value: record.name)
                 FieldRow(label: "Contract (Base58)", value: record.contractIdBase58)
             }
@@ -334,7 +343,8 @@ struct IndexStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Name", value: record.name)
                 FieldRow(label: "Document Type", value: record.documentTypeName)
                 FieldRow(label: "Unique", value: record.unique ? "Yes" : "No")
@@ -363,7 +373,8 @@ struct PropertyStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Name", value: record.name)
                 FieldRow(label: "Type", value: record.type)
                 FieldRow(label: "Document Type", value: record.documentTypeName)
@@ -390,7 +401,8 @@ struct KeywordStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Keyword", value: record.keyword)
                 if let contract = record.dataContract {
                     FieldRow(label: "Contract", value: contract.name)
@@ -448,7 +460,7 @@ struct PlatformAddressDetailView: View {
 
     var body: some View {
         Form {
-            Section("Address") {
+            Section(String(localized: "Address", comment: "Storage Explorer › address record: section header and row title of the stored Dash address. Noun.")) {
                 // Tap-to-copy: writes the full address to UIPasteboard and
                 // fires a success haptic. The row's value flashes "Copied!"
                 // briefly so the action is discoverable without an icon
@@ -515,7 +527,8 @@ struct WalletStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Wallet ID", value: hexString(record.walletId))
                 FieldRow(label: "Network", value: record.network?.networkName ?? "—")
                 FieldRow(label: "Name", value: record.name ?? "None")
@@ -561,7 +574,8 @@ struct AccountStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Type", value: record.accountTypeName)
                 FieldRow(label: "Type ID", value: "\(record.accountType)")
                 FieldRow(label: "Index", value: "\(record.accountIndex)")
@@ -570,7 +584,8 @@ struct AccountStorageDetailView: View {
                     value: accountXpubString ?? "—"
                 )
             }
-            Section("Balance") {
+            Section(String(localized: "Balance",
+                comment: "Menu › Tools › Storage Explorer › record: section title, a noun: the stored account's balance (confirmed and unconfirmed).")) {
                 FieldRow(label: "Confirmed", value: "\(record.balanceConfirmed)")
                 FieldRow(label: "Unconfirmed", value: "\(record.balanceUnconfirmed)")
             }
@@ -643,9 +658,10 @@ struct CoreAddressDetailView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             Form {
-                Section("Address") {
+                Section(String(localized: "Address", comment: "Storage Explorer › address record: section header and row title of the stored Dash address. Noun.")) {
                     HStack {
-                        Text("Address").foregroundColor(Color.dash.secondaryText)
+                        Text("Address",
+                            comment: "Storage Explorer › address record: section header and row title of the stored Dash address. Noun.").foregroundColor(Color.dash.secondaryText)
                         Spacer()
                         Text(record.address).lineLimit(1).truncationMode(.middle)
                     }
@@ -688,7 +704,7 @@ struct CoreAddressDetailView: View {
             }
 
             if showCopiedToast {
-                ToastView(text: String(localized: "Copied", comment: ""))
+                ToastView(text: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied."))
                     .padding(.bottom, 20)
             }
         }
@@ -703,7 +719,8 @@ struct TransactionStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "TXID", value: record.txidHex)
                 FieldRow(label: "Direction", value: record.directionName)
                 FieldRow(label: "Type", value: record.transactionType)
@@ -741,7 +758,8 @@ struct UtxoStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Outpoint", value: record.outpointHex)
                 FieldRow(label: "TXID", value: record.txidHex)
                 FieldRow(label: "Vout", value: "\(record.vout)")
@@ -775,7 +793,8 @@ struct WalletManagerMetadataStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Network", value: record.network.networkName)
                 FieldRow(label: "Combined Sync Height", value: "\(record.combinedSyncHeight)")
                 FieldRow(label: "Wallet Count", value: "\(record.walletCount)")
@@ -801,7 +820,8 @@ struct DPNSNameStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Label", value: record.label)
                 FieldRow(label: "Normalized Label", value: record.normalizedLabel)
                 FieldRow(label: "Parent Domain", value: record.parentDomainName)
@@ -840,7 +860,8 @@ struct DashpayProfileStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Display Name", value: record.displayName ?? "—")
                 FieldRow(label: "Public Message", value: record.publicMessage ?? "—")
                 // Reserved for future DashPay contract revisions; v3 doesn't
@@ -876,7 +897,8 @@ struct DashpayContactProfileStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Display Name", value: record.displayName ?? "—")
                 FieldRow(label: "Public Message", value: record.publicMessage ?? "—")
                 FieldRow(label: "Bio", value: record.bio ?? "—")
@@ -914,7 +936,8 @@ struct DashpayContactRequestStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Direction", value: record.isOutgoing ? "Outgoing" : "Incoming")
                 FieldRow(label: "Sender Key Index", value: "\(record.senderKeyIndex)")
                 FieldRow(label: "Recipient Key Index", value: "\(record.recipientKeyIndex)")
@@ -957,17 +980,19 @@ struct DashpayPaymentStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Direction", value: record.direction == .sent ? "Sent" : "Received")
                 FieldRow(label: "Status", value: statusText)
                 FieldRow(label: "Amount", value: String(format: "%.8f DASH", Double(record.amountDuffs) / 100_000_000))
                 FieldRow(label: "Amount (duffs)", value: "\(record.amountDuffs)")
                 FieldRow(label: "Memo", value: record.memo ?? "—")
             }
-            Section("Transaction") {
+            Section(String(localized: "Transaction", comment: "Tools › Storage Explorer › a payment record: header of the section with the transaction ID. A noun.")) {
                 FieldRow(label: "Txid", value: record.txid)
             }
-            Section("Identities") {
+            Section(String(localized: "Identities",
+                comment: "Tools › Storage Explorer › a payment record: header of the section with the sender's and receiver's identity IDs. A noun, plural.")) {
                 FieldRow(label: "Owner", value: hexString(record.ownerIdentityId))
                 FieldRow(label: "Counterparty", value: hexString(record.counterpartyIdentityId))
             }
@@ -1009,18 +1034,21 @@ struct InvitationStorageDetailView: View {
 
     var body: some View {
         Form {
-            Section("Core") {
+            Section(String(localized: "Core",
+                comment: "Menu › Tools › Storage Explorer › record: section title: the record's basic fields. Core = main here, not the Dash Core chain.")) {
                 FieldRow(label: "Status", value: invitationStatusLabel(record.statusRaw))
                 FieldRow(label: "Amount", value: String(format: "%.8f DASH", Double(record.amountDuffs) / 100_000_000))
                 FieldRow(label: "Amount (duffs)", value: "\(record.amountDuffs)")
                 FieldRow(label: "Funding index", value: "\(record.fundingIndexRaw)")
                 FieldRow(label: "Has inviter", value: record.hasInviter ? "Yes" : "No")
             }
-            Section("Outpoint") {
+            Section(String(localized: "Outpoint",
+                comment: "Menu › Tools › Storage Explorer › record: section title for an invitation: its funding transaction output (transaction ID:index).")) {
                 FieldRow(label: "Outpoint", value: record.outPointHex)
                 FieldRow(label: "Raw outpoint", value: hexString(record.rawOutPoint))
             }
-            Section("Wallet") {
+            Section(String(localized: "Wallet",
+                comment: "Menu › Tools › Storage Explorer › record: section title for a stored invitation, a noun: the wallet the invitation belongs to.")) {
                 FieldRow(label: "Wallet id", value: hexString(record.walletId))
             }
             Section("Timestamps" as String) {

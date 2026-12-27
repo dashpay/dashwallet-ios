@@ -255,16 +255,17 @@ static CGSize const LOGO_SIZE = {54.0, 54.0};
     NSString *transactionTypeString;
     switch ((BRAWTransactionType)transaction.typeRawValue) {
         case BRAWTransactionTypeSent:
-            transactionTypeString = NSLocalizedString(@"Sent", @"Sent transaction");
+            transactionTypeString = NSLocalizedString(@"Sent",
+                                                      @"Transaction list, filters and Apple Watch: type of a transaction that sent Dash from this wallet. Past participle.");
             break;
         case BRAWTransactionTypeReceive:
-            transactionTypeString = NSLocalizedString(@"Received", @"Received transaction");
+            transactionTypeString = NSLocalizedString(@"Received", @"Apple Watch › transaction list: type of a transaction, an adjective: money that came into the wallet.");
             break;
         case BRAWTransactionTypeMove:
             transactionTypeString = NSLocalizedString(@"Internal Transfer", @"Transaction within the wallet, transfer of own funds");
             break;
         case BRAWTransactionTypeInvalid:
-            transactionTypeString = NSLocalizedString(@"Invalid", @"Invalid transaction");
+            transactionTypeString = NSLocalizedString(@"Invalid", @"Transaction list and Apple Watch: status of a transaction the network rejected. Adjective.");
             break;
     }
 

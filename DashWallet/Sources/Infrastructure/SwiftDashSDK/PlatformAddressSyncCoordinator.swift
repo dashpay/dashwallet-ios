@@ -666,7 +666,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         var errorDescription: String? {
             switch self {
             case .failed(let message):
-                return String(localized: "BLAST start failed: \(message)", comment: "Platform Sync Status error")
+                return String(localized: "BLAST start failed: \(message)",
+                    comment: "Sync Info › Platform Sync Status: error, the Platform address sync could not start. BLAST = technical name, keep it. %@ = error text.")
             }
         }
     }
@@ -692,7 +693,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 platformAccountAvailability = .unavailable
                 setLastError(nil, log: nil)
             } else if platformAccountAvailability != .unavailable && lastError == nil {
-                setLastError(String(localized: "Platform sync could not be started", comment: "Sync diagnostics"),
+                setLastError(String(localized: "Platform sync could not be started",
+                    comment: "Sync Info › Platform Sync Status: error when the sync of the wallet's Dash Platform addresses could not be started."),
                              log: "Platform sync could not be started")
             }
             return
@@ -1063,7 +1065,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             try await manager.resetPlatformAddressSyncState()
         } catch {
             setLastError(
-                String(localized: "Failed to reset platform-address sync state: \(error.localizedDescription)", comment: "Sync diagnostics"),
+                String(localized: "Failed to reset platform-address sync state: \(error.localizedDescription)",
+                    comment: "Sync Info › Platform Sync Status: error when resetting the Platform address sync failed. %@ = the underlying error's text."),
                 log: "resetPlatformAddressSyncState failed: \(AppLogMessage.errorSummary(error))")
             Self.logger.error("🛰️ PLATFORM-ADDR :: clear reset failed: \(error)")
             return
@@ -1101,7 +1104,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             try context.save()
         } catch {
             setLastError(
-                String(localized: "Failed to clear persisted platform-address state: \(error.localizedDescription)", comment: "Sync diagnostics"),
+                String(localized: "Failed to clear persisted platform-address state: \(error.localizedDescription)",
+                    comment: "Sync Info › Platform Sync Status: error when the saved Platform address sync data could not be deleted. %@ = the underlying error's text."),
                 log: "clear persisted platform-address state failed: \(AppLogMessage.errorSummary(error))")
             Self.logger.error("🛰️ PLATFORM-ADDR :: clear persist failed: \(error)")
             return
@@ -1124,7 +1128,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         } catch {
             isRunning = false
             setLastError(
-                String(localized: "startPlatformAddressSync failed after clear: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error"),
+                String(localized: "startPlatformAddressSync failed after clear: \(error.localizedDescription)",
+                    comment: "Sync Info › Platform Sync Status: technical error after a reset; startPlatformAddressSync is a function name, keep it. %@ = error text."),
                 log: "startPlatformAddressSync failed after clear: \(AppLogMessage.errorSummary(error))")
             Self.logger.error("🛰️ PLATFORM-ADDR :: post-clear restart failed: \(error)")
         }
@@ -1229,7 +1234,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             } catch {
                 isRunning = false
                 setLastError(
-                    String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error"),
+                    String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)",
+                        comment: "Sync Info › Platform Sync Status: technical error; startPlatformAddressSync is a function name, keep it. %@ = the underlying error's text."),
                     log: "startPlatformAddressSync failed: \(AppLogMessage.errorSummary(error))")
             }
             shieldedRecovery.request(forceSync: false)
@@ -1307,7 +1313,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 // `lastError` explains why the address surfaces are empty.
                 Self.logger.error("🛰️ PLATFORM-ADDR :: platformAddressWallet() failed: \(error)")
                 addressWalletLogReason = "platformAddressWallet failed: \(AppLogMessage.errorSummary(error))"
-                addressWalletError = String(localized: "platformAddressWallet failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error")
+                addressWalletError = String(localized: "platformAddressWallet failed: \(error.localizedDescription)",
+                    comment: "Sync Info › Platform Sync Status: technical error; platformAddressWallet is a function name, keep it. %@ = the underlying error's text.")
             }
         }
 
@@ -1329,7 +1336,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         } catch {
             Self.logger.error("🛰️ PLATFORM-ADDR :: startPlatformAddressSync failed: \(error)")
             platformLoopLogReason = "startPlatformAddressSync failed: \(AppLogMessage.errorSummary(error))"
-            platformLoopError = String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)", comment: "Platform Sync Status error: the SDK call that failed, then its error")
+            platformLoopError = String(localized: "startPlatformAddressSync failed: \(error.localizedDescription)",
+                comment: "Sync Info › Platform Sync Status: technical error; startPlatformAddressSync is a function name, keep it. %@ = the underlying error's text.")
         }
 
         // Shielded ownership only gates its own loop. A missing selection or
@@ -1844,7 +1852,8 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             // Already on MainActor; avoid a queued read outliving this session.
             refreshDerivedAddresses()
         } else {
-            setLastError(result.errorMessage ?? String(localized: "Platform address sync failed", comment: "Sync diagnostics"),
+            setLastError(result.errorMessage ?? String(localized: "Platform address sync failed",
+                comment: "Sync Info › Platform Sync Status: error when a sync of the wallet's Dash Platform addresses failed."),
                          log: "Platform address sync failed")
         }
     }
@@ -2080,11 +2089,11 @@ extension PlatformAddressSyncCoordinator {
             case .coordinatorNotReady:
                 return String(
                     localized: "Platform sync is not running. Open Sync Info → Platform Sync Status to start it.",
-                    comment: "")
+                    comment: "Send from Platform: error when the Platform sync is not running. Sync Info and Platform Sync Status name a menu screen and its section.")
             case .noFundedAddress:
                 return String(
                     localized: "No funded Platform address has enough balance to cover this amount plus fees.",
-                    comment: "")
+                    comment: "Send from Platform: error when none of the wallet's Platform addresses holds enough Dash for the amount and the fees.")
             case .addressesUnreadable:
                 return String(
                     localized: "Your Platform addresses could not be read. Try again.",
@@ -2092,25 +2101,26 @@ extension PlatformAddressSyncCoordinator {
             case .invalidDestination:
                 return String(
                     localized: "Destination address is not a valid Platform bech32m address.",
-                    comment: "")
+                    comment: "Send from Platform: error when the recipient is not a valid Dash Platform address; bech32m is the address format's name, keep it.")
             case .p2shNotSupported:
                 return String(
                     localized: "P2SH platform addresses aren't supported yet. Use a P2PKH recipient.",
-                    comment: "")
+                    comment: "Send from Platform: error for a recipient of a kind not supported yet; P2SH and P2PKH are address type names, keep them.")
             case .noPlatformReceiveAddress:
                 return String(
                     localized: "Could not resolve a destination Platform Payment address",
-                    comment: "InternalTransfer")
+                    comment: "Internal transfer: error when the wallet could not find its own Dash Platform address to send the funds to.")
             case .invalidAmount:
                 return String(
                     localized: "The amount is too large to transfer.",
-                    comment: "InternalTransfer")
+                    comment: "Send from Platform: error when the entered amount is larger than a transfer can carry.")
             case .mnemonicUnavailable:
                 return String(
                     localized: "Wallet mnemonic is unavailable. Unlock the wallet and try again.",
-                    comment: "")
+                    comment: "Send from Platform: error when the wallet's recovery phrase cannot be read; the user should unlock the wallet.")
             case .keyDecodeFailed(let reason):
-                return String(localized: "Private key could not be decoded: \(reason)", comment: "")
+                return String(localized: "Private key could not be decoded: \(reason)",
+                    comment: "Send from Platform: error when a private key could not be read. %@ = the reason, a technical text.")
             }
         }
     }

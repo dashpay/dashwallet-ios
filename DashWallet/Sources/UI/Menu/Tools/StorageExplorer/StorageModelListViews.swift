@@ -713,7 +713,8 @@ struct UtxoStorageListView: View {
                         Text(record.formattedAmount).font(.caption)
                         Spacer()
                         if record.isSpent {
-                            Text("Spent").font(.caption2).foregroundColor(.red)
+                            Text("Spent",
+                                comment: "Menu › Tools › Storage Explorer › UTXOs: badge on a coin, an adjective: it has been spent.").font(.caption2).foregroundColor(.red)
                         } else {
                             Text(verbatim: "Unspent").font(.caption2).foregroundColor(.green)
                         }

@@ -666,7 +666,8 @@ class GiftCardDetailsViewModel: ObservableObject {
                     ) {
                         await MainActor.run {
                             self.uiState.loadingError = DashSpendError.customError(
-                                String(localized: "Gift card details are unavailable. Please contact support.", comment: "")
+                                String(localized: "Gift card details are unavailable. Please contact support.",
+                                    comment: "DashSpend › Gift card details: error message when the provider sent no card details for the order.")
                             )
                             self.uiState.canRetryLoading = true
                         }
@@ -675,10 +676,12 @@ class GiftCardDetailsViewModel: ObservableObject {
                 }
 
             case "rejected":
-                endOrder(message: String(localized: "Gift card purchase was rejected", comment: ""))
+                endOrder(message: String(localized: "Gift card purchase was rejected",
+                    comment: "DashSpend › Gift card details: message shown when the gift card provider rejected the order."))
 
             case "expired":
-                endOrder(message: String(localized: "Gift card order expired. Please contact support.", comment: "DashSpend"))
+                endOrder(message: String(localized: "Gift card order expired. Please contact support.",
+                    comment: "DashSpend › Gift card details: message shown when the gift card order expired before it was paid."))
 
             default:
                 fulfilledAnswersWithoutDetails = CTXGiftCardDelivery.fulfilledAnswersWithoutDetails(
@@ -737,7 +740,7 @@ class GiftCardDetailsViewModel: ObservableObject {
                 guard !payload.isEmpty else {
                     endOrder(message: String(
                         localized: "Gift card details are unavailable. Please contact support.",
-                        comment: ""
+                        comment: "DashSpend › Gift card details: error message when the provider sent no card details for the order."
                     ))
                     return
                 }
@@ -768,13 +771,16 @@ class GiftCardDetailsViewModel: ObservableObject {
                 stopTicker()
 
             case "rejected":
-                endOrder(message: String(localized: "Gift card purchase was rejected", comment: ""))
+                endOrder(message: String(localized: "Gift card purchase was rejected",
+                    comment: "DashSpend › Gift card details: message shown when the gift card provider rejected the order."))
 
             case "cancelled":
-                endOrder(message: String(localized: "Gift card order was cancelled", comment: "DashSpend"))
+                endOrder(message: String(localized: "Gift card order was cancelled",
+                    comment: "DashSpend › Gift card details: message shown when the gift card order was cancelled."))
 
             case "failed":
-                endOrder(message: String(localized: "Gift card order failed. Please contact support.", comment: "DashSpend"))
+                endOrder(message: String(localized: "Gift card order failed. Please contact support.",
+                    comment: "DashSpend › Gift card details: message shown when the gift card provider could not complete the order."))
 
             default:
                 break

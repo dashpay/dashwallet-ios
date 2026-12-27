@@ -123,7 +123,27 @@ public class ExploreDatabaseSyncManager {
         }
     }
 
+    /// One sync runs at a time: two overlapping syncs of one archive would both unzip and swap explore.db.
+    /// Read and written on the main thread only.
+    private var syncGate = SyncGate()
+
+    /// Every exit of a sync ends it here.
+    private func syncDidEnd() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.syncGate.end() { self.syncIfNeeded() }
+        }
+    }
+
     private func syncIfNeeded() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.syncIfNeeded() }
+            return
+        }
+        guard syncGate.request() else {
+            DWLogger.log("ExploreDash: sync requested while one runs, it runs again after")
+            return
+        }
         syncState = .fetchingInfo
 
         // Snapshot the network and its storage reference for the whole operation. `storageRef`
@@ -131,23 +151,30 @@ public class ExploreDatabaseSyncManager {
         // metadata fetch, the data fetch and the marker save would otherwise mix one archive's
         // timestamp/checksum with another's bytes, or record the marker for a network whose
         // archive was never extracted. Everything below uses this snapshot, and each async hop
-        // bails if the chain has moved on — the switch already scheduled its own syncIfNeeded.
+        // bails if the chain has moved on — the switch's request runs once this sync ends.
         let syncNetwork = currentNetworkName
         let syncArchive = Self.archiveName(network: syncNetwork)
         let syncStorageRef = storageRef(archive: syncArchive)
 
         syncStorageRef.getMetadata { [weak self] metadata, _ in
             guard let wSelf = self else { return }
-            guard syncNetwork == wSelf.currentNetworkName else { return }
+            guard syncNetwork == wSelf.currentNetworkName else {
+                wSelf.syncDidEnd()
+                return
+            }
 
             guard let metadata else {
+                DWLogger.log("ExploreDash: archive metadata not read (\(syncArchive))")
                 wSelf.syncState = .error(Date(), nil)
+                wSelf.syncDidEnd()
                 return
             }
 
             guard let timestamp = metadata.customMetadata?[timestampKey],
                   let timeIntervalMillesecond = TimeInterval(timestamp) else {
+                DWLogger.log("ExploreDash: archive metadata has no readable timestamp (\(syncArchive))")
                 wSelf.syncState = .error(Date(), nil)
+                wSelf.syncDidEnd()
                 return
             }
 
@@ -160,6 +187,7 @@ public class ExploreDatabaseSyncManager {
             switch decision {
             case .upToDate:
                 wSelf.syncState = .synced(Date())
+                wSelf.syncDidEnd()
                 return
             case .downloadMissingFile:
                 DWLogger.log("ExploreDash: local explore.db missing, forcing cloud database download")
@@ -172,6 +200,30 @@ public class ExploreDatabaseSyncManager {
             }
             wSelf.downloadDatabase(metadata: metadata, network: syncNetwork, archive: syncArchive,
                                    storageRef: syncStorageRef)
+        }
+    }
+
+    /// Lets one sync run at a time. A request that arrives while one runs (a chain switch, the timer) is
+    /// remembered, and run once when the running one ends.
+    struct SyncGate {
+        private var isRunning = false
+        private var isRequestedAgain = false
+
+        /// True when the caller may start a sync now.
+        mutating func request() -> Bool {
+            if isRunning {
+                isRequestedAgain = true
+                return false
+            }
+            isRunning = true
+            return true
+        }
+
+        /// Ends the running sync; true when another was requested meanwhile.
+        mutating func end() -> Bool {
+            isRunning = false
+            defer { isRequestedAgain = false }
+            return isRequestedAgain
         }
     }
 
@@ -243,12 +295,13 @@ extension ExploreDatabaseSyncManager {
               let checksum = metadata.customMetadata?[checksumKey],
               let timeIntervalMillesecond = TimeInterval(timestamp) else {
             syncState = .error(Date(), nil)
+            syncDidEnd()
             return
         }
 
         syncState = .syncing
         let fileName = network == "mainnet" ? "explore-mainnet" : "explore-testnet"
-        let urlToSave = getDocumentsDirectory().appendingPathComponent("\(fileName)-\(timestamp).zip")
+        let urlToSave = getDocumentsDirectory().appendingPathComponent("\(fileName)-\(timestamp)-\(UUID().uuidString).zip")
 
         // The same snapshot's reference the metadata came from, so timestamp/checksum and bytes
         // always describe one archive.
@@ -258,37 +311,47 @@ extension ExploreDatabaseSyncManager {
 
             if let e = error {
                 self?.syncState = .error(date, e)
+                self?.syncDidEnd()
             } else {
                 try? data?.write(to: urlToSave)
                 
                 Task {
-                    do {
-                        // The chain may have switched while the archive downloaded. Unzipping now
-                        // would overwrite explore.db with the wrong network's data and save a
-                        // marker that hides the mismatch; the switch already scheduled a fresh
-                        // sync, so drop this one instead.
-                        guard network == self?.currentNetworkName else {
-                            try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
-                            return
-                        }
-
-                        // The archive unzips straight over the live `explore.db`. Let the open
-                        // connection go first, and drop the -wal/-shm sidecars: they describe the
-                        // *old* file, and SQLite replaying that WAL against the new one is what
-                        // produces "database disk image is malformed".
-                        await MainActor.run {
-                            NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
-                        }
-                        self?.removeDatabaseSidecars()
-
-                        try await self?.unzipFile(at: urlToSave.path, password: checksum)
-                        self?.exploreDatabaseLastSyncTimestamp = now
-                        self?.exploreDatabaseLastVersion = timeIntervalMillesecond / 1000
-                        self?.installedDatabaseArchive = archive
-                        self?.syncState = .synced(date)
-
-                        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+                    // The zip and the staging folder go on every exit.
+                    var staging: URL?
+                    defer {
                         try? FileManager.default.removeItem(at: URL(fileURLWithPath: urlToSave.path))
+                        if let staging { try? FileManager.default.removeItem(at: staging) }
+                        self?.syncDidEnd()
+                    }
+
+                    do {
+                        // The chain may have switched while the archive downloaded. Installing now
+                        // would put the wrong network's data in explore.db and save a marker that
+                        // hides the mismatch; the switch already scheduled a fresh sync.
+                        guard let wSelf = self, network == wSelf.currentNetworkName else { return }
+
+                        // The archive unzips beside the live `explore.db`, never over it, so a failure
+                        // anywhere before `commitInstall` leaves the live file, the marker and the
+                        // connection as they were.
+                        let stagingURL = try FileManager.default.url(
+                            for: .itemReplacementDirectory, in: .userDomainMask,
+                            appropriateFor: wSelf.getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName),
+                            create: true)
+                        staging = stagingURL
+                        try await wSelf.unzipFile(at: urlToSave.path, to: stagingURL, password: checksum)
+
+                        // What came out must be a file the app can read.
+                        let stagedURL = stagingURL.appendingPathComponent(kExploreDashDatabaseName)
+                        guard FileManager.default.fileExists(atPath: stagedURL.path),
+                              !ExploreDatabaseConnection.hasOutdatedSchema(at: stagedURL) else {
+                            throw ExploreDatabaseSyncError.unusableArchive(archive)
+                        }
+
+                        let committed = await MainActor.run {
+                            wSelf.commitInstall(staged: stagedURL, network: network, archive: archive,
+                                                version: timeIntervalMillesecond / 1000, syncTimestamp: now)
+                        }
+                        if committed { wSelf.syncState = .synced(date) }
                     } catch {
                         logger.warning("ExploreDash: failed to open DB archive: \(error)")
                         self?.syncState = .error(Date(), error)
@@ -298,8 +361,51 @@ extension ExploreDatabaseSyncManager {
         }
     }
 
-    private func unzipFile(at path: String, password: String) async throws {
-        let urlToUnzip = self.getDocumentsDirectory()
+    /// Puts the staged file in place of `explore.db` and records it, in one step on the main thread. Order:
+    /// the marker is dropped first (a kill from here on leaves "unknown archive", which downloads again),
+    /// the connection lets go, the file is swapped atomically, then the version keys and the marker are
+    /// written for the snapshotted network and the connection opens again. Returns false, with nothing
+    /// touched, when the chain switched meanwhile, and false after a failed swap.
+    @MainActor
+    private func commitInstall(staged: URL, network: String, archive: String, version: TimeInterval,
+                               syncTimestamp: TimeInterval) -> Bool {
+        guard network == currentNetworkName else { return false }
+
+        let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
+        installedDatabaseArchive = nil
+        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
+        // The -wal/-shm sidecars describe the *old* file, and SQLite replaying that WAL against the new
+        // one is what produces "database disk image is malformed".
+        removeDatabaseSidecars()
+
+        do {
+            if FileManager.default.fileExists(atPath: live.path) {
+                _ = try FileManager.default.replaceItemAt(live, withItemAt: staged)
+            } else {
+                try FileManager.default.moveItem(at: staged, to: live)
+            }
+        } catch {
+            logger.warning("ExploreDash: failed to replace explore.db: \(error)")
+            syncState = .error(Date(), error)
+            // Opens the connection on whatever is on disk again.
+            NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+            return false
+        }
+
+        exploreDatabaseLastSyncTimestamp = syncTimestamp
+        exploreDatabaseLastVersion = version
+        installedDatabaseArchive = archive
+        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+        return true
+    }
+
+    enum ExploreDatabaseSyncError: Error {
+        /// The archive unzipped, but its `explore.db` is missing or has an outdated schema. The live file
+        /// is untouched.
+        case unusableArchive(String)
+    }
+
+    private func unzipFile(at path: String, to urlToUnzip: URL, password: String) async throws {
         
         return try await withCheckedThrowingContinuation { continuation in
             SSZipArchive.unzipFile(atPath: path, toDestination: urlToUnzip.path, preserveAttributes: true, overwrite: true,

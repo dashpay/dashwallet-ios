@@ -120,7 +120,7 @@ struct DashSpendConfirmationDialog: View {
                 )
 
                 DashButton(
-                    text: String(localized: "Cancel", comment: "DashSpend"),
+                    text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     isEnabled: !isWaiting,
                     action: onCancel
                 )
@@ -132,19 +132,22 @@ struct DashSpendConfirmationDialog: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
-            detailsRow(title: String(localized: "From", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "From",
+                comment: "DashSpend › Confirm gift card purchase sheet: label of the row with the paying wallet. Preposition, from where the money comes.")) {
                 HStack(spacing: 8) {
                     Image("image.explore.dash.wts.dash")
                         .resizable()
                         .frame(width: 20, height: 20)
                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                    Text(String(localized: "Dash Wallet", comment: "DashSpend"))
+                    Text(String(localized: "Dash Wallet",
+                        comment: "Dash DEX and DashSpend: label of the source of the funds, the user's main Dash balance in this app. Dash Wallet is the app's name."))
                         .font(.subhead)
                         .foregroundColor(.dash.primaryText)
                 }
             }
 
-            detailsRow(title: String(localized: "To", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "To",
+                comment: "DashSpend › Confirm gift card purchase sheet: label of the row with the merchant. Preposition, where the money goes.")) {
                 HStack(spacing: 8) {
                     // The placeholder stands in while loading and on failure, so a
                     // missing or broken icon URL still shows the merchant's initials.
@@ -169,14 +172,14 @@ struct DashSpendConfirmationDialog: View {
                 }
             }
 
-            detailsRow(title: String(localized: "Gift card total", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "Gift card total", comment: "DashSpend › Confirm purchase sheet: row title, the value of the gift cards before the discount.")) {
                 Text(fiatFormatter.string(from: NSDecimalNumber(decimal: originalPrice)) ?? "")
                     .font(.subhead)
                     .foregroundColor(.dash.primaryText)
             }
 
             if !quantityLines.isEmpty {
-                detailsRow(title: String(localized: "Quantity", comment: "DashSpend")) {
+                detailsRow(title: String(localized: "Quantity", comment: "DashSpend › Confirm purchase sheet: row title, a noun: how many gift cards of each value are bought.")) {
                     VStack(alignment: .trailing, spacing: 2) {
                         ForEach(quantityLines, id: \.self) { line in
                             Text(line)
@@ -193,7 +196,7 @@ struct DashSpendConfirmationDialog: View {
                     .foregroundColor(.dash.primaryText)
             }
 
-            detailsRow(title: String(localized: "You pay", comment: "DashSpend")) {
+            detailsRow(title: String(localized: "You pay", comment: "DashSpend › Confirm purchase sheet: row title, the amount the user pays after the discount.")) {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(formattedYouPay)
                         .font(.subhead)
@@ -291,7 +294,8 @@ struct DashSpendDashFigure: View {
         }
         .foregroundColor(color)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(text) DASH", comment: "DashSpend: a Dash amount read by VoiceOver"))
+        .accessibilityLabel(String(localized: "\(text) DASH",
+            comment: "DashSpend: VoiceOver label of a Dash amount. %@ = the amount without its currency (e.g. ~0.1234). DASH is the currency code."))
     }
 }
 
@@ -379,7 +383,7 @@ private struct DashSpendConfirmationDialogPreview: View {
         }
         .sheet(isPresented: $isPresented) {
             DashUIKit.BottomSheet.selfSizing(
-                title: String(localized: "Confirm", comment: "DashSpend"),
+                title: String(localized: "Confirm", comment: "DashSpend: title of the sheet where the user confirms a gift card purchase. Verb."),
                 showBackButton: .constant(false),
                 fallback: DashSpendConfirmationDialog.sheetFallbackHeight,
                 cornerRadius: 32

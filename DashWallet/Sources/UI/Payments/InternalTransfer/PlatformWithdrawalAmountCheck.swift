@@ -172,13 +172,13 @@ enum PlatformWithdrawalAmountPolicy {
                 let formatted = "\(minimumDuffs(minimum).formattedDashAmountWithoutCurrencySymbol) DASH"
                 return String(
                     localized: "The smallest amount you can withdraw is \(formatted).",
-                    comment: "Platform to Core withdrawal: amount below the minimum the wallet reported")
+                    comment: "Internal transfer, Platform to Core: error, amount below the smallest allowed withdrawal. %@ = an amount with DASH (e.g. 0.01 DASH).")
             }
             if let maximum = check.maxWithdrawableCredits, requestedCredits > maximum {
                 let formatted = "\(maximumDuffs(maximum).formattedDashAmountWithoutCurrencySymbol) DASH"
                 return String(
                     localized: "The most you can withdraw is \(formatted).",
-                    comment: "Platform to Core withdrawal: amount above the maximum the wallet reported")
+                    comment: "Internal transfer, Platform to Core: error, amount above the largest allowed withdrawal. %@ = an amount with DASH (e.g. 12.5 DASH).")
             }
             return check.reason ?? String(
                 localized: "This amount cannot be withdrawn right now.",

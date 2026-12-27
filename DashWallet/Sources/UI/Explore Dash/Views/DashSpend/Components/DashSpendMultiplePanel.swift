@@ -142,7 +142,7 @@ struct DashSpendMultiplePanel: View {
                 }
 
                 DashButton(
-                    text: String(localized: "Continue", comment: "DashSpend"),
+                    text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                     isEnabled: actionEnabled,
                     isLoading: inProgress,
                     action: onContinue
@@ -185,7 +185,8 @@ private struct DenominationCard: View {
                 HStack {
                     Spacer()
                     DashButton(
-                        text: String(localized: "Reset", comment: "DashSpend"),
+                        text: String(localized: "Reset",
+                            comment: "DashSpend › Buy gift card screen: small button, a verb: clear the chosen quantities of gift cards. Keep it short."),
                         size: .extraSmall,
                         action: onReset
                     )

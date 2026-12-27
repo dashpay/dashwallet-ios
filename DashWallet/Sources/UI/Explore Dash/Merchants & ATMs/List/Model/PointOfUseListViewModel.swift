@@ -204,7 +204,8 @@ final class PointOfUseListViewModel: ObservableObject {
     var searchRadius: Double { model.currentRadius }
 
     var appliedFiltersText: String {
-        model.appliedFiltersLocalizedString ?? String(localized: "Default filters applied", comment: "Explore Dash")
+        model.appliedFiltersLocalizedString ?? String(localized: "Default filters applied",
+            comment: "Explore › Where to Spend and ATMs: text under Filtered by when the user chose no filters.")
     }
 
     /// The filters the filter screen opens with: the current ones, with a sort
@@ -250,13 +251,15 @@ final class PointOfUseListViewModel: ObservableObject {
         switch configuration.kind {
         case .atms:
             guard model.currentSegment.showMap else { return nil }
-            format = String(localized: "%d ATM(s) in %@", comment: "Explore: number of ATMs, then the search radius (a distance, e.g. 20 mi)")
+            format = String(localized: "%d ATM(s) in %@",
+                comment: "Explore › ATMs: count above the list on the map. %d = the number of ATMs, %@ = the search radius (e.g. 20 miles).")
         case .merchants:
             guard model.showMap,
                   model.currentSegment != MerchantsListSegment.all,
                   items.contains(where: { $0.isPhysical })
             else { return nil }
-            format = String(localized: "%d merchant(s) in %@", comment: "Explore: number of merchants, then the search radius (a distance, e.g. 20 mi)")
+            format = String(localized: "%d merchant(s) in %@",
+                comment: "Explore › Where to Spend: count above the list on the map. %d = the number of merchants, %@ = the search radius (e.g. 20 miles).")
         }
 
         return String.localizedStringWithFormat(format, items.count, formattedSearchRadius)
@@ -417,11 +420,12 @@ final class PointOfUseListViewModel: ObservableObject {
     /// the old schema.
     func refreshSyncBanner() {
         let fileExists = FileManager.default.fileExists(atPath: databaseURL.path)
-        isSyncBannerVisible = !fileExists || ExploreDatabaseConnection.hasOldMerchantIdSchema(at: databaseURL)
+        isSyncBannerVisible = !fileExists || ExploreDatabaseConnection.hasOutdatedSchema(at: databaseURL)
     }
 
     private func databaseDidUpdate() {
-        isSyncBannerVisible = false
+        // From the file on disk: an install that failed announces the update too, to reopen the connection.
+        refreshSyncBanner()
 
         // The database connection is reopened after an update; refetch once
         // it has been.

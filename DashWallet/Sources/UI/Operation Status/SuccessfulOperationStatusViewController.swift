@@ -39,7 +39,7 @@ final class SuccessfulOperationStatusViewController: ActionButtonViewController,
     }
 
     override var actionButtonTitle: String? {
-        String(localized: "Close", comment: "Action Button")
+        String(localized: "Close", comment: "Operation success screen: button that closes the screen after an operation finished.")
     }
 
     override func actionButtonAction(sender: UIView) {

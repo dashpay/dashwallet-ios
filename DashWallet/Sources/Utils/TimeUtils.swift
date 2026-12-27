@@ -14,7 +14,7 @@ final class DWDurationFormatter: NSObject {
 
         let wholeSeconds = max(0, floor(timeInterval))
         return formatter.string(from: wholeSeconds)
-            ?? String(localized: "\(Int(wholeSeconds)) second(s)", comment: "")
+            ?? String(localized: "\(Int(wholeSeconds)) second(s)", comment: "A duration, used when the system formatter fails. %lld = a number of seconds.")
     }
 }
 
@@ -152,7 +152,8 @@ class TimeUtils {
             
             guard networkTime != nil else {
                 throw NSError(domain: "TimeUtils", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: String(localized: "Failed to get network time", comment: "Device time check error"),
+                    NSLocalizedDescriptionKey: String(localized: "Failed to get network time",
+                        comment: "Error when the device clock check could not get the time from the network."),
                 ])
             }
         }

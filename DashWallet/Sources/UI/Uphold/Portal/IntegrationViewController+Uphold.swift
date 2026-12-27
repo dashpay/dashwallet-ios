@@ -75,16 +75,18 @@ extension IntegrationViewController: UpholdTransferViewControllerDelegate {
         navigationController?.popViewController(animated: true)
 
         let model = self.model as! UpholdPortalModel
-        let alert = UIAlertController(title: String(localized: "Uphold", comment: ""),
+        let alert = UIAlertController(title: String(localized: "Uphold",
+            comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max."),
                                       message: model.successMessageText,
                                       preferredStyle: .alert)
 
-        let okAction = UIAlertAction(title: String(localized: "OK", comment: ""),
+        let okAction = UIAlertAction(title: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                                      style: .cancel,
                                      handler: nil)
         alert.addAction(okAction)
 
-        let openAction = UIAlertAction(title: String(localized: "See on Uphold", comment: ""),
+        let openAction = UIAlertAction(title: String(localized: "See on Uphold",
+            comment: "Uphold › Transfer: button of the success alert, a verb phrase, that opens the transaction on the Uphold website."),
                                        style: .default) { _ in
             if let url = model.transactionURL(for: transaction) {
                 UIApplication.shared.open(url)

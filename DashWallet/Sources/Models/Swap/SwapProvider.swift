@@ -100,7 +100,8 @@ enum SwapProviderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedBuyOrder:
-            return String(localized: "Buy flow is not supported by this swap backend", comment: "Swap")
+            return String(localized: "Buy flow is not supported by this swap backend",
+                comment: "Dash DEX: error message when the selected swap service cannot be used to buy Dash.")
         }
     }
 }
