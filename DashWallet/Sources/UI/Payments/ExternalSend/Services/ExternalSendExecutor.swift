@@ -1838,8 +1838,8 @@ final class ExternalSendExecutor: ExternalSendExecuting {
 
     // MARK: - Shared
 
-    /// A Shielded withdrawal to Core below Platform's minimum withdrawal (`min_withdrawal_amount` plus the asset
-    /// unlock's Core fee, `minimumWithdrawalCredits`) is rejected, so nothing is built; an Identity withdrawal is
+    /// A Shielded withdrawal to Core whose recipient would receive less than Platform's minimum withdrawal
+    /// (`min_withdrawal_amount`, `minimumWithdrawalCredits`) is rejected, so nothing is built; an Identity withdrawal is
     /// checked against the same minimum where its credits are spent (`LiveIdentityCreditsSend`). A Core top-up of an identity
     /// whose lock (the amount plus the Platform fee it carries) is below the SDK's minimum is refused before the asset
     /// lock is built.
@@ -1868,9 +1868,10 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         return MinimumAmountRefusal(minimumCredits: minimum)
     }
 
-    /// The app's range for a withdrawal to Core, in credits (`IdentityWithdrawViewModel.withdrawalCreditsRange`):
-    /// Platform's minimum withdrawal from protocol 14 (`min_withdrawal_amount` plus the asset unlock's Core fee) up to
-    /// its maximum, on the Shielded and Identity withdrawals; nil on the other routes. Platform to Core has none of its
+    /// The app's range for a withdrawal to Core, in what the recipient receives, in credits
+    /// (`IdentityWithdrawViewModel.withdrawalCreditsRange`): Platform's `min_withdrawal_amount` up to its maximum less
+    /// the Core fee the withdrawal carries on top (`WithdrawalCoreFee`), on the Shielded and Identity withdrawals; nil
+    /// on the other routes. Platform to Core has none of its
     /// own: the SDK's preflight decides it on Send and at send (a refusal there is not sent).
     nonisolated static func withdrawalCreditsRange(_ route: SendRoute) -> ClosedRange<UInt64>? {
         switch route {
@@ -3146,8 +3147,7 @@ struct LiveIdentityCreditsSend: IdentityCreditsSending {
             case .identityToCore:
                 try await IdentityCreditSpend.withdraw(
                     wallet: wallet, identityId: identityId, amountCredits: amountCredits,
-                    toCoreAddress: destination.text, destinationOwner: destinationOwner, signer: signer,
-                    coreFeeOnTop: false)
+                    toCoreAddress: destination.text, destinationOwner: destinationOwner, signer: signer)
             case .identityToPlatform:
                 guard let recipient = PlatformAddressCreditOutput(
                     bech32mAddress: destination.text, credits: amountCredits, onMainnet: WalletEnvironment.isMainnet)

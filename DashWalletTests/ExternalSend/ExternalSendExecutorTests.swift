@@ -1559,15 +1559,6 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
-    /// An Identity withdrawal to Core: the Internal transfer's carries the Core fee on top (develop's #1606, the
-    /// recipient receives the amount); the new Send's submits the amount as it is, as before the merge (the Core fee
-    /// comes out of it).
-    func testOnlyTheInternalTransfersIdentityWithdrawalCarriesTheCoreFeeOnTop() {
-        XCTAssertEqual(IdentityCreditSpend.submittedCredits(5_000_000, coreFeeOnTop: true),
-                       5_000_000 + WithdrawalCoreFee.feeCredits)
-        XCTAssertEqual(IdentityCreditSpend.submittedCredits(5_000_000, coreFeeOnTop: false), 5_000_000)
-    }
-
     /// A lock the SDK would build at more miner fee than confirmed sent nothing: not sent, with Retry.
     func testARisenLockFeeIsNotSent() {
         XCTAssertTrue(isNotSent(SendOutcome(error: CoordinatorError.assetLockFeeRose(feeDuffs: 30_000)), "failed"))
@@ -3151,7 +3142,7 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertTrue(logged.allSatisfy(isSent))
     }
 
-    /// The app's minimum withdrawal (`min_withdrawal_amount` plus the asset unlock's Core fee, 1190 duffs) applies to a
+    /// The app's minimum withdrawal (`min_withdrawal_amount`, 1000 duffs for the recipient) applies to a
     /// shielded withdrawal to Core: below it the send is refused before anything is built. Platform to Core has no app
     /// floor (the SDK decides it), and an Identity source is checked where its credits are spent.
     func testWithdrawalToCoreBelowTheNetworkMinimumIsNotSentBelowMinimum() async throws {
