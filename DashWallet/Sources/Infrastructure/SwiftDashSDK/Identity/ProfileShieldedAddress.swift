@@ -132,7 +132,7 @@ enum ProfileShieldedAutomaticNotSentReason: Equatable {
 /// and the first save's carry both ask at their last synchronous point before signing.
 enum ProfileShieldedAutomaticAdmission {
     enum Stop: Equatable {
-        /// The device's mark: the identity's address was seen, removed or refused for credits.
+        /// The device's mark: another address or the identity's own was seen on the profile.
         case marked
         /// The holder's «sent, not confirmed» mark.
         case unconfirmedMark

@@ -279,12 +279,11 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             usedAttempts.remove(key)
             log("skipped reason=another")
         case .notSent(let reason):
-            usedAttempts.remove(key)
             notSent(reason, key: key)
         case .refusedCredits:
-            record.recordMark(scope, since: ticket)
-            // Stands until the holder closes it or it no longer applies; a scope that changed meanwhile clears it at
-            // the next tick.
+            // No mark: the attempt stays used for this run, and the next run tries again, after a top-up for one.
+            // The message stands until the holder closes it or it no longer applies; a scope that changed meanwhile
+            // clears it at the next tick.
             record.setCreditsMessage(scope, since: ticket)
             log("refused kind=credits")
             clearCreditsMessagesOfOtherScopes()
@@ -305,11 +304,23 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         }
     }
 
+    /// Nothing was signed: the attempt is given back, except for a network proved not to hold the address, which
+    /// does not change within the run, so the run asks no more.
     private func notSent(_ reason: ProfileShieldedAutomaticNotSentReason, key: AttemptKey) {
+        switch reason {
+        case .unsupported:
+            log("skipped reason=unsupported")
+            return
+        case .scopeChanged, .readFailed, .notDelivered, .notReady, .writing, .anotherWriteInFlight, .profileOpen,
+             .unconfirmedMark, .marked:
+            usedAttempts.remove(key)
+        }
         switch reason {
         case .scopeChanged:
             log("skipped reason=scopeChanged")
-        case .readFailed, .unsupported, .notDelivered:
+        case .unsupported:
+            break
+        case .readFailed, .notDelivered:
             readEnded(key)
             log("waiting reason=retryNotDue \(Self.name(retried: reason))")
         case .notReady:

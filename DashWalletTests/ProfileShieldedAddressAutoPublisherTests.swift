@@ -282,7 +282,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
 
     func testAFailedReadWaitsSixtySecondsWhateverTicksArriveAndUsesNoAttempt() async {
         _ = ready()
-        store.outcomes = [.notSent(.readFailed), .notSent(.unsupported)]
+        store.outcomes = [.notSent(.readFailed), .notSent(.notDelivered)]
         await tick()
         XCTAssertTrue(lines.contains("AUTO-PUBLISH waiting reason=retryNotDue readFailed"))
         await tick(5)
@@ -291,9 +291,21 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 1)
         await pass(30)
         XCTAssertEqual(store.executions.count, 2, "the 60 s timer ticks by itself")
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH waiting reason=retryNotDue unsupported"))
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH waiting reason=retryNotDue notDelivered"))
         await pass(60)
         XCTAssertEqual(store.executions.count, 3)
+    }
+
+    func testANetworkThatCannotHoldTheAddressEndsTheRunsAttempts() async {
+        _ = ready()
+        store.outcomes = [.notSent(.unsupported)]
+        await tick()
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH skipped reason=unsupported"), "\(lines)")
+        await pass(60)
+        await tick()
+        await pass(60)
+        XCTAssertEqual(store.executions.count, 1, "an unsupported network was asked again in the same run")
+        XCTAssertEqual(lines.last, "AUTO-PUBLISH skipped reason=attemptUsed")
     }
 
     // MARK: - Outcomes
@@ -367,11 +379,11 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertTrue(lines.contains("AUTO-PUBLISH skipped reason=another"))
     }
 
-    func testACreditsRefusalRecordsTheMarkAndOnePendingMessageAndNeverRetries() async {
+    func testACreditsRefusalSetsTheMessageAndNoMarkAndTheNextRunTriesAgain() async {
         let active = ready()
         store.outcomes = [.refusedCredits]
         await tick()
-        XCTAssertTrue(record.isMarked(active))
+        XCTAssertFalse(record.isMarked(active), "a top-up could never be followed by a publish")
         XCTAssertTrue(record.hasCreditsMessage(active))
         XCTAssertTrue(lines.contains("AUTO-PUBLISH refused kind=credits"))
         await pass(60)
@@ -379,6 +391,12 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions.count, 1)
         XCTAssertTrue(reader.reads.isEmpty)
         XCTAssertTrue(record.hasCreditsMessage(active), "the message stays until closed or no longer applying")
+        // The next run of the app, after a top-up for one.
+        let nextRun = freshPublisher()
+        store.outcomes = [.published]
+        nextRun.tick()
+        await settle()
+        XCTAssertEqual(store.executions.count, 2, "the next run did not try again")
     }
 
     func testACreditsRefusalThatEndsAfterAWipeRecordsNoMark() async {
