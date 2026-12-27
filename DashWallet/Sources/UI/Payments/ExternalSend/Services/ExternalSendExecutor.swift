@@ -1806,18 +1806,12 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             throw ContactPrepareRefusal.belowPlanFee(feeCredits: plan.feeCredits)
         }
         DWLogger.log("\(line) prepared")
-        // Confirm's figures are the plan's: the total its debit rounded up, the amount what arrives rounded down, the
-        // fee their difference (SCR-07); a Max sweep need not be whole duffs. A figure rounded from the plan's credits
-        // is marked an estimate, by the same rule as `prepareShielded`'s.
-        let totalDuffs = IdentityShieldedCreditsDisplay.duffsRoundedUp(plan.totalDebitedCredits)
-        let shownAmount = min(IdentityShieldedCreditsDisplay.duffsRoundedDown(plan.recipientCredits), totalDuffs)
-        let perDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
-        let isAmountRounded = plan.recipientCredits % perDuff != 0
-        let feeCredits = plan.totalDebitedCredits - min(plan.recipientCredits, plan.totalDebitedCredits)
+        // Confirm shows the plan's own credits (`shieldedPlan`: amount, fee, total), exactly (MO-1240 AC-1). The duff
+        // fields are the send's checks', none of them shown: a Max's sweep in whole duffs, the fee as the planner
+        // charges duffs (`ExternalSendFeeEstimator.duffs`); Confirm's PIN asks for the plan's debit (`authorize`).
+        let sweepDuffs = plan.recipientCredits / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
         let prepared = PreparedExternalSend(
-            route: route, amount: isMax ? shownAmount : amount, recipientAmount: shownAmount,
-            fee: totalDuffs - shownAmount,
-            isRounded: feeCredits % perDuff != 0 || isAmountRounded, isAmountRounded: isAmountRounded,
+            route: route, amount: isMax ? sweepDuffs : amount, fee: ExternalSendFeeEstimator.duffs(plan.feeCredits),
             isMax: isMax, shieldedPlan: plan, plan: .routed(destination: destination))
         let contactPlan = IdentityShieldedSpendPlan(plannedContactSpend: plan)
         prepared.contactPayment = ContactPaymentReview(

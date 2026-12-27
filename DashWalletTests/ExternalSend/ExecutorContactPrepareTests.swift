@@ -583,48 +583,31 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertEqual(planner.calls.map(\.amount), [.sweepAll, .exact(amount * 1000)])
     }
 
-    /// A Max sweep need not be whole duffs: Confirm shows the plan's debit rounded up as the total, what arrives
-    /// rounded down as the amount, and their difference as the fee, so the three add up (SCR-07).
-    /// 2_000_000_600 + 114_140_700 credits debit 2_114_141_300: 2_114_142 duffs.
-    func testAFractionalMaxShowsThePlansDebitAsTheTotal() async throws {
+    /// Confirm's figures are the plan's own credits (MO-1240 AC-1): the prepared send carries the plan as planned, a
+    /// Max sweep that is not whole duffs too, and nothing is marked an estimate (no "~" on Confirm).
+    /// 2_000_000_600 + 114_140_700 credits debit 2_114_141_300.
+    func testAContactPaymentCarriesThePlansExactCreditsAndNoEstimate() async throws {
         planner.sweepCredits = 2_000_000_600
         planner.feeCredits = 114_140_700
         sourcePlans.outcome = .failed
         sourcePlans.spendable = 2_114_141_300
         for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
             let max = try await prepare(route: route, isMax: true)
-            XCTAssertEqual(max.amount, 2_000_000, "\(route)")
-            XCTAssertEqual(max.recipientAmount, 2_000_000, "\(route)")
-            XCTAssertEqual(max.fee, 114_142, "\(route)")
-            XCTAssertEqual(max.recipientAmount + max.fee, 2_114_142, "\(route)")
+            let plan = try XCTUnwrap(max.shieldedPlan, "\(route)")
+            XCTAssertEqual(plan.recipientCredits, 2_000_000_600, "\(route)")
+            XCTAssertEqual(plan.feeCredits, 114_140_700, "\(route)")
+            XCTAssertEqual(plan.totalDebitedCredits, 2_114_141_300, "\(route)")
+            XCTAssertFalse(max.isRounded, "\(route)")
+            XCTAssertFalse(max.isAmountRounded, "\(route)")
         }
-        // A typed amount is whole duffs: the same figures as before.
-        let exact = try await prepare()
-        XCTAssertEqual(exact.amount, amount)
-        XCTAssertEqual(exact.recipientAmount, amount)
-        XCTAssertEqual(exact.fee, 114_141)
-    }
-
-    /// A figure rounded from the plan's credits is an estimate on Confirm, as on #1358's Shielded routes
-    /// (`prepareShielded`): the amount when what arrives is not whole duffs, the fee and total when either is not.
-    func testAPlanWithCreditRemaindersIsMarkedAnEstimateAndWholeDuffsAreExact() async throws {
+        // A typed amount: its own credits, and the fee with its remainder, still no estimate.
         let typed = try await prepare()
+        let plan = try XCTUnwrap(typed.shieldedPlan)
+        XCTAssertEqual(plan.recipientCredits, amount * 1000)
+        XCTAssertEqual(plan.feeCredits, 114_140_700)
+        XCTAssertEqual(typed.amount, amount)
         XCTAssertFalse(typed.isRounded)
         XCTAssertFalse(typed.isAmountRounded)
-
-        sourcePlans.outcome = .failed
-        sourcePlans.spendable = 2_114_141_300
-        planner.sweepCredits = 2_000_000_600
-        planner.feeCredits = 114_140_700
-        for route in [SendRoute.shieldedToContact, .identityShieldedToContact] {
-            let max = try await prepare(route: route, isMax: true)
-            XCTAssertTrue(max.isRounded, "\(route)")
-            XCTAssertTrue(max.isAmountRounded, "\(route)")
-        }
-        // Only the fee has a remainder: the amount is exact, fee and total are not.
-        let feeOnly = try await prepare()
-        XCTAssertTrue(feeOnly.isRounded)
-        XCTAssertFalse(feeOnly.isAmountRounded)
     }
 
     /// A Max carries what feature 1 says stays on the paying account when its sweep spent the payment plan's input
@@ -815,7 +798,6 @@ final class ExecutorContactPrepareTests: XCTestCase {
                 XCTAssertEqual(prompt.calls, calls + 1, "\(route) max=\(isMax)")
                 let debit = try XCTUnwrap(prepared.contactPayment?.plan.totalDebited)
                 XCTAssertEqual(prompt.spendAmounts.last, (debit + 999) / 1000, "\(route) max=\(isMax)")
-                XCTAssertEqual(prompt.spendAmounts.last, prepared.recipientAmount + prepared.fee, "Confirm's total")
                 let outcome = await executor.send(prepared)
                 guard case .sent = outcome else { return XCTFail("\(route) max=\(isMax): \(outcome)") }
                 XCTAssertEqual(payments.reviews.count, reviews + 1)

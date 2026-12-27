@@ -311,6 +311,10 @@ final class SendAmountViewModelTests: XCTestCase {
         func fiatText(forDuffs duffs: UInt64) -> String? {
             fiat(forDuffs: duffs).map { "$\($0)" }
         }
+
+        func fiatText(forCredits credits: UInt64) -> String? {
+            rate.map { "$\(Decimal(credits) / 100_000_000_000 * $0)" }
+        }
     }
 
     private let balances = FakeBalances()

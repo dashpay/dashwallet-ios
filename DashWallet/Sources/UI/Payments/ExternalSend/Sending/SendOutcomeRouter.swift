@@ -36,6 +36,9 @@ enum SendSuccessView: Equatable {
 /// and no action but Close.
 struct SendSuccessDetails: Equatable {
     let amountDuffs: Int64
+    /// A contact payment's amount as its plan sent it, every credit, without the unit (Confirm's
+    /// `exactAmountFigure`): drawn in place of `amountDuffs`; nil for every other send.
+    var exactAmountFigure: String? = nil
     /// The amount is the estimate of a Max whose payout is what the charged fee leaves: it shows with "~", and its
     /// fiat value too.
     let isAmountEstimate: Bool
@@ -56,7 +59,7 @@ struct SendSuccessDetails: Equatable {
     /// The same send, sent at `date` (a held lock finished later than Confirm sent).
     func sent(at date: Date) -> SendSuccessDetails {
         SendSuccessDetails(
-            amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
+            amountDuffs: amountDuffs, exactAmountFigure: exactAmountFigure, isAmountEstimate: isAmountEstimate,
             amountAccessibilityText: amountAccessibilityText, fiatText: fiatText, fromText: fromText, toText: toText,
             feeText: feeText, feeAccessibilityText: feeAccessibilityText, date: date,
             dateText: Self.dateText(of: date))

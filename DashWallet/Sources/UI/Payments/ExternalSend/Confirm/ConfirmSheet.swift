@@ -56,10 +56,16 @@ struct ConfirmSheet: View {
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Color.dash.primaryText)
                 }
-                // Every duff of the amount approved, not DashUIKit's default five digits.
-                DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
-                                     maximumFractionDigits: 8)
-                    .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last duffs
+                // A contact payment's plan amount, every credit (MO-1240 AC-1).
+                if let figure = viewModel.exactAmountFigure {
+                    ExactDashAmount(figure: figure, fontSize: 34)
+                        .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last credits
+                } else {
+                    // Every duff of the amount approved, not DashUIKit's default five digits.
+                    DashUIKit.DashAmount(amount: viewModel.amountDuffs, fontSize: 34, weight: .bold, sign: .none,
+                                         maximumFractionDigits: 8)
+                        .minimumScaleFactor(0.5) // one line: a long amount shrinks rather than losing its last duffs
+                }
             }
             if let fiat = viewModel.amountFiatText {
                 Text(fiat)
@@ -425,6 +431,7 @@ private struct PreviewConverter: SendAmountConverting {
     func fiat(forDuffs duffs: UInt64) -> Decimal? { Decimal(duffs) / 100_000_000 * 50 }
     func duffs(forFiat fiat: Decimal) -> UInt64? { nil }
     func fiatText(forDuffs duffs: UInt64) -> String? { "$\(fiat(forDuffs: duffs) ?? 0)" }
+    func fiatText(forCredits credits: UInt64) -> String? { "$\(Decimal(credits) / 100_000_000_000 * 50)" }
 }
 
 private func previewWarning(_ id: Int, _ style: ConfirmViewModel.Warning.Style, _ title: String,
@@ -448,7 +455,8 @@ private func previewSheet(
     route: SendRoute = .coreToCore, destination: Destination? = nil, recipient: IdentityRecipient? = nil,
     amount: UInt64 = 150_000_000, state: ConfirmViewModel.State = .ready, fee: UInt64? = 1_000,
     warnings: [ConfirmViewModel.Warning] = [], expanded: Bool = false, waitingForNetwork: Bool = false,
-    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil
+    amountRounded: Bool = false, stays: IdentityShieldedStays? = nil, cautionAddress: String? = nil,
+    contactPlan: PlannedShieldedSpend? = nil
 ) -> some View {
     let target = destination ?? Destination(type: .coreAddress, text: previewAddress)
     let vm = ConfirmViewModel(
@@ -457,7 +465,7 @@ private func previewSheet(
         recipient: recipient, executor: PreviewExecutor(), balances: PreviewBalances(),
         converter: PreviewConverter())
     vm.setPreview(state: state, feeDuffs: fee, warnings: warnings, waitingForNetwork: waitingForNetwork,
-                  amountRounded: amountRounded, stays: stays, cautionAddress: cautionAddress)
+                  amountRounded: amountRounded, stays: stays, cautionAddress: cautionAddress, contactPlan: contactPlan)
     if expanded { vm.toggleRecipient() }
     return Color.dash.primaryBackground.ignoresSafeArea()
         .sheet(isPresented: .constant(true)) { ConfirmSheet(viewModel: vm) }
@@ -481,28 +489,36 @@ private func previewContactDestination(name: String? = "Alice Smith", username: 
 
 private let contactPrivacyLine = previewWarning(0, .info, "This contact won't see who sent the payment")
 
+/// A contact payment's plan in credits that are not whole duffs: Confirm shows every credit (MO-1240 AC-1).
+private func previewContactPlan(
+    credits: UInt64 = 1_000_000_613, feeCredits: UInt64 = 114_140_787
+) -> PlannedShieldedSpend {
+    PlannedShieldedSpend(amountCredits: credits, recipientCredits: credits, feeCredits: feeCredits,
+                         totalDebitedCredits: credits + feeCredits, digest: Data(repeating: 7, count: 32))
+}
+
 #Preview("Contact") {
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine])
+                 fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, no display name") {
     previewSheet(route: .identityShieldedToContact,
                  destination: previewContactDestination(name: nil, username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
+                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, display name repeats the username") {
     previewSheet(route: .identityShieldedToContact,
                  destination: previewContactDestination(name: "Ross11123", username: "ross11123"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
+                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, long name and username") {
     previewSheet(route: .shieldedToContact,
                  destination: previewContactDestination(name: "Private Contact Test Second",
                                                         username: "privatecontacttest-2"),
-                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine])
+                 amount: 1_000_000, fee: 114_141, warnings: [contactPrivacyLine], contactPlan: previewContactPlan())
 }
 
 private let addressChangedLine = previewWarning(
@@ -511,24 +527,34 @@ private let addressChangedLine = previewWarning(
 /// AC-12: the To row shows the whole new address the caution asks to check, collapsed or not.
 #Preview("Contact, address changed") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded)
+                 fee: 114_141, warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded,
+                 contactPlan: previewContactPlan())
 }
 
 #Preview("Contact, address changed, long name, large Dynamic Type") {
     let contact = previewContactDestination(name: "Private Contact Test Second", username: "privatecontacttest-2")
     return previewSheet(route: .shieldedToContact, destination: contact, amount: 1_000_000, fee: 114_141,
-                        warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded)
+                        warnings: [contactPrivacyLine, addressChangedLine], cautionAddress: previewShielded,
+                        contactPlan: previewContactPlan())
         .dynamicTypeSize(.accessibility3)
 }
 
 #Preview("Contact, after Max, rest stays") {
     previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .movable(12_345_000_000))
+                 fee: 114_141, warnings: [contactPrivacyLine], stays: .movable(12_345_000_613),
+                 contactPlan: previewContactPlan(credits: 40_000_000_613))
+}
+
+#Preview("Contact, whole duffs") {
+    previewSheet(route: .shieldedToContact, destination: previewContactDestination(), amount: 1_000_000,
+                 fee: 114_141, warnings: [contactPrivacyLine],
+                 contactPlan: previewContactPlan(credits: 1_000_000_000, feeCredits: 114_141_000))
 }
 
 #Preview("Contact, after Max, unmovable rest") {
     previewSheet(route: .identityShieldedToContact, destination: previewContactDestination(), amount: 40_000_000,
-                 fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_000))
+                 fee: 114_141, warnings: [contactPrivacyLine], stays: .unmovableRemainder(90_000_613),
+                 contactPlan: previewContactPlan(credits: 40_000_000_613))
 }
 #endif
 
