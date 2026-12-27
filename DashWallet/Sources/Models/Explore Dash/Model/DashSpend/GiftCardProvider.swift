@@ -60,7 +60,7 @@ enum GiftCardProvider: CaseIterable {
             return "icon-gift_card-piggy_cards"
         #endif
         case .cardsRelay:
-            return "cardsrelay.logo.small"
+            return "icon-gift_card-cardsrelay"
         }
     }
 
