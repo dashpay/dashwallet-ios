@@ -2140,6 +2140,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
         Self.logger.info("🛡️ SHIELD-TX :: core→platform fund route recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockValueDuffs, privacy: .private)")
+        // The recipient address takes at least Platform's minimum output (`ExternalSendExecutor.routeMinimum`); one
+        // that cannot be read now refuses as the fee does.
+        guard let minimumCredits = ExternalSendExecutor.routeMinimum(.coreToPlatform).floorCredits else {
+            handleFailure(CoordinatorError.addressFundingFeeUnavailable)
+            return
+        }
+        let (recipientCredits, overflow) = recipientAmountDuffs.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard overflow || recipientCredits >= minimumCredits else {
+            handleFailure(MinimumAmountRefusal(minimumCredits: minimumCredits))
+            return
+        }
 
         // Counts as activity from here on, so a removal cannot reload the
         // runtime while this attempt reads the wallet, authorizes and builds

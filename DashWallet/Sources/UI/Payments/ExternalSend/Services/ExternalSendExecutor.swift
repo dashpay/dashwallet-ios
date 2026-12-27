@@ -1927,6 +1927,15 @@ final class ExternalSendExecutor: ExternalSendExecuting {
         case credits(UInt64)
         /// Platform's minimum cannot be read now: no amount is checked against it, so none goes (Try again).
         case unreadable
+
+        /// The smallest credits the route takes: 0 for any amount, nil while the minimum cannot be read.
+        var floorCredits: UInt64? {
+            switch self {
+            case .none: return 0
+            case .credits(let credits): return credits
+            case .unreadable: return nil
+            }
+        }
     }
 
     /// Platform's `min_identity_credit_transfer_amount`, 100_000 credits in every system-limits table of the pinned

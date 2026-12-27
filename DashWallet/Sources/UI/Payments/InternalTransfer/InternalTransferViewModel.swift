@@ -1769,8 +1769,38 @@ final class InternalTransferViewModel: ObservableObject {
            CoreToShieldedAmountPolicy.currentPoolFeeDuffs == nil {
             return Self.feeEstimateUnavailableMessage
         }
+        if isTransferHandedOff { return nil }
+        return platformOutputMinimumMessage ?? insufficientBalanceMessage
+    }
 
-        return isTransferHandedOff ? nil : insufficientBalanceMessage
+    /// The smallest amount the transfer's own Platform address takes (`ExternalSendExecutor.routeMinimum`, the table
+    /// Send reads), in credits: Platform's minimum output on Core → Platform and on Identity → Platform; 0 on the
+    /// other transfers, nil while it cannot be read. Continue, its message and the transfer's own check before the PIN
+    /// (`ShieldedTransferCoordinator.performFundPlatform`, `IdentityWithdrawViewModel.withdraw`) read the same table.
+    var platformOutputMinimumCredits: UInt64? {
+        if isIdentitySource {
+            switch resolvedWithdrawalTarget {
+            case .platform: return ExternalSendExecutor.routeMinimum(.identityToPlatform).floorCredits
+            case .transparent: return 0
+            }
+        }
+        if isIdentityDestination { return 0 }
+        switch route {
+        case .coreToPlatform: return ExternalSendExecutor.routeMinimum(.coreToPlatform).floorCredits
+        case .coreToShielded, .platformToShielded, .shieldedToCore, .shieldedToPlatform, .platformToCore: return 0
+        }
+    }
+
+    /// Why the amount is below `platformOutputMinimumCredits`, or that it cannot be read now; nil otherwise.
+    private var platformOutputMinimumMessage: String? {
+        guard let minimum = platformOutputMinimumCredits else { return Self.feeEstimateUnavailableMessage }
+        guard creditsPreview < minimum else { return nil }
+        return SendAmountViewModel.minimumAmountText(PlatformWithdrawalAmountPolicy.minimumDuffs(minimum))
+    }
+
+    /// Whether the amount reaches `platformOutputMinimumCredits`; false while it cannot be read.
+    private var meetsPlatformOutputMinimum: Bool {
+        platformOutputMinimumCredits.map { creditsPreview >= $0 } ?? false
     }
 
     /// "You don't have that much" for the ACTIVE route, named after the balance
@@ -1960,6 +1990,7 @@ final class InternalTransferViewModel: ObservableObject {
             return creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits
                 ? IdentityWithdrawViewModel.minimumWithdrawalMessage : IdentityWithdrawViewModel.maximumWithdrawalMessage
         }
+        if let message = platformOutputMinimumMessage { return message }
         let spendable = IdentityWithdrawViewModel.spendableCredits(
             balanceCredits: identityBalanceCredits,
             target: resolvedWithdrawalTarget)
@@ -2032,6 +2063,7 @@ final class InternalTransferViewModel: ObservableObject {
             // miner fee; never authorize with them unavailable.
             return lockDuffs <= coreSpendableDuffs && confirmTotalDuffs != nil
         case .coreToPlatform:
+            guard meetsPlatformOutputMinimum else { return false }
             // Fee-on-top: the lock value is amount + static reserve (the ST's
             // fee is taken from the sender change output, not the recipient
             // amount), so the L1 spendable balance must cover both.
@@ -2085,7 +2117,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// is charged on top. The executor's own failure remains the final
     /// authority at Confirm.
     private var canContinueFromIdentity: Bool {
-        guard !isIdentityBalanceRefreshing, identityId != nil else { return false }
+        guard !isIdentityBalanceRefreshing, identityId != nil, meetsPlatformOutputMinimum else { return false }
         if resolvedWithdrawalTarget == .transparent,
            !IdentityWithdrawViewModel.withdrawalCreditsRange.contains(creditsPreview) {
             return false

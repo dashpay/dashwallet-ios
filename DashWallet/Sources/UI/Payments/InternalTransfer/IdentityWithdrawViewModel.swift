@@ -202,6 +202,13 @@ final class IdentityWithdrawViewModel: ObservableObject {
             failureSentNothing = true
             return false
         }
+        // A transfer to an own Platform address at least Platform's minimum output (`ExternalSendExecutor.routeMinimum`).
+        if target == .platform,
+           amountCredits < ExternalSendExecutor.routeMinimum(.identityToPlatform).floorCredits ?? .max {
+            errorMessage = NotSentReason.belowMinimum.localizedMessage
+            failureSentNothing = true
+            return false
+        }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready",

@@ -4084,6 +4084,64 @@ final class ExternalSendExecutorTests: XCTestCase {
         }
     }
 
+    /// Platform's minimum output on an own Platform address comes from the one route-minimum table on the Internal
+    /// Transfer too: an Identity → Platform or Core → Platform amount below it is refused with the Send minimum text,
+    /// Continue stays off, and the transfer's own check before the PIN (the Identity screen's `withdraw`, the
+    /// coordinator's Core → Platform funding) refuses it; a minimum that cannot be read keeps Core → Platform closed.
+    func testTheInternalTransferToAPlatformAddressKeepsPlatformsMinimumOutput() async {
+        let saved = ExternalSendFeeEstimator.minOutputCredits
+        defer { ExternalSendFeeEstimator.minOutputCredits = saved }
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        let minimumText = SendAmountViewModel.minimumAmountText(500)
+        XCTAssertEqual(ExternalSendExecutor.RouteMinimum.credits(7).floorCredits, 7)
+        XCTAssertEqual(ExternalSendExecutor.RouteMinimum.none.floorCredits, 0)
+        XCTAssertNil(ExternalSendExecutor.RouteMinimum.unreadable.floorCredits)
+
+        let identityBelow = InternalTransferViewModel.makeForPreview(
+            target: .platform, identitySource: true, amountText: "0.000004")
+        XCTAssertEqual(identityBelow.resolvedWithdrawalTarget, .platform)
+        XCTAssertEqual(identityBelow.platformOutputMinimumCredits, 500_000)
+        XCTAssertFalse(identityBelow.canContinue)
+        XCTAssertEqual(identityBelow.amountValidationMessage, minimumText)
+        let identityAtMinimum = InternalTransferViewModel.makeForPreview(
+            target: .platform, identitySource: true, amountText: "0.000005")
+        XCTAssertTrue(identityAtMinimum.canContinue)
+        XCTAssertNil(identityAtMinimum.amountValidationMessage)
+        let identityToCore = InternalTransferViewModel.makeForPreview(
+            target: .core, identitySource: true, amountText: "0.01")
+        XCTAssertEqual(identityToCore.platformOutputMinimumCredits, 0, "a withdrawal to Core has its own range")
+
+        let coreBelow = InternalTransferViewModel.makeForPreview(source: .core, target: .platform, amountText: "0.000004")
+        XCTAssertFalse(coreBelow.canContinue)
+        XCTAssertEqual(coreBelow.amountValidationMessage, minimumText)
+        let coreAtMinimum = InternalTransferViewModel.makeForPreview(
+            source: .core, target: .platform, amountText: "0.000005")
+        XCTAssertNotEqual(coreAtMinimum.amountValidationMessage, minimumText)
+
+        let screen = IdentityWithdrawViewModel()
+        let sent = await screen.withdraw(identityId: Self.identityA, amountCredits: 499_999, target: .platform)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(screen.errorMessage, NotSentReason.belowMinimum.localizedMessage)
+        XCTAssertTrue(screen.failureSentNothing)
+
+        let coordinator = ShieldedTransferCoordinator()
+        await coordinator.performFundPlatform(recipientAmountDuffs: 499, lockValueDuffs: 1_000_000, maxFeeDuffs: 30_000)
+        XCTAssertEqual((coordinator.lastFailure as? MinimumAmountRefusal)?.minimumCredits, 500_000)
+
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        let unreadable = InternalTransferViewModel.makeForPreview(source: .core, target: .platform, amountText: "0.01")
+        XCTAssertNil(unreadable.platformOutputMinimumCredits)
+        XCTAssertFalse(unreadable.canContinue)
+        XCTAssertNotNil(unreadable.amountValidationMessage)
+        let unreadableAtSend = ShieldedTransferCoordinator()
+        await unreadableAtSend.performFundPlatform(
+            recipientAmountDuffs: 1_000_000, lockValueDuffs: 2_000_000, maxFeeDuffs: 30_000)
+        guard case .addressFundingFeeUnavailable? = unreadableAtSend.lastFailure
+            as? ShieldedTransferCoordinator.CoordinatorError else {
+            return XCTFail("expected addressFundingFeeUnavailable, got \(String(describing: unreadableAtSend.lastFailure))")
+        }
+    }
+
     /// The old Identity screen checks the withdrawal range before the wallet and the PIN: a transparent withdrawal
     /// below the minimum or above the maximum is refused with the Send dispatch's texts; a Platform target is not.
     func testTheOldIdentityScreenRefusesAWithdrawalOutsideTheRangeBeforeTheWallet() async {
