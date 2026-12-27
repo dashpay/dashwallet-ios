@@ -454,6 +454,8 @@ enum AssetLockFeeQuote {
         // While coins still confirming would make the Max larger, no Max is offered: waiting is why, as on the old
         // Send. A Max counts final coins only when every coin that adds to it is final.
         if let all = amount(coins.allValues), all.amount > final?.amount ?? 0 {
+            // Waiting is no answer when the Max once every coin is final would be over the input budget.
+            guard coins.allValues.count <= AssetLockInputPolicy.platformInputBudget else { return .tooManyInputs }
             return .coversOnceFinal(
                 confirmingDuffs: coins.allValues.reduce(0, +) - coins.finalValues.reduce(0, +),
                 nothingUsableYet: final == nil)

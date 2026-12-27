@@ -223,6 +223,11 @@ final class SendMaxPlannerTests: XCTestCase {
         let within = [UInt64](repeating: 1_000_000, count: budget)
         XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: .init(finalValues: over, allValues: over), platformFeeDuffs: 50_000),
                        .tooManyInputs)
+        // Coins still confirming that would take the Max over the budget: no wait is offered, waiting cannot help.
+        XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: .init(finalValues: within, allValues: over),
+                                                 platformFeeDuffs: 50_000), .tooManyInputs)
+        XCTAssertEqual(AssetLockFeeQuote.maxLock(coins: .init(finalValues: over, allValues: over + [1_000_000]),
+                                                 platformFeeDuffs: 50_000), .tooManyInputs)
         guard case .max = AssetLockFeeQuote.maxLock(
             coins: .init(finalValues: within, allValues: within), platformFeeDuffs: 50_000) else {
             return XCTFail("a Max within the budget")
