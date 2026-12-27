@@ -73,11 +73,11 @@ extension MerchantsListSegment {
     var title: String {
         switch self {
         case .online:
-            return String(localized: "Online", comment: "Online")
+            return String(localized: "Online", comment: "Explore › Where to Spend: segment tab, an adjective: merchants that sell online. Keep it short.")
         case .nearby:
-            return String(localized: "Nearby", comment: "Nearby")
+            return String(localized: "Nearby", comment: "Explore › Where to Spend: segment tab, an adverb: merchants close to the user. Keep it short.")
         case .all:
-            return String(localized: "All", comment: "All")
+            return String(localized: "All", comment: "Explore › Where to Spend: segment tab, show every merchant. Keep it short.")
         }
     }
 

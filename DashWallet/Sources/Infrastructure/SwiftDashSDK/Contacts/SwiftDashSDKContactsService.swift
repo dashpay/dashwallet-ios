@@ -82,17 +82,20 @@ final class SwiftDashSDKContactsService: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready", comment: "DashPay › Contacts: error when the wallet is not loaded yet and the contact action cannot run.")
             case .noModelContainer:
-                return String(localized: "Storage is not configured", comment: "DashPay")
+                return String(localized: "Storage is not configured",
+                    comment: "DashPay › Contacts: error when the wallet's local storage is not set up and the contact action cannot run.")
             case .noIdentity:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
+                return String(localized: "No DashPay identity is registered",
+                    comment: "DashPay › Contacts: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay")
+                return String(localized: "Authentication cancelled",
+                    comment: "DashPay › Contacts: error when the user cancelled the PIN or Face ID check, so the contact action did not run.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "DashPay")
+                return String(localized: "Authentication failed", comment: "DashPay › Contacts: error when the PIN or Face ID check failed, so the contact action did not run.")
             case .requestNotFound:
-                return String(localized: "Contact request not found", comment: "DashPay")
+                return String(localized: "Contact request not found", comment: "DashPay › Contacts: error when the contact request the user acted on no longer exists.")
             case .sdk(let underlying):
                 return underlying.localizedDescription
             }

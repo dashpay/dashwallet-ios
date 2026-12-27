@@ -216,7 +216,8 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
     // Never the top page's host: a frame without a host of its own must not speak in that page's name.
     private func scriptDialogTitle(for frame: WKFrameInfo) -> String {
         let frameHost = frame.securityOrigin.host
-        return frameHost.isEmpty ? String(localized: "This page says", comment: "DashSpend") : frameHost
+        return frameHost.isEmpty ? String(localized: "This page says",
+            comment: "DashSpend › Redeem gift card web page: title of a message box opened by the web page, when the page has no address to show.") : frameHost
     }
 
     private func showScriptDialog(in webView: WKWebView,
@@ -241,12 +242,14 @@ final class GiftCardRedeemWebViewModel: NSObject, ObservableObject {
             message: message,
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "OK",
+            comment: "Button that closes an alert or message after the user has read it."), style: .default) { [weak self] _ in
             self?.scriptDialog = nil
             reply.send(true)
         })
         if canDecline {
-            alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: ""), style: .cancel) { [weak self] _ in
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel",
+                comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { [weak self] _ in
                 self?.scriptDialog = nil
                 reply.send(false)
             })

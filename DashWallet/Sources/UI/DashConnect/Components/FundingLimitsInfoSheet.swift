@@ -34,7 +34,8 @@ struct FundingLimitsInfoSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "What are identity funding limits?", comment: "DashConnect connection sheet"))
+                Text(String(localized: "What are identity funding limits?",
+                    comment: "DashConnect: title of the info sheet about identity funding limits, and VoiceOver label of the button that opens it."))
                     .dashFont(.title2)
                     .foregroundColor(Color.dash.primaryText)
                 Text(String(
@@ -58,7 +59,8 @@ struct FundingLimitsInfoSheet: View {
             .frame(maxHeight: textHeight)
 
             DashUIKit.DashButton(
-                text: String(localized: "Got it", comment: "DashConnect"),
+                text: String(localized: "Got it",
+                    comment: "Button that closes an info sheet (DashConnect info sheets, Home balance info). An acknowledgement, like 'OK, I understand'."),
                 fillsWidth: true, size: .large, style: .tintedGray, action: onClose)
                 .padding(.horizontal, 40)
                 .padding(.vertical, 30)

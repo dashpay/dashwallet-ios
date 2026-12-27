@@ -10,7 +10,7 @@
 import Combine
 import Moya
 import SQLite
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import XCTest
 @testable import dashpay
 
@@ -1316,7 +1316,7 @@ final class AppLoggerTests: XCTestCase {
         DDLog.add(capture, with: .all)
         defer { DDLog.remove(capture) }
 
-        XCTAssertNil(ObservedTransaction(row: row, network: .testnet))
+        XCTAssertNil(ObservedTransaction(row: row, walletId: Data(repeating: 1, count: 32), network: .testnet))
         DDLog.flushLog()
 
         XCTAssertEqual(capture.flags, [.error], "\(capture.texts)")
@@ -1640,6 +1640,8 @@ final class AppLoggerTests: XCTestCase {
         let avatar = sources + "Infrastructure/Networking/DWAvatarUploadClient.swift"
         let dashConnect = sources + "Models/DashConnect/PlatformDashConnectDataSource.swift"
         let votingStore = sources + "UI/DashPay/Voting/Store/VotingStore.swift"
+        let cardsRelay = sources + "Models/Explore Dash/Services/DashSpend/CardsRelay/"
+        let poiDetails = sources + "UI/Explore Dash/Merchants & ATMs/Details/Views/POIDetailsViewModel.swift"
         let rows: [(path: String, fragment: String, expected: String)] = [
             // A: AppLogger warnings on a user path.
             (sdk + "Identity/DWIdentityRegistrationCoordinator.swift", "IDENT-COORD :: shielded create unconfirmed", error),
@@ -1850,6 +1852,15 @@ final class AppLoggerTests: XCTestCase {
              "PiggyCards: Token refresh failed\"", warning),
             (sources + "Models/Explore Dash/Services/DashSpend/PiggyCards/PiggyCardsTokenService.swift",
              "PiggyCards: Auto-login failed", warning),
+            // CardsRelay sign-in: Log Out and sign-in are user actions; the sweeps, the state refresh and the check on
+            // appear are background paths.
+            (cardsRelay + "CardsRelayRepository.swift", "call=logout outcome=\\(outcome", error),
+            (cardsRelay + "CardsRelayRepository.swift", "call=login outcome=storeUnreadable", error),
+            (cardsRelay + "CardsRelayRepository.swift", "call=readState outcome=storeUnreadable", warning),
+            (cardsRelay + "KeychainCardsRelaySessionStore.swift", "install sweep failed", warning),
+            (cardsRelay + "KeychainCardsRelaySessionStore.swift", "sweep item failed", warning),
+            (poiDetails, "call=checkSession outcome=unexpectedError", warning),
+            (poiDetails, "call=logout outcome=failed", error),
         ]
         for row in rows {
             let lines = try sourceText(row.path).components(separatedBy: "\n")

@@ -83,11 +83,25 @@ class TxDetailModel: NSObject {
         // actually happened. Identity fundings name their purpose (matching
         // the home row); other transfer routes read "Internal Transfer" with
         // the From/To/Status rows naming the route.
-        if transaction.isIdentityFundingTransfer {
+        if transaction.isIdentityFundingTransfer && transaction.assetLockRecipientAddress == nil
+            || transaction.isUnsettledExternalLock {
             return transaction.stateTitle
         }
         if let route = transaction.internalTransferRoute, route != .coreToCore {
             return String(localized: "Internal Transfer", comment: "Transaction within the wallet, transfer of own funds")
+        }
+        // The amount is the Core lock, which also carries the Platform fee
+        // (the Shielded pool fee, an identity top-up's or an address
+        // funding's reserve) Platform takes before it credits the recipient:
+        // it is what was locked, not what the recipient received. The same
+        // read as the tax report's (`isExternalAssetLockSend`).
+        if transaction.assetLockRecipientAddress != nil {
+            return String(localized: "Amount locked", comment: "Transaction details: the Core asset lock of a send to someone else, Platform fee included")
+        }
+        // No direction is known before the selected wallet's accounting
+        // arrives; the direction title of that case names a masternode.
+        if transaction.isAwaitingAccounting {
+            return String(localized: "Amount unavailable", comment: "Transaction details: shown instead of the amount until the wallet has read the transaction's direction.")
         }
         // A DashPay contact payment keeps the plain "Amount Sent" heading: the
         // counterparty is carried by the header avatar and named in full by
@@ -147,7 +161,7 @@ class TxDetailModel: NSObject {
     }
 
     var dashAmountString: String {
-        swapOrderPlaceholder == nil ? transaction.formattedDashAmountWithDirectionalSymbol : Self.missingValue
+        swapOrderPlaceholder == nil && !transaction.isAwaitingAccounting ? transaction.formattedDashAmountWithDirectionalSymbol : Self.missingValue
     }
 
     var fiatAmountString: String {
@@ -198,6 +212,20 @@ class TxDetailModel: NSObject {
 
         transactionId = transaction.txHashHexString
         txTaxCategory = Taxes.shared.taxCategory(for: transaction)
+    }
+
+    /// A shared txid alone cannot identify the wallet whose details are open.
+    @discardableResult
+    func applyAccounting(_ refreshed: Transaction) -> Bool {
+        guard swapOrderPlaceholder == nil, transaction.sdkNetAmount == nil,
+              let walletId = transaction.snapshotWalletId, refreshed.snapshotWalletId == walletId,
+              refreshed.txHashData == transaction.txHashData, refreshed.sdkNetAmount != nil else { return false }
+        transaction = refreshed
+        didComputeRawFee = false
+        rawFeeCache = nil
+        contactParty = ContactParty(payment: refreshed.dashPayPayment ?? recentContactPayment)
+        txTaxCategory = Taxes.shared.taxCategory(for: refreshed)
+        return true
     }
 
     /// The standard screen for a Buy swap order that has no Dash transaction yet.
@@ -460,7 +488,7 @@ class TxDetailModel: NSObject {
 
 extension TxDetailModel {
     func dashAmountString(with font: UIFont) -> NSAttributedString {
-        if swapOrderPlaceholder != nil {
+        if swapOrderPlaceholder != nil || transaction.isAwaitingAccounting {
             return NSAttributedString(string: Self.missingValue, attributes: [.font: font])
         }
         return NSAttributedString.dashAttributedString(for: transaction.formattedDashAmountWithDirectionalSymbol,
@@ -593,8 +621,8 @@ extension TxDetailModel {
     /// it replaces would have used.
     var contactRowTitle: String {
         contactParty?.isOutgoing == true
-            ? String(localized: "Sent to", comment: "")
-            : String(localized: "Received from", comment: "")
+            ? String(localized: "Sent to", comment: "Transaction details: row title before the DashPay contact who got this payment.")
+            : String(localized: "Received from", comment: "Transaction details: row title before the DashPay contact or addresses the received payment came from.")
     }
 
     func inputAddresses(with font: UIFont) -> [DWTitleDetailItem] {
@@ -605,13 +633,14 @@ extension TxDetailModel {
         let title: String
         switch transaction.direction {
         case .sent:
-            title = String(localized: "Sent from", comment: "");
+            title = String(localized: "Sent from", comment: "Transaction details: row title before the wallet's addresses this payment was sent from.");
         case .received:
-            title = String(localized: "Received from", comment: "");
+            title = String(localized: "Received from", comment: "Transaction details: row title before the DashPay contact or addresses the received payment came from.");
         case .moved:
-            title = String(localized: "Moved from", comment: "");
+            title = String(localized: "Moved from", comment: "Transaction details: row title before the addresses a transfer between the wallet's own addresses came from.");
         case .notAccountFunds:
-            title = String(localized: "Registered from", comment: "");
+            title = String(localized: "Registered from",
+                comment: "Transaction details: row title before the addresses that paid for a masternode registration, a verb in the past: registered.");
         }
 
         if hasSourceUser {
@@ -629,7 +658,8 @@ extension TxDetailModel {
             guard !address.isEmpty else { return [] }
             let detail = NSAttributedString.dashAddressAttributedString(address, with: font, showingLogo: false)
             return [DWTitleDetailCellModel(style: .truncatedSingleLine,
-                                           title: String(localized: "Received at", comment: ""),
+                                           title: String(localized: "Received at",
+                                               comment: "Transaction details: row title before the wallet's address where the Dash arrived or will arrive."),
                                            attributedDetail: detail, copyableData: address)]
         }
         if !shouldDisplayOutputAddresses {
@@ -639,11 +669,11 @@ extension TxDetailModel {
         let title: String
         switch transaction.direction {
         case .sent:
-            title = String(localized: "Sent to", comment: "")
+            title = String(localized: "Sent to", comment: "Transaction details: row title before the addresses this payment was sent to.")
         case .received:
-            title = String(localized: "Received at", comment: "")
+            title = String(localized: "Received at", comment: "Transaction details: row title before the wallet's address where the Dash arrived or will arrive.")
         case .moved:
-            title = String(localized: "Internally moved to", comment: "")
+            title = String(localized: "Internally moved to", comment: "Transaction details: row title before the wallet's own address the funds were moved to.")
         case .notAccountFunds: // this should not be possible
             title = ""
         }
@@ -666,11 +696,11 @@ extension TxDetailModel {
             var title: String;
             switch type {
             case 0:
-                title = String(localized: "Owner Address", comment: "")
+                title = String(localized: "Owner Address", comment: "Transaction details › Masternode registration: row title of the masternode's owner address.")
             case 1:
-                title = String(localized: "Provider Address", comment: "")
+                title = String(localized: "Provider Address", comment: "Transaction details › Masternode registration: row title of the masternode's provider (payout) address.")
             case 2:
-                title = String(localized: "Voting Address", comment: "")
+                title = String(localized: "Voting Address", comment: "Transaction details › Masternode registration: row title of the address that casts the masternode's votes.")
             default:
                 title = ""
             }
@@ -689,68 +719,101 @@ extension TxDetailModel {
         if let swapOrderPlaceholder {
             return [DWTitleDetailCellModel(
                 style: .default,
-                title: String(localized: "Status", comment: "Transaction details"),
+                title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                 plainDetail: swapOrderPlaceholder.statusText)]
         }
         let transparent = String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
-        let shielded = String(localized: "Shielded balance", comment: "")
+        let shielded = String(localized: "Shielded balance",
+            comment: "Transaction details: name of the private (shielded) balance, shown as the source or destination of a transfer.")
         if transaction.isShieldedTransfer {
             let source = transaction.isCoinJoinFundedTransfer
                 ? String(localized: "CoinJoin balance", comment: "The wallet's mixed (CoinJoin) funds as the source of an internal transfer")
                 : transparent
+            // A lock paying someone else's Shielded address, proven, names the
+            // recorded recipient; an own or undecided recipient reads as the
+            // wallet's own Shielded balance.
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: source),
-                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: shielded),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: source),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To",
+                    comment: "Transaction details: row title before the balance the transfer went to, a preposition."),
+                                       plainDetail: transaction.shieldedRecipientAddress ?? shielded),
             ]
             if let status = shieldedStatusText {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                     plainDetail: status))
             }
             return rows
         }
         if transaction.isShieldedWithdrawalReceipt {
             return [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: shielded),
-                DWTitleDetailCellModel(style: .default, title: String(localized: "To", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: shielded),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "To",
+                    comment: "Transaction details: row title before the balance the transfer went to, a preposition."), plainDetail: transparent),
             ]
         }
         if transaction.isPlatformFundingTransfer {
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: transparent),
                 DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "To", comment: ""),
-                    plainDetail: String(localized: "Platform balance", comment: "The Dash Platform credits balance")),
+                    title: String(localized: "To", comment: "Transaction details: row title before the balance the transfer went to, a preposition."),
+                    plainDetail: transaction.assetLockRecipientAddress
+                        ?? String(localized: "Platform balance",
+                            comment: "Transaction details: name of the Dash Platform balance (Platform credits), shown as the destination of a transfer.")),
             ]
             if let statusRaw = transaction.platformFundingLockInfo?.statusRaw,
-               let status = Self.lockStatusText(statusRaw) {
+               let status = fundingLockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                     plainDetail: status))
             }
             return rows
         }
         if transaction.isIdentityFundingTransfer {
             var rows: [DWTitleDetailItem] = [
-                DWTitleDetailCellModel(style: .default, title: String(localized: "From", comment: ""), plainDetail: transparent),
+                DWTitleDetailCellModel(style: .default, title: String(localized: "From",
+                    comment: "Transaction details: row title before the balance the transfer came from, a preposition."), plainDetail: transparent),
                 DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "To", comment: ""),
-                    plainDetail: String(localized: "Identity credits", comment: "Destination of an identity funding asset lock")),
+                    title: String(localized: "To", comment: "Transaction details: row title before the balance the transfer went to, a preposition."),
+                    plainDetail: transaction.assetLockRecipientAddress ?? String(
+                        localized: "Identity credits", comment: "Destination of an identity funding asset lock")),
             ]
             if let statusRaw = transaction.identityFundingLockInfo?.statusRaw,
-               let status = Self.lockStatusText(statusRaw) {
+               let status = fundingLockStatusText(statusRaw) {
                 rows.append(DWTitleDetailCellModel(
                     style: .default,
-                    title: String(localized: "Status", comment: "Transaction details"),
+                    title: String(localized: "Status", comment: "Transaction details: row title of the transaction's or swap order's current status, a noun."),
                     plainDetail: status))
             }
             return rows
         }
         return []
+    }
+
+    /// The Status row of an identity or Platform-address funding lock. A payment to someone else that is neither paid
+    /// nor pending (`Transaction.isUnsettledExternalLock`) reads as a RecoveredFromChain lock does, whatever status
+    /// its row still shows: "Already spent — not verified" once Platform reported it spent, else "Completion
+    /// unknown". An own lock keeps its row's status.
+    private func fundingLockStatusText(_ statusRaw: Int) -> String? {
+        guard transaction.isUnsettledExternalLock else { return Self.lockStatusText(statusRaw) }
+        // The report is filed under the lock's own wallet, as `AssetLockRecoveryService.reading` reads it.
+        let lock = transaction.platformFundingLockInfo ?? transaction.identityFundingLockInfo
+        let reportedSpent = lock.map {
+            AssetLockProbeStore.shared.contains(
+                transaction.txHashData, vout: $0.vout,
+                walletIdHex: $0.walletId.map { String(format: "%02x", $0) }.joined())
+        } ?? false
+        if reportedSpent {
+            return String(localized: "Already spent — not verified", comment: "A restored asset lock the network reports spent, without a verifiable proof")
+        }
+        return Self.lockStatusText(Self.recoveredFromChainStatus)
     }
 
     /// User-facing name of the funding asset lock's live status
@@ -794,13 +857,17 @@ extension TxDetailModel {
     /// User-facing name of an asset-lock status (shared by the shielded and
     /// platform funding routes).
     static func lockStatusText(_ statusRaw: Int) -> String? {
+        // Consumed, or a Max drain recorded as completed: the one terminal predicate.
+        if AssetLockStatus(rawValue: statusRaw)?.isComplete == true {
+            return String(localized: "Completed",
+                comment: "Transaction details: status of a finished transfer to the Shielded or Platform balance or to identity credits. Adjective (past participle).")
+        }
         switch statusRaw {
         case 0, 1:
-            return String(localized: "Broadcasting", comment: "")
+            return String(localized: "Broadcasting", comment: "Transaction details: status of an internal transfer while its transaction is being sent to the Dash network.")
         case 2, 3:
-            return String(localized: "Funds locked — finishing transfer", comment: "Shielded transfer status")
-        case 4, 6: // Consumed, or a Max drain recorded as completed
-            return String(localized: "Completed", comment: "Shielded transfer status")
+            return String(localized: "Funds locked — finishing transfer",
+                comment: "Transaction details: status of an internal transfer whose funds are locked on the Core chain while the transfer finishes.")
         case 5:
             // RecoveredFromChain: the lock is final on Core, but whether it
             // completed on Platform is unknown after a restore or an
@@ -1007,8 +1074,8 @@ extension TxDetailModel {
     }
 
     func fee(with font: UIFont, tintColor: UIColor) -> DWTitleDetailItem {
-        let title = String(localized: "Network fee", comment: "")
-        if swapOrderPlaceholder != nil {
+        let title = String(localized: "Network fee", comment: "Transaction details: row title of the fee paid to the Dash network for this transaction.")
+        if swapOrderPlaceholder != nil || transaction.isAwaitingAccounting {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
         }
         let feeValue = localFeeDuffs ?? explorerFeeDuffs
@@ -1022,10 +1089,16 @@ extension TxDetailModel {
             return DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         }
 
+        // No fee from any source on a row this wallet did not simply receive
+        // (it funded only part of the inputs, say): unknown, not zero.
+        guard let feeValue else {
+            return DWTitleDetailCellModel(style: .default, title: title, plainDetail: Self.missingValue)
+        }
+
         // Always DASH, never duffs: the Dash formatter carries all 8 fraction
         // digits, so a 226-duff fee reads as 0.00000226 rather than rounding
         // to zero — and every amount on this screen is then in one unit.
-        let detail = NSAttributedString.dashAttributedString(for: feeValue ?? 0, tintColor: tintColor, font: font)
+        let detail = NSAttributedString.dashAttributedString(for: feeValue, tintColor: tintColor, font: font)
 
         return DWTitleDetailCellModel(style: .default, title: title, attributedDetail: detail)
     }
@@ -1085,14 +1158,14 @@ extension TxDetailModel {
     }
 
     var date: DWTitleDetailCellModel {
-        let title = String(localized: "Date", comment: "")
+        let title = String(localized: "Date", comment: "Transaction details: row title, the date and time of the transaction. Noun.")
         let detail = DWDateFormatter.sharedInstance.longString(from: transaction.date)
         let model = DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         return model
     }
 
     var taxCategory: DWTitleDetailCellModel {
-        let title = String(localized: "Tax Category", comment: "")
+        let title = String(localized: "Tax Category", comment: "Transaction details: row title of the category this transaction is counted as for taxes (e.g. income, expense).")
         let detail = txTaxCategory.stringValue
         let model = DWTitleDetailCellModel(style: .default, title: title, plainDetail: detail)
         return model

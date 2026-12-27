@@ -28,8 +28,8 @@ protocol HomeViewDelegate: AnyObject {
     /// preselected — the balance rows' receive arrows land on the QR for
     /// the balance the user tapped, with the Internal tab one tap away.
     func homeViewShowReceive(network: ChainNetwork)
-    /// The mirror for the balance rows' send (out) arrows: the send sheet
-    /// (Send ↔ Internal) pinned to `network` as the source.
+    /// The mirror for the balance rows' send (out) arrows: Send on its
+    /// Address step with `network`'s balance pinned as the source.
     func homeViewShowSend(network: ChainNetwork)
     /// Opens the wallet's masternode list (the Nodes shortcut).
     func homeViewShowMasternodes()
@@ -463,7 +463,7 @@ struct HomeViewContent<Content: View>: View {
                             // not "no transactions" — the tail sentinel below
                             // renders and keeps paging instead.
                             if !viewModel.canLoadMoreHistory {
-                                Text(String(localized: "There are no transactions to display", comment: ""))
+                                Text(String(localized: "There are no transactions to display", comment: "Home › transaction list: empty state."))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                                     .padding(.top, 20)
@@ -473,7 +473,7 @@ struct HomeViewContent<Content: View>: View {
                                 SwiftUI.ProgressView()
                                     .progressViewStyle(CircularProgressViewStyle())
 
-                                Text(String(localized: "Loading transactions", comment: "Home"))
+                                Text(String(localized: "Loading transactions", comment: "Home › transaction list: status while the transaction list loads."))
                                     .font(.caption)
                                     .foregroundColor(Color.primary.opacity(0.5))
                             }
@@ -512,7 +512,8 @@ struct HomeViewContent<Content: View>: View {
                             SwiftUI.ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle())
 
-                            Text(String(localized: "Loading more transactions", comment: "Home"))
+                            Text(String(localized: "Loading more transactions",
+                                comment: "Home › transaction list: status at the bottom of the list while older transactions load."))
                                 .font(.caption)
                                 .foregroundColor(Color.primary.opacity(0.5))
                         }
@@ -790,41 +791,6 @@ struct HomeViewContent<Content: View>: View {
         return (.custom(txItem.iconName), nil)
     }
 
-    /// SF-symbol pair for an internal transfer's route: the source balance as
-    /// the main icon, the destination as the corner badge. Symbols match the
-    /// InternalTransferScreen cards (Core = d.circle, Shielded = shield).
-    /// Core → Core self-sends return nil and keep the generic internal icon.
-    private func transferRouteSymbols(txItem: Transaction) -> (source: String, destination: String)? {
-        switch txItem.internalTransferRoute {
-        case .coreToShielded: return ("d.circle.fill", "shield.fill")
-        case .shieldedToCore: return ("shield.fill", "d.circle.fill")
-        case .coreToPlatform: return ("d.circle.fill", "creditcard.fill")
-        case .coreToIdentity: return ("d.circle.fill", "person.crop.circle.fill")
-        case .coreToCore, nil: return nil
-        }
-    }
-
-    /// Route pill text for an internal transfer row ("Transparent →
-    /// Platform"), shown in the small badge next to the time. Nil for plain
-    /// self-sends and non-transfers.
-    private func transferRouteDetails(txItem: Transaction) -> String? {
-        switch txItem.internalTransferRoute {
-        case .coreToShielded:
-            if txItem.isCoinJoinFundedTransfer {
-                return String(localized: "CoinJoin → Shielded", comment: "Transfer of own mixed funds into the private shielded balance")
-            }
-            return String(localized: "Core → Shielded", comment: "Transfer of own funds into the private shielded balance")
-        case .shieldedToCore:
-            return String(localized: "Shielded → Core", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
-        case .coreToPlatform:
-            return String(localized: "Core → Platform", comment: "Transfer of own funds into the Platform balance")
-        case .coreToIdentity, .coreToCore, nil:
-            // Identity fundings carry their purpose in the title
-            // ("Identity registration"), so no route pill.
-            return nil
-        }
-    }
-
     /// Blue glyph in a tinted circle — the InternalTransferScreen card icon
     /// treatment, scaled to the 30 pt tx-row icon slot.
     private func transferRouteIcon(_ systemName: String) -> AnyView {
@@ -846,8 +812,10 @@ struct HomeViewContent<Content: View>: View {
             let firstTx = set.transactionMap.values.first
             DashUIKit.TransactionView(
                 icon: IconName.custom("tx.item.coinjoin.icon").dashIconSource,
-                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
-                title: String(localized: "Mixing Transactions", comment: "CoinJoin"),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)",
+                    comment: "Home › transaction list: count shown on a row that groups several CoinJoin transactions. %lld = the number of transactions."),
+                title: String(localized: "Mixing Transactions",
+                    comment: "Home › transaction list: title of a row that groups CoinJoin mixing transactions. Mixing = mixing coins for privacy (CoinJoin)."),
                 subtitle: firstTx?.shortTimeString ?? "",
                 dashAmount: set.amount,
                 amountSign: .none,
@@ -859,9 +827,11 @@ struct HomeViewContent<Content: View>: View {
         case .coinjoinWithdrawal(let set):
             let firstTx = set.transactionMap.values.first
             TransactionPreview(
-                title: String(localized: "CoinJoin Withdrawals", comment: "CoinJoin"),
+                title: String(localized: "CoinJoin Withdrawals",
+                    comment: "Home › transaction list: title of a row that groups transactions moving coins out of CoinJoin mixing. CoinJoin = a coin mixing feature, keep as is."),
                 subtitle: firstTx?.shortTimeString ?? "",
-                topText: String(localized: "\(set.transactionMap.count) transaction(s)", comment: "Number of transactions in a group of transactions"),
+                topText: String(localized: "\(set.transactionMap.count) transaction(s)",
+                    comment: "Home › transaction list: count shown on a row that groups several CoinJoin transactions. %lld = the number of transactions."),
                 icon: .custom("tx.item.internal.icon"),
                 dashAmount: set.amount
             ) {
@@ -869,6 +839,16 @@ struct HomeViewContent<Content: View>: View {
             }
             .frame(height: 80)
             
+        case .tx(let txItem, _) where txItem.isAwaitingAccounting:
+            Button { self.selectedTxDataItem = txDataItem } label: {
+                HStack {
+                    Text(txItem.stateTitle)
+                    Spacer()
+                    Text(txItem.shortTimeString).foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 66)
+            }
+
         case .tx(let txItem, let metadata):
             let icons = transactionRowIcons(txItem: txItem, metadata: metadata)
             // The metadata names its own badge; a route or direction badge repeats the row's text.
@@ -877,7 +857,7 @@ struct HomeViewContent<Content: View>: View {
                 : nil
             // Service/merchant metadata wins over the route pair — such rows
             // are external payments, not transfers of own funds.
-            let routeSymbols = metadata == nil ? transferRouteSymbols(txItem: txItem) : nil
+            let routeSymbols = metadata == nil ? HomeTransactionRoute.symbols(of: txItem) : nil
             // Same precedence for the amount treatment: only a metadata-less
             // internal move drops the +/- sign for the circulating-arrows glyph.
             let isInternalAmount = metadata == nil && txItem.internalTransferRoute != nil
@@ -914,18 +894,21 @@ struct HomeViewContent<Content: View>: View {
                 title: metadata?.title ?? txItem.stateTitle,
                 subtitle: txItem.shortTimeString,
                 details: offersShieldedFinish
-                    ? String(localized: "Pending — tap to finish", comment: "InternalTransfer recovery")
+                    ? String(localized: "Pending — tap to finish",
+                        comment: "Home › transaction list: status line of an unfinished transfer or username registration; tapping the row finishes it.")
                     : txItem.isPendingIdentityRegistration
-                        ? String(localized: "Pending — tap to finish", comment: "DashPay registration recovery")
+                        ? String(localized: "Pending — tap to finish",
+                            comment: "Home › transaction list: status line of an unfinished transfer or username registration; tapping the row finishes it.")
                     // A pending top-up has nothing to "finish" in another
-                    // flow — it recovers from the tx detail sheet.
-                    : txItem.isPendingIdentityFunding || txItem.isPendingPlatformFunding
-                        ? String(localized: "Pending", comment: "")
+                    // flow — it recovers from the tx detail sheet. A pending
+                    // payment to someone else names its recipient instead.
+                    : txItem.isPendingOwnFunding
+                        ? String(localized: "Pending", comment: "Home › transaction list / details: status of a transaction or swap that has not finished yet. Adjective.")
                         : (metadata?.details?.isEmpty == false
                             ? metadata?.details
                             // Alias-titled contact payments show the
                             // counterparty's actual name underneath.
-                            : transferRouteDetails(txItem: txItem) ?? txItem.dashPayPaymentDetailsName),
+                            : HomeTransactionRoute.details(of: txItem) ?? txItem.dashPayPaymentDetailsName),
                 dashAmount: txItem.signedDashAmount,
                 // Internal moves carry no direction: no +/- sign, a
                 // circulating-arrows glyph qualifies the amount instead.
@@ -969,6 +952,24 @@ struct HomeViewContent<Content: View>: View {
                 dashAmount: item.signedDashAmount,
                 amountSign: .always,
                 fiat: item.fiatAmount
+            ) {
+                self.selectedTxDataItem = txDataItem
+            }
+            .frame(minHeight: 66)
+
+        case .creditSend(let item):
+            DashUIKit.TransactionView(
+                iconView: transferRouteIcon(item.sourceSymbol),
+                secondaryIcon: DashIconSource.system(item.secondarySymbol),
+                title: item.title,
+                subtitle: item.shortTimeString,
+                details: item.detailsText,
+                dashAmount: item.signedDashAmount,
+                // An own transfer carries no direction, as the Core internal transfers.
+                amountSign: item.isOwnDestination ? .none : .always,
+                amountAccessorySystemImage: item.isOwnDestination ? "arrow.triangle.2.circlepath" : nil,
+                fiat: item.fiatAmount,
+                trailingStatusText: item.trailingStatusText
             ) {
                 self.selectedTxDataItem = txDataItem
             }
@@ -1206,6 +1207,8 @@ struct TransactionDetailsSheet: View {
             ShieldedActivityDetailsView(item: item)
         case .platformActivity(let item):
             PlatformAddressActivityDetailsView(item: item)
+        case .creditSend(let item):
+            CreditSendActivityDetailsView(item: item)
         case .swapOrder(let item):
             // No Dash transaction yet: the standard screen, with what the order knows.
             TXDetailVCWrapper(swapOrder: item, navigateBack: .constant(false))
@@ -1280,5 +1283,50 @@ private extension DashUIKit.TransactionView {
     func secondaryIconAccessibilityLabel(_ label: String?) -> Self {
         guard let label else { return self }
         return secondaryIconAccessibilityLabel(Text(verbatim: label))
+    }
+}
+
+/// The route treatment of a Core transaction's History row: the icon pair and the pill.
+enum HomeTransactionRoute {
+    /// SF-symbol pair for an internal transfer's route: the source balance as
+    /// the main icon, the destination as the corner badge. Symbols match the
+    /// InternalTransferScreen cards (Core = d.circle, Shielded = shield).
+    /// Core → Core self-sends return nil and keep the generic internal icon.
+    static func symbols(of txItem: Transaction) -> (source: String, destination: String)? {
+        switch txItem.internalTransferRoute {
+        case .coreToShielded: return ("d.circle.fill", "shield.fill")
+        case .shieldedToCore: return ("shield.fill", "d.circle.fill")
+        case .coreToPlatform: return ("d.circle.fill", "creditcard.fill")
+        case .coreToIdentity: return ("d.circle.fill", "person.crop.circle.fill")
+        case .coreToCore, nil: return nil
+        }
+    }
+
+    /// Route pill text for an internal transfer row ("Transparent →
+    /// Platform"), shown in the small badge next to the time. Nil for plain
+    /// self-sends and non-transfers.
+    static func details(of txItem: Transaction) -> String? {
+        // A lock paying someone else's Shielded or Platform address or
+        // identity, proven, names where the money went, as the Shielded
+        // history's Sent rows do; an own or undecided recipient keeps the route.
+        if let recipient = txItem.assetLockRecipientAddress {
+            if case .externalUnnamed? = txItem.assetLockRecipient { return recipient }
+            return ShieldedActivityItem.shortAddress(recipient)
+        }
+        switch txItem.internalTransferRoute {
+        case .coreToShielded:
+            if txItem.isCoinJoinFundedTransfer {
+                return String(localized: "CoinJoin → Shielded", comment: "Transfer of own mixed funds into the private shielded balance")
+            }
+            return String(localized: "Core → Shielded", comment: "Transfer of own funds into the private shielded balance")
+        case .shieldedToCore:
+            return String(localized: "Shielded → Core", comment: "Transfer of own funds from the private shielded balance back to the transparent wallet")
+        case .coreToPlatform:
+            return String(localized: "Core → Platform", comment: "Transfer of own funds into the Platform balance")
+        case .coreToIdentity, .coreToCore, nil:
+            // Identity fundings carry their purpose in the title
+            // ("Identity registration"), so no route pill.
+            return nil
+        }
     }
 }
