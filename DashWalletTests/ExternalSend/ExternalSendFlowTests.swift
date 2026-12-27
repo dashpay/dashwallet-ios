@@ -181,10 +181,10 @@ final class ExternalSendFlowTests: XCTestCase {
     }
 
     /// Opens Send for a Core address and enters `amount` duffs, so Continue is enabled.
-    private func openSend(_ harness: Harness, pinned: SendSource? = nil,
+    private func openSend(_ harness: Harness, pinned: SendSource? = nil, address: String? = nil,
                           amount: String = "1") async throws -> SendAmountViewModel {
         if let pinned { harness.flow.start(pinned: pinned) } else { harness.flow.start() }
-        harness.flow.addressViewModel?.setText(coreAddress)
+        harness.flow.addressViewModel?.setText(address ?? coreAddress)
         await harness.flow.addressViewModel?.continueTapped()
         let send = try XCTUnwrap(harness.flow.sendViewModel)
         await send.load()
@@ -1273,7 +1273,11 @@ final class ExternalSendFlowTests: XCTestCase {
         let harness = makeHarness()
         harness.executor.prepareResults = [.failure(.fundsStillConfirming(confirmingDuffs: 70_000_000,
                                                                           nothingUsableYet: false))]
-        let send = try await openSend(harness)
+        let savedMinOutput = ExternalSendFeeEstimator.minOutputCredits
+        ExternalSendFeeEstimator.minOutputCredits = { 500_000 }
+        defer { ExternalSendFeeEstimator.minOutputCredits = savedMinOutput }
+        let send = try await openSend(harness, address: platformAddress)
+        XCTAssertEqual(send.route, .coreToPlatform, "the asset-lock route that produces this refusal")
 
         await send.proceed()
 
