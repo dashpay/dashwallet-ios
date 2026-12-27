@@ -208,7 +208,7 @@ final class SendAmountViewModelTests: XCTestCase {
         }
 
         /// Platform to Core answers as the live planner does, from the SDK's Max lookup (`withdrawalProbe`).
-        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
             requested.append(route)
             let result: SendMaxPlanResult
             if route == .platformToCore {
@@ -771,10 +771,12 @@ final class SendAmountViewModelTests: XCTestCase {
     }
 
     /// A typed Shielded to Core or Identity to Core amount below Platform's minimum withdrawal is refused on Send with
-    /// the minimum, the one the send path refuses it by, instead of only at send.
+    /// the minimum, the one the send path refuses it by, instead of only at send. The typed amount is what the Core
+    /// recipient receives (#1606, `WithdrawalCoreFee`): the Core fee is added on top at the SDK call, so the minimum
+    /// is Platform's `min_withdrawal_amount` alone, in recipient terms.
     func testAWithdrawalToCoreBelowPlatformsMinimumIsBelowMinimumOnSend() async {
-        // Platform's floor from protocol 14: `min_withdrawal_amount` plus the Core fee of the asset unlock at 1 per byte.
-        let minimumDuffs: UInt64 = 1_000 + 190
+        let minimumDuffs: UInt64 = 1_000
+        XCTAssertEqual(IdentityWithdrawViewModel.minimumWithdrawalCredits, minimumDuffs * 1000)
         for route in [SendRoute.shieldedToCore, .identityToCore] {
             XCTAssertEqual(ExternalSendExecutor.minimumWithdrawalCredits(route), minimumDuffs * 1000, "\(route)")
         }
@@ -816,7 +818,8 @@ final class SendAmountViewModelTests: XCTestCase {
     /// The Identity Max goes through the same minimum check as every other source's: an Identity to Core Max below
     /// Platform's minimum withdrawal is unavailable with Send's minimum reason, never filled in.
     func testAnIdentityToCoreMaxBelowTheMinimumWithdrawalIsUnavailable() async {
-        let minimumDuffs: UInt64 = 1_000 + 190
+        // Platform's `min_withdrawal_amount` for the recipient; the Core fee is carried on top (`WithdrawalCoreFee`).
+        let minimumDuffs: UInt64 = 1_000
         balances.table[.identity] = identityFeeCredits + reserveCredits + (minimumDuffs - 1) * 1_000
         let vm = await makeVM(pinned: .identity)
         XCTAssertEqual(vm.route, .identityToCore)
@@ -836,6 +839,48 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(platform.route, .platformToIdentity)
         await platform.setAmountText(typed(topUpMinimum - 1))
         XCTAssertEqual(platform.state, .ready, "Platform to Identity")
+    }
+
+    /// Send reads every route's minimum from the executor's one table (`ExternalSendExecutor.routeMinimum`), in duffs
+    /// rounded up: Platform's minimum output on every payment to a Platform address, an identity top-up's and credit
+    /// transfer's minimum, the withdrawal minimum; a minimum that cannot be read is none to check against, and the
+    /// amount is the fee failure (Try again), typed or Max. Platform to Platform below the minimum output is refused.
+    func testSendAndItsMaxReadEveryRouteMinimumFromTheOneTable() async {
+        let expected: [SendRoute: UInt64] = [
+            .coreToPlatform: 500, .platformToPlatform: 500, .identityToPlatform: 500, .platformToIdentity: 200,
+            .identityToIdentity: 100, .shieldedToCore: 1_000, .identityToCore: 1_000
+        ]
+        for (route, minimum) in expected {
+            XCTAssertEqual(SendAmountViewModel.minimumDuffs(route), minimum, "\(route)")
+            let below = SendMaxPlanResult.planned(SendMaxPlan(duffs: minimum - 1, sweepCredits: nil))
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(below, route: route),
+                           .unavailable(reason: SendAmountViewModel.minimumAmountText(minimum)), "\(route)")
+        }
+        for route in [SendRoute.platformToCore, .coreToShielded, .shieldedToShielded, .shieldedToPlatform,
+                      .shieldedToIdentity, .platformToShielded] {
+            XCTAssertNil(SendAmountViewModel.minimumDuffs(route), "\(route)")
+        }
+
+        let key = Destination(type: .platformAddress, text: "tdash1key", isScriptForm: false)
+        let vm = await makeVM(key, pinned: .platform)
+        XCTAssertEqual(vm.route, .platformToPlatform)
+        await vm.setAmountText(typed(499))
+        XCTAssertEqual(vm.state, .belowMinimum)
+        XCTAssertEqual(vm.amountErrorMessage, "The minimum amount you can send is \(UInt64(500).formattedDashAmount)")
+        XCTAssertFalse(vm.isContinueEnabled)
+        await vm.setAmountText(typed(500))
+        XCTAssertNotEqual(vm.state, .belowMinimum, "the minimum itself")
+
+        ExternalSendFeeEstimator.minOutputCredits = { nil }
+        // Identity to Platform keeps the protocol's minimum without the address wallet.
+        XCTAssertEqual(SendAmountViewModel.minimumDuffs(.identityToPlatform), 500)
+        for route in [SendRoute.coreToPlatform, .platformToPlatform] {
+            XCTAssertNil(SendAmountViewModel.minimumDuffs(route), "\(route)")
+            let max = SendMaxPlanResult.planned(SendMaxPlan(duffs: 1_000_000, sweepCredits: nil))
+            XCTAssertEqual(LiveSendMaxPlanner.checkingMinimum(max, route: route), .unavailable(reason: nil), "\(route)")
+        }
+        await vm.setAmountText(typed(600))
+        XCTAssertEqual(vm.state, .feeFailed, "an unreadable minimum: Try again")
     }
 
     /// A Core payment to a Platform address below Platform's minimum address-funds output (`min_output_amount`, as the
@@ -4260,7 +4305,9 @@ private extension SendMaxPlanResult {
 private extension LiveSendMaxPlanner {
     /// The plan on a fresh read of the route's funding limit, as a source read gives it.
     func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
-        await maxPlan(route: route, limit: await fundingLimit(route: route))
+        await maxPlan(
+            route: route, destination: Destination(type: .coreAddress, text: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr"),
+            limit: await fundingLimit(route: route))
     }
 
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {

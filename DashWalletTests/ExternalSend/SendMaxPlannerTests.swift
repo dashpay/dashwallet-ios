@@ -123,9 +123,13 @@ final class SendMaxPlannerTests: XCTestCase {
     private final class FakeShieldedPlans: ShieldedSpendPlanning {
         var answer: Result<PlannedShieldedSpend, Error> = .failure(LiveShieldedSpendPlanner.PlanUnavailable())
         private(set) var calls: [(route: SendRoute, amount: ShieldedSpendAmount)] = []
+        /// The withdrawal destination each plan was asked for, in order.
+        private(set) var coreAddresses: [String?] = []
 
-        func plan(route: SendRoute, amount: ShieldedSpendAmount) async throws -> PlannedShieldedSpend {
+        func plan(route: SendRoute, amount: ShieldedSpendAmount, toCoreAddress: String?) async throws
+            -> PlannedShieldedSpend {
             calls.append((route, amount))
+            coreAddresses.append(toCoreAddress)
             return try answer.get()
         }
     }
@@ -363,6 +367,8 @@ final class SendMaxPlannerTests: XCTestCase {
         }
         XCTAssertEqual(shieldedPlans.calls.map(\.route), routes)
         XCTAssertEqual(shieldedPlans.calls.map(\.amount), routes.map { _ in .sweepAll })
+        // A withdrawal's sweep is planned for its destination, as the spend runs it; the others for no Core address.
+        XCTAssertEqual(shieldedPlans.coreAddresses, [sendMaxPlannerTestDestination.text, nil, nil, nil])
 
         shieldedWaiting = .waiting(5_000_000)
         let waiting = await live.maxPlan(route: .shieldedToCore)
@@ -421,6 +427,14 @@ final class SendMaxPlannerTests: XCTestCase {
         // The plan's fee for the notes it spends goes with the Max, for Send to show.
         XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(sweep(2_500), feeKind: .transfer),
                        .planned(SendMaxPlan(duffs: 2, sweepCredits: 2_500, sweepFeeCredits: 1)))
+        // A withdrawal sweep is the Max of what the recipient receives: the sweep less the Core fee it carries, which
+        // goes with the pool fee into the fee Send shows (everything that leaves the pool beyond the recipient).
+        let gross: UInt64 = 250_000_000
+        let core = WithdrawalCoreFee.feeCredits
+        let withdrawal = PlannedShieldedSpend(amountCredits: gross, recipientCredits: gross - core, feeCredits: 4,
+                                              totalDebitedCredits: gross + 4, digest: Data([0x02]))
+        XCTAssertEqual(LiveSendMaxPlanner.sweepPlan(.success(withdrawal), feeKind: .withdrawal),
+                       .planned(SendMaxPlan(duffs: (gross - core) / 1000, sweepCredits: gross, sweepFeeCredits: core + 4)))
         // A sweep to Core above Platform's maximum withdrawal cannot be cut down to it: no Max, with the limit named.
         // The other fee kinds have no such maximum.
         let maximum = IdentityWithdrawViewModel.maximumWithdrawalCredits
@@ -586,11 +600,14 @@ private extension SendMaxPlanResult {
 
 private extension LiveSendMaxPlanner {
     /// The plan on a fresh read of the route's funding limit, as a source read gives it.
-    func maxPlan(route: SendRoute) async -> SendMaxPlanResult {
-        await maxPlan(route: route, limit: await fundingLimit(route: route))
+    func maxPlan(route: SendRoute, destination: Destination = sendMaxPlannerTestDestination) async -> SendMaxPlanResult {
+        await maxPlan(route: route, destination: destination, limit: await fundingLimit(route: route))
     }
 
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
         await canFund(route: route, amount: amount, fee: fee, isMax: isMax, limit: await fundingLimit(route: route))
     }
 }
+
+/// The Core address a test Max is planned for, a Shielded withdrawal's destination.
+private let sendMaxPlannerTestDestination = Destination(type: .coreAddress, text: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr")

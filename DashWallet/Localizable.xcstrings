@@ -62905,7 +62905,6 @@
     },
     "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered." : {
       "comment" : "Send confirm sheet: Core drain",
-      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -62959,6 +62958,7 @@
     },
     "All eligible funds in your Transparent balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered." : {
       "comment" : "Send confirm sheet: Core drain",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -318824,7 +318824,7 @@
         }
       }
     },
-    "Moving your whole Transparent balance to Shielded with Max is not available on this network. Enter an amount instead." : {
+    "Moving your whole Core balance to Shielded with Max is not available on this network. Enter an amount instead." : {
       "comment" : "Core drain: a new Max drain is not offered on this network"
     },
     "Multiple" : {
@@ -475010,7 +475010,6 @@
     },
     "Sends all eligible Core funds" : {
       "comment" : "Send confirm sheet: Core drain",
-      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -475064,6 +475063,7 @@
     },
     "Sends all eligible Transparent funds" : {
       "comment" : "Send confirm sheet: Core drain",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -549590,9 +549590,6 @@
           }
         }
       }
-    },
-    "The recipient receives about %@ after the Core network fee." : {
-      "comment" : "Send › Confirm sheet: note under the amount of a withdrawal to Core. %@ = the Dash amount the recipient gets, with its currency, after the Core network fee."
     },
     "The recovery phrases stored on this device could not be read. Please try again." : {
       "comment" : "View Recovery Phrase: message of the alert shown when the stored recovery phrases could not be read from the device.",
@@ -724424,6 +724421,7 @@
     },
     "Your Transparent balance" : {
       "comment" : "Shielded activity: source/destination of an internal move",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

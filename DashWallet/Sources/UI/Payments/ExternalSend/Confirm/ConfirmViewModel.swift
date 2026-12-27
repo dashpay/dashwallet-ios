@@ -85,9 +85,6 @@ final class ConfirmViewModel: ObservableObject {
     @Published private(set) var isRecipientExpanded = false
     /// The binding fee in DASH (an identity's credits converted); nil until prepared.
     @Published private var feeDuffs: UInt64?
-    /// What the recipient receives in DASH once prepared, when it is less than the amount: a Shielded withdrawal's
-    /// quote after its Core fee, which the SDK plan does not fix. nil otherwise.
-    private var quotedRecipientDuffs: UInt64?
     /// The prepared amount or fee was rounded to duffs from the plan's credits: fee and total show as an estimate.
     @Published private var isPreparedRounded = false
     /// The prepared amount itself (a Max's sweep) was rounded down to duffs: the amount shows as an estimate.
@@ -159,9 +156,9 @@ final class ConfirmViewModel: ObservableObject {
 
     /// The send as this sheet shows it, sent at `date`: the success screen of a send with no Core transaction.
     func sentDetails(at date: Date) -> SendSuccessDetails {
-        // Also where this sheet showed the amount as an estimate (a rounded sweep) or quoted the recipient less.
+        // Also where this sheet showed the amount as an estimate (a rounded sweep).
         let isAmountEstimate = Self.recipientGetsAnEstimate(request.route, isMax: request.isMax)
-            || isPreparedAmountRounded || quotedRecipientDuffs != nil
+            || isPreparedAmountRounded
         let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
         let spoken = String(localized: "\(figure) DASH", comment: "Send › Confirm sheet: VoiceOver label of a Dash amount. %@ = the amount as a number, e.g. 0.5. DASH is the currency code, keep it.")
         let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.") : $0 }
@@ -177,10 +174,6 @@ final class ConfirmViewModel: ObservableObject {
     /// whole duffs: the success screen then marks the amount "~" and reads it "about".
     static func recipientGetsAnEstimate(_ route: SendRoute, isMax: Bool) -> Bool {
         switch route {
-        case .platformToCore, .identityToCore:
-            // A withdrawal's asset unlock pays the amount less its Core fee (rs-dpp asset-unlock info v1, protocol
-            // 14+), and a Platform Max withdraws what the fee charged at execution leaves.
-            return true
         case .coreToIdentity:
             // The identity is credited the whole lock, the amount plus what its fee reserve leaves.
             return true
@@ -188,10 +181,11 @@ final class ConfirmViewModel: ObservableObject {
             // A Max shields what the SDK's drain picks at build time; the preview it was shown from binds no amount.
             return isMax
         case .coreToCore, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
-             .shieldedToIdentity, .platformToShielded, .platformToPlatform, .platformToIdentity, .identityToPlatform,
-             .identityToIdentity:
-            // The amount shown is the recipient's, the fee paid apart; a Shielded → Core quote below the amount is
-            // this sheet's own (`quotedRecipientDuffs`).
+             .shieldedToIdentity, .platformToCore, .platformToShielded, .platformToPlatform, .platformToIdentity,
+             .identityToCore, .identityToPlatform, .identityToIdentity:
+            // The amount shown is the recipient's, the fee paid apart: a withdrawal to Core carries its Core fee on top
+            // (`WithdrawalCoreFee`). A Platform → Core Max submits the amount Confirm showed, or nothing when the
+            // SDK's maximum moved (`platformMaxRefusal`); the transition fee is reserved on top of it.
             return false
         }
     }
@@ -412,7 +406,6 @@ final class ConfirmViewModel: ObservableObject {
                 backToSend(reserveCheck == nil ? .feeFailed : .balanceNotEnough)
                 return
             }
-            if !isIdentitySource, result.recipientIsQuote { quotedRecipientDuffs = result.recipientAmount }
             isPreparedRounded = result.isRounded
             isPreparedAmountRounded = result.isAmountRounded
             warningItems = makeWarnings(reserveCheck: reserveCheck)
@@ -485,12 +478,6 @@ final class ConfirmViewModel: ObservableObject {
         }
         if recipient != nil, let notice = SendAmountViewModel.recipientNotice(isOwnIdentity: request.isOwnIdentityDestination) {
             items.append(Self.line(.info, notice))
-        }
-        // The SDK plan fixes the amount and the pool fee; what the recipient receives after the Core fee is its quote.
-        if let quotedRecipientDuffs {
-            items.append(Self.line(.info, String(
-                localized: "The recipient receives about \(quotedRecipientDuffs.formattedDashAmount) after the Core network fee.",
-                comment: "Send › Confirm sheet: note under the amount of a withdrawal to Core. %@ = the Dash amount the recipient gets, with its currency, after the Core network fee.")))
         }
         return items.enumerated().map { Warning(id: $0, style: $1.style, title: $1.title, subtitle: $1.subtitle) }
     }

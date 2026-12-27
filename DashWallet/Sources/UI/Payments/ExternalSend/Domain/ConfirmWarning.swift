@@ -33,13 +33,13 @@ enum ConfirmWarning: Equatable, Hashable {
 /// The wording of the warnings the current Send already shows (AC-18), shared by its confirm sheet and Confirm.
 enum SendWarningText {
     static var coreDrainTitle: String {
-        String(localized: "Sends all eligible Transparent funds", comment: "Send confirm sheet: Core drain")
+        String(localized: "Sends all eligible Core funds", comment: "Send confirm sheet: Core drain")
     }
 
     static var coreDrainBody: String {
         // swiftlint:disable line_length
         String(
-            localized: "All eligible funds in your Transparent balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
+            localized: "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
             comment: "Send confirm sheet: Core drain")
         // swiftlint:enable line_length
     }

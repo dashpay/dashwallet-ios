@@ -3103,7 +3103,9 @@ private final class FakeEstimator: SendFeeEstimating {
 }
 
 private struct FakeMaxPlanner: SendMaxPlanning {
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        .unavailable(reason: nil)
+    }
     /// Every amount fits; Platform to Core answers with the SDK's acceptance, as the live planner does.
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
         -> SendFundingCheck {

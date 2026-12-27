@@ -768,8 +768,8 @@ final class ShieldedTransferCoordinator: ObservableObject {
     }
 
     /// The Core fee rate, in duffs per byte, of a shielded withdrawal the external send plans with the SDK: its plan
-    /// is made at this rate and the withdrawal runs at the same one. 1 is the SDK's default rate.
-    nonisolated static let withdrawalCoreFeePerByte: UInt32 = 1
+    /// is made at this rate and the withdrawal runs at the same one, the rate every withdrawal pays (`WithdrawalCoreFee`).
+    nonisolated static var withdrawalCoreFeePerByte: UInt32 { WithdrawalCoreFee.ratePerByte }
 
     /// What a spend of `feeKind` carries for its recipient to receive `recipientCredits`: a withdrawal adds the Core
     /// fee (`WithdrawalCoreFee`); every other kind carries the amount. The inverse of `recipientCredits(ofSpend:)`.
@@ -785,36 +785,50 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
     }
 
-    /// The credits a Shielded spend submits. With an SDK plan the SDK checks the plan against the notes when it
-    /// spends, so the planned amount is submitted as is. A sweep (a Max) goes only while it is still the whole sweep
-    /// (`sweepRefusalAtSpend`). nil after the failure is reported.
+    /// The credits a Shielded spend submits; `amountCredits` is what the recipient receives. With an SDK plan the SDK
+    /// checks the plan against the notes when it spends, so the planned amount (`ShieldedSpendPlan.amount`, which for a
+    /// withdrawal carries the Core fee) is submitted as is. A sweep (a Max) goes only while it is still the whole sweep
+    /// (`sweepRefusalAtSpend`), re-planned for the withdrawal's destination `toCoreAddress`. nil after the failure is
+    /// reported.
     private func submittableAmount(
         _ amountCredits: UInt64,
         sweepAll: Bool,
         feeKind: PlatformWalletManager.ShieldedFeeKind,
         plan: ShieldedSpendPlan?,
+        toCoreAddress: String? = nil,
         manager: PlatformWalletManager,
         walletId: Data
     ) async -> UInt64? {
         guard let plan else { return submittableAmount(amountCredits, sweepAll: sweepAll, feeKind: feeKind) }
-        guard sweepAll else { return amountCredits }
+        guard sweepAll else { return plan.amount }
         // TODO(shielded-sweep-at-spend): a note that arrives between this re-plan and the spend's own note lock is
         // still left out of the Max; a sweep flag on the SDK's planned spend, checked under that lock, would close it.
-        if let refusal = await Self.sweepRefusal(plan: plan, manager: manager, walletId: walletId) {
+        if let refusal = await Self.sweepRefusal(
+            plan: plan, toCoreAddress: toCoreAddress, manager: manager, walletId: walletId) {
             handleFailure(refusal)
             return nil
         }
-        return amountCredits
+        return plan.amount
     }
 
     /// Why the sweep `plan` is no longer sent now (`sweepRefusalAtSpend`), re-planned over `manager`'s account 0 at
-    /// the plan's own kind and Core fee rate. The one reading of a Shielded Max: `submittableAmount` runs it at spend,
-    /// and the external send runs it before Confirm's prompt (`LiveShieldedPlatformSend.refusalBeforeSend`).
-    static func sweepRefusal(plan: ShieldedSpendPlan, manager: PlatformWalletManager, walletId: Data) async -> Error? {
+    /// the plan's own kind and Core fee rate, a withdrawal for its destination `toCoreAddress` as it was planned
+    /// (`LiveShieldedSpendPlanner`). The one reading of a Shielded Max: `submittableAmount` runs it at spend, and the
+    /// external send runs it before Confirm's prompt (`LiveShieldedPlatformSend.refusalBeforeSend`).
+    static func sweepRefusal(
+        plan: ShieldedSpendPlan, toCoreAddress: String?, manager: PlatformWalletManager, walletId: Data
+    ) async -> Error? {
         await sweepRefusalAtSpend(plannedDigest: plan.digest, isSpendWaiting: { Self.spendWaitingForConfirmation() }) {
-            try await manager.shieldedPlanSpend(
-                walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll,
-                coreFeePerByte: plan.kind == .withdrawal ? plan.coreFeePerByte : nil).digest
+            switch plan.kind {
+            case .withdrawal:
+                guard let toCoreAddress else { throw ShieldedSpendPlanRefused(reason: .failed) }
+                return try await manager.shieldedPlanWithdrawal(
+                    walletId: walletId, account: 0, toCoreAddress: toCoreAddress, amount: .sweepAll,
+                    coreFeePerByte: plan.coreFeePerByte).digest
+            case .transfer, .unshield, .identityTopUp:
+                return try await manager.shieldedPlanSpend(
+                    walletId: walletId, account: 0, kind: plan.kind, amount: .sweepAll, coreFeePerByte: nil).digest
+            }
         }
     }
 
@@ -1836,7 +1850,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
         }
 
         guard let submittedAmount = await submittableAmount(
-            amountCredits, sweepAll: sweepAll, feeKind: .withdrawal, plan: plan,
+            amountCredits, sweepAll: sweepAll, feeKind: .withdrawal, plan: plan, toCoreAddress: destinationOverride,
             manager: env.manager, walletId: env.walletId)
         else { return }
 
@@ -1869,6 +1883,14 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         phase = .proving
         spendCalled = true
+        // The SDK's activity row stores the submitted amount, which carries the Core fee; History shows what the
+        // recipient receives, recorded here before the spend: the plan's quote, or without a plan `amountCredits`.
+        // Filed under the wallet that spends (`env.walletId`), not whichever wallet is active by now: History reads it
+        // under the row's own wallet.
+        ShieldedWithdrawalStore.shared.recordRecipient(
+            address: coreAddress, submittedCredits: submittedAmount,
+            recipientCredits: plan?.recipientAmount ?? amountCredits,
+            walletIdHex: env.walletId.map { String(format: "%02x", $0) }.joined())
 
         do {
             if let plan {
@@ -2121,6 +2143,18 @@ final class ShieldedTransferCoordinator: ObservableObject {
             return
         }
         Self.logger.info("🛡️ SHIELD-TX :: core→platform fund route recipient=\(recipientAmountDuffs, privacy: .private) lock=\(lockValueDuffs, privacy: .private)")
+        // The recipient address takes at least Platform's minimum output (`ExternalSendExecutor.routeMinimum`); one
+        // that cannot be read now refuses as the fee does.
+        guard let minimumCredits = ExternalSendExecutor.routeMinimum(.coreToPlatform).floorCredits else {
+            handleFailure(CoordinatorError.addressFundingFeeUnavailable)
+            return
+        }
+        let (recipientCredits, overflow) = recipientAmountDuffs.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard overflow || recipientCredits >= minimumCredits else {
+            handleFailure(MinimumAmountRefusal(minimumCredits: minimumCredits))
+            return
+        }
 
         // Counts as activity from here on, so a removal cannot reload the
         // runtime while this attempt reads the wallet, authorizes and builds
@@ -2351,7 +2385,7 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         do {
             try await PlatformAddressSyncCoordinator.shared.withdrawToCore(
-                amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
+                amountCredits: amountCredits,
                 address: coreAddress,
                 destinationOwner: destinationOwner)
         } catch {

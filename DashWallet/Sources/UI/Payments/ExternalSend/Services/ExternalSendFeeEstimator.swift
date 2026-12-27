@@ -131,7 +131,8 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
         case .platformToIdentity:
             return Self.duffs(IdentityTopUpViewModel.observedTopUpTransitionFeeCredits)
         case .identityToCore:
-            return IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)
+            // The transition fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`).
+            return IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
         case .identityToPlatform:
             return IdentityWithdrawViewModel.minimumFeeCredits(target: .platform)
         case .identityToIdentity:
@@ -148,15 +149,9 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
     /// does not charge goes to the identity too: the identity receives at least the amount.
     nonisolated static let coreTopUpPlatformFeeDuffs = DWIdentityRegistrationCoordinator.minimumCoreTopUpDuffs
 
-    /// The smallest Core → Platform address amount Platform credits: its minimum for one address-funds output
-    /// (`min_output_amount`, read from the SDK), in whole duffs; nil while it cannot be read. Send and the dispatch
-    /// check both read it, so an amount Platform would refuse never builds a lock.
-    @MainActor
-    static func minimumCoreToPlatformAmountDuffs() -> UInt64? {
-        minOutputCredits().map { duffs($0) }
-    }
-
-    /// Where `minimumCoreToPlatformAmountDuffs` reads the SDK's minimum; tests answer for the SDK.
+    /// Platform's minimum for one address-funds output (`min_output_amount`, read from the SDK), in credits; nil while
+    /// it cannot be read. The route minimums to a Platform address read it (`ExternalSendExecutor.routeMinimum`); tests
+    /// answer for the SDK.
     @MainActor static var minOutputCredits: () -> UInt64? = {
         PlatformAddressSyncCoordinator.shared.minOutputAmountCredits
     }
@@ -190,7 +185,9 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
     private func shieldedSourceFee(route: SendRoute) async throws -> UInt64? {
         switch route {
         case .shieldedToCore:
-            return try await Self.duffs(shieldedFee(.withdrawal))
+            // The pool fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`), as Confirm shows.
+            let (credits, overflow) = try await shieldedFee(.withdrawal).addingReportingOverflow(WithdrawalCoreFee.feeCredits)
+            return overflow ? nil : Self.duffs(credits)
         case .shieldedToPlatform:
             return try await Self.duffs(shieldedFee(.unshield))
         case .shieldedToIdentity:

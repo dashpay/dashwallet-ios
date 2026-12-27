@@ -34,7 +34,9 @@ this section describes the flow as it works once all three are in.
   biometrics) for the amount plus the fee, then broadcasts. Every refusal that needs no PIN comes
   before the prompt, on every route, and is the send's outcome with its one log line: the wallet,
   network or Current identity changed, offline, another send running (on Core routes), the amount below the
-  minimum, a Max no longer confirmed, an asset-lock route's own checks (a removal reloading the
+  route's minimum (one table, `ExternalSendExecutor.routeMinimum`, which Send and its Max read too: Platform's
+  minimum output to a Platform address, an identity top-up's and credit transfer's minimum, the withdrawal minimum;
+  one that cannot be read lets nothing go), a Max no longer confirmed, an asset-lock route's own checks (a removal reloading the
   wallet, too many inputs), Platform to Shielded's shield capacity, a Shielded Max's sweep and the
   Core to Shielded Max drain's preview, and Continue's pricing again, with its balance and funding
   checks (every route but Core to Core, a Shielded source and that drain): a typed amount now short, or a
@@ -49,14 +51,15 @@ this section describes the flow as it works once all three are in.
   that no longer fits sends the holder back to Send. The fee is exact where the send is built
   before Confirm (Core → Core and payment requests) and on a Shielded source, whose spend the SDK
   plans at Continue (`shieldedPlanSpend`: the notes and their pool fee) and runs exactly at Confirm.
-  A Shielded withdrawal's Core fee is not fixed by the plan: Confirm says what the recipient receives
-  after it as an estimate ("about"). The plan is made before the PIN. A typed Shielded amount the
+  A withdrawal to Core is in what the recipient receives: its Core fee is carried on top
+  (`WithdrawalCoreFee`) and Confirm shows the amount exactly, with the Core fee in the fee. The plan
+  is made before the PIN. A typed Shielded amount the
   plan refuses goes back to Send, which shows the reason under the amount (balance not enough, an
   earlier payment pending, too many notes, outside a withdrawal's limits after the Core fee, a
   Shielded recovery to finish) and keeps Continue on: the next tap plans again, and an edit or
   another source clears the reason. Continue stays off only for a refusal an app update alone lifts,
-  and for a Core link whose own amount the recipient cannot be paid in full from Shielded (the
-  link amount is grossed up once by the plan's Core-fee quote; an edited amount is a typed amount).
+  and for a withdrawal whose plan quotes less for the recipient than the amount (a Core link's own
+  amount or a typed one: the protocol took more than the Core fee the app carries).
   Every other route marks it with "~" as an estimate, because Platform meters it while it runs the
   transition.
   [ADR-0043](../../adr/0043-bind-the-fee-where-the-sdk-can-and-mark-the-rest-as-an-estimate.md),

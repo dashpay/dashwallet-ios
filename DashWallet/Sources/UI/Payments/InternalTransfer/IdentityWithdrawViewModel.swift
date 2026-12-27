@@ -66,33 +66,40 @@ final class IdentityWithdrawViewModel: ObservableObject {
         }
     }
 
-    /// The smallest withdrawal to Core Platform accepts, in credits: from protocol 14 every withdrawal to Core
-    /// (identity, shielded or address) must reserve `min_withdrawal_amount` (1000 duffs) plus the Core fee of its asset unlock
-    /// transaction, which is carved out of the amount (rs-dpp `withdrawal::min_withdrawal_amount_with_core_fee`:
-    /// `ASSET_UNLOCK_TX_SIZE` 190 bytes × `core_fee_per_byte` × 1000 credits per duff). The wallet sends a Core fee
-    /// of 1 per byte on every withdrawal (the SDK's identity withdrawal default, `shieldedWithdraw`'s
-    /// `coreFeePerByte` default), so the floor is 1_000_000 + 190_000 = 1_190_000 credits, 1190 duffs. The SDK does
-    /// not expose it, so it is derived here from the same formula. Protocols before 14 accept from 1000 duffs; the
-    /// higher floor refuses nothing there that protocol 14 accepts, and an amount between the two is never broadcast
-    /// to be rejected on 14 (an Identity withdrawal Platform rejects after broadcast reads as maybe sent).
+    /// The least a withdrawal's Core recipient may receive: Platform's `system_limits.min_withdrawal_amount`,
+    /// 1_000_000 credits (1000 duffs) since protocol 12 (`rs-platform-version` `system_limits/v3.rs`, `v4.rs`). From
+    /// protocol 14 a withdrawal must reserve that plus the Core fee of its asset unlock at the rate it pays
+    /// (`rs-dpp` `withdrawal::min_withdrawal_amount_with_core_fee`), and the app adds exactly that Core fee on top of
+    /// what the recipient receives (`WithdrawalCoreFee`), so a recipient amount of at least this is a reserve Platform
+    /// accepts. The screens refuse a smaller amount before Confirm rather than letting the network do it; the Shielded
+    /// and Identity withdrawals to Core check it too.
     ///
     /// Applies to `.transparent` only: a credit transfer produces no L1
     /// output and carries no equivalent protocol floor.
-    nonisolated static let minimumWithdrawalCredits: UInt64 = 1_190_000
+    nonisolated static let minimumWithdrawalCredits: UInt64 = 1_000_000
 
     /// The most one withdrawal to Core may carry, in credits, inclusive: Platform's
-    /// `system_limits.max_withdrawal_amount`, 500 DASH in every system-limits version of the pinned platform
-    /// (`rs-platform-version` `system_limits/v1.rs`–`v4.rs`). Platform refuses above it both an Identity credit
+    /// `system_limits.max_withdrawal_amount`, 500 DASH in `system_limits/v1.rs`–`v4.rs` (`rs-platform-version`), the
+    /// limit on what a withdrawal reserves, its Core fee included, up to protocol 15
+    /// (`rs-dpp` `withdrawal::max_withdrawal_amount_with_core_fee`, `None`). Platform refuses above it both an Identity credit
     /// withdrawal (`rs-drive-abci` `identity_credit_withdrawal/structure/v1`: `amount > max_withdrawal_amount`) and a
     /// Shielded withdrawal (`rs-dpp` `shielded_withdrawal_transition` structure validation, `rs-drive-abci`
     /// `shielded_proof.rs`); the SDK's own withdrawal sweep is capped at it. The SDK does not expose it, so it is
     /// written here. The Shielded spend ceiling (`ShieldedTransferCoordinator.maximumSpendCredits`) and the Identity
-    /// withdrawal range (`withdrawalCreditsRange`) apply it.
-    nonisolated static let maximumWithdrawalCredits: UInt64 = 50_000_000_000_000
+    /// withdrawal range (`withdrawalCreditsRange`) apply it, less the Core fee the withdrawal carries.
+    nonisolated static let platformMaximumWithdrawalCredits: UInt64 = 50_000_000_000_000
 
-    /// The amounts one Identity or Shielded withdrawal to Core may carry, in credits (Platform's minimum with the
-    /// asset unlock's Core fee, up to its maximum).
-    nonisolated static let withdrawalCreditsRange = minimumWithdrawalCredits ... maximumWithdrawalCredits
+    /// The most the Core recipient of one withdrawal may receive: Platform's maximum less the Core fee the app adds
+    /// on top (`WithdrawalCoreFee`).
+    nonisolated static var maximumWithdrawalCredits: UInt64 {
+        WithdrawalCoreFee.recipientCredits(fromGrossCredits: platformMaximumWithdrawalCredits)
+    }
+
+    /// What the Core recipient of one Identity or Shielded withdrawal may receive, in credits: Platform's minimum up to
+    /// its maximum less the Core fee. The withdrawal carries the amount plus that fee (`WithdrawalCoreFee`).
+    nonisolated static var withdrawalCreditsRange: ClosedRange<UInt64> {
+        minimumWithdrawalCredits ... maximumWithdrawalCredits
+    }
 
     /// Why an amount below `minimumWithdrawalCredits` cannot be withdrawn: the consensus floor, not a product choice
     /// (below it the network rejects the transition).
@@ -195,6 +202,13 @@ final class IdentityWithdrawViewModel: ObservableObject {
             failureSentNothing = true
             return false
         }
+        // A transfer to an own Platform address at least Platform's minimum output (`ExternalSendExecutor.routeMinimum`).
+        if target == .platform,
+           amountCredits < ExternalSendExecutor.routeMinimum(.identityToPlatform).floorCredits ?? .max {
+            errorMessage = NotSentReason.belowMinimum.localizedMessage
+            failureSentNothing = true
+            return false
+        }
         guard let wallet = SwiftDashSDKHost.shared.wallet,
               let modelContainer = SwiftDashSDKHost.shared.modelContainer else {
             errorMessage = String(localized: "Wallet is not ready",
@@ -229,7 +243,7 @@ final class IdentityWithdrawViewModel: ObservableObject {
                 spendCalled = true
                 try await IdentityCreditSpend.withdraw(
                     wallet: wallet, identityId: identityId, amountCredits: amountCredits, toCoreAddress: own.address,
-                    destinationOwner: .spendingWallet(own.walletId), signer: signer, coreFeeOnTop: true)
+                    destinationOwner: .spendingWallet(own.walletId), signer: signer)
 
             case .platform:
                 try await transferToOwnPlatformAddress(
@@ -301,29 +315,21 @@ final class IdentityWithdrawViewModel: ObservableObject {
 /// Other identity credit spends (name purchases, registration) call the SDK elsewhere and are not recorded.
 @MainActor
 enum IdentityCreditSpend {
-    /// Credits → a Core address.
-    /// `coreFeeOnTop`: the withdrawal carries the Core fee on top of `amountCredits`, so the recipient receives it
-    /// (`WithdrawalCoreFee`, develop's #1606, the Internal transfer's withdrawal); without it the Core fee comes out of
-    /// `amountCredits` (the new Send, as before the merge: its Confirm shows the amount and a fee without the Core fee,
-    /// only the success screen marks the amount "about"). History records `amountCredits` either way.
-    /// TODO(external-send-recipient-terms): the new Send in recipient terms too (Core fee shown, recorded payout).
+    /// Credits → a Core address: the recipient receives `amountCredits`. The withdrawal carries the Core fee on top
+    /// (`WithdrawalCoreFee.grossCredits`), for the Internal transfer and the new Send alike; History records
+    /// `amountCredits`, what the recipient receives.
     static func withdraw(
         wallet: ManagedPlatformWallet, identityId: Data, amountCredits: UInt64, toCoreAddress address: String,
-        destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner, coreFeeOnTop: Bool
+        destinationOwner: CreditSendDestinationOwner, signer: KeychainSigner
     ) async throws {
         try await withdraw(
             spendingWalletId: wallet.walletId, amountCredits: amountCredits, toCoreAddress: address,
             destinationOwner: destinationOwner, ledger: .live
         ) {
             try await wallet.withdrawCredits(
-                identityId: identityId, amount: submittedCredits(amountCredits, coreFeeOnTop: coreFeeOnTop),
+                identityId: identityId, amount: WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits),
                 toAddress: address, signer: signer)
         }
-    }
-
-    /// What a withdrawal of `amountCredits` submits: with the Core fee on top, or as it is.
-    nonisolated static func submittedCredits(_ amountCredits: UInt64, coreFeeOnTop: Bool) -> UInt64 {
-        coreFeeOnTop ? WithdrawalCoreFee.grossCredits(forRecipientCredits: amountCredits) : amountCredits
     }
 
     /// Credits → one Platform address, `platformAddress` being `recipient` in its bech32m form.

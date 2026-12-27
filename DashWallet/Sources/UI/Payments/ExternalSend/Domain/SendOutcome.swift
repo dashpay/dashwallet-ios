@@ -19,8 +19,10 @@ import Foundation
 import SwiftDashSDK
 
 /// An amount below what Platform accepts for the route, refused before anything was built.
-struct MinimumAmountRefusal: Error {
+struct MinimumAmountRefusal: LocalizedError {
     let minimumCredits: UInt64
+
+    var errorDescription: String? { NotSentReason.belowMinimum.localizedMessage }
 }
 
 /// A Max the route's own check at send could not confirm (the amount it can pay moved, or the check could not be

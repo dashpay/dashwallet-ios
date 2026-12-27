@@ -113,7 +113,7 @@ struct CreditSendActivityItem: Identifiable, Equatable {
         switch send.destinationKind {
         case .core:
             return String(
-                localized: "Your Transparent balance", comment: "Shielded activity: source/destination of an internal move")
+                localized: "Your Core balance", comment: "Shielded activity: source/destination of an internal move")
         case .platform:
             return String(
                 localized: "Your Platform balance", comment: "Shielded activity: source/destination of an internal move")
