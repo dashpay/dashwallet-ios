@@ -45,7 +45,8 @@ extension CurrentIdentityReading {
 }
 
 /// The identity `DWCurrentUserIdentityInfo` resolves for the active wallet, as far as it is known
-/// (`knownCurrentIdentity`: the network context ready, the snapshot read, identity recovery settled).
+/// (`knownCurrentIdentity`: unknown only while the network context is not ready, or while the snapshot is still
+/// loading and names no identity).
 struct WalletCurrentIdentityReader: CurrentIdentityReading {
     @MainActor
     func currentIdentity() async -> SelectSourceIdentity? {

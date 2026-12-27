@@ -505,7 +505,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     private static let identityA = Data(repeating: 0xA1, count: 32)
     private var currentIdentityId: Data? = identityA
     private var identityContextReady = true
-    /// The Current identity's snapshot is still loading (or its recovery not settled): not known yet.
+    /// The Current identity's snapshot is still loading: with no identity named yet, not known yet.
     private var identityLoading = false
     /// What the Core asset-lock routes' own refusal answers (`LiveCoreTwoStepSend.lockRefusal`), one per call; none
     /// left (or nil) is no refusal.

@@ -111,6 +111,7 @@ enum Network: Hashable { case testnet, mainnet }
 @MainActor final class PlatformAddressSyncCoordinator {
     struct Address { let address: String }
     struct Addresses { var nextReceiveAddress: Address? = .init(address: "destination") }
+    enum SendError: Error { var isRaisedBeforeItsSDKCall: Bool { switch self {} } }
     static let shared = PlatformAddressSyncCoordinator()
     var derivedAddresses = Addresses()
     func refreshShieldedBalanceAfterSpend(using manager: NativeManager) {}
