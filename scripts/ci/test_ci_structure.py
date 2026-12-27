@@ -372,6 +372,10 @@ class StaticChecks(unittest.TestCase):
                 self.assertEqual(check_no_ignore_files(Path(tmp), {}) == [], allowed)
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".github").mkdir()
+            (Path(tmp) / ".github/actionlint.yaml").write_bytes(b"\xff\xfe")
+            self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".github").mkdir()
             (Path(tmp) / ".github/actionlint.yml").write_text("self-hosted-runner:\n  labels: [xcode-27]\n", encoding="utf-8")
             self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
 
