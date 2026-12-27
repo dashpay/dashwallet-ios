@@ -2291,6 +2291,15 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 return false
             }
         }
+        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+        // A withdrawal's row stores the submitted amount, which carries the Core fee; the app's record of what its
+        // recipient receives (`ShieldedWithdrawalStore.recordRecipient`) is shown in its place. A row without a
+        // record (made elsewhere, or restored) keeps its stored amount.
+        let recordedRecipients = withdrawalStore.recipientCredits(walletIdHex: walletIdHex)
+        func withdrawalRecipientCredits(_ row: PersistentShieldedActivity, address: String?) -> UInt64? {
+            guard let address, row.amount > 0 else { return nil }
+            return recordedRecipients[ShieldedWithdrawalStore.recipientEntry(address: address, submittedCredits: row.amount)]
+        }
         var items: [ShieldedActivityItem] = []
         for row in byEntry.values {
             let reconstructedAmountCredits = projectedShieldedAmountCredits(
@@ -2304,7 +2313,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 let address = withdrawalDestinationAddress(counterparty: row.counterparty)
                 if let address, owned(isCoreAddress(address, ofWallet: walletId, in: context)) {
                     if let item = ownWithdrawalHistoryItem(
-                        row: row, amountCredits: reconstructedAmountCredits, address: address,
+                        row: row, amountCredits: reconstructedAmountCredits,
+                        recipientCredits: withdrawalRecipientCredits(row, address: address), address: address,
                         coreTransactions: coreTransactions, observeDestination: observeDestination) {
                         items.append(item)
                     }
@@ -2315,7 +2325,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // funds silently vanish from the timeline.
                 items.append(ShieldedActivityItem(
                     row: row,
-                    amountCreditsOverride: reconstructedAmountCredits,
+                    amountCreditsOverride: withdrawalRecipientCredits(row, address: address) ?? reconstructedAmountCredits,
                     destinationAddress: address,
                     isExternalDestination: true))
             case ShieldedActivityItem.Kind.unshield.rawValue:
@@ -2364,7 +2374,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     let isOwnAddress = owned(isCoreAddress(address, ofWallet: walletId, in: context))
                     if isOwnAddress {
                         if let item = ownWithdrawalHistoryItem(
-                            row: row, amountCredits: reconstructedAmountCredits, address: address,
+                            row: row, amountCredits: reconstructedAmountCredits,
+                            recipientCredits: withdrawalRecipientCredits(row, address: address), address: address,
                             coreTransactions: coreTransactions, observeDestination: observeDestination) {
                             items.append(item)
                         }
@@ -2376,7 +2387,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                         around: Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0),
                         in: coreTransactions)
                     let receiptAmountCredits = receipt.map { $0.dashAmount * 1000 }
-                    let effectiveAmount = receiptAmountCredits ?? reconstructedAmountCredits
+                    let effectiveAmount = receiptAmountCredits
+                        ?? withdrawalRecipientCredits(row, address: address) ?? reconstructedAmountCredits
 
                     items.append(ShieldedActivityItem(
                         row: row,
@@ -2451,7 +2463,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             }
         }
         withdrawalStore.reconcile(
-            walletIdHex: walletId.map { String(format: "%02x", $0) }.joined(),
+            walletIdHex: walletIdHex,
             failed: failedWithdrawalDestinations, nonFailed: nonFailedWithdrawalDestinations)
         return items
     }
@@ -2459,9 +2471,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// While the stored status is Failed, a receipt to a reused destination must
     /// not consume that attempt. A later SDK scan can correct its status from
     /// chain evidence; the next refresh then resumes normal receipt matching.
+    /// The item shows `recipientCredits` when recorded, else `amountCredits`;
+    /// the receipt is matched against `amountCredits`, what left the pool.
     private static func ownWithdrawalHistoryItem(
         row: PersistentShieldedActivity,
         amountCredits: UInt64,
+        recipientCredits: UInt64?,
         address: String,
         coreTransactions: [Transaction],
         observeDestination: (String, Bool) -> Void
@@ -2469,10 +2484,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
         let failed = row.status == ShieldedActivityItem.Status.failed.rawValue
         observeDestination(address, failed)
         let item = ShieldedActivityItem(
-            row: row, kindOverride: .withdrawal, amountCreditsOverride: amountCredits,
+            row: row, kindOverride: .withdrawal, amountCreditsOverride: recipientCredits ?? amountCredits,
             destinationAddress: address, isAwaitingTransparentReceipt: !failed)
         guard !failed else { return item }
-        return hasMatchingCoreReceipt(for: item, address: address, in: coreTransactions) ? nil : item
+        let receipt = matchingCoreReceipt(
+            amountDuffs: amountCredits / 1000, address: address, around: item.date, in: coreTransactions)
+        return receipt == nil ? item : nil
     }
 
     private static func shouldPreferShieldedProjection(
@@ -2567,18 +2584,6 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// the primary key; principal/time only disambiguate unexpected address
     /// reuse. This tolerates restore-time timestamp skew and amount
     /// reconstruction differences without leaving a mined receipt unmatched.
-    private static func hasMatchingCoreReceipt(
-        for pending: ShieldedActivityItem,
-        address: String,
-        in transactions: [Transaction]
-    ) -> Bool {
-        matchingCoreReceipt(
-            amountDuffs: pending.amountDuffs,
-            address: address,
-            around: pending.date,
-            in: transactions) != nil
-    }
-
     private static func isWithinProjectionMatchWindow(_ date: Date, around anchor: Date) -> Bool {
         let delta = date.timeIntervalSince(anchor)
         return delta >= -3600 && delta <= 86_400

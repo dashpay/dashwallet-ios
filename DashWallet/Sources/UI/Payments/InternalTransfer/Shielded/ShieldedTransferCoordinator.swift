@@ -1883,6 +1883,11 @@ final class ShieldedTransferCoordinator: ObservableObject {
 
         phase = .proving
         spendCalled = true
+        // The SDK's activity row stores the submitted amount, which carries the Core fee; History shows what the
+        // recipient receives, recorded here before the spend: the plan's quote, or without a plan `amountCredits`.
+        ShieldedWithdrawalStore.shared.recordRecipient(
+            address: coreAddress, submittedCredits: submittedAmount,
+            recipientCredits: plan?.recipientAmount ?? amountCredits)
 
         do {
             if let plan {
