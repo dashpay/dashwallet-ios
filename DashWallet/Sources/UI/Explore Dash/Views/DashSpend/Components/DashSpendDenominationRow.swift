@@ -63,7 +63,7 @@ private func denominationRowPreview(_ rows: [(Decimal, String)]) -> some View {
 }
 
 #Preview("CardsRelay") {
-    denominationRowPreview([(10, "cardsrelay.logo.small"), (25, "cardsrelay.logo.small"), (100, "cardsrelay.logo.small")])
+    denominationRowPreview([(10, "icon-gift_card-cardsrelay"), (25, "icon-gift_card-cardsrelay"), (100, "icon-gift_card-cardsrelay")])
 }
 
 #Preview("CTX") {

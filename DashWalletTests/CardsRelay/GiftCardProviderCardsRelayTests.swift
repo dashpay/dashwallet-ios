@@ -261,16 +261,24 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
     func testDenominationRowIconComesFromTheProvider() {
         use(.testnet)
         XCTAssertEqual(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).denominationIconName,
-                       "cardsrelay.logo.small")
+                       "icon-gift_card-cardsrelay")
         XCTAssertEqual(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).denominationIconName, "ctx.logo")
     }
 
-    /// Each provider's denomination icon is an asset of the app, so a row never draws an empty image.
+    /// Each provider's denomination icon is an asset of the app, so a row never draws an empty image. `UIImage(named:)`
+    /// reads the last dotted part of a name as a file extension and falls back to the shorter name, so a missing
+    /// «cardsrelay.logo.small» would come back as «cardsrelay.logo» (QA found the empty row on 9.1.8 after another PR
+    /// deleted that asset): the fallback must not stand in for the icon.
     func testEveryProviderDenominationIconIsInTheApp() {
         let bundle = Bundle(for: CardsRelayRepository.self)
         for provider in GiftCardProvider.allCases {
-            XCTAssertNotNil(UIImage(named: provider.denominationIconName, in: bundle, compatibleWith: nil),
-                            "\(provider.displayName): \(provider.denominationIconName)")
+            let name = provider.denominationIconName
+            let label = "\(provider.displayName): \(name)"
+            XCTAssertNotNil(UIImage(named: name, in: bundle, compatibleWith: nil), label)
+            if let dot = name.lastIndex(of: ".") {
+                let shorter = String(name[..<dot])
+                XCTAssertNil(UIImage(named: shorter, in: bundle, compatibleWith: nil), "\(label) reads as the asset «\(shorter)»")
+            }
         }
     }
 }
