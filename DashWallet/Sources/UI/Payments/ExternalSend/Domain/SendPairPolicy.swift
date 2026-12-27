@@ -60,6 +60,12 @@ struct SendPairFacts: Equatable {
                   ownIdentityWalletId: identity?.walletId)
     }
 
+    /// `newer` in place of these facts, unless it does not know the Current identity and these do: a read that knows
+    /// it is never replaced by one that does not.
+    func adopted(_ newer: SendPairFacts) -> SendPairFacts {
+        newer.isIdentityKnown || !isIdentityKnown ? newer : self
+    }
+
     /// The facts of one read that may not know the Current identity yet.
     init(read: CurrentIdentityRead) {
         switch read {

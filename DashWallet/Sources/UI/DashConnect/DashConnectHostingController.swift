@@ -99,9 +99,14 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     private static func activeIdentityUsernameState() -> ConnectionsViewModel.UsernameState {
         #if DASHPAY
         let identity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
+        let recoveryPending = SwiftDashSDKHost.shared.wallet.flatMap { wallet in
+            SwiftDashSDKHost.shared.runningNetwork.map {
+                !DWSameSeedIdentityRecoveryCoordinator.shared.isSettled(walletId: wallet.walletId, network: $0)
+            }
+        } ?? true
         return usernameState(
-            isLoading: identity.isLoading, recoveryPending: DWCurrentUserIdentityInfo.shared.isIdentityRecoveryPending,
-            hasIdentity: identity.hasIdentity, namesAreLoaded: identity.namesAreLoaded, hasUsernames: !identity.usernames.isEmpty)
+            isLoading: identity.isLoading, recoveryPending: recoveryPending, hasIdentity: identity.hasIdentity,
+            namesAreLoaded: identity.namesAreLoaded, hasUsernames: !identity.usernames.isEmpty)
         #else
         return .present
         #endif
@@ -132,10 +137,7 @@ final class DashConnectHostingController: UIHostingController<ConnectionsScreen>
     nonisolated static func usernameState(
         isLoading: Bool, recoveryPending: Bool, hasIdentity: Bool, namesAreLoaded: Bool, hasUsernames: Bool
     ) -> ConnectionsViewModel.UsernameState {
-        guard hasIdentity else {
-            return DWCurrentUserIdentityInfo.isAbsenceUnknown(
-                isLoading: isLoading, recoveryPending: recoveryPending, hasIdentity: hasIdentity) ? .unknown : .missing
-        }
+        guard hasIdentity else { return isLoading || recoveryPending ? .unknown : .missing }
         guard namesAreLoaded else { return .unknown }
         return hasUsernames ? .present : .missing
     }

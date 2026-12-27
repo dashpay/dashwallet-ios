@@ -47,7 +47,7 @@ import SwiftDashSDK
 
 /// The Current identity as far as it is known (`DWCurrentUserIdentityInfo.knownCurrentIdentity`).
 enum KnownCurrentIdentity: Equatable {
-    /// Not known yet: the network context is not ready, the snapshot is loading or identity recovery has not settled.
+    /// Not known yet: the network context is not ready or the snapshot is loading.
     case unknown
     /// Known to have none.
     case none
@@ -245,31 +245,25 @@ public final class DWCurrentUserIdentityInfo: NSObject {
             && host.modelContainer != nil
     }
 
-    /// Same-seed identity recovery of the active wallet on the running network has not settled yet; true without a
-    /// wallet or a running network. While it runs, a wallet without an identity row may still own one.
-    @nonobjc var isIdentityRecoveryPending: Bool {
-        guard let wallet = SwiftDashSDKHost.shared.wallet, let network = SwiftDashSDKHost.shared.runningNetwork else {
-            return true
-        }
-        return !DWSameSeedIdentityRecoveryCoordinator.shared.isSettled(walletId: wallet.walletId, network: network)
-    }
-
-    /// Whether "no Current identity" is not known yet: the snapshot is still loading, or identity recovery has not
-    /// settled. The one predicate of every reader that must not take a loading identity for none (DashConnect's
-    /// username state, `knownCurrentIdentity`).
-    nonisolated static func isAbsenceUnknown(isLoading: Bool, recoveryPending: Bool, hasIdentity: Bool) -> Bool {
-        !hasIdentity && (isLoading || recoveryPending)
-    }
-
-    /// The Current identity of the active wallet as far as it is known: unknown before the network context is ready
-    /// and while no identity is not known yet (`isAbsenceUnknown`).
+    /// The Current identity of the active wallet as far as it is known (`knownCurrentIdentity(contextReady:...)`).
     @nonobjc func knownCurrentIdentity() -> KnownCurrentIdentity {
-        guard isCurrentNetworkContextReady else { return .unknown }
-        let snapshot = refreshedSnapshot()
-        if let identityId = snapshot.identityId { return .identity(identityId) }
-        return Self.isAbsenceUnknown(
-            isLoading: snapshot.isLoading, recoveryPending: isIdentityRecoveryPending, hasIdentity: false)
-            ? .unknown : .none
+        let contextReady = isCurrentNetworkContextReady
+        let snapshot = contextReady ? refreshedSnapshot() : .empty
+        return Self.knownCurrentIdentity(
+            contextReady: contextReady, isLoading: snapshot.isLoading, identityId: snapshot.identityId)
+    }
+
+    /// Unknown only for a short window that ends by itself: the network context not ready, or no identity while the
+    /// snapshot is still loading. Same-seed identity recovery that has not settled does not make it unknown: a
+    /// recovery that failed at startup stays unsettled for the runtime, and a wallet without an identity would never
+    /// pay one (an identity recovery finds later is the Known limit of dashwallet-ios#1861). DashConnect's username
+    /// state reads recovery as unknown on its own (`DashConnectHostingController.usernameState`).
+    nonisolated static func knownCurrentIdentity(
+        contextReady: Bool, isLoading: Bool, identityId: Data?
+    ) -> KnownCurrentIdentity {
+        guard contextReady else { return .unknown }
+        if let identityId { return .identity(identityId) }
+        return isLoading ? .unknown : .none
     }
 
     /// First confirmed DPNS label associated with the selected identity.

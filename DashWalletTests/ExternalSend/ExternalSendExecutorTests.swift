@@ -5084,13 +5084,30 @@ final class ExternalSendExecutorTests: XCTestCase {
         currentIdentityId = Self.identityA
     }
 
-    /// No identity is not known while the snapshot loads or identity recovery has not settled: DashConnect's username
-    /// state and the Current identity Send and the executor read use this one predicate.
-    func testNoIdentityIsUnknownWhileLoadingOrRecovering() {
-        XCTAssertTrue(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: true, recoveryPending: false, hasIdentity: false))
-        XCTAssertTrue(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: false, recoveryPending: true, hasIdentity: false))
-        XCTAssertFalse(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: false, recoveryPending: false, hasIdentity: false))
-        XCTAssertFalse(DWCurrentUserIdentityInfo.isAbsenceUnknown(isLoading: true, recoveryPending: true, hasIdentity: true))
+    /// The Current identity is unknown only while the network context is not ready or the snapshot is loading without
+    /// an identity; no identity once loaded is known none, whether or not identity recovery settled (dashwallet-ios#1861).
+    func testTheCurrentIdentityIsUnknownOnlyWhileTheContextOrTheSnapshotLoads() {
+        let id = Data(repeating: 7, count: 32)
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: false, isLoading: false, identityId: id),
+                       .unknown)
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: true, isLoading: true, identityId: nil),
+                       .unknown)
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: true, isLoading: false, identityId: nil),
+                       KnownCurrentIdentity.none, "no identity while recovery has not settled is none")
+        XCTAssertEqual(DWCurrentUserIdentityInfo.knownCurrentIdentity(contextReady: true, isLoading: true, identityId: id),
+                       .identity(id))
+    }
+
+    /// With no Current identity known (recovery pending reads as none), a Core payment to someone else's identity goes.
+    func testACoreTopUpOfSomeoneElsesIdentityGoesWithNoCurrentIdentity() async throws {
+        currentIdentityId = nil
+        defer { currentIdentityId = Self.identityA }
+        balances.spendable = Self.amount * 10
+        let executor = makeExecutor()
+        let prepared = try await prepareTopUp(executor, of: Self.identityB)
+        let outcome = await confirmSend(executor, prepared)
+        guard case .sent = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, false)
     }
 
     private static let identityB = Data(repeating: 0xB2, count: 32)

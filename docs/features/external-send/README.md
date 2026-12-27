@@ -161,6 +161,10 @@ Code comments name the screens by these ids.
   (`topUpIdentityWithFunding`) takes no miner-fee ceiling, so its lock can pay more than Confirm
   showed ([dashpay/platform#7893](https://github.com/dashpay/platform/issues/7893)). A payment to
   someone else's identity or Platform address is held to the fee Confirm showed.
+- **Right after a seed restore, a Core payment to the wallet's own identity can go as someone else's**:
+  until the wallet has found its own identity, Send and the send read no Current identity, so the
+  payment goes through the lock that records a recipient, held to the fee Confirm showed. It arrives,
+  but History shows it as Sent ([#1861](https://github.com/dashpay/dashwallet-ios/issues/1861)).
 - **Protocol version 16 and classical Platform addresses**: from protocol 16 Platform credits no
   P2PKH address, which the Core routes to a Platform address pay, and a lock held for one has no
   refund in the SDK at this pin. Handled with the post-quantum addresses in feature/pv16

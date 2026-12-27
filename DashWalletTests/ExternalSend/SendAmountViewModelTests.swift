@@ -3533,6 +3533,20 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(continued.last?.destinationOwner, .unknownToSite)
     }
 
+    /// A pick from Select source whose read did not know the Current identity keeps Send's known read: the To row
+    /// and Continue's owner stay the holder's own identity.
+    func testAPickWithAnUnknownReadKeepsSendsKnownIdentity() async {
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice", walletId: Data([1]))
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: true))
+        XCTAssertEqual(vm.recipientName, "Your identity")
+        await vm.pickSource(.core, facts: SendPairFacts(read: .unknown))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertEqual(vm.recipientName, "Your identity", "the unknown read did not replace the known one")
+        await vm.setAmountText("0.1")
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.destinationOwner, .spendingWallet(Data([1])))
+    }
+
     /// A source picked while Try again reads the identity brings its own, newer read, which stays.
     func testAPickWinsOverTryAgainsIdentityRead() async {
         identity.current = nil

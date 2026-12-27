@@ -206,7 +206,8 @@ final class SendAmountViewModel: ObservableObject {
     private let maxPlanner: SendMaxPlanning
     private let converter: SendAmountConverting
     private let currentIdentity: CurrentIdentityReading
-    private var pairFacts = SendPairFacts(identity: nil)
+    /// Send's read of the Current identity; not known until `load` reads it. Written only through `adopt`.
+    private var pairFacts = SendPairFacts(read: .unknown)
     /// Source picks taken so far: a Try again's identity read that a pick overtook is dropped (`retryFee`).
     private var pickCount = 0
     /// Continue's last answer was that whose the identity is could not be confirmed (`confirmReportedIdentityUnverified`).
@@ -553,7 +554,7 @@ final class SendAmountViewModel: ObservableObject {
             let platform = await balances.spendableBalance(of: .platform)
             // A pick overtook this load: its read of the identity is newer than this one, which changes nothing.
             guard !Task.isCancelled else { return }
-            pairFacts = SendPairFacts(read: identity)
+            adopt(SendPairFacts(read: identity))
             let starting = SendPairPolicy.startingSource(
                 destination: destination, balances: SendBalances(core: core, shielded: shielded, platform: platform),
                 pinned: pinnedSource, facts: pairFacts)
@@ -638,13 +639,15 @@ final class SendAmountViewModel: ObservableObject {
     /// and the Max request (`rereadIntent`) stay.
     func pickSource(_ newSource: SendSource, facts: SendPairFacts) async {
         guard !isClosed else { return }
+        // A pick's read that does not know the Current identity keeps Send's known one (`adopted`).
+        let facts = pairFacts.adopted(facts)
         // A refused pick changes nothing, its read included; a taken one adopts the read before its source read
         // cancels a running load, so no older read lands after it.
         guard case .route = SendPairPolicy.decide(source: newSource, destination: destination, facts: facts) else {
             DWLogger.log("External send: a picked source cannot pay this destination")
             return
         }
-        pairFacts = facts
+        adopt(facts)
         pickCount += 1
         // The identity line goes with a pick only when the pick's read knew the Current identity.
         if facts.isIdentityKnown { isIdentityUnverified = false }
@@ -765,6 +768,11 @@ final class SendAmountViewModel: ObservableObject {
         await rereadSource()
     }
 
+    /// The one writer of `pairFacts`: only a read that knows the Current identity replaces a known one.
+    private func adopt(_ facts: SendPairFacts) {
+        pairFacts = pairFacts.adopted(facts)
+    }
+
     /// Reads the Current identity again for the identity line. The line, and Continue off with it, stays until a read
     /// that knows the identity lands in `pairFacts`. A pick made meanwhile brings its own, newer read and wins; a read
     /// under which the source on screen has no route changes nothing, as a refused pick does. Returns whether the read
@@ -781,7 +789,7 @@ final class SendAmountViewModel: ObservableObject {
             DWLogger.log("External send: the source on screen cannot pay this destination on the fresh identity read")
             return false
         }
-        pairFacts = facts
+        adopt(facts)
         isIdentityUnverified = false
         return true
     }
