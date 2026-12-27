@@ -76,7 +76,7 @@ final class EditProfileSaveGateTests: XCTestCase {
 
     func testASaveAsksTheCreditGateAndTakesNoSlotWhateverItAnswers() async {
         // «Sent, not confirmed» runs no write, so a save is allowed then and keeps the address.
-        for answer in [IdentityCreditGate.proceed, .stop, .topUp, .unanswered] {
+        for answer in [IdentityCreditGate.proceed, .stop, .topUp] {
             let sut = coordinator()
             var refusals = 0
             let step = await EditProfileSaveGate.step(writing: { .none }, clock: FakeClock(), actions: actions(
@@ -290,7 +290,7 @@ final class EditProfileSaveGateTests: XCTestCase {
     }
 
     func testTheSaveIsPendingBeforeTheCreditGateAndOnlyAProceedingOneStaysPending() async {
-        for answer in [IdentityCreditGate.proceed, .stop, .topUp, .unanswered] {
+        for answer in [IdentityCreditGate.proceed, .stop, .topUp] {
             var pending = 0
             var pendingWhileAsked: Int?
             let actions = self.actions(

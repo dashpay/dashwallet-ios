@@ -86,14 +86,15 @@ struct ProfileShieldedAddressCreditsBanner: View {
 /// The message itself: a title, one paragraph and a close button.
 struct ProfileShieldedAddressCreditsBannerContent: View {
     static var heading: String {
-        String(localized: "Shielded address not added", comment: "Profile shielded address")
+        String(localized: "Shielded address not added",
+               comment: "Home and DashPay › My Profile › banner title: the app could not add the user's shielded address to their DashPay profile.")
     }
 
     static var paragraph: String {
         // TODO(MO-1236-AC-2): the text says to top up and that the publish is retried, with a Top Up action.
         // swiftlint:disable:next line_length
         String(localized: "Your identity's credits don't cover adding your shielded address to your profile. Add credits with Top Up in My Profile, then tap Publish there.",
-               comment: "Profile shielded address")
+               comment: "Home and DashPay › My Profile › banner text under 'Shielded address not added'. Credits pay Dash Platform fees; Top Up and Publish are button names.")
     }
 
     let onClose: () -> Void
@@ -124,7 +125,8 @@ struct ProfileShieldedAddressCreditsBannerContent: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(String(localized: "Close", comment: "Accessibility"))
+            .accessibilityLabel(String(localized: "Close",
+                comment: "Home and DashPay › My Profile › shielded address credits banner: VoiceOver label of the X button that closes the banner."))
             .accessibilityIdentifier("profile_shielded_credits_banner_close")
             .padding(.top, -12)
             .padding(.trailing, -12)

@@ -166,7 +166,8 @@ extension DWUpholdCardObject {
         let amount = available.decimalValue
 
         guard let fiatAmount = try? CurrencyExchanger.shared.convertDash(amount: amount, to: currency) else {
-            return String(localized: "Updating Price", comment: "Exchange")
+            return String(localized: "Updating Price",
+                comment: "Uphold › Transfer › Enter amount: shown in place of the local-currency balance while exchange rates are still loading.")
         }
 
         let nf = NumberFormatter.fiatFormatter(currencyCode: currency)

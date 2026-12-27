@@ -218,82 +218,82 @@ enum ProfileShieldedAddressDisplay {
     }
 
     enum Texts {
-        static let title = String(localized: "Shielded address on profile", comment: "Profile shielded address")
-        static let checking = String(localized: "Checking the profile…", comment: "Profile shielded address")
-        static let notKnown = String(localized: "Not known yet", comment: "Profile shielded address")
-        static let updatingProfile = String(localized: "Updating the profile…", comment: "Profile shielded address")
+        static let title = String(localized: "Shielded address on profile", comment: "DashPay › My profile: title of the section about the shielded (private) address that contacts can read on the user's profile to pay the identity.")
+        static let checking = String(localized: "Checking the profile…", comment: "DashPay › My profile › Shielded address on profile: status while the wallet reads the user's profile on Dash Platform to see which shielded address it shows.")
+        static let notKnown = String(localized: "Not known yet", comment: "DashPay › My profile › Shielded address on profile: status when the profile could not be read, so it is not known which shielded address it shows. A Check again button follows.")
+        static let updatingProfile = String(localized: "Updating the profile…", comment: "DashPay › My profile › Shielded address on profile: status while a change saved in Edit Profile is still being written to the profile, before this section reads it again.")
         static let notReady = String(localized: "Identity Shielded is not ready yet",
-                                     comment: "Profile shielded address")
+                                     comment: "DashPay › My profile › Shielded address on profile: status when the identity's own shielded balance (Identity Shielded, a product name) is not set up yet, so there is no address to publish.")
         static let notAvailable = String(localized: "Not available on this network yet",
-                                         comment: "Profile shielded address")
-        static let notPublished = String(localized: "Not published", comment: "Profile shielded address")
-        static let published = String(localized: "Published", comment: "Profile shielded address")
-        static let another = String(localized: "Another address is published", comment: "Profile shielded address")
+                                         comment: "DashPay › My profile › Shielded address on profile: status when the current Dash network does not support a shielded address on a profile yet.")
+        static let notPublished = String(localized: "Not published", comment: "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows no shielded address.")
+        static let published = String(localized: "Published", comment: "DashPay › My profile › Shielded address on profile: status, an adjective: the profile shows this identity's shielded address.")
+        static let another = String(localized: "Another address is published", comment: "DashPay › My profile › Shielded address on profile: status: the profile shows a shielded address that is not this identity's main one; a short form of it is shown under the status.")
         static let writing = String(localized: "Writing the change to the profile…",
-                                    comment: "Profile shielded address")
-        static let unconfirmed = String(localized: "Not confirmed yet", comment: "Profile shielded address")
+                                    comment: "DashPay › My profile › Shielded address on profile: status while publishing, replacing or removing the address is being written to Dash Platform.")
+        static let unconfirmed = String(localized: "Not confirmed yet", comment: "DashPay › My profile › Shielded address on profile: status after a change was sent but Dash Platform has not confirmed whether it was applied.")
         static let unconfirmedDetail = String(
             localized: "The change may have been applied. Check again before repeating it.",
-            comment: "Profile shielded address")
+            comment: "DashPay › My profile › Shielded address on profile: explanation under «Not confirmed yet»: the change may already be on the profile. Check again is the name of a button.")
         static let notice = [
             String(localized: "Anyone can see this address on your profile, but not the payments to it.",
-                   comment: "Profile shielded address"),
-            String(localized: "You won't see who paid you.", comment: "Profile shielded address"),
+                   comment: "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: the address is public on the profile, the payments to it stay private."),
+            String(localized: "You won't see who paid you.", comment: "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: a payment to the shielded address does not show who sent it."),
             String(localized: "Removing it later doesn't take it back from anyone who has already seen it.",
-                   comment: "Profile shielded address"),
+                   comment: "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: removing the address later does not hide it from people who already read it."),
             String(localized: "Each change uses a small amount of your identity's credits.",
-                   comment: "Profile shielded address"),
+                   comment: "DashPay › My profile › Shielded address on profile: note before publishing or replacing the address: each publish, replace or remove pays a small fee from the identity's credits (its Dash Platform balance)."),
         ]
         static let nothingElseOnProfile = String(
             // swiftlint:disable:next line_length
             localized: "Your profile has nothing else on it yet, so you can remove the address later only after you add a display name.",
-            comment: "Profile shielded address")
+            comment: "DashPay › My profile › Shielded address on profile: note under «Not published» when the profile has no display name or other field: a profile cannot be left empty, so removing the address later needs a display name first.")
         static let confirmRemoveOwn = [
             String(localized: "Contacts will no longer see a shielded address on this profile.",
-                   comment: "Profile shielded address"),
-            String(localized: "Payments sent to it can still arrive.", comment: "Profile shielded address"),
-            String(localized: "The money on Identity Shielded stays.", comment: "Profile shielded address"),
+                   comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove: once removed, the profile shows no shielded address to contacts."),
+            String(localized: "Payments sent to it can still arrive.", comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on this identity's own address: anyone who already has the address can still pay it, and those payments still reach Identity Shielded."),
+            String(localized: "The money on Identity Shielded stays.", comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on this identity's own address: the Identity Shielded balance (a product name) is not affected."),
         ]
         static let onlyField = String(
             localized: "A profile can't be left empty. Add a display name in Edit Profile first.",
-            comment: "Profile shielded address")
+            comment: "DashPay › My profile › Shielded address on profile: reason Remove cannot be used, also the message after it was refused: the address is the profile's only field. Edit Profile is the name of a screen.")
         static let anotherExplanation = String(
             localized: "Payments to this address don't reach this identity's Identity Shielded.",
-            comment: "Profile shielded address")
+            comment: "DashPay › My profile › Shielded address on profile: explanation under «Another address is published»: the address shown does not pay this identity's Identity Shielded balance (a product name).")
         static let ownAccountExplanation = String(
             localized: "This address also pays Identity Shielded, but it is not its main address. Replace publishes the main one.",
-            comment: "Profile shielded address")
+            comment: "DashPay › My profile › Shielded address on profile: explanation under «Another address is published» when the address is one of this identity's shielded addresses but not its main one. Replace is the name of a button.")
         static let confirmReplace = [
             String(localized: "Contacts who read your profile from now on will pay this identity's Identity Shielded.",
-                   comment: "Profile shielded address"),
+                   comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Replace: from now on, contacts pay this identity's Identity Shielded balance (a product name)."),
             String(localized: "Payments already sent to the previous address still go to that address.",
-                   comment: "Profile shielded address"),
+                   comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Replace: payments already sent to the replaced address are not redirected."),
         ]
         static let confirmRemoveAnother = [
             String(localized: "Contacts will no longer see a shielded address on this profile.",
-                   comment: "Profile shielded address"),
-            String(localized: "Payments sent to that address still go to it.", comment: "Profile shielded address"),
-            String(localized: "The money on Identity Shielded is not involved.", comment: "Profile shielded address"),
+                   comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove: once removed, the profile shows no shielded address to contacts."),
+            String(localized: "Payments sent to that address still go to it.", comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on an address that is not this identity's: payments sent to that address keep going to it."),
+            String(localized: "The money on Identity Shielded is not involved.", comment: "DashPay › My profile › Shielded address on profile: confirmation shown after tapping Remove on an address that is not this identity's: the Identity Shielded balance (a product name) is not affected."),
         ]
         static let changedMeanwhile = String(
             localized: "The wallet, the identity or the profile changed meanwhile. Nothing was sent.",
-            comment: "Profile shielded address")
+            comment: "DashPay › My profile › Shielded address on profile: message after a change was stopped because the wallet, the identity or the profile changed before it was sent.")
         static let couldNotCheck = String(localized: "The profile could not be checked. Nothing was sent.",
-                                          comment: "Profile shielded address")
+                                          comment: "DashPay › My profile › Shielded address on profile: message after a change was stopped because the profile could not be read before sending it.")
         static let credits = String(
             localized: "Your identity's credits don't cover this change. Add credits with Top Up on this screen.",
-            comment: "Profile shielded address")
+            comment: "DashPay › My profile › Shielded address on profile: message when a change was refused because the identity's credits (its Dash Platform balance) do not pay its fee. Top Up is the name of a button on this screen.")
         static let refused = String(localized: "Dash Platform refused the change. Your profile was not changed.",
-                                    comment: "Profile shielded address")
+                                    comment: "DashPay › My profile › Shielded address on profile: message when Dash Platform rejected the change and the profile stayed as it was.")
         static let anotherChange = String(localized: "Another profile change is being written. Nothing was sent.",
-                                          comment: "Profile shielded address")
+                                          comment: "DashPay › My profile › Shielded address on profile: message after a change was stopped because another change to the profile was still being written.")
         static let notDelivered = String(localized: "The wallet could not send the change. Nothing was sent.",
-                                         comment: "Profile shielded address")
-        static let publish = String(localized: "Publish", comment: "Profile shielded address")
-        static let remove = String(localized: "Remove", comment: "Profile shielded address")
-        static let replace = String(localized: "Replace", comment: "Profile shielded address")
-        static let cancel = String(localized: "Cancel", comment: "Profile shielded address")
-        static let checkAgain = String(localized: "Check again", comment: "Profile shielded address")
+                                         comment: "DashPay › My profile › Shielded address on profile: message when the wallet could not send the change to Dash Platform.")
+        static let publish = String(localized: "Publish", comment: "DashPay › My profile › Shielded address on profile: button, a verb: put this identity's shielded address on the profile.")
+        static let remove = String(localized: "Remove", comment: "DashPay › My profile › Shielded address on profile: button, a verb: take the shielded address off the profile; the same button confirms it.")
+        static let replace = String(localized: "Replace", comment: "DashPay › My profile › Shielded address on profile: button, a verb: show this identity's main shielded address on the profile instead of the one there; the same button confirms it.")
+        static let cancel = String(localized: "Cancel", comment: "DashPay › My profile › Shielded address on profile: button, a verb: close the confirmation without changing the profile.")
+        static let checkAgain = String(localized: "Check again", comment: "DashPay › My profile › Shielded address on profile: button, a verb: read the profile from Dash Platform again.")
     }
 }
 

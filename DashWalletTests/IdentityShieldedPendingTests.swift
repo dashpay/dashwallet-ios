@@ -56,6 +56,12 @@ private final class PendingFakeSDK: ShieldedSpendSDK {
         throw PlatformWalletError.shieldedPlanChanged("not exercised")
     }
 
+    func shieldedPlanWithdrawal(
+        account: UInt32, toCoreAddress: String, amount: ShieldedSpendAmount, coreFeePerByte: UInt32
+    ) async throws -> ShieldedSpendPlan {
+        throw PlatformWalletError.shieldedPlanChanged("not exercised")
+    }
+
     func shieldedWithdraw(
         account: UInt32, toCoreAddress: String, amount: UInt64, coreFeePerByte: UInt32, plan: ShieldedSpendPlan
     ) async throws {

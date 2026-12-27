@@ -73,12 +73,14 @@ that no longer fits sends the holder back to Send.
 - The Shielded binding is `shieldedPlanSpend` and the spends' `plan:` overloads
   (dashpay/platform#5865). Continue plans the exact credits, Confirm shows the plan's pool fee without
   "~" (with "~" where duffs round the plan's credits), and the spend runs that plan or is refused with
-  `shieldedPlanChanged`. A withdrawal's Core fee is only quoted by the plan, so Confirm gives what the
-  recipient receives after it as an estimate; a Core link's own amount is grossed up once by that
-  quote so it reaches the recipient, or Shielded does not pay the link. The Send amount check uses a
-  two-action fee estimate for a typed Shielded amount and the sweep plan's fee for Max. Confirm
-  displays the prepared pool fee; on a Core link's amount the fee it shows also includes the gross-up
-  (the Core fee the reserve carries for the recipient).
+  `shieldedPlanChanged`. A withdrawal to Core is in what the recipient receives, as on every route
+  (`WithdrawalCoreFee`, develop's #1606): a typed or link amount is planned carrying the Core fee on
+  top, the plan's quote must reach the amount, and a Max is the sweep's recipient amount. Confirm
+  shows the amount without "~" and a fee of the pool fee plus that Core fee. The Send amount check
+  uses a two-action fee estimate (plus the Core fee for a withdrawal) for a typed Shielded amount and
+  the sweep plan's fee beyond the recipient for Max.
+  TODO(platform#7143): an SDK plan aimed at the recipient's amount would replace the app's Core fee
+  constant.
 
 ## Links
 

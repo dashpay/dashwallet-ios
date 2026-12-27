@@ -182,21 +182,15 @@ extension UIViewController {
         showModalDialog(dialog: dialog)
     }
     
-    /// Presents `dialog` over the full screen; returns its controller, which UIKit holds only while it is shown.
-    @discardableResult
-    func showModalDialog(dialog: some View) -> UIViewController {
+    func showModalDialog(dialog: some View) {
         let hostingController = UIHostingController(rootView: dialog)
         hostingController.modalPresentationStyle = .overFullScreen
         hostingController.modalTransitionStyle = .crossDissolve
         hostingController.view.backgroundColor = UIColor(Color.dash.backgroundOverlay)
             
         present(hostingController, animated: true, completion: nil)
-        return hostingController
     }
 
-    /// Shows a dialog and waits for it. It always answers, once: the button the user tapped, or `.unanswered`
-    /// when the dialog could not be shown or went away without a tap. Presented on the topmost controller
-    /// `self` presents; it closes only itself.
     @MainActor
     @discardableResult
     func showModalDialog(
@@ -211,20 +205,11 @@ extension UIViewController {
         positiveButtonText: String,
         negativeButtonText: String? = nil,
         buttonsOrientation: Axis = .vertical,
-        buttonsStyle: ButtonsGroup.Style = .regular
-    ) async -> ModalDialogAnswer {
-        await withCheckedContinuation { continuation in
-            let latch = DialogAnswerLatch(continuation)
-            weak var host: AnsweringDialogHost?
-            let tap: (ModalDialogAnswer) -> Void = { [weak latch] answer in
-                guard let latch, latch.choose(answer) else { return }
-                if let host {
-                    host.closeWhenShown()
-                } else {
-                    latch.finish()
-                }
-            }
-            let dialog = LegacyModalDialog(
+        buttonsStyle: ButtonsGroup.Style = .regular,
+        onAnswer: @escaping () -> Void = { }
+    ) async -> Bool? {
+        await presentModalDialog(onAnswer: onAnswer) { answer in
+            LegacyModalDialog(
                 style: style,
                 icon: icon,
                 heading: heading,
@@ -234,112 +219,63 @@ extension UIViewController {
                 smallButtonIcon: smallButtonIcon,
                 smallButtonAction: smallButtonAction,
                 positiveButtonText: positiveButtonText,
-                positiveButtonAction: { tap(.positive) },
+                positiveButtonAction: { answer(true) },
                 negativeButtonText: negativeButtonText,
-                negativeButtonAction: { tap(.negative) },
+                negativeButtonAction: { answer(false) },
                 buttonsOrientation: buttonsOrientation,
                 buttonsStyle: buttonsStyle
             )
+        }
+    }
 
-            let hostingController = AnsweringDialogHost(rootView: AnyView(dialog), latch: latch)
+    /// Whether UIKit presents a dialog from this controller now: on a window, presenting nothing, not in a transition.
+    var canPresentModalDialog: Bool {
+        viewIfLoaded?.window != nil && presentedViewController == nil && !isBeingPresented && !isBeingDismissed
+            && transitionCoordinator == nil
+    }
+
+    /// Presents the dialog `build` makes and returns the answer it gives through `answer`, which also takes the dialog
+    /// away. `nil`, never a button's answer, when the dialog was not answered: its view disappeared without an answer
+    /// (its presenter going away), or, at once, this controller cannot present now (UIKit would refuse it and its
+    /// buttons would never be shown). A caller that needs the answer treats `nil` as not answered. `onAnswer` runs when
+    /// the answer is given, before the dialog is gone. The first answer counts: a later tap before the dialog is gone
+    /// changes nothing and dismisses nothing.
+    @MainActor
+    func presentModalDialog(onAnswer: @escaping () -> Void = { },
+                            _ build: (_ answer: @escaping (Bool) -> Void) -> some View) async -> Bool? {
+        guard canPresentModalDialog else { return nil }
+        return await withCheckedContinuation { continuation in
+            let answer = ModalDialogAnswer(continuation)
+            let dialog = build { value in
+                guard !answer.isAnswered else { return }
+                answer.isAnswered = true
+                answer.value = value
+                onAnswer()
+                self.dismiss(animated: true) { answer.resume() }
+            }
+            let hostingController = UIHostingController(rootView: dialog.onDisappear { answer.resume() })
             hostingController.modalPresentationStyle = .overFullScreen
             hostingController.modalTransitionStyle = .crossDissolve
             hostingController.view.backgroundColor = UIColor(Color.dash.backgroundOverlay)
-            host = hostingController
-
-            // The topmost controller `self` presents: UIKit drops a present onto one that already presents.
-            var presenter: UIViewController = self
-            while let presented = presenter.presentedViewController, !presented.isBeingDismissed {
-                presenter = presented
-            }
-            presenter.present(hostingController, animated: true, completion: nil)
-            // A present UIKit dropped (off screen, or moving) shows nothing to answer.
-            if hostingController.presentingViewController == nil {
-                latch.finish()
-            }
+            present(hostingController, animated: true, completion: nil)
         }
     }
 }
 
-/// What an awaited dialog answered: the button tapped, or nothing when it was not shown or went away untapped.
-enum ModalDialogAnswer: Equatable {
-    case positive
-    case negative
-    case unanswered
-}
-
-/// Resumes one awaited dialog's continuation exactly once: with the first button tapped, or `.unanswered`.
+/// Resumes a dialog's continuation once, with the answer its button set; `nil` when no button did.
 @MainActor
-final class DialogAnswerLatch {
-    private var continuation: CheckedContinuation<ModalDialogAnswer, Never>?
-    private var choice: ModalDialogAnswer?
+private final class ModalDialogAnswer {
+    private var continuation: CheckedContinuation<Bool?, Never>?
+    var value: Bool?
+    /// A button answered; the dialog is going away.
+    var isAnswered = false
 
-    init(_ continuation: CheckedContinuation<ModalDialogAnswer, Never>) {
+    init(_ continuation: CheckedContinuation<Bool?, Never>) {
         self.continuation = continuation
     }
 
-    /// Records the first tap; false for any later one.
-    func choose(_ answer: ModalDialogAnswer) -> Bool {
-        guard choice == nil, continuation != nil else { return false }
-        choice = answer
-        return true
-    }
-
-    /// Answers with the recorded tap, or `.unanswered`; once.
-    func finish() {
-        guard let continuation else { return }
-        self.continuation = nil
-        continuation.resume(returning: choice ?? .unanswered)
-    }
-
-    deinit {
-        continuation?.resume(returning: choice ?? .unanswered)
-    }
-}
-
-/// The awaited dialog's controller: it owns the latch, so a dialog taken down from outside, or released, answers.
-final class AnsweringDialogHost: UIHostingController<AnyView> {
-    private let latch: DialogAnswerLatch
-
-    init(rootView: AnyView, latch: DialogAnswerLatch) {
-        self.latch = latch
-        super.init(rootView: rootView)
-    }
-
-    @available(*, unavailable)
-    required init?(coder aDecoder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    private var closesWhenShown = false
-
-    /// Closes the dialog and then answers; a tap that came while it was still appearing closes it once it has,
-    /// since UIKit drops a dismissal during the present.
-    func closeWhenShown() {
-        guard !isBeingPresented else {
-            closesWhenShown = true
-            return
-        }
-        close()
-    }
-
-    /// `isBeingPresented` is still true here, so the deferred tap closes without asking it again.
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        if closesWhenShown {
-            closesWhenShown = false
-            close()
-        }
-    }
-
-    private func close() {
-        dismiss(animated: true) { [latch] in latch.finish() }
-    }
-
-    /// Gone for good (dismissed, directly or with a controller under it): answers. A screen presented over the
-    /// dialog hides it without an answer; a released dialog answers through the latch.
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        if isBeingDismissed || presentingViewController == nil { latch.finish() }
+    func resume() {
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }

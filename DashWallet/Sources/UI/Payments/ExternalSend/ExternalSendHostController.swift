@@ -426,16 +426,15 @@ final class ExternalSendHostController: UIHostingController<ExternalSendFlowScre
     // MARK: - Scanner
 
     func presentScanner() {
-        guard !(presentedViewController is DWQRScanViewController) else { return }
+        guard !(presentedViewController is QRScannerController) else { return }
         guard !Self.refusedWhileASendRuns(over: self, entry: "the scanner", startsAPayment: false) else { return }
-        let scanner = DWQRScanViewController()
-        scanner.model.delegate = self
+        let scanner = QRScannerController.paymentScanner()
+        scanner.onPaymentInput = { [weak self] paymentInput in self?.didScan(paymentInput) }
+        scanner.onCancel = { [weak self] in self?.dismiss(animated: true) }
         present(scanner, animated: true)
     }
-}
 
-extension ExternalSendHostController: DWQRScanModelDelegate {
-    func qrScanModel(_ viewModel: DWQRScanModel, didScanPaymentInput paymentInput: DWPaymentInput) {
+    private func didScan(_ paymentInput: DWPaymentInput) {
         guard let input = ScanInput(paymentInput) else {
             dismiss(animated: true) { [weak self] in self.map(Self.presentInvalidAddressAlert) }
             return
@@ -444,10 +443,6 @@ extension ExternalSendHostController: DWQRScanModelDelegate {
         dismiss(animated: true) { [weak self] in
             self?.flow.open(input)
         }
-    }
-
-    func qrScanModelDidCancel(_ viewModel: DWQRScanModel) {
-        dismiss(animated: true)
     }
 }
 

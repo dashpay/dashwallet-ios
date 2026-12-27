@@ -542,7 +542,8 @@ final class InternalTransferViewModel: ObservableObject {
             // An external drain started on Send can be found here too; it did
             // not land in this wallet's Shielded balance.
             recipient?.isExternal == false
-                ? String(localized: "Transfer completed. Your funds are now in Shielded.", comment: "Core drain recovery success")
+                ? String(localized: "Transfer completed. Your funds are now in Shielded.",
+                    comment: "Internal transfer: message after an interrupted transfer of all Core funds finished; Shielded is the name of the private balance.")
                 : String(localized: "The pending Max transfer completed.", comment: "Send: Core drain recovery success")
         }))
     private var coreDrainMaxCancellable: AnyCancellable?
@@ -584,7 +585,8 @@ final class InternalTransferViewModel: ObservableObject {
     /// Core Max explanation, not the fees. Shared by both Max screens.
     static func coreDrainInsufficientFundsMessage(coreSpendableDuffs: UInt64, coreBalanceDuffs: UInt64) -> String {
         guard coreSpendableDuffs == 0 else {
-            return String(localized: "Available funds do not cover the transfer fees.", comment: "Core drain insufficient funds")
+            return String(localized: "Available funds do not cover the transfer fees.",
+                comment: "Internal transfer › Max: error when the funds that can be spent are not enough to pay the transfer's fees.")
         }
         return coreZeroMaxMessage(
             totalDuffs: coreBalanceDuffs,
@@ -2138,7 +2140,7 @@ final class InternalTransferViewModel: ObservableObject {
         if let maxNotice { return maxNotice }
         guard dashDuffsUnsigned > 0 else { return nil }
         if hasUnavailableSourceBalance {
-            return String(localized: "Balance unavailable", comment: "Selected source balance not restored")
+            return String(localized: "Balance unavailable", comment: "Internal transfer › Enter amount: error when the balance of the chosen source could not be loaded.")
         }
 
         // The checks against a balance stay quiet while a handed-off transfer
@@ -2153,8 +2155,38 @@ final class InternalTransferViewModel: ObservableObject {
            CoreToShieldedAmountPolicy.currentPoolFeeDuffs == nil {
             return Self.feeEstimateUnavailableMessage
         }
+        if isTransferHandedOff { return nil }
+        return platformOutputMinimumMessage ?? insufficientBalanceMessage
+    }
 
-        return isTransferHandedOff ? nil : insufficientBalanceMessage
+    /// The smallest amount the transfer's own Platform address takes (`ExternalSendExecutor.routeMinimum`, the table
+    /// Send reads), in credits: Platform's minimum output on Core → Platform and on Identity → Platform; 0 on the
+    /// other transfers, nil while it cannot be read. Continue, its message and the transfer's own check before the PIN
+    /// (`ShieldedTransferCoordinator.performFundPlatform`, `IdentityWithdrawViewModel.withdraw`) read the same table.
+    var platformOutputMinimumCredits: UInt64? {
+        if isIdentitySource {
+            switch resolvedWithdrawalTarget {
+            case .platform: return ExternalSendExecutor.routeMinimum(.identityToPlatform).floorCredits
+            case .transparent: return 0
+            }
+        }
+        if isIdentityDestination { return 0 }
+        switch route {
+        case .coreToPlatform: return ExternalSendExecutor.routeMinimum(.coreToPlatform).floorCredits
+        case .coreToShielded, .platformToShielded, .shieldedToCore, .shieldedToPlatform, .platformToCore: return 0
+        }
+    }
+
+    /// Why the amount is below `platformOutputMinimumCredits`, or that it cannot be read now; nil otherwise.
+    private var platformOutputMinimumMessage: String? {
+        guard let minimum = platformOutputMinimumCredits else { return Self.feeEstimateUnavailableMessage }
+        guard creditsPreview < minimum else { return nil }
+        return SendAmountViewModel.minimumAmountText(PlatformWithdrawalAmountPolicy.minimumDuffs(minimum))
+    }
+
+    /// Whether the amount reaches `platformOutputMinimumCredits`; false while it cannot be read.
+    private var meetsPlatformOutputMinimum: Bool {
+        platformOutputMinimumCredits.map { creditsPreview >= $0 } ?? false
     }
 
     /// "You don't have that much" for the ACTIVE route, named after the balance
@@ -2344,6 +2376,7 @@ final class InternalTransferViewModel: ObservableObject {
             return creditsPreview < IdentityWithdrawViewModel.minimumWithdrawalCredits
                 ? IdentityWithdrawViewModel.minimumWithdrawalMessage : IdentityWithdrawViewModel.maximumWithdrawalMessage
         }
+        if let message = platformOutputMinimumMessage { return message }
         let spendable = IdentityWithdrawViewModel.spendableCredits(
             balanceCredits: identityBalanceCredits,
             target: resolvedWithdrawalTarget)
@@ -2368,20 +2401,21 @@ final class InternalTransferViewModel: ObservableObject {
 
     /// Card-length name for the identity's credit balance, matching how
     /// `ChainNetwork.balanceName` labels the other three.
-    static let identityBalanceName = String(localized: "Identity", comment: "Payments")
+    static let identityBalanceName = String(localized: "Identity",
+        comment: "Internal transfer: name of the balance held by the user's Dash identity, on a balance card. Keep it short.")
 
     /// Same floor (and nearly the same wording) as the top-up sheet's custom
     /// amount field — both feed `IdentityTopUpViewModel.topUp`.
     private static let identityMinimumMessage = String.localizedStringWithFormat(
         String(
             localized: "Enter at least %@ DASH",
-            comment: "Amount below its floor: identity top-up, Identity or Shielded withdrawal"),
+            comment: "Internal transfer › Identity top-up: error under the amount when it is below the smallest top-up. %@ = the minimum, a number of Dash."),
         IdentityTopUpViewModel.customMinimumDuffs.dashAmount
             .formattedDashAmountWithoutCurrencySymbol)
 
     private static let feeEstimateUnavailableMessage = String(
         localized: "There was an error, please try again later",
-        comment: "Internal transfer fee estimate unavailable")
+        comment: "Internal transfer: error when the network fee for the transfer could not be calculated.")
 
     var canContinue: Bool {
         if identityShieldedSide != nil { return identityShieldedReviewInputs != nil }
@@ -2417,6 +2451,7 @@ final class InternalTransferViewModel: ObservableObject {
             // miner fee; never authorize with them unavailable.
             return lockDuffs <= coreSpendableDuffs && confirmTotalDuffs != nil
         case .coreToPlatform:
+            guard meetsPlatformOutputMinimum else { return false }
             // Fee-on-top: the lock value is amount + static reserve (the ST's
             // fee is taken from the sender change output, not the recipient
             // amount), so the L1 spendable balance must cover both.
@@ -2470,7 +2505,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// is charged on top. The executor's own failure remains the final
     /// authority at Confirm.
     private var canContinueFromIdentity: Bool {
-        guard !isIdentityBalanceRefreshing, identityId != nil else { return false }
+        guard !isIdentityBalanceRefreshing, identityId != nil, meetsPlatformOutputMinimum else { return false }
         if resolvedWithdrawalTarget == .transparent,
            !IdentityWithdrawViewModel.withdrawalCreditsRange.contains(creditsPreview) {
             return false
@@ -2845,7 +2880,7 @@ final class InternalTransferViewModel: ObservableObject {
         }
         if hasUnavailableSourceBalance {
             clearMaxSelection()
-            routeMaxNotice = String(localized: "Balance unavailable", comment: "Max requires a known source balance")
+            routeMaxNotice = String(localized: "Balance unavailable", comment: "Internal transfer › Max: error when Max is tapped but the source balance could not be loaded.")
             return
         }
         if isIdentitySource {
@@ -2946,7 +2981,7 @@ final class InternalTransferViewModel: ObservableObject {
             case .unavailable:
                 routeMaxNotice = String(
                     localized: "Your Shielded balance is not ready to spend. Sync and try Max again.",
-                    comment: "Shielded Max unavailable")
+                    comment: "Internal transfer › Max: error when the private (Shielded) balance is not ready to spend yet; Max = the button that fills in the largest amount.")
                 sourceDuffs = 0
             }
         case .platformToCore:
@@ -3228,13 +3263,13 @@ final class InternalTransferViewModel: ObservableObject {
                 return String.localizedStringWithFormat(
                     String(
                         localized: "You need %@ DASH more to cover this amount and the transfer fee",
-                        comment: "Internal transfer, Identity Shielded: amount plus fee exceeds the balance"),
+                        comment: "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount plus its fee is more than the balance. %@ = the missing amount, a number of Dash."),
                     IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
             case .refusedEmptySource(let credits):
                 return String.localizedStringWithFormat(
                     String(
                         localized: "You need %@ DASH more to cover this amount",
-                        comment: "Internal transfer, Identity Shielded: the source is empty, so no fee is known yet"),
+                        comment: "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount is more than the balance, which is empty, so no fee is known yet. %@ = the missing amount, a number of Dash."),
                     IdentityShieldedCreditsDisplay.duffsRoundedUp(credits).formattedDashAmountWithoutCurrencySymbol)
             case .refusedAboveOneTransfer(let max):
                 return String.localizedStringWithFormat(
@@ -3242,7 +3277,7 @@ final class InternalTransferViewModel: ObservableObject {
                         localized: """
                         Your balance is split across notes, and at most %@ DASH of it can be sent in one transfer
                         """,
-                        comment: "Internal transfer, Identity Shielded: one transfer cannot carry the amount"),
+                        comment: "Payments › Internal transfer › Enter amount: error when a Shielded ↔ Identity Shielded transfer's amount is more than one transfer can carry, because the balance is split into notes (separate private coins). %@ = the largest amount one transfer can send, a number of Dash."),
                     IdentityShieldedCreditsDisplay.duffsRoundedDown(max).formattedDashAmountWithoutCurrencySymbol)
             case .refusedUnmovableRemainder(.notLargerThanFee):
                 return String(
@@ -3288,7 +3323,7 @@ final class InternalTransferViewModel: ObservableObject {
     /// above zero is typed and requested, an identity is in scope with its account, and the source account and
     /// its balance are read (not held).
     /// `replan` asks the planner again for the same amount and answers what it settled on. The review sends
-    /// through the one shared runner, so a route transfer and a review never run together (ADR-0109).
+    /// through the one shared runner, so a route transfer and a review never run together (ADR-0123).
     func makeIdentityShieldedReview(
         sender: IdentityShieldedPlanSending = InternalTransferRunner.shared
     ) -> IdentityShieldedReviewViewModel? {
@@ -3768,7 +3803,8 @@ final class InternalTransferViewModel: ObservableObject {
     ) -> String {
         guard totalDuffs > 0 else { return emptyBalanceMessage(.core) }
         guard confirmedSpendableDuffs > 0 else {
-            return String(localized: "None of your \(totalDuffs.formattedDashAmountWithoutCurrencySymbol) DASH is spendable yet — it is still confirming.", comment: "Core Max has nothing confirmed to spend")
+            return String(localized: "None of your \(totalDuffs.formattedDashAmountWithoutCurrencySymbol) DASH is spendable yet — it is still confirming.",
+                comment: "Send or Internal transfer › Max: error when none of the Core balance is confirmed yet. %@ = the balance, a number of Dash.")
         }
         // Confirmed, but none of it in an account a send draws on — the
         // CoinJoin-only wallet. Saying the balance cannot cover the fee would
@@ -3777,7 +3813,8 @@ final class InternalTransferViewModel: ObservableObject {
         let poolable = confirmedSpendableDuffs
             - min(excludedFromPoolDuffs, confirmedSpendableDuffs)
         guard poolable > 0 else {
-            return String(localized: "Your \(confirmedSpendableDuffs.formattedDashAmountWithoutCurrencySymbol) DASH is in mixed coins, which a send cannot use — move them to your spendable balance first.", comment: "Core Max has only CoinJoin funds, which the send pool excludes")
+            return String(localized: "Your \(confirmedSpendableDuffs.formattedDashAmountWithoutCurrencySymbol) DASH is in mixed coins, which a send cannot use — move them to your spendable balance first.",
+                comment: "Send or Internal transfer › Max: error, all confirmed funds are mixed (CoinJoin) coins a send cannot use. %@ = their amount (Dash).")
         }
         return feeReserveExceedsBalanceMessage(.core)
     }
@@ -3821,22 +3858,26 @@ final class InternalTransferViewModel: ObservableObject {
                 comment: "Platform Shield capacity changed to zero")
         }
         let formatted = maxDuffs.formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "Your available Platform balance changed. The new maximum is \(formatted) DASH. Review it and confirm again.", comment: "Platform Shield capacity changed before confirmation")
+        return String(localized: "Your available Platform balance changed. The new maximum is \(formatted) DASH. Review it and confirm again.",
+            comment: "Internal transfer: error when the available Platform balance changed before the user confirmed. %@ = the new maximum, a number of Dash.")
     }
 
     /// Shared with `SendViewModel`'s Core → Shielded Max (same fee-on-top
     /// envelope) — keep `internal`.
     nonisolated static func feeReserveExceedsBalanceMessage(_ source: ChainNetwork) -> String {
-        String(localized: "Your \(source.balanceName) balance is too low to cover the transfer fee.", comment: "Max cannot fund the fee")
+        String(localized: "Your \(source.balanceName) balance is too low to cover the transfer fee.",
+            comment: "Send or Internal transfer › Max: error when the balance cannot pay the transfer fee. %@ = the balance's name (e.g. Core, Platform or Shielded).")
     }
 
     nonisolated private static func emptyBalanceMessage(_ source: ChainNetwork) -> String {
-        String(localized: "Your \(source.balanceName) balance is empty.", comment: "Max pressed with no funds")
+        String(localized: "Your \(source.balanceName) balance is empty.",
+            comment: "Send or Internal transfer › Max: error when Max is tapped on an empty balance. %@ = the balance's name (e.g. Core, Platform or Shielded).")
     }
 
     private static func shieldedConfirmingMessage(_ credits: UInt64) -> String {
         let formatted = (credits / 1000).formattedDashAmountWithoutCurrencySymbol
-        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.", comment: "Shielded Max pending change")
+        return String(localized: "\(formatted) DASH is still confirming. Use Max again once it settles.",
+            comment: "Send or Internal transfer › Max: message when some private (Shielded) funds are not confirmed yet. %@ = their amount, a number of Dash.")
     }
 
     // MARK: - Conversion on unit toggle

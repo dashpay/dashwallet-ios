@@ -228,7 +228,7 @@ struct MainMenuScreen: View {
                 if let username = viewModel.profileUsername {
                     DashUIKit.MenuItem(
                         leadingIcon: .custom("dp_user_generic", bundle: .main),
-                        title: String(localized: "Profile", comment: "DashPay"),
+                        title: String(localized: "Profile", comment: "More menu: title of the row that opens the user's DashPay profile; the username is shown under it. A noun."),
                         helpText: username,
                         accessory: .none
                     )
@@ -237,7 +237,8 @@ struct MainMenuScreen: View {
                     // leads to, with the trait VoiceOver reads as tappable.
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(String(localized: "Profile, \(username)", comment: "DashPay"))
+                    .accessibilityLabel(String(localized: "Profile, \(username)",
+                        comment: "More menu: VoiceOver label of the row that opens the user's DashPay profile. %@ = the user's username."))
                     .modifier(MenuViewModifier())
                     .padding(.vertical, 20)
                     .padding(.horizontal, 20)
@@ -671,8 +672,8 @@ struct MainMenuScreen: View {
         )
         controller.completionHandler = { [weak navigationController] result in
             let message = result 
-                ? String(localized: "Username was successfully requested", comment: "Usernames")
-                : String(localized: "Your request was cancelled", comment: "Usernames")
+                ? String(localized: "Username was successfully requested", comment: "Toast after the user sent the request for a DashPay username.")
+                : String(localized: "Your request was cancelled", comment: "Toast after the user cancelled the DashPay username request.")
             
             // Find the root view controller to show HUD
             if let rootVC = navigationController?.viewControllers.first {
@@ -726,8 +727,8 @@ extension MainMenuScreen {
                 // A profile change being written refuses the save before the credits are asked, an automatic one after
                 // up to 30 s of waiting; the editor stays open.
                 switch await EditProfileSaveGate.liveStep(for: controller) {
-                case .refused, .credits(.unanswered):
-                    // The editor stays open with its input: a refusal, or a credit warning that was never answered.
+                case .refused:
+                    // The editor stays open with its input.
                     return
                 case .credits(.proceed):
                     break

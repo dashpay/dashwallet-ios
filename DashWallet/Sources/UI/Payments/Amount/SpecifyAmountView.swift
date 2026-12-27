@@ -54,7 +54,7 @@ struct SpecifyAmountView: View {
             })
 
             VStack(alignment: .leading, spacing: 20) {
-                Text(String(localized: "Specify Amount", comment: "Specify Amount"))
+                Text(String(localized: "Specify Amount", comment: "Receive › Specify amount: screen title, the user types the amount to request."))
                     .dashFont(.title1)
                     .foregroundStyle(Color.dash.primaryText)
 
@@ -98,7 +98,8 @@ struct SpecifyAmountView: View {
                 ),
                 showDecimalSeparator: true,
                 locale: model.keyboardLocale,
-                actionButtonText: String(localized: "Receive", comment: "Specify Amount"),
+                actionButtonText: String(localized: "Receive",
+                    comment: "Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max."),
                 actionEnabled: model.isAllowedToContinue,
                 inProgress: false,
                 actionHandler: onReceive
