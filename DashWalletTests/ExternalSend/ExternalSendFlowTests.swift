@@ -3329,7 +3329,7 @@ private final class FakeSweepPlanner: SendMaxPlanning {
         self.plan = plan
     }
 
-    func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+    func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
         plan.map { .planned($0) } ?? .unavailable(reason: nil)
     }
     func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async

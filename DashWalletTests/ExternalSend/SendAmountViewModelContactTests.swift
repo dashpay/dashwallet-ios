@@ -118,7 +118,7 @@ final class SendAmountViewModelContactTests: XCTestCase {
         /// Runs while the Max is planned, as anything that happens meanwhile.
         var whilePlanning: (@MainActor () -> Void)?
 
-        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult {
+        func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
             routes.append(route)
             await whilePlanning?()
             return plan.map { .planned($0) } ?? .unavailable(reason: nil)

@@ -34,7 +34,10 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
             throw refusal
         }
 
-        func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool { true }
+        func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+            -> ConfirmAuthorization {
+            .authorized
+        }
         func send(_ prepared: PreparedExternalSend) async -> SendOutcome { .sent }
         func discard(_ prepared: PreparedExternalSend) {}
     }
@@ -57,7 +60,7 @@ final class SendAmountViewModelContactRefusalTests: XCTestCase {
     }
 
     private final class MaxPlanner: SendMaxPlanning {
-        func maxPlan(route: SendRoute, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
+        func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult { .unavailable(reason: nil) }
         func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
             -> SendFundingCheck {
             .notChecked

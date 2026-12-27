@@ -47,13 +47,16 @@ final class ConfirmViewModelContactTests: XCTestCase {
             return prepared
         }
 
-        /// Confirm's Send asks the check of a contact payment here (ADR-0093); false: not given.
+        /// Confirm's Send asks the check of a contact payment here (ADR-0093); false: the prompt is refused.
         var isSendAuthorized = true
         private(set) var authorizations = 0
 
-        func authorizeSend(_ prepared: PreparedExternalSend) async -> Bool {
+        func authorize(_ prepared: PreparedExternalSend, promptOpens: @escaping @MainActor () -> Void) async
+            -> ConfirmAuthorization {
             authorizations += 1
-            return isSendAuthorized
+            guard isSendAuthorized else { return .promptRefused }
+            promptOpens()
+            return .authorized
         }
 
         func send(_ prepared: PreparedExternalSend) async -> SendOutcome {
@@ -145,26 +148,27 @@ final class ConfirmViewModelContactTests: XCTestCase {
         XCTAssertEqual(repeatsUsername.toAccessibilityValue, "Identity Shielded, ross11123")
     }
 
-    /// After a Max, Confirm names what stays on the source before the payer taps Confirm (AC-06, SCR-07).
+    /// After a Max, Confirm names what stays on the source, in exact credits, before the payer taps Confirm (AC-06,
+    /// SCR-07).
     func testAfterAMaxConfirmNamesWhatStaysOnTheSource() async throws {
         executor.stays = .movable(12_345_000_000)
         let movable = try makeVM(route: .shieldedToContact)
         await movable.start()
         XCTAssertEqual(movable.staysRow?.title, "Stays on Shielded")
-        XCTAssertEqual(movable.staysValueText, UInt64(12_345_000).formattedDashAmount)
+        XCTAssertEqual(movable.staysValueText, PlatformCreditsFormatter.dashString(12_345_000_000))
 
         executor.stays = .unmovableRemainder(90_000_000)
         let unmovable = try makeVM()
         await unmovable.start()
         XCTAssertEqual(unmovable.staysRow?.title, "Stays on Identity Shielded")
-        XCTAssertEqual(unmovable.staysValueText, UInt64(90_000).formattedDashAmount + ", cannot be moved")
+        XCTAssertEqual(unmovable.staysValueText, PlatformCreditsFormatter.dashString(90_000_000) + ", cannot be moved")
 
         // A rest feature 1 could not judge: the amount, without «cannot be moved».
         executor.stays = .notJudged(5_000_000)
         let notJudged = try makeVM()
         await notJudged.start()
         XCTAssertEqual(notJudged.staysRow?.title, "Stays on Identity Shielded")
-        XCTAssertEqual(notJudged.staysValueText, UInt64(5_000).formattedDashAmount)
+        XCTAssertEqual(notJudged.staysValueText, PlatformCreditsFormatter.dashString(5_000_000))
 
         for none in [IdentityShieldedStays?.none, IdentityShieldedStays.none] {
             executor.stays = none
@@ -223,7 +227,7 @@ final class ConfirmViewModelContactTests: XCTestCase {
         XCTAssertEqual(executor.authorizations, 1)
         XCTAssertEqual(executor.sends, 0, "nothing sent")
         XCTAssertEqual(executor.discards, 1, "the plan is dropped")
-        XCTAssertEqual(back, [.authenticationNotCompleted])
+        XCTAssertEqual(back, [.cancelled])
         XCTAssertTrue(outcomes.isEmpty, "no result screen")
     }
 }
