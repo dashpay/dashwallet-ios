@@ -117,7 +117,8 @@ class BaseAmountViewController: ActionButtonViewController, AmountProviding {
 
     internal func validateInputAmount() -> Bool {
         if model.isEnteredAmountLessThenMinimumOutputAmount {
-            let msg = String(localized: "Dash payments can't be less than \(model.minimumOutputAmountFormattedString)", comment: "Send Dash")
+            let msg = String(localized: "Dash payments can't be less than \(model.minimumOutputAmountFormattedString)",
+                comment: "Send › Enter amount: error, the amount is below the network's minimum. %@ = the minimum amount with its currency (e.g. 0.00001 DASH).")
             present(message: msg, level: .error)
             return false
         }

@@ -178,9 +178,11 @@ enum DestinationParser {
         }
     }
 
-    /// The `req-` fields a `Destination` keeps: the amount, label, message, calling app, and the payment request.
-    /// `user`, `currency` and `local` are parsed but not carried, so a link that requires one cannot be honored.
-    private static let keptRequiredFields: Set<String> = ["amount", "label", "message", "sender", "r"]
+    /// The `req-` fields a `Destination` keeps: the amount, label, message, calling app, and the payment request,
+    /// plus `IS` (InstantSend, Dash Android's `req-IS`), which every payment meets: the network locks transactions
+    /// automatically (`BIP70URI.understoodFields`). `user`, `currency` and `local` are parsed but not carried, so a
+    /// link that requires one cannot be honored.
+    private static let keptRequiredFields: Set<String> = ["amount", "label", "message", "sender", "r", "IS"]
 
     /// `url` when it is an http(s) URL with a host, the only form a payment request is fetched from.
     static func paymentRequestURL(_ url: URL) -> URL? {

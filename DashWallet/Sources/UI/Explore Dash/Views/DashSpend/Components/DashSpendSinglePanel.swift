@@ -113,7 +113,7 @@ struct DashSpendSinglePanel: View {
 
     private var loadingView: some View {
         VStack(spacing: 20) {
-            Text(String(localized: "Loading gift card options...", comment: "DashSpend"))
+            Text(String(localized: "Loading gift card options...", comment: "DashSpend › Buy gift card screen: text shown while the store's gift card amounts load."))
                 .font(.subhead)
                 .foregroundColor(.dash.secondaryText)
         }
@@ -148,7 +148,7 @@ struct DashSpendSinglePanel: View {
                 value: $input,
                 showDecimalSeparator: true,
                 locale: .autoupdatingCurrent,
-                actionButtonText: String(localized: "Continue", comment: ""),
+                actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 actionEnabled: actionEnabled && !showLimits && hasValidLimits,
                 inProgress: inProgress,
                 actionHandler: onAction

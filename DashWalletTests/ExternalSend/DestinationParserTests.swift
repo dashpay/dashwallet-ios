@@ -871,9 +871,10 @@ final class DestinationParserTests: XCTestCase {
     }
 
     func testALinkWithTheLargestAmountThatFitsIsAccepted() throws {
-        // UInt64.max duffs is 184467440737.09551615 DASH; the largest whole-duff amount below it fits.
-        let destination = try parse("dash:\(core(.testnet))?amount=184467440737.09551615", .testnet).get()
-        XCTAssertEqual(destination.amountDuffs, UInt64.max)
+        // The coin supply bounds a link's amount: all of it fits, a duff more does not.
+        let destination = try parse("dash:\(core(.testnet))?amount=21000000", .testnet).get()
+        XCTAssertEqual(destination.amountDuffs, kMaxDashSupplyDuffs)
+        assertFails("dash:\(core(.testnet))?amount=21000000.00000001", .testnet, with: .invalid)
     }
 
     func testALinkWithAnUnknownRequiredFieldIsInvalidForEveryDestination() {
