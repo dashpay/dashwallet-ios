@@ -47837,7 +47837,7 @@
       }
     },
     "About %@ balance" : {
-      "comment" : "Balance help button; placeholder is the balance name"
+      "comment" : "Internal transfer › Transfer from / Transfer to picker: spoken label of the info button next to a balance, read by VoiceOver. %@ = the name of the balance (e.g. Core, Platform, Shielded, Identity)."
     },
     "About DashPay" : {
       "comment" : "DashPay › Contacts › DashPay intro › Learn More: title of the sheet with questions and answers about DashPay.",
@@ -162650,7 +162650,7 @@
       }
     },
     "Credits that power your Dash identity. Add funds here to register usernames and pay for actions in apps that use your identity." : {
-      "comment" : "Brief explanation of Identity balance and why to fund it"
+      "comment" : "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Identity balance and what to use it for. Credits = Dash Platform's unit of balance, not a loan. Identity = the user's Dash Platform account."
     },
     "CSV Export" : {
       "comment" : "Menu › Tools: row that opens the export of the transaction history as a CSV (spreadsheet) file.",
@@ -167387,10 +167387,10 @@
       }
     },
     "Dash for payments on Dash Platform. Keep funds here to send to Platform addresses or move into your Shielded or Identity balance." : {
-      "comment" : "Brief explanation of Platform balance and why to fund it"
+      "comment" : "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Platform balance and what to use it for. Dash Platform = the Dash network for usernames and apps, keep as is. Shielded and Identity are the names of two other balances."
     },
     "Dash held privately, with your balance hidden from public view. Use it for private payments to other shielded addresses." : {
-      "comment" : "Brief explanation of Shielded balance and why to fund it"
+      "comment" : "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Shielded balance, the private balance, and what to use it for. Shielded addresses = addresses of other Shielded balances."
     },
     "Dash payments can't be less than %@" : {
       "comment" : "Coinbase › Transfer Dash: error, the amount is below the smallest amount the network accepts. %@ = that minimum with the Dash sign.\nSend › Enter amount: error, the amount is below the network's minimum. %@ = the minimum amount with its currency (e.g. 0.00001 DASH).\nSend: error when the payment amount is below the smallest amount the Dash network accepts. %@ = that minimum amount with the Dash sign.",
@@ -239101,7 +239101,7 @@
       }
     },
     "Got it" : {
-      "comment" : "Button that closes an info sheet (DashConnect info sheets, Home balance info). An acknowledgement, like 'OK, I understand'.\nDismiss balance help",
+      "comment" : "Button that closes an info sheet (DashConnect info sheets, Home balance info). An acknowledgement, like 'OK, I understand'.\nInternal transfer › Transfer from / Transfer to picker › balance help: button that closes the explanation of a balance. An acknowledgement, like 'OK, I understand'.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -709750,7 +709750,7 @@
       }
     },
     "Your everyday Dash balance. Use it to pay merchants or send to other Dash wallets and exchanges; amounts and addresses are public." : {
-      "comment" : "Brief explanation of Transparent balance and why to fund it"
+      "comment" : "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Core balance, the main Dash balance, and what to use it for."
     },
     "Your history, organized" : {
       "comment" : "DashPay › Contacts › DashPay intro: title of a feature in the list; the payment history grouped by contact.",

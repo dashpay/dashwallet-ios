@@ -225,13 +225,13 @@ private struct TransferBalanceHelpButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(String(
-            localized: "About \(title) balance", comment: "Balance help button; placeholder is the balance name"))
+            localized: "About \(title) balance", comment: "Internal transfer › Transfer from / Transfer to picker: spoken label of the info button next to a balance, read by VoiceOver. %@ = the name of the balance (e.g. Core, Platform, Shielded, Identity)."))
         .popover(isPresented: $isPresented) {
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
                     ScrollView {
                         helpContent
-                        Button(String(localized: "Got it", comment: "Dismiss balance help")) {
+                        Button(String(localized: "Got it", comment: "Internal transfer › Transfer from / Transfer to picker › balance help: button that closes the explanation of a balance. An acknowledgement, like 'OK, I understand'.")) {
                             isPresented = false
                         }
                         .font(.body)
@@ -265,19 +265,19 @@ private struct TransferBalanceHelpButton: View {
         case .core:
             return String(
                 localized: "Your everyday Dash balance. Use it to pay merchants or send to other Dash wallets and exchanges; amounts and addresses are public.",
-                comment: "Brief explanation of Transparent balance and why to fund it")
+                comment: "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Core balance, the main Dash balance, and what to use it for.")
         case .platform:
             return String(
                 localized: "Dash for payments on Dash Platform. Keep funds here to send to Platform addresses or move into your Shielded or Identity balance.",
-                comment: "Brief explanation of Platform balance and why to fund it")
+                comment: "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Platform balance and what to use it for. Dash Platform = the Dash network for usernames and apps, keep as is. Shielded and Identity are the names of two other balances.")
         case .shielded:
             return String(
                 localized: "Dash held privately, with your balance hidden from public view. Use it for private payments to other shielded addresses.",
-                comment: "Brief explanation of Shielded balance and why to fund it")
+                comment: "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Shielded balance, the private balance, and what to use it for. Shielded addresses = addresses of other Shielded balances.")
         case nil:
             return String(
                 localized: "Credits that power your Dash identity. Add funds here to register usernames and pay for actions in apps that use your identity.",
-                comment: "Brief explanation of Identity balance and why to fund it")
+                comment: "Internal transfer › Transfer from / Transfer to picker › balance help: explanation of the Identity balance and what to use it for. Credits = Dash Platform's unit of balance, not a loan. Identity = the user's Dash Platform account.")
         }
     }
 }
