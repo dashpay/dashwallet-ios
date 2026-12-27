@@ -48,6 +48,9 @@ final class ConfirmViewModel: ObservableObject {
         /// A typed Shielded amount was refused at planning: Send shows its reason under the amount and keeps Continue
         /// off only where the refusal says so (`ShieldedRefusal.blocksContinue`).
         case amountRefused(ShieldedRefusal)
+        /// A Core top-up's owner (the Current identity or someone else's) could not be confirmed: Send says it cannot
+        /// check the identity now, with Try again, which reads the Current identity again.
+        case identityUnverified
     }
 
     /// One line of the warning card.
@@ -427,6 +430,8 @@ final class ConfirmViewModel: ObservableObject {
             backToSend(.initialRestoreSync)
         case .amountRefused(let refusal):
             backToSend(.amountRefused(refusal))
+        case .identityUnverified:
+            backToSend(.identityUnverified)
         case .refused(let reason):
             guard !isClosed else { return }
             isClosed = true

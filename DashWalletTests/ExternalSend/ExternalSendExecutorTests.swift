@@ -504,6 +504,7 @@ final class ExternalSendExecutorTests: XCTestCase {
     private var newDrainOffered = true
     private static let identityA = Data(repeating: 0xA1, count: 32)
     private var currentIdentityId: Data? = identityA
+    private var identityContextReady = true
     /// What the Core asset-lock routes' own refusal answers (`LiveCoreTwoStepSend.lockRefusal`), one per call; none
     /// left (or nil) is no refusal.
     private var lockRefusals: [Error?] = []
@@ -531,6 +532,7 @@ final class ExternalSendExecutorTests: XCTestCase {
             isBlockedByInitialRestoreSync: { [unowned self] in restoreSyncBlocks },
             currentContext: { [unowned self] in context },
             currentIdentityId: { [unowned self] in currentIdentityId },
+            isIdentityContextReady: { [unowned self] in identityContextReady },
             logOutcome: { [unowned self] in logged.append($0); loggedLines.append($1) },
             slowNetworkDelay: slowNetworkDelay,
             paymentNetwork: { paymentNetwork },
@@ -4961,35 +4963,28 @@ final class ExternalSendExecutorTests: XCTestCase {
     }
 
     /// Someone else's identity is topped up through a lock the SDK holds to the confirmed miner fee
-    /// (`toOtherIdentity`): a fee that rose since Continue refuses before the prompt, as on the other held routes. The
-    /// executor tells the two apart by the predicate the send uses (`paysCurrentIdentity`).
+    /// (`toOtherIdentity`): a fee that rose since Continue refuses before the prompt, as on the other held routes. Which
+    /// one it is, is Send's read (`destinationOwner`), verified at Continue.
     func testACoreTopUpOfSomeoneElsesIdentityWhoseMinerFeeRoseRefusesBeforeThePrompt() async throws {
         let executor = makeExecutor()
         balances.spendable = Self.amount * 10
         lockFeeQuote = 500
-        let prepared = try await prepareTopUp(executor, of: Data(repeating: 0xB2, count: 32))
+        let prepared = try await prepareTopUp(executor, of: Self.identityB)
         lockFeeQuote = 501
         await assertRefusedBeforeThePrompt(executor, prepared, "failed")
         XCTAssertTrue(loggedLines.last?.hasSuffix("cause=feeRose") == true, "\(loggedLines)")
         XCTAssertTrue(prompt.spendAmounts.isEmpty)
         XCTAssertTrue(twoStep.runs.isEmpty)
-
-        XCTAssertTrue(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: Self.identityA))
-        XCTAssertFalse(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: Data(repeating: 0xB2, count: 32)))
-        XCTAssertFalse(LiveCoreTwoStepSend.paysCurrentIdentity(Self.identityA, current: nil))
     }
 
-    /// A Core top-up decides once, at Continue, whether it pays the Current identity: that decision is what the seam is
-    /// handed (its branch: own top-up or `toOtherIdentity`), typed and Max alike.
-    func testTheCoreTopUpSeamTakesTheBranchTheExecutorDecided() async throws {
+    /// Send's read of whose the identity is (`destinationOwner`) is the send's one decision: the prepared send and the
+    /// seam's branch (own top-up or `toOtherIdentity`) follow it, typed and Max alike.
+    func testTheCoreTopUpSeamTakesTheBranchSendRead() async throws {
         balances.spendable = Self.amount * 10
         for isMax in [false, true] {
-            for (identityId, own) in [(Self.identityA, true), (Data(repeating: 0xB2, count: 32), false)] {
+            for (identityId, own) in [(Self.identityA, true), (Self.identityB, false)] {
                 let executor = makeExecutor()
-                let destination = Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId))
-                let amount = isMax ? plannedLockMax() : Self.amount
-                let prepared = try await executor.prepare(
-                    route: .coreToIdentity, destination: destination, amount: amount, isMax: isMax, sweepCredits: nil)
+                let prepared = try await prepareTopUp(executor, of: identityId, isMax: isMax)
                 XCTAssertEqual(prepared.paysCurrentIdentity, own, "max \(isMax)")
                 _ = await confirmSend(executor, prepared)
                 XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, own, "max \(isMax) own \(own)")
@@ -5000,18 +4995,60 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(twoStep.runs.last?.paysCurrentIdentity, false)
     }
 
-    /// The Current identity switched after Confirm's prompt: the decision made for the old one no longer holds, so the
-    /// send is refused, nothing runs; also before the prompt. Typed and Max, own and someone else's identity.
+    /// Continue verifies Send's read against the live Current identity and refuses with nothing prepared
+    /// (`identityUnverified`) when they disagree, either way: the Current identity named someone else's, or an
+    /// identity named the Current one that is not it now.
+    func testContinueRefusesACoreTopUpWhoseOwnerDisagreesWithTheLiveRead() async {
+        await assertTopUpUnverified(of: Self.identityA, owner: .someoneElse)
+        await assertTopUpUnverified(of: Self.identityB, owner: .spendingWallet(Self.walletId))
+        currentIdentityId = nil
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
+        currentIdentityId = Self.identityA
+    }
+
+    /// Unknown never sends: while the identity context is not ready, whatever Send named, and when Send named the
+    /// Current identity of another wallet or no owner at all.
+    func testContinueRefusesACoreTopUpWhoseOwnerCannotBeConfirmed() async {
+        identityContextReady = false
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Self.walletId))
+        await assertTopUpUnverified(of: Self.identityB, owner: .someoneElse)
+        identityContextReady = true
+        await assertTopUpUnverified(of: Self.identityA, owner: .spendingWallet(Data([9])))
+        await assertTopUpUnverified(of: Self.identityA, owner: .unknownToSite)
+        await assertTopUpUnverified(of: Self.identityB, owner: .unknownToSite)
+    }
+
+    /// The identity context stopped being ready after Continue: Confirm's Send refuses before the prompt, and after it
+    /// as the last check before the seam. Nothing runs.
+    func testACoreTopUpWhoseIdentityContextStoppedBeingReadyIsNotSent() async throws {
+        balances.spendable = Self.amount * 10
+        for identityId in [Self.identityA, Self.identityB] {
+            let executor = makeExecutor()
+            let before = try await prepareTopUp(executor, of: identityId)
+            identityContextReady = false
+            await assertRefusedBeforeThePrompt(executor, before, "failed")
+            identityContextReady = true
+
+            let after = try await prepareTopUp(executor, of: identityId)
+            await assertAuthorized(executor, after)
+            identityContextReady = false
+            let outcome = await executor.send(after)
+            XCTAssertTrue(isNotSent(outcome, "failed"), "\(outcome)")
+            XCTAssertTrue(loggedLines.last?.hasSuffix("cause=contextChanged") == true, "\(loggedLines)")
+            identityContextReady = true
+        }
+        XCTAssertTrue(twoStep.runs.isEmpty)
+    }
+
+    /// The Current identity switched after Confirm's prompt: what Continue verified no longer holds, so the send is
+    /// refused, nothing runs; also before the prompt. Typed and Max, own and someone else's identity.
     func testACoreTopUpWhoseCurrentIdentitySwitchedIsNotSent() async throws {
         balances.spendable = Self.amount * 10
         for isMax in [false, true] {
-            for identityId in [Self.identityA, Data(repeating: 0xB2, count: 32)] {
+            for identityId in [Self.identityA, Self.identityB] {
                 currentIdentityId = Self.identityA
                 let executor = makeExecutor()
-                let destination = Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId))
-                let amount = isMax ? plannedLockMax() : Self.amount
-                let prepared = try await executor.prepare(
-                    route: .coreToIdentity, destination: destination, amount: amount, isMax: isMax, sweepCredits: nil)
+                let prepared = try await prepareTopUp(executor, of: identityId, isMax: isMax)
                 await assertAuthorized(executor, prepared)
                 currentIdentityId = Data(repeating: 0xC3, count: 32)
                 let outcome = await executor.send(prepared)
@@ -5019,8 +5056,7 @@ final class ExternalSendExecutorTests: XCTestCase {
                 XCTAssertTrue(loggedLines.last?.hasSuffix("cause=contextChanged") == true, "\(loggedLines)")
 
                 currentIdentityId = Self.identityA
-                let before = try await executor.prepare(
-                    route: .coreToIdentity, destination: destination, amount: amount, isMax: isMax, sweepCredits: nil)
+                let before = try await prepareTopUp(executor, of: identityId, isMax: isMax)
                 currentIdentityId = nil
                 await assertRefusedBeforeThePrompt(executor, before, "failed")
             }
@@ -5029,11 +5065,33 @@ final class ExternalSendExecutorTests: XCTestCase {
         currentIdentityId = Self.identityA
     }
 
-    private func prepareTopUp(_ executor: ExternalSendExecutor, of identityId: Data) async throws -> PreparedExternalSend {
+    private static let identityB = Data(repeating: 0xB2, count: 32)
+    private static let walletId = Data([1])
+
+    /// A Core top-up as Send hands it on: the Current identity is the spending wallet's own, any other someone else's.
+    private func prepareTopUp(
+        _ executor: ExternalSendExecutor, of identityId: Data, isMax: Bool = false
+    ) async throws -> PreparedExternalSend {
         try await executor.prepare(
             route: .coreToIdentity,
             destination: Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId)),
-            amount: Self.amount, isMax: false, sweepCredits: nil)
+            amount: isMax ? plannedLockMax() : Self.amount, isMax: isMax, sweepCredits: nil,
+            destinationOwner: identityId == Self.identityA ? .spendingWallet(Self.walletId) : .someoneElse)
+    }
+
+    private func assertTopUpUnverified(
+        of identityId: Data, owner: CreditSendDestinationOwner, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        do {
+            _ = try await makeExecutor().prepare(
+                route: .coreToIdentity,
+                destination: Destination(type: .identityID, text: ScriptAddressCodec.base58Encode(identityId)),
+                amount: Self.amount, isMax: false, sweepCredits: nil, destinationOwner: owner)
+            XCTFail("prepared for \(owner)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? ExternalSendError, .identityUnverified, "\(owner)", file: file, line: line)
+        }
+        XCTAssertTrue(fees.calls.isEmpty, "nothing was priced", file: file, line: line)
     }
 
     /// A Core lock's Max goes only while it is still the very Max Send planned: one that grew (a new coin) or shrank
@@ -5792,14 +5850,15 @@ extension PlatformWithdrawalAmountCheck {
     }
 }
 
-/// The executor's tests prepare sends whose owner History's row does not read.
+/// The executor's tests prepare sends whose owner History's row does not read. An identity is someone else's, as Send
+/// reads one that is not the Current identity (a Core top-up's owner must be named).
 extension ExternalSendExecutor {
     func prepare(
         route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, sweepCredits: UInt64?
     ) async throws -> PreparedExternalSend {
         try await prepare(
             route: route, destination: destination, amount: amount, isMax: isMax, sweepCredits: sweepCredits,
-            destinationOwner: .unknownToSite)
+            destinationOwner: destination.type == .identityID ? .someoneElse : .unknownToSite)
     }
 }
 

@@ -3455,6 +3455,44 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertEqual(vm.recipientName, "Your identity", "the To row reads the same fact as the route")
     }
 
+    /// Continue could not confirm whose the identity is: Send shows its own line with Try again, Continue stays off.
+    /// Try again reads the Current identity first, so the To row and the next Continue carry the fresh read.
+    func testTryAgainAfterAnUnverifiedIdentityReadsTheCurrentIdentityAgain() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        XCTAssertEqual(vm.route, .coreToIdentity)
+        XCTAssertNotEqual(vm.recipientName, "Your identity")
+
+        vm.confirmReportedIdentityUnverified()
+        XCTAssertEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.amountErrorMessage, "Can't check this identity right now. Try again.")
+        XCTAssertTrue(vm.isFeeRetryOffered)
+        XCTAssertFalse(vm.isContinueEnabled)
+
+        identity.current = SelectSourceIdentity(id: ownID, username: "alice", walletId: Data([1]))
+        await vm.retryFee()
+        XCTAssertNotEqual(vm.state, .identityUnverified)
+        XCTAssertEqual(vm.recipientName, "Your identity", "the To row carries Try again's read")
+        await vm.setAmountText("0.1")
+        await vm.proceed()
+        XCTAssertEqual(continued.last?.destinationOwner, .spendingWallet(Data([1])), "the next Continue carries it")
+    }
+
+    /// A source picked while Try again reads the identity brings its own, newer read, which stays.
+    func testAPickWinsOverTryAgainsIdentityRead() async {
+        identity.current = nil
+        let vm = await makeVM(destination(.identityID, text: ownID), recipient: recipient(ownID, own: false))
+        vm.confirmReportedIdentityUnverified()
+        identity.hold = true
+        let retry = Task { await vm.retryFee() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+        await vm.pickSource(.core, facts: SendPairFacts(identity: SelectSourceIdentity(id: ownID, username: "alice")))
+        identity.release()
+        await retry.value
+        XCTAssertEqual(vm.recipientName, "Your identity", "Try again's older read (no identity) did not land")
+    }
+
     /// A load whose identity read is still running when the holder picks a source changes nothing once it answers: the
     /// pick's read of the identity, which is newer, stays.
     func testAnOlderLoadReadNeverOverwritesThePicksIdentityRead() async {

@@ -111,6 +111,9 @@ final class SendAmountViewModel: ObservableObject {
         /// Max found no amount on the other routes: `maxNotice` says why (an earlier payment still pending, a balance
         /// too low for the fee), and Try again plans it again. Not sent until a plan lands or the amount is edited.
         case maxUnavailable
+        /// Continue could not confirm whose the identity is (`ExternalSendError.identityUnverified`): Send says so,
+        /// with Try again, which reads the Current identity again. Continue stays off until then or a source pick.
+        case identityUnverified
         case ready
     }
 
@@ -198,6 +201,10 @@ final class SendAmountViewModel: ObservableObject {
     private let converter: SendAmountConverting
     private let currentIdentity: CurrentIdentityReading
     private var pairFacts = SendPairFacts(identity: nil)
+    /// Source picks taken so far: a Try again's identity read that a pick overtook is dropped (`retryFee`).
+    private var pickCount = 0
+    /// Continue's last answer was that whose the identity is could not be confirmed (`confirmReportedIdentityUnverified`).
+    @Published private var isIdentityUnverified = false
     /// `load` has run: the screen's `.task` runs again whenever the view reappears, and that must not reset a picked
     /// source or a typed amount.
     private var didLoad = false
@@ -393,6 +400,7 @@ final class SendAmountViewModel: ObservableObject {
         if isFeeFailureDialogPresented { return nil }
         if isDrainWaitingForSync { return CoreShieldedDrainService.ServiceError.requiresSync.localizedDescription }
         if state == .feeFailed { return Self.feeFailureHeading }
+        if state == .identityUnverified { return Self.identityUnverifiedText }
         if let maxNotice { return maxNotice }
         switch state {
         case .notEnough:
@@ -417,7 +425,7 @@ final class SendAmountViewModel: ObservableObject {
             // A live verdict (an earlier spend still confirming) wins over the last Continue's reason.
             if facts.funding == .waitsForEarlierPayment { return NotSentReason.earlierPaymentPending.localizedMessage }
             return confirmRefusalReason
-        case .amountEmpty, .estimating, .maxUnavailable:
+        case .amountEmpty, .estimating, .maxUnavailable, .identityUnverified:
             return nil
         }
     }
@@ -434,6 +442,7 @@ final class SendAmountViewModel: ObservableObject {
     /// From `facts` and the amount alone. An unread balance or fee is the fee failure (Try again), and so is an unknown
     /// funding verdict, except for a typed amount the balance cannot pay with its fee, which is not enough.
     var state: State {
+        if isIdentityUnverified { return .identityUnverified }
         if facts.balance == .loading { return .estimating }
         if route?.isDecidedBySDKPreflight == true { return sdkDecidedState }
         // An empty source is not enough before any fee answer, but a Max that found nothing with a reason says it (Try again).
@@ -630,6 +639,8 @@ final class SendAmountViewModel: ObservableObject {
             return
         }
         pairFacts = facts
+        pickCount += 1
+        isIdentityUnverified = false
         let isSameSource = newSource == source
         sourceChangedNotice = nil
         maxNotice = nil
@@ -739,7 +750,20 @@ final class SendAmountViewModel: ObservableObject {
     func retryFee() async {
         isFeeFailureDialogPresented = false
         preparationFailed = false
+        isIdentityUnverified = false
+        // The Current identity is read again first, so the To row and the next Continue carry the fresh read. A pick
+        // made while it is read brings its own, newer read and wins.
+        let picks = pickCount
+        let identity = await currentIdentity.currentIdentity()
+        guard pickCount == picks, !isClosed else { return }
+        pairFacts = SendPairFacts(identity: identity)
         await rereadSource()
+    }
+
+    /// Continue could not confirm whose the destination identity is: Send says so until Try again or a source pick.
+    func confirmReportedIdentityUnverified() {
+        guard !isClosed else { return }
+        isIdentityUnverified = true
     }
 
     /// Send offers Try again under the amount while the fee or balance cannot be read and the dialog is closed: a
@@ -748,7 +772,7 @@ final class SendAmountViewModel: ObservableObject {
     var isFeeRetryOffered: Bool {
         !isDrainWaitingForSync
             && (state == .feeFailed && !isFeeFailureDialogPresented || state == .withdrawalRefused
-                || state == .maxUnavailable)
+                || state == .maxUnavailable || state == .identityUnverified)
     }
 
     /// The dialog's Close: the dialog stays closed for the rest of the failure streak.
@@ -810,6 +834,8 @@ final class SendAmountViewModel: ObservableObject {
     // MARK: - Internals
 
     static let feeFailureHeading = String(localized: "Couldn't calculate the network fee", comment: "External send")
+    static let identityUnverifiedText = String(
+        localized: "Can't check this identity right now. Try again.", comment: "External send")
     static let feeFailureText = String(localized: "Check your connection and try again.", comment: "External send")
 
     // swiftlint:disable line_length

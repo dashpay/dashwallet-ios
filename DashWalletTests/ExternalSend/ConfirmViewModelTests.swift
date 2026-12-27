@@ -412,6 +412,17 @@ final class ConfirmViewModelTests: XCTestCase {
         XCTAssertEqual(executor.sentCalls, 0)
     }
 
+    /// A Core top-up whose identity's owner Continue could not confirm goes back to Send, which says it cannot check
+    /// the identity now; nothing is sent and no outcome is written.
+    func testACoreTopUpWhoseOwnerIsUnverifiedGoesBackToSend() async {
+        executor.prepareResults = [.failure(.identityUnverified)]
+        let vm = makeVM(route: .coreToIdentity)
+        await vm.start()
+        XCTAssertEqual(backToSend, [.identityUnverified])
+        XCTAssertTrue(outcomes.isEmpty)
+        XCTAssertEqual(executor.sentCalls, 0)
+    }
+
     /// A Shielded plan whose credits duffs round (the fee up, a Max's sweep down) shows its fee and total as an
     /// estimate, visible and spoken; whole-duff credits stay exact.
     func testARoundedShieldedPlanShowsAsAnEstimate() async {

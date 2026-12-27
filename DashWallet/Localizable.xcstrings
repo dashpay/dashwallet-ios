@@ -104806,6 +104806,9 @@
         }
       }
     },
+    "Can't check this identity right now. Try again." : {
+      "comment" : "External send"
+    },
     "Can't filter by links right now" : {
       "comment" : "Voting",
       "localizations" : {
