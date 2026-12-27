@@ -110,7 +110,7 @@ enum BIP70InteractivePolicy {
                               comment: "Payment confirmation: unsigned payment request without a name")
             }
             return String(localized: "Unverified recipient: \(name)",
-                          comment: "Payment confirmation: a name the sender supplied, by an unsigned payment request or a payment link's label")
+                          comment: "Payment confirmation: label of the recipient when an unsigned payment request or a payment link names one. %@ = the name the sender supplied, not verified.")
         }
         return name.map { "🔒 " + $0 }
     }
@@ -122,7 +122,7 @@ enum BIP70InteractivePolicy {
         guard !isSecure else { return memo.spellingOutUnicodeNames }
         let note = singleLine(memo, maxLength: unverifiedNoteMaxLength)
         return String(localized: "Unverified note: \(note)",
-                      comment: "Payment confirmation: note supplied by an unsigned payment request")
+                      comment: "Payment confirmation: label of the note of an unsigned payment request. %@ = the note the sender wrote, not verified.")
     }
 
     /// What every confirm screen says when the request pays more than one address, which it shows only one of: how
@@ -132,7 +132,7 @@ enum BIP70InteractivePolicy {
         let count = addressCount(of: confirmation)
         guard count > 1 else { return nil }
         let format = String(localized: "This payment goes to %ld addresses.",
-                            comment: "Payment confirmation: a payment request with several outputs")
+                            comment: "Payment confirmation: notice that a payment request pays several addresses. %ld = how many addresses.")
         var lines = [String.localizedStringWithFormat(format, count)]
         if !isSecure {
             lines += BIP70ConfirmationBox(confirmation).recipientLines

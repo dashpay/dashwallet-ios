@@ -458,7 +458,7 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     private static func requestFailure(_ error: Error) -> RequestFailure {
-        RequestFailure(title: String(localized: "Couldn't make payment", comment: "External send"),
+        RequestFailure(title: String(localized: "Couldn't make payment", comment: "Send › Address step: title of the error shown when the payment request behind a link or scan could not be fetched."),
                        message: error.localizedDescription)
     }
 

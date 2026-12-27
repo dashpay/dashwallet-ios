@@ -765,7 +765,7 @@ class Transaction: TransactionDataItem, Identifiable {
         }
         switch transactionType {
         case .classic:
-            if isAwaitingAccounting { return String(localized: "Amount unavailable", comment: "") }
+            if isAwaitingAccounting { return String(localized: "Amount unavailable", comment: "Transaction details: shown instead of the amount until the wallet has read the transaction's direction.") }
             switch direction {
             case .sent:
                 if state == .processing {

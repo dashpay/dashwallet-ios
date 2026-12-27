@@ -135,17 +135,17 @@ final class ConfirmViewModel: ObservableObject {
     var amountAccessibilityLabel: String? {
         guard isAmountEstimate else { return nil }
         guard let fiat = amountFiatText else {
-            return String(localized: "about \(amountText)", comment: "External send")
+            return String(localized: "about \(amountText)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.")
         }
         // One format, so a translation can order the amount and its fiat value.
-        let format = String(localized: "about %1$@, %2$@", comment: "External send: an estimated amount, then its fiat value")
+        let format = String(localized: "about %1$@, %2$@", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. First %1$@ = the Dash amount with its currency, second %2$@ = its value in the local currency.")
         return String(format: format, amountText, fiat)
     }
     var amountDuffs: Int64 { Int64(clamping: request.amount) }
     var amountFiatText: String? { converter.fiatText(forDuffs: request.amount) }
     var fromText: String {
         request.route.source == .shielded
-            ? String(localized: "Shielded balance", comment: "External send")
+            ? String(localized: "Shielded balance", comment: "Send › Confirm sheet: value of the From row when paying from the private Shielded balance. Shielded is an adjective used as a name.")
             : request.route.source.title
     }
 
@@ -163,8 +163,8 @@ final class ConfirmViewModel: ObservableObject {
         let isAmountEstimate = Self.recipientGetsAnEstimate(request.route, isMax: request.isMax)
             || isPreparedAmountRounded || quotedRecipientDuffs != nil
         let figure = SendSuccessDetails.amountFigure(of: amountDuffs)
-        let spoken = String(localized: "\(figure) DASH", comment: "External send: a Dash amount read by VoiceOver")
-        let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "External send") : $0 }
+        let spoken = String(localized: "\(figure) DASH", comment: "Send › Confirm sheet: VoiceOver label of a Dash amount. %@ = the amount as a number, e.g. 0.5. DASH is the currency code, keep it.")
+        let about: (String) -> String = { isAmountEstimate ? String(localized: "about \($0)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.") : $0 }
         return SendSuccessDetails(
             amountDuffs: amountDuffs, isAmountEstimate: isAmountEstimate,
             amountAccessibilityText: [about(spoken), amountFiatText.map(about)].compactMap { $0 }.joined(separator: ", "),
@@ -369,7 +369,7 @@ final class ConfirmViewModel: ObservableObject {
 
     // MARK: - Internals
 
-    private static let calculating = String(localized: "Calculating…", comment: "External send")
+    private static let calculating = String(localized: "Calculating…", comment: "Send › Confirm sheet: value of the Network fee row while the fee is still being worked out. Present participle.")
 
     private var isIdentitySource: Bool { request.route.source == .identity }
 
@@ -383,7 +383,7 @@ final class ConfirmViewModel: ObservableObject {
 
     private func spoken(_ duffs: UInt64?, _ shown: String) -> String {
         guard !isFeeExact, let duffs else { return shown }
-        return String(localized: "about \(duffs.formattedDashAmount)", comment: "External send")
+        return String(localized: "about \(duffs.formattedDashAmount)", comment: "Send › Confirm sheet: VoiceOver label of an estimated amount. 'about' means approximately. %@ = a Dash amount with its currency, or its value in the local currency.")
     }
 
     private func prepare() async {
@@ -455,7 +455,7 @@ final class ConfirmViewModel: ObservableObject {
         switch route {
         case .coreToIdentity:
             return String(localized: "Any unused part of the Platform fee goes to the identity.",
-                                     comment: "External send")
+                                     comment: "Send › Confirm sheet: note under the amount of a payment to an identity: the part of the Platform fee that is not used is credited to the identity. Platform = Dash Platform.")
         // A Core asset lock to a Platform address pays the amount exactly; the unused reserve returns to one of this
         // wallet's own Platform addresses.
         case .coreToCore, .coreToShielded, .coreToPlatform, .shieldedToCore, .shieldedToShielded, .shieldedToPlatform,
@@ -490,7 +490,7 @@ final class ConfirmViewModel: ObservableObject {
         if let quotedRecipientDuffs {
             items.append(Self.line(.info, String(
                 localized: "The recipient receives about \(quotedRecipientDuffs.formattedDashAmount) after the Core network fee.",
-                comment: "External send")))
+                comment: "Send › Confirm sheet: note under the amount of a withdrawal to Core. %@ = the Dash amount the recipient gets, with its currency, after the Core network fee.")))
         }
         return items.enumerated().map { Warning(id: $0, style: $1.style, title: $1.title, subtitle: $1.subtitle) }
     }
@@ -508,16 +508,16 @@ final class ConfirmViewModel: ObservableObject {
         case .shieldedMadePublic where destination == .coreAddress:
             return line(.publicExposure, String(
                 localized: "When sending from Shielded balance to Core the amount and destination becomes public",
-                comment: "External send"))
+                comment: "Send › Confirm sheet: warning that a payment from the private Shielded balance to Core makes the amount and the destination public."))
         case .shieldedMadePublic:
             // swiftlint:disable line_length
             return line(.publicExposure, String(
-                localized: "Sending from Shielded to an address that is not Shielded makes the amount and the destination public.", comment: "External send"))
+                localized: "Sending from Shielded to an address that is not Shielded makes the amount and the destination public.", comment: "Send › Confirm sheet: warning that a payment from the private Shielded balance to a non-Shielded address makes the amount and the destination public."))
             // swiftlint:enable line_length
         case .shieldedNotInstant:
             return line(.info, String(
                 localized: "When sending from Shielded balance, the transaction is not instant and takes some time",
-                comment: "External send"))
+                comment: "Send › Confirm sheet: warning that a payment from the private Shielded balance is not instant and takes some time."))
         case .wrongAddressReminder:
             return line(.info, SendWarningText.doubleCheckTitle, SendWarningText.doubleCheckBody)
         case .processingTime:

@@ -343,18 +343,18 @@ enum ShieldedRefusal: Error, Equatable {
     }
 
     static let tooManyNotesText = String(
-        localized: "This amount needs more notes than one payment can carry. Send less.", comment: "External send")
+        localized: "This amount needs more notes than one payment can carry. Send less.", comment: "Send › Enter amount: error when a Shielded payment needs more notes than one payment can carry. Notes = private Shielded coins.")
     /// A sweep the SDK refuses for too many notes: Max has no smaller amount to suggest.
     static let maxTooManyNotesText = String(
         localized: "The Shielded balance is spread over more notes than one payment can carry.",
-        comment: "External send")
+        comment: "Send › Enter amount: error when Max from Shielded needs more notes than one payment can carry. Notes = private Shielded coins.")
     static let outsideWithdrawalRangeText = String(
         localized: "This amount is outside what Platform allows for a withdrawal after the Core fee.",
-        comment: "External send")
+        comment: "Send › Enter amount: error when the amount is outside what Platform allows for a withdrawal to Core after the Core fee.")
     static var needsRecoveryText: String { NotSentReason.needsRecovery.localizedMessage }
     static var permanentText: String { NotSentReason.shieldedNeedsUpdate.localizedMessage }
     static let recipientShortOfLinkText = String(
-        localized: "From Shielded the recipient would get less than requested.", comment: "External send")
+        localized: "From Shielded the recipient would get less than requested.", comment: "Send › Enter amount: error when a payment from Shielded would give the recipient less than the payment link requested.")
 }
 
 /// Plans a Shielded-source spend with the SDK. Throws what `shieldedPlanSpend` throws (`ShieldedRefusal.read`).

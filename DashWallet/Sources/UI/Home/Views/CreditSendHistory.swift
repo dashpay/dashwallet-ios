@@ -183,7 +183,7 @@ struct CreditSendActivityDetailsView: View {
                     copyableRow(String(localized: "To", comment: ""), item.destinationName)
                 }
                 if let status = item.trailingStatusText {
-                    infoRow(String(localized: "Status", comment: "Transaction details"), status)
+                    infoRow(String(localized: "Status", comment: "Transaction details › Platform payment: row title of the payment's status, a noun."), status)
                 }
                 infoRow(String(localized: "Date", comment: ""), dateText)
             }

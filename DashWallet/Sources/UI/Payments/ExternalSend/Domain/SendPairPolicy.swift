@@ -88,17 +88,17 @@ enum UnavailableReason: Equatable, Hashable {
     var localizedMessage: String {
         switch self {
         case .coreToPlatformAddress:
-            return String(localized: "Core can't pay this kind of Platform address", comment: "External send")
+            return String(localized: "Core can't pay this kind of Platform address", comment: "Send › Select source: reason a Core balance cannot pay this kind of Platform address.")
         case .platformToScriptFormPlatformAddress:
-            return String(localized: "Platform can't pay this kind of Platform address", comment: "External send")
+            return String(localized: "Platform can't pay this kind of Platform address", comment: "Send › Select source: reason a Platform balance cannot pay this kind of Platform address.")
         case .identityToOwnIdentity:
-            return String(localized: "Identity can't top up itself", comment: "External send")
+            return String(localized: "Identity can't top up itself", comment: "Send › Select source: reason an identity balance cannot pay the user's own identity.")
         case .noCurrentIdentity:
-            return String(localized: "There is no identity to pay from", comment: "External send")
+            return String(localized: "There is no identity to pay from", comment: "Send › Select source: reason the Identity source is unavailable, the user has no identity.")
         case .notSupportedYet:
-            return String(localized: "Identity can't pay a Shielded address yet", comment: "External send")
+            return String(localized: "Identity can't pay a Shielded address yet", comment: "Send › Select source: reason an identity balance cannot pay a private Shielded address yet.")
         case .paymentRequestCoreOnly:
-            return String(localized: "A payment request can only be paid from Core", comment: "External send")
+            return String(localized: "A payment request can only be paid from Core", comment: "Send › Select source: reason only the Core balance can pay a payment request.")
         case .linkRequirementCoreOnly:
             return String(localized: "This payment link can only be paid from Core",
                           comment: "Send › Select source sheet: why a balance other than Core is unavailable: the scanned or opened payment link requires something only a Core payment gives (InstantSend, or a reply to the app that opened it).")

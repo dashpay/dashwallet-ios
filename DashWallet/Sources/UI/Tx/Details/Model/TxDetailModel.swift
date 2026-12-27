@@ -101,7 +101,7 @@ class TxDetailModel: NSObject {
         // No direction is known before the selected wallet's accounting
         // arrives; the direction title of that case names a masternode.
         if transaction.isAwaitingAccounting {
-            return String(localized: "Amount unavailable", comment: "")
+            return String(localized: "Amount unavailable", comment: "Transaction details: shown instead of the amount until the wallet has read the transaction's direction.")
         }
         // A DashPay contact payment keeps the plain "Amount Sent" heading: the
         // counterparty is carried by the header avatar and named in full by
