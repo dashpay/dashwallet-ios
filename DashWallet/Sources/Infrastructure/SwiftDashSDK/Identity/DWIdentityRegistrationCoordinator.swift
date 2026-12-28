@@ -819,7 +819,7 @@ final class DWIdentityRegistrationCoordinator: ObservableObject {
                     available / PlatformPaymentIdentityFundingPolicy.creditsPerDuff
                 let requiredText = requiredDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
                 let availableText = availableDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
-                return String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH. Add funds to Platform and try again.", comment: "DashPay Platform Payment funding shortfall")
+                return String(localized: "Platform Payment needs at least \(requiredText) DASH available; you have \(availableText) DASH. Add funds to Platform and try again.", comment: "DashPay › Username registration: error, Platform balance too small. First %@ = the amount needed, second %@ = amount available (numbers).")
             case .insufficientShieldedBalance:
                 return String(localized: "Not enough shielded balance to register an identity",
                     comment: "DashPay › Username registration: error when the private (shielded) balance is too small to pay for the identity.")

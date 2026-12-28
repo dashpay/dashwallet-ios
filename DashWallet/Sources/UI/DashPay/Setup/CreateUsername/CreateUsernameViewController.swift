@@ -1430,7 +1430,7 @@ struct CreateUsernameView: View {
 
     /// What the amount alerts say a top-up moves, and from which balance.
     private func topUpMessage(duffs: UInt64, source: DWIdentityFundingSource) -> String {
-        String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(source)) to your identity’s credits.", comment: "Usernames: plain name on an existing identity")
+        String(localized: "Registering “\(viewModel.username.trimmingCharacters(in: .whitespacesAndNewlines))” first moves \(duffs.dashAmount.formattedDashAmountWithoutCurrencySymbol) DASH from your \(Self.sourceName(source)) to your identity’s credits.", comment: "DashPay › Create username › Top up alert: text. First %@ = the username, second %@ = an amount in Dash, third %@ = the source balance's name.")
     }
 
     /// The pool fee of a top-up from Shielded and what leaves the balance.

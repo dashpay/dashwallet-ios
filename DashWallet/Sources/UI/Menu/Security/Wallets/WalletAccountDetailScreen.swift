@@ -242,7 +242,7 @@ struct WalletAccountDetailScreen: View {
                     if let balance = item.balance {
                         if balance > 0 {
                             Text(isPlatform
-                                ? "• " + String(localized: "\(balance) credits", comment: "Wallet accounts — a Platform address balance in credits")
+                                ? "• " + String(localized: "\(balance) credits", comment: "Menu › Wallets › account details: balance of a Platform address. %llu = the amount in credits, Platform's unit.")
                                 : "• \(balance.formattedDashAmount)")
                         }
                     } else {

@@ -978,7 +978,7 @@ final class ConnectionsViewModel: ObservableObject {
         DWLogger.log("🔗 DASHCONNECT :: request not read: \(type(of: error))")
         let failure = ConnectionsScreenMessage(
             kind: .error,
-            text: String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect")
+            text: String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect: error message when a sign-in request failed. %@ = the reason, an error message. DashConnect is a feature name.")
         )
         // A request that did not read leaves an open connection's
         // sheet, or the return step, up, and says so on it.
@@ -1236,7 +1236,7 @@ final class ConnectionsViewModel: ObservableObject {
                 Self.logApprovalStopped(error, offersTopUp: needsTopUp)
                 self.approveError = needsTopUp
                     ? Self.topUpThenAskAgainText
-                    : String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect")
+                    : String(localized: "Could not complete the DashConnect request: \(PlatformRefusal.text(for: error))", comment: "DashConnect: error message when a sign-in request failed. %@ = the reason, an error message. DashConnect is a feature name.")
                 self.approveNeedsTopUp = needsTopUp
             }
         }
@@ -1489,7 +1489,7 @@ final class ConnectionsViewModel: ObservableObject {
         }
         guard let credits = credits(fromDash: text, locale: locale), credits > 0 else { return nil }
         guard credits <= keyBounds.budgetCap else {
-            return String(localized: "Max limit is \(PlatformCreditsFormatter.dashString(keyBounds.budgetCap))", comment: "DashConnect funding limit keypad: the cap with its unit, e.g. 5 DASH")
+            return String(localized: "Max limit is \(PlatformCreditsFormatter.dashString(keyBounds.budgetCap))", comment: "DashConnect › Funding limit keypad: error for a typed amount above the highest limit. %@ = that limit with unit (e.g. 5 DASH).")
         }
         // Every key needs a budget of its own: a limit too small to share
         // gives one of them nothing.
@@ -1673,7 +1673,7 @@ final class ConnectionsViewModel: ObservableObject {
                 }
                 self.show(ConnectionsScreenMessage(
                     kind: .error,
-                    text: String(localized: "Could not disconnect: \(PlatformRefusal.text(for: error))", comment: "DashConnect")),
+                    text: String(localized: "Could not disconnect: \(PlatformRefusal.text(for: error))", comment: "DashConnect › connection details sheet: error message when disconnecting an app failed. %@ = the reason, an error message.")),
                     from: connection)
                 self.runDeferredRefreshIfIdle()
                 return

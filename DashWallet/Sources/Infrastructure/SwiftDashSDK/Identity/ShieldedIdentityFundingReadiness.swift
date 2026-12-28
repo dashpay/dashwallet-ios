@@ -249,7 +249,7 @@ final class ShieldedIdentityFundingReadiness: ObservableObject {
     /// The sentence for a transition out of the pool the wallet does not
     /// send because the pool is too small.
     nonisolated static func poolTooSmallMessage(current: UInt64) -> String {
-        String(localized: "The shared privacy pool is still growing (\(Int(current)) of \(Int(minimumPoolNotes)) deposits). Try again once it reaches the minimum.", comment: "DashPay")
+        String(localized: "The shared privacy pool is still growing (\(Int(current)) of \(Int(minimumPoolNotes)) deposits). Try again once it reaches the minimum.", comment: "DashPay › Username registration: error, the shared private pool has too few deposits. First %lld = deposits so far, second %lld = needed.")
     }
 
     /// The pool count to latch from a sync report: a new positive total

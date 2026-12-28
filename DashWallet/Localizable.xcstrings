@@ -118321,7 +118321,7 @@
       }
     },
     "Close" : {
-      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
+      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nToast message at the bottom of a screen: VoiceOver label of the X button that closes the message.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -293281,7 +293281,7 @@
       }
     },
     "Local" : {
-      "comment" : "Wallet network"
+      "comment" : "Name of a network the wallet can use: a test network that runs on the developer's own computer (next to Mainnet, Testnet and Devnet). Adjective: local network."
     },
     "LOCAL" : {
       "comment" : "Badge on the home balance while the wallet runs on the developer's local network"
@@ -293553,7 +293553,7 @@
       "comment" : "Local network settings"
     },
     "Local network settings changed while the runtime was starting" : {
-      "comment" : "Wallet setup error"
+      "comment" : "Wallet setup error, shown when the wallet cannot start: the settings of the developer's local network were changed while the wallet was starting."
     },
     "Local requested amount: %@" : {
       "comment" : "Send › Confirm payment: the requested amount in the currency the payment request used. %@ = a money amount with its currency sign (e.g. €10.00).",
@@ -323622,7 +323622,7 @@
       }
     },
     "Network fee" : {
-      "comment" : "Home › Shielded activity › details: row label: the fee paid to the network for this operation.\nPayments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.\nRaw transaction: row label of the fee paid to the Dash network for this transaction.\nSend › Confirm payment: row title: the fee paid to the network for this payment.\nSend › Confirm sheet: label of the row with the fee paid to the network for this payment.\nSend › Confirm sheet: row label of the fee paid to the Dash network for this transaction.\nSend › Sent details screen: label of the row with the fee paid to the network for this payment.\nTools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network.\nTools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.\nTools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.\nTransaction details: row title of the fee paid to the Dash network for this transaction.\nDashPay: fee line of the Enable DashPay confirmation",
+      "comment" : "DashPay › Identity profile › Top up: label of the row with the fee paid to the network for the top-up.\nDashPay: fee line of the Enable DashPay confirmation\nHome › Shielded activity › details: row label: the fee paid to the network for this operation.\nPayments › Internal transfer › Confirm sheet: label of the fee row. Fee = the charge for sending a transaction.\nRaw transaction: row label of the fee paid to the Dash network for this transaction.\nSend › Confirm payment: row title: the fee paid to the network for this payment.\nSend › Confirm sheet: label of the row with the fee paid to the network for this payment.\nSend › Confirm sheet: row label of the fee paid to the Dash network for this transaction.\nSend › Sent details screen: label of the row with the fee paid to the network for this payment.\nTools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network.\nTools › Unban masternode sheet: label of the row with the network fee of the unban transaction. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title when the wallet has no Dash to pay the network fee. Fee = the charge for sending a transaction.\nTools › Unban masternode sheet: section title while funds for the network fee are arriving. Fee = the charge for sending a transaction.\nTools › Unban masternode: section title while the network fee moves from the Shielded balance. Fee = the charge for a transaction.\nTransaction details: row title of the fee paid to the Dash network for this transaction.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -330523,7 +330523,7 @@
       }
     },
     "No DashPay identity is registered" : {
-      "comment" : "DashPay error message: the wallet has no DashPay identity (the user's account on Dash Platform) yet.\nDashPay › Contacts: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nDashPay › Edit profile: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nDashPay: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nQR scanner: error when an invitation is scanned but this wallet has no DashPay identity (username account).",
+      "comment" : "DashPay error message: the wallet has no DashPay identity (the user's account on Dash Platform) yet.\nDashPay › Contacts: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nDashPay › Edit profile: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.\nQR scanner: error when an invitation is scanned but this wallet has no DashPay identity (username account).",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -334206,7 +334206,7 @@
       }
     },
     "No local network nodes could be discovered from %@/masternodes. Start the local network or check its address." : {
-      "comment" : "Core sync (SPV) error: the address of the developer's local network"
+      "comment" : "Core sync error: no nodes of the developer's local network were found. %@ = the address of the local network the user entered (a web address)."
     },
     "No locations found." : {
       "comment" : "Explore › Where to Spend › All locations: text shown when the merchant has no locations to list.",
@@ -353943,7 +353943,7 @@
       }
     },
     "Not enough shielded funds" : {
-      "comment" : "Join DashPay › Make your username private: title of the info box when the shielded (private) balance is not enough to pay for the username.",
+      "comment" : "Join DashPay › Make your username private: title of the info box when the shielded (private) balance is not enough to pay for the username.\nPayment from the Shielded balance › Confirm: error when the shielded (private) balance is smaller than the amount plus its fee.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -388221,7 +388221,7 @@
       }
     },
     "Platform Addresses (%lld)" : {
-      "comment" : "Menu › Sync Info › Platform Sync Status: heading of the list of the wallet's Dash Platform addresses. %lld = how many addresses are listed.",
+      "comment" : "Menu › Sync Info › Platform Sync Status: heading of the list of the wallet's Dash Platform addresses. %lld = how many addresses are listed.\nSync diagnostics - count of derived Platform addresses",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -405376,7 +405376,7 @@
       }
     },
     "Private contact requests are in development, with no date yet. Today the request itself is public — anyone can see that two identities are connected, even though the payment details inside it are encrypted." : {
-      "comment" : "DashPay FAQ"
+      "comment" : "DashPay › About DashPay: answer to 'When will contact requests become private?'. Identity = a user's account on Dash Platform."
     },
     "Private contact requests, Shielded DashPay, and paying people who aren't contacts yet." : {
       "comment" : "DashPay › Contacts › DashPay intro: text under 'Coming soon'. Shielded = the app's private balance; Shielded DashPay is a feature name.",
@@ -452422,7 +452422,7 @@
       }
     },
     "Save" : {
-      "comment" : "DashPay › Contact profile: button, a verb: save the edited note about this contact.\nDashPay › Edit profile: button, a verb: save the changes to the profile.\nSettings › Devnet Settings: button, a verb: save the entered devnet values.\nSync Info › Core Sync Status › Edit birth height dialog: button, a verb: save the entered block height.\nWallets › Rename Wallet dialog: button, a verb: save the new wallet name.",
+      "comment" : "DashPay › Contact profile: button, a verb: save the edited note about this contact.\nDashPay › Edit profile: button, a verb: save the changes to the profile.\nSettings › Devnet Settings, Local Network Settings: button, a verb: save the entered network values.\nSync Info › Core Sync Status › Edit birth height dialog: button, a verb: save the entered block height.\nWallets › Rename Wallet dialog: button, a verb: save the new wallet name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -453737,7 +453737,7 @@
       }
     },
     "Saved." : {
-      "comment" : "Settings › Devnet Settings: status after saving when nothing that affects the connection changed.",
+      "comment" : "Settings › Devnet Settings: status after saving when nothing that affects the connection changed.\nSettings › Local Network Settings: status after saving when nothing that affects the connection changed.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -542850,7 +542850,7 @@
       "comment" : "New identity: the network refuses its keys"
     },
     "The network does not accept this connection's expiry or spending limit. Ask the app for a new code." : {
-      "comment" : "DashConnect App Connect v2: the network refused the key's limits"
+      "comment" : "DashConnect: error message when the network rejected the expiry or spending limit of the key for this connection. Code: the app's QR code or link."
     },
     "The network does not accept this expiry or spending limit for a temporary key." : {
       "comment" : "Platform refusal: a temporary key's limits are outside what the network allows"
@@ -607170,7 +607170,7 @@
       }
     },
     "Total" : {
-      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nCoinbase › Convert crypto › Order preview: row title, the total amount, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSend › Confirm sheet: row label of the total, the amount plus the network fee. Noun.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
+      "comment" : "Coinbase › Buy Dash › Confirm order: row title, the total amount to pay, fees included.\nCoinbase › Convert crypto › Order preview: row title, the total amount, fees included.\nDash DEX › Order preview: label of the row with the total amount. Noun.\nDashPay › Identity profile › Top up: label of the row with the amount plus the network fee. Noun.\nPayments › Internal transfer › Confirm sheet: label of the row with the amount plus fee. Noun, the total sum.\nSend › Confirm payment: row title: the full amount of the payment, including the fee for merchant requests.\nSend › Confirm sheet: row label of the total, the amount plus the network fee.\nSend › Confirm sheet: row label of the total, the amount plus the network fee. Noun.\nSettings › Security › Wallets › accounts: label above an account's total balance, confirmed plus unconfirmed.\nUphold › Transfer › Confirm: row title, the total amount, fees included.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
