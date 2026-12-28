@@ -90,6 +90,8 @@ final class ShieldedContactPayments: ObservableObject {
             else { return nil }
             return AttributedRow(contactIdentityId: id, item: item)
         }
+        // History's rows come in no fixed order: an unchanged pass, sorted by row, republishes nothing.
+        .sorted { $0.item.id < $1.item.id }
         if attributed != rows { rows = attributed }
         if syncing != showsIdentitySyncing { showsIdentitySyncing = syncing }
     }

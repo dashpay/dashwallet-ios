@@ -92,6 +92,22 @@ final class ShieldedContactPaymentsTests: XCTestCase {
         watch.cancel()
         XCTAssertEqual(published, 1)
     }
+
+    /// History's pass enumerates its rows in no fixed order: the same rows in another order are an unchanged pass
+    /// (#1666 review).
+    func testTheSameRowsInAnotherOrderDoNotRepublish() {
+        let store = makeStore()
+        var published = 0
+        let watch = store.$rows.dropFirst().sink { _ in published += 1 }
+        store.replace(with: [row(1, contact: alice), row(2, contact: alex), row(3, contact: alice)],
+                      identity: .noIdentity, generation: store.generation)
+
+        store.replace(with: [row(3, contact: alice), row(1, contact: alice), row(2, contact: alex)],
+                      identity: .noIdentity, generation: store.generation)
+
+        watch.cancel()
+        XCTAssertEqual(published, 1)
+    }
     // MARK: - A pass from an older scope (review-2026-12-11 R2)
 
     /// A pass that started before a wallet, network or runtime change lands after `clear()`: its rows were the old
