@@ -376452,6 +376452,9 @@
         }
       }
     },
+    "Pay via Core" : {
+      "comment" : "Send › paying a contact: button under the refusal that the contact has not published a shielded address; opens a regular Core payment to the same contact with the amount entered. A verb phrase; Core is the wallet's regular, non-shielded balance."
+    },
     "Pay with" : {
       "comment" : "Coinbase › Buy Dash: label above the selected payment method.",
       "localizations" : {
