@@ -74,9 +74,10 @@ struct CardsRelayPayableOrder: Equatable {
             return .failure(.twoAmounts)
         }
         // The one judgement of a link's terms every reader that pays one makes (`BIP70URI.amountSource`). This reader
-        // pays the link's own address and fetches no payment request, so a link that asks for one, or for a
-        // requirement the wallet cannot meet, is not paid.
-        guard uri.amountSource == .link, uri.paymentRequestCount == 0, !uri.hasUnsupportedRequirement else {
+        // pays the link's own address, fetches no payment request and calls no app back, so a link that asks for a
+        // request, a callback (`req-sender`) or a requirement the wallet cannot meet is not paid.
+        guard uri.amountSource == .link, uri.paymentRequestCount == 0, !uri.hasUnsupportedRequirement,
+              !uri.requiredFields.contains("sender") else {
             return .failure(.unpayableLink)
         }
 
