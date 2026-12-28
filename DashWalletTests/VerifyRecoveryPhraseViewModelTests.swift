@@ -103,18 +103,33 @@ final class VerifyRecoveryPhraseViewModelTests: XCTestCase {
         let wrong = tile("about", in: model)
         let right = tile("abandon", in: model)
 
-        // Another tile was lifted last; the drop still judges its own tile.
-        model.draggedTile = right
+        XCTAssertFalse(model.canDrop(tileID: wrong.id))
         XCTAssertFalse(model.drop(tileID: wrong.id))
         XCTAssertEqual(model.verifiedCount, 0)
 
-        model.draggedTile = wrong
+        XCTAssertTrue(model.canDrop(tileID: right.id))
         XCTAssertTrue(model.drop(tileID: right.id))
         XCTAssertEqual(model.verifiedCount, 1)
         XCTAssertTrue(model.isPicked(right))
 
         XCTAssertFalse(model.drop(tileID: 99), "an unknown tile is refused")
         XCTAssertFalse(model.drop(tileID: right.id), "a picked tile is refused")
+    }
+
+    func testADragItemNamesItsOwnTile() {
+        let drag = RecoveryPhraseWordDrag()
+        let ids = Array(0..<12)
+        func named(by provider: NSItemProvider, in screen: RecoveryPhraseWordDrag) -> Int? {
+            screen.tileID(among: ids) { provider.registeredTypeIdentifiers.contains($0.identifier) }
+        }
+        // Two drags in flight: each item keeps naming the tile it was made for.
+        let first = drag.itemProvider(tileID: 1)
+        let second = drag.itemProvider(tileID: 11)
+
+        XCTAssertEqual(named(by: first, in: drag), 1)
+        XCTAssertEqual(named(by: second, in: drag), 11)
+        XCTAssertTrue(first.hasItemConformingToTypeIdentifier(RecoveryPhraseWordDrag.type.identifier))
+        XCTAssertNil(named(by: first, in: RecoveryPhraseWordDrag()), "an item made for another screen")
     }
 
     func testUnreadablePhraseIsNeverVerified() {
