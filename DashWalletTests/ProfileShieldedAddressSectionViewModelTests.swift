@@ -683,7 +683,9 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         ProfileShieldedAddressSectionViewModel(
             store: store, reader: sectionReader, readiness: readiness.eraseToAnyPublisher(), clock: clock,
             editProfileSaves: saves.eraseToAnyPublisher(),
-            recordFacts: { [record] scope in .init(state: record.lastKnownState(scope), isMarked: record.isMarked(scope)) },
+            recordFacts: { [record] scope in
+                record.keeps(scope) ? .init(state: record.lastKnownState(scope), isMarked: record.isMarked(scope)) : nil
+            },
             recordChanges: NotificationCenter.default
                 .publisher(for: ProfileShieldedAddressPublishRecord.didChangeNotification)
                 .map { _ in () }
@@ -771,6 +773,32 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .published)
         writer.release()
         await settle()
+    }
+
+    func testNotKnownAfterTheWaitsLimitReadsNothingOnAnotherScopesRecordChange() async {
+        _ = await openedDuringAnAutomaticWrite(followingTheRecord: true)
+        clock.pass(30)
+        await settle()
+        record.setLastKnownState(.published, scope: scope(identity: 6))
+        record.setCreditsMessage(scope(), since: record.ticket(scope()))
+        await settle()
+        XCTAssertTrue(sectionReader.reads.isEmpty, "a record change of another scope or the credits message read")
+        writer.release()
+        await settle()
+    }
+
+    func testAScopeTheRecordCannotKeepIsReadOnce() async {
+        let keyless = IdentityShieldedScope(walletId: Data(), network: "1", identityId: Data(), identityIndex: 0,
+                                            managerInstance: ObjectIdentifier(manager))
+        XCTAssertFalse(record.keeps(keyless))
+        XCTAssertTrue(record.keeps(scope()))
+        store.setScope(keyless)
+        let sut = recordFollowingViewModel()
+        sut.onAppear()
+        await settle()
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, 1, "a scope the record cannot keep was read again and again")
     }
 
     func testARecordChangeThatLeavesTheScopesFactsAsTheyWereReadsNothing() async {

@@ -211,7 +211,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             readiness: coordinator.identityShielded.$state.map { _ in () }.eraseToAnyPublisher(),
             editProfileSaves: DWProfileUpdateCoordinator.shared.$editProfileSaves.eraseToAnyPublisher(),
             publishesByItself: { scope in publishesByItself(scope, isMarked: record.isMarked(scope)) },
-            recordFacts: { scope in RecordFacts(state: record.lastKnownState(scope), isMarked: record.isMarked(scope)) },
+            recordFacts: { scope in
+                record.keeps(scope) ? RecordFacts(state: record.lastKnownState(scope), isMarked: record.isMarked(scope)) : nil
+            },
             recordChanges: NotificationCenter.default
                 .publisher(for: ProfileShieldedAddressPublishRecord.didChangeNotification)
                 .map { _ in () }
@@ -375,6 +377,8 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             read = .notReady
         } else {
             read = .notKnown
+            // No read to compare: a later change of the scope's facts in the record reads.
+            readFacts = scope.flatMap(recordFacts)
         }
         refresh()
     }
@@ -466,23 +470,20 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     }
 
     /// The publish record changed: the shown status follows the mark at once, and a change of the scope's facts
-    /// since the shown read reads again. «Not known» after a wait's limit holds no read to compare, so it reads.
+    /// since the shown read (or since «not known» after a wait's limit) reads again.
     private func recordChanged() {
         refresh()
-        if openedAt != nil, phase == .idle, read == .notKnown, readStamp == nil, scope != nil {
-            requestRead(.stale)
-        } else {
-            readAgainIfStale()
-        }
+        readAgainIfStale()
     }
 
     /// The shown read predates a change of the store's write (an automatic write started or ended, a session
     /// ended), or another reading changed the record's facts for the scope since (the automatic publish's read back
     /// found the address): it is not the current state, so the scope is read again — unless a read or a wait runs.
     private func readAgainIfStale() {
-        guard openedAt != nil, phase == .idle, let readStamp else { return }
+        guard openedAt != nil, phase == .idle else { return }
+        let countMoved = readStamp.map { $0 != store.changeCount } ?? false
         let recordMoved = readFacts.map { facts in scope.flatMap(recordFacts) != facts } ?? false
-        guard readStamp != store.changeCount || recordMoved else { return }
+        guard countMoved || recordMoved else { return }
         requestRead(.stale)
     }
 

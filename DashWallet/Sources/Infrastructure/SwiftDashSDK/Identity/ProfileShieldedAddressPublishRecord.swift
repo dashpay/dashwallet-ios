@@ -28,6 +28,11 @@ final class ProfileShieldedAddressPublishRecord {
         self.defaults = defaults
     }
 
+    /// Whether the record can hold anything for `scope`: a scope without a wallet or identity id has no keys.
+    func keeps(_ scope: IdentityShieldedScope) -> Bool {
+        Self.key(Self.markBase, scope) != nil
+    }
+
     func isMarked(_ scope: IdentityShieldedScope) -> Bool {
         guard let key = Self.key(Self.markBase, scope) else { return false }
         return defaults.bool(forKey: key)
