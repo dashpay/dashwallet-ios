@@ -116,7 +116,8 @@ struct TxDetailScreen: View {
             openURL(url)
         }) {
             DashUIKit.BottomSheet(
-                title: String(localized: "Select block explorer", comment: "Block explorer picker"),
+                title: String(localized: "Select block explorer",
+                              comment: "Transaction details › View in Block Explorer: title of the sheet where the user picks which block explorer website to open."),
                 showBackButton: .constant(false)
             ) {
                 BlockExplorerSelectionView { explorer in
@@ -128,7 +129,8 @@ struct TxDetailScreen: View {
         }
         .sheet(isPresented: $showsRawTransaction) {
             DashUIKit.BottomSheet(
-                title: String(localized: "Transaction", comment: "Raw transaction inspector"),
+                title: String(localized: "Transaction",
+                              comment: "Transaction details › raw transaction sheet: sheet title; the sheet lists every field of the stored transaction. A noun."),
                 showBackButton: .constant(false)
             ) {
                 RawTransactionView(txidWire: viewModel.model.transaction.txHashData)
@@ -199,9 +201,11 @@ struct TxDetailScreen: View {
             actionRow(String(localized: "Remove if Not on Network", comment: "Delete a never-accepted transaction from local wallet state"),
                       color: .systemRed, action: viewModel.confirmRemoveUnconfirmed)
         case .viewTransaction:
-            actionRow(String(localized: "View Transaction", comment: "Raw transaction inspector")) { showsRawTransaction = true }
+            actionRow(String(localized: "View Transaction",
+                             comment: "Transaction details: button, a verb: opens the screen with the transaction's raw data and fields.")) { showsRawTransaction = true }
         case .copyRawTransaction:
-            actionRow(String(localized: "Copy Raw Transaction", comment: "Raw transaction inspector"), action: copyRawTransaction)
+            actionRow(String(localized: "Copy Raw Transaction",
+                             comment: "Transaction details: button, a verb: copies the transaction's raw data (as hexadecimal text) to the clipboard."), action: copyRawTransaction)
         case .explorer:
             actionRow(String(localized: "View in Block Explorer", comment: "Transaction details: button, a verb: opens the transaction on a block explorer website.")) { showsExplorerPicker = true }
         case .swapExplorer(let title):
@@ -298,7 +302,8 @@ struct TxDetailScreen: View {
             withAnimation { viewModel.toast = .init(style: .copied, message: String(localized: "Copied", comment: "Shown after something is copied to the clipboard. A past participle: it has been copied.")) }
         } else {
             withAnimation {
-                viewModel.toast = .init(style: .info, message: String(localized: "Raw transaction unavailable", comment: "Raw transaction inspector"))
+                viewModel.toast = .init(style: .info, message: String(localized: "Raw transaction unavailable",
+                    comment: "Transaction details: message when the raw data of the transaction is not stored on this device, so nothing was copied."))
             }
         }
     }
@@ -313,7 +318,8 @@ struct TxDetailScreen: View {
         }
         guard let contact = viewModel.contact(for: party) else {
             withAnimation {
-                viewModel.toast = .init(style: .info, message: String(localized: "Contact is no longer available", comment: "DashPay Contacts"))
+                viewModel.toast = .init(style: .info, message: String(localized: "Contact is no longer available",
+                    comment: "Transaction details: message when the DashPay contact of a payment is gone."))
             }
             return
         }
