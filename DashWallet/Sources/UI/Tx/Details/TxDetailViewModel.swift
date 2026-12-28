@@ -177,16 +177,23 @@ final class TxDetailViewModel: ObservableObject {
                 .prepend(txid) // The save may have preceded presentation of this snapshot.
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] id in
-                    guard let self,
-                          let refreshed = SwiftDashSDKWalletSource.fetch(txid: id),
-                          self.model.applyAccounting(refreshed) else { return }
-                    self.accountingObservation = nil
-                    // The row may have been written, or its rate stamped, since
-                    // the screen opened: read it again, as the old screen did
-                    // when it took the new transaction.
-                    self.loadMetadata()
-                    self.rebuild()
-                    self.model.resolveExplorerFee { [weak self] in self?.rebuild() }
+                    // The store read runs off the main actor; its result is
+                    // applied back here, where the view model lives.
+                    Task { [weak self] in
+                        let refreshed = await Task.detached(priority: .userInitiated) {
+                            SwiftDashSDKWalletSource.fetch(txid: id)
+                        }.value
+                        guard let self, let refreshed, self.model.applyAccounting(refreshed) else { return }
+                        self.accountingObservation = nil
+                        // The row may have been written, or its rate stamped, since
+                        // the screen opened: read it again, as the old screen did
+                        // when it took the new transaction.
+                        self.loadMetadata()
+                        // The fee lookup starts before the rebuild, so the rebuild
+                        // already reads it as pending.
+                        self.model.resolveExplorerFee { [weak self] in self?.rebuild() }
+                        self.rebuild()
+                    }
                 }
         }
     }

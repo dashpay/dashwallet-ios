@@ -58,39 +58,37 @@ struct TxDetailScreen: View {
                 .disabled(viewModel.holdsScreenForRemoval)
             }
 
-            VStack(spacing: 0) {
-                ScrollView {
-                    LazyVStack(spacing: 15) {
-                        ForEach(viewModel.sections, id: \.section) { content in
-                            if content.section == .header {
-                                if let header = viewModel.header {
-                                    TxDetailHeader(header: header, model: viewModel.model)
-                                }
-                            } else {
-                                card(content.rows, separated: content.section != .info)
+            ScrollView {
+                LazyVStack(spacing: 15) {
+                    ForEach(viewModel.sections, id: \.section) { content in
+                        if content.section == .header {
+                            if let header = viewModel.header {
+                                TxDetailHeader(header: header, model: viewModel.model)
                             }
+                        } else {
+                            card(content.rows, separated: content.section != .info)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, chrome == .closeButton ? 0 : 8)
-                    .padding(.bottom, 20)
                 }
-
-                if chrome == .bottomCloseButton {
-                    DashUIKit.DashButton(
-                        text: String(localized: "Close", comment: "Transaction details: button, a verb: closes the transaction details screen."),
-                        fillsWidth: true, size: .large, style: .filledBlue, action: onClose)
-                        .disabled(viewModel.holdsScreenForRemoval)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 15)
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, chrome == .closeButton ? 0 : 8)
+                .padding(.bottom, 20)
             }
-            // The dim covers the content, not the bar: Close stays tappable
-            // and reachable by VoiceOver during a retry. A removal holds the
-            // screen, so Close is off then. VoiceOver skips the content under
-            // the dim, as touches do.
+            // The dim covers the content, not the bars: Close stays tappable
+            // and reachable by VoiceOver during a retry, on the top bar and on
+            // the bottom button. A removal holds the screen, so Close is off
+            // then. VoiceOver skips the content under the dim, as touches do.
             .accessibilityHidden(viewModel.progressMessage != nil)
             .overlay { progressOverlay }
+
+            if chrome == .bottomCloseButton {
+                DashUIKit.DashButton(
+                    text: String(localized: "Close", comment: "Transaction details: button, a verb: closes the transaction details screen."),
+                    fillsWidth: true, size: .large, style: .filledBlue, action: onClose)
+                    .disabled(viewModel.holdsScreenForRemoval)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 15)
+            }
         }
         .background(Color(uiColor: .dw_secondaryBackground()).ignoresSafeArea())
         .overlay(alignment: .bottom) { toastOverlay }
