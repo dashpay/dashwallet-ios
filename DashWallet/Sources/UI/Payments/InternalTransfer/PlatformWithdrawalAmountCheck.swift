@@ -10,18 +10,22 @@ import SwiftDashSDK
 /// The SDK's answer about withdrawing one amount from the Platform balance to
 /// a Core address: whether it can be done, the fee, and the range the SDK
 /// computed. The wallet (Rust) chooses the paying addresses and reserves the
-/// fee; nothing here is derived by the app.
+/// fee. Every amount here is what the Core recipient receives: the app
+/// submits it plus the Core fee (`WithdrawalCoreFee`), and translates the
+/// SDK's figures, which are about that gross amount, back.
 struct PlatformWithdrawalAmountCheck: Equatable {
-    /// The amount this answer is about, in credits.
+    /// The amount this answer is about, in credits: what the recipient receives.
     let amountCredits: UInt64
     let canWithdraw: Bool
-    /// Transition fee paid on top of the amount. `0` when `canWithdraw` is false.
+    /// The transition fee paid on top of the amount plus the Core fee taken
+    /// out of what leaves Platform. `0` when `canWithdraw` is false.
     let estimatedFeeCredits: UInt64
     /// The SDK's own explanation when `canWithdraw` is false.
     let reason: String?
-    /// Smallest and largest amount the SDK would accept. `nil` when the SDK
-    /// could not tell (the balances could not be read, or the account cannot
-    /// fund any withdrawal).
+    /// Smallest and largest amount the recipient can receive, from the SDK's
+    /// range less the Core fee. `nil` when the SDK could not tell (the
+    /// balances could not be read, or the account cannot fund any
+    /// withdrawal).
     let minWithdrawableCredits: UInt64?
     let maxWithdrawableCredits: UInt64?
 
@@ -41,14 +45,44 @@ struct PlatformWithdrawalAmountCheck: Equatable {
         self.maxWithdrawableCredits = maxWithdrawableCredits
     }
 
-    init(amountCredits: UInt64, preflight: ManagedPlatformAddressWallet.WithdrawalPreflight) {
+    /// The answer for a withdrawal that delivers `recipientCredits`, from the
+    /// SDK's answer about the gross amount (`recipientCredits` plus the Core
+    /// fee): the fee gains the Core fee, the range loses it.
+    init(
+        recipientCredits: UInt64,
+        canWithdraw: Bool,
+        transitionFeeCredits: UInt64,
+        reason: String?,
+        grossMinWithdrawableCredits: UInt64?,
+        grossMaxWithdrawableCredits: UInt64?
+    ) {
         self.init(
-            amountCredits: amountCredits,
+            amountCredits: recipientCredits,
+            canWithdraw: canWithdraw,
+            estimatedFeeCredits: canWithdraw ? transitionFeeCredits + WithdrawalCoreFee.feeCredits : 0,
+            reason: reason,
+            minWithdrawableCredits: grossMinWithdrawableCredits.map(WithdrawalCoreFee.recipientCredits(fromGrossCredits:)),
+            maxWithdrawableCredits: grossMaxWithdrawableCredits.map(WithdrawalCoreFee.recipientCredits(fromGrossCredits:)))
+    }
+
+    init(recipientCredits: UInt64, grossPreflight preflight: ManagedPlatformAddressWallet.WithdrawalPreflight) {
+        self.init(
+            recipientCredits: recipientCredits,
             canWithdraw: preflight.canWithdraw,
-            estimatedFeeCredits: preflight.estimatedFee,
+            transitionFeeCredits: preflight.estimatedFee,
             reason: preflight.reason,
-            minWithdrawableCredits: preflight.minWithdrawable,
-            maxWithdrawableCredits: preflight.maxWithdrawable)
+            grossMinWithdrawableCredits: preflight.minWithdrawable,
+            grossMaxWithdrawableCredits: preflight.maxWithdrawable)
+    }
+
+    /// Asks the SDK whether the wallet can withdraw so that the Core
+    /// recipient receives `recipientCredits`: it preflights the gross amount
+    /// `ShieldedTransferCoordinator.performPlatformWithdraw` submits for it.
+    @MainActor
+    static func preflight(recipientCredits: UInt64) async throws -> PlatformWithdrawalAmountCheck {
+        let preflight = try await PlatformAddressSyncCoordinator.shared.preflightWithdrawal(
+            amountCredits: WithdrawalCoreFee.grossCredits(forRecipientCredits: recipientCredits))
+        return PlatformWithdrawalAmountCheck(recipientCredits: recipientCredits, grossPreflight: preflight)
     }
 }
 
@@ -64,7 +98,8 @@ enum PlatformWithdrawalAmountCheckState: Equatable {
 }
 
 /// The question Max fills from: the most one withdrawal can carry. Asked by
-/// naming the whole balance to the SDK's amount planner.
+/// naming one credit to the SDK's amount planner (`maxProbeCredits`), which
+/// answers with its range.
 enum PlatformWithdrawalMaxProbe: Equatable {
     case idle
     case asking
@@ -138,13 +173,13 @@ enum PlatformWithdrawalAmountPolicy {
                 let formatted = "\(minimumDuffs(minimum).formattedDashAmountWithoutCurrencySymbol) DASH"
                 return String(
                     localized: "The smallest amount you can withdraw is \(formatted).",
-                    comment: "Platform to Core withdrawal: amount below the minimum the wallet reported")
+                    comment: "Internal transfer, Platform to Core: error, amount below the smallest allowed withdrawal. %@ = an amount with DASH (e.g. 0.01 DASH).")
             }
             if let maximum = check.maxWithdrawableCredits, requestedCredits > maximum {
                 let formatted = "\(maximumDuffs(maximum).formattedDashAmountWithoutCurrencySymbol) DASH"
                 return String(
                     localized: "The most you can withdraw is \(formatted).",
-                    comment: "Platform to Core withdrawal: amount above the maximum the wallet reported")
+                    comment: "Internal transfer, Platform to Core: error, amount above the largest allowed withdrawal. %@ = an amount with DASH (e.g. 12.5 DASH).")
             }
             return check.reason ?? String(
                 localized: "This amount cannot be withdrawn right now.",
@@ -153,12 +188,12 @@ enum PlatformWithdrawalAmountPolicy {
     }
 
     /// The amount to name when asking the SDK for the most one withdrawal can
-    /// carry: the whole balance the app last read. The SDK either accepts it
-    /// or answers with the range, and both answers carry the maximum. Never
-    /// zero, so a balance the app has not read yet still gets asked about.
-    static func maxProbeCredits(balanceCredits: UInt64) -> UInt64 {
-        max(balanceCredits, 1)
-    }
+    /// carry: one credit, below every minimum. The SDK reads the balances on
+    /// chain and answers an amount below its range with the range, whose
+    /// maximum does not depend on the amount named; it never plans that amount,
+    /// so a cached balance (stale, zero or unread) cannot turn the answer into
+    /// a refusal of an amount the holder never typed.
+    static let maxProbeCredits: UInt64 = 1
 
     /// Max for the amount field: the latest maximum the SDK reported. The
     /// check of the amount on screen is asked after the probe wherever it has
@@ -220,7 +255,8 @@ enum PlatformWithdrawalAmountPolicy {
     }
 
     /// What leaves the Platform balance: the amount and, on top of it, the
-    /// transition fee, rounded up to a whole duff. `nil` on overflow.
+    /// fee (the transition fee and the Core fee), rounded up to a whole duff.
+    /// `nil` on overflow.
     static func totalDuffs(amountDuffs: UInt64, feeCredits: UInt64) -> UInt64? {
         let (total, overflow) = amountDuffs.addingReportingOverflow(minimumDuffs(feeCredits))
         return overflow ? nil : total

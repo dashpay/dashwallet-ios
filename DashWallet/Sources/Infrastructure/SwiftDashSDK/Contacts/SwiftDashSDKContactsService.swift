@@ -82,17 +82,20 @@ final class SwiftDashSDKContactsService: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready", comment: "DashPay › Contacts: error when the wallet is not loaded yet and the contact action cannot run.")
             case .noModelContainer:
-                return String(localized: "Storage is not configured", comment: "DashPay")
+                return String(localized: "Storage is not configured",
+                    comment: "DashPay › Contacts: error when the wallet's local storage is not set up and the contact action cannot run.")
             case .noIdentity:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
+                return String(localized: "No DashPay identity is registered",
+                    comment: "DashPay › Contacts: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay")
+                return String(localized: "Authentication cancelled",
+                    comment: "DashPay › Contacts: error when the user cancelled the PIN or Face ID check, so the contact action did not run.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "DashPay")
+                return String(localized: "Authentication failed", comment: "DashPay › Contacts: error when the PIN or Face ID check failed, so the contact action did not run.")
             case .requestNotFound:
-                return String(localized: "Contact request not found", comment: "DashPay")
+                return String(localized: "Contact request not found", comment: "DashPay › Contacts: error when the contact request the user acted on no longer exists.")
             case .sdk(let underlying):
                 return underlying.localizedDescription
             }
@@ -380,7 +383,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
         try await authorize()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         do {
             _ = try await wallet.sendContactRequest(
                 senderIdentityId: ownerId,
@@ -451,7 +456,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
         try await authorize()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         do {
             _ = try await wallet.acceptContactRequest(request, signer: signer)
         } catch {
@@ -670,7 +677,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
         try await authorize()
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         let outcome: ManagedPlatformWallet.ContactInfoPublishOutcome
         do {
             outcome = try await wallet.setDashPayContactInfo(
@@ -913,8 +922,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
         ownerId: Data,
         modelContainer: ModelContainer
     ) async throws -> Bool {
+        // The container was read before the PIN prompt. The network is read
+        // now, so both must still belong to the running wallet.
         guard let sdk = SwiftDashSDKHost.shared.sdk,
-              let network = SwiftDashSDKHost.shared.runningNetwork else {
+              let network = SwiftDashSDKHost.shared.runningNetwork,
+              SwiftDashSDKHost.shared.modelContainer === modelContainer else {
             throw ServiceError.noWallet
         }
         do {

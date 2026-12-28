@@ -74,8 +74,16 @@ class ToolsMenuViewModel: ObservableObject {
 
     /// Formatted leftover amount for the confirmation dialog.
     var coinJoinLeftoverFormatted: String {
-        String(format: "%.6f DASH", Double(coinJoinLeftoverDuffs) / Double(kOneDash))
+        CoinJoinMoveDestinationPolicy.dashText(coinJoinLeftoverDuffs)
     }
+
+    /// The coins, fee and payout the move confirmation was opened with; its
+    /// move spends exactly these coins.
+    @Published private(set) var coinJoinMoveQuote: CoinJoinMoveDestinationPolicy.MoveQuote?
+
+    /// What the move confirmation says about `coinJoinMoveQuote`.
+    var coinJoinMoveText: String { CoinJoinMoveDestinationPolicy.transparentMoveText(coinJoinMoveQuote) }
+    var canMoveCoinJoin: Bool { coinJoinMoveQuote?.canMove ?? false }
 
     init() {
         setupMenuItems()
@@ -113,29 +121,33 @@ class ToolsMenuViewModel: ObservableObject {
     private func setupMenuItems() {
         items = [
             MenuItemModel(
-                title: String(localized: "Extended public key (BIP44)", comment: ""),
+                title: String(localized: "Extended public key (BIP44)",
+                    comment: "Menu › Tools: row that shows the wallet's extended public key (xpub) for the BIP44 standard account. BIP44 is a standard's name, keep it."),
                 icon: .custom("image.extend.public.key", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .extendedPublicKeys
                 }
             ),
             MenuItemModel(
-                title: String(localized: "Masternode Keychain", comment: ""),
+                title: String(localized: "Masternode Keychain",
+                    comment: "Menu › Tools: row that opens the wallet's masternode keys (owner, voting, operator). Keychain = a set of keys, not the iOS app."),
                 icon: .custom("image.masternode.keys", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .masternodeKeys
                 }
             ),
             MenuItemModel(
-                title: String(localized: "CSV Export", comment: ""),
+                title: String(localized: "CSV Export", comment: "Menu › Tools: row that opens the export of the transaction history as a CSV (spreadsheet) file."),
                 icon: .custom("image.csv.export", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .csvExport
                 }
             ),
             MenuItemModel(
-                title: String(localized: "Export Logs", comment: "Log export"),
-                subtitle: String(localized: "Bundle recent diagnostic logs into a zip to AirDrop, mail, or save to Files", comment: "Log export"),
+                title: String(localized: "Export Logs",
+                    comment: "Tools: row that saves the app's diagnostic logs to a file to share. A verb phrase."),
+                subtitle: String(localized: "Bundle recent diagnostic logs into a zip to AirDrop, mail, or save to Files",
+                    comment: "Menu › Tools: subtitle of the Export Logs row. AirDrop and Files are Apple product names; mail = email."),
                 icon: .system("square.and.arrow.up"),
                 action: { [weak self] in
                     self?.exportDiagnosticLogs()
@@ -149,15 +161,18 @@ class ToolsMenuViewModel: ObservableObject {
                 }
             ),
             MenuItemModel(
-                title: String(localized: "Connections", comment: "DashConnect"),
+                title: String(localized: "Connections",
+                    comment: "More › Tools: menu row and screen title of DashConnect, the list of apps the user signed in to with this wallet. A plural noun."),
                 icon: .custom("menu-connections", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .connections
                 }
             ),
             MenuItemModel(
-                title: String(localized: "ZenLedger", comment: ""),
-                subtitle: String(localized: "Simplify your crypto taxes", comment: ""),
+                title: String(localized: "ZenLedger",
+                    comment: "Menu › Tools: row that opens ZenLedger, a crypto tax service. ZenLedger is a product name, do not translate."),
+                subtitle: String(localized: "Simplify your crypto taxes",
+                    comment: "Tools: subtitle of the ZenLedger menu row and title of the ZenLedger info sheet. ZenLedger is a crypto tax service."),
                 icon: .custom("zenledger", maxHeight: 30),
                 action: { [weak self] in
                     self?.navigationDestination = .zenLedger
@@ -173,8 +188,10 @@ class ToolsMenuViewModel: ObservableObject {
            let storageIdx = items.firstIndex(where: { $0.title == "Storage Explorer" }) {
             items.insert(
                 MenuItemModel(
-                    title: String(localized: "Move CoinJoin Funds", comment: "CoinJoin"),
-                    subtitle: String(localized: "CoinJoin is no longer supported", comment: "CoinJoin"),
+                    title: String(localized: "Move CoinJoin Funds",
+                        comment: "Tools: row that moves the leftover CoinJoin mixed coins to the spendable balance. CoinJoin is no longer supported."),
+                    subtitle: String(localized: "CoinJoin is no longer supported",
+                        comment: "Subtitle of the Move CoinJoin Funds row (Settings and Tools). CoinJoin is the name of the old coin mixing feature."),
                     icon: .custom("image.coinjoin.menu", maxHeight: 22),
                     action: { [weak self] in
                         guard let self else { return }
@@ -200,6 +217,7 @@ class ToolsMenuViewModel: ObservableObject {
         case .destinationChoice:
             showCoinJoinMoveFundsSheet = true
         case .transparentConfirmation:
+            coinJoinMoveQuote = CoinJoinMoveDestinationPolicy.transparentMoveQuote()
             showCoinJoinSweepConfirmation = true
         case nil:
             DWLogger.log("ToolsMenuViewModel: move-funds tap ignored — chain not synced")
@@ -214,8 +232,9 @@ class ToolsMenuViewModel: ObservableObject {
     /// threshold.
     func performCoinJoinSweep() async {
         DWLogger.log("ToolsMenuViewModel: sweep invoked from Tools menu")
+        guard let quote = coinJoinMoveQuote, quote.canMove else { return }
         do {
-            _ = try await WalletSendService.shared.sweepCoinJoin()
+            _ = try await WalletSendService.shared.sweepCoinJoin(quote: quote)
         } catch {
             WalletSendService.logCoinJoinSweepFailure(error, at: "ToolsMenuViewModel: sweep", to: logger)
             // Auth-cancel is an expected no-op (nil message); a real failure

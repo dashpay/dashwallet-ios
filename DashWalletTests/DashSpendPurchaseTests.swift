@@ -30,7 +30,11 @@ private final class StubCTXRepository: CTXGiftCardOrdering {
 
     private(set) var orders: [(merchantId: String, fiatAmount: String)] = []
 
+    /// What `getMerchant` answers; the network error when nil.
+    var merchantAnswer: MerchantResponse?
+
     func getMerchant(merchantId: String) async throws -> MerchantResponse {
+        if let merchantAnswer { return merchantAnswer }
         throw DashSpendError.networkError
     }
 
@@ -57,7 +61,11 @@ private final class StubPiggyCardsRepository: PiggyCardsGiftCardOrdering {
     var quotedDash: Decimal = 0
     private(set) var orders: [[PiggyCardsRepository.OrderLineItem]] = []
 
+    /// What `getGiftCards` answers; the network error when nil.
+    var giftCardsAnswer: [PiggyCardsGiftcard]?
+
     func getGiftCards(country: String, sourceId: String, merchantId: String) async throws -> [PiggyCardsGiftcard] {
+        if let giftCardsAnswer { return giftCardsAnswer }
         throw DashSpendError.networkError
     }
 
@@ -70,6 +78,14 @@ private final class StubPiggyCardsRepository: PiggyCardsGiftCardOrdering {
     }
 }
 
+/// A CardsRelay catalogue these tests never read: the purchase paths under test are CTX and PiggyCards.
+private final class UnexpectedCardsRelayCatalogue: CardsRelayCatalogueReading {
+    func merchant(id: String) async throws -> CardsRelayMerchant {
+        XCTFail("the CardsRelay catalogue was read on a screen that is not CardsRelay's")
+        throw CancellationError()
+    }
+}
+
 /// Stands in for `SendCoinsService`. Like the real service, it hands the amount of the
 /// payment request to the caller's `validate` before it pays; `PaymentProtocolTests` pins
 /// that the real one does so before the PIN prompt.
@@ -79,10 +95,14 @@ private final class StubPayments: GiftCardPaying {
 
     /// The Dash amount the payment request behind a payment URL asks for.
     var requestedByURL: UInt64 = 0
+    /// The network fee the request is confirmed with.
+    var feeByURL: UInt64 = 0
     /// Thrown in place of paying, once the amount has passed the caller's check.
     var failure: Error?
     private(set) var urlPayments: [(url: String, amount: UInt64, awaitAcceptance: Bool)] = []
     private(set) var addressPayments: [(address: String, amount: UInt64)] = []
+    /// Whether each address payment was asked to run a last check before the broadcast.
+    private(set) var lastChecks: [Bool] = []
 
     var isEmpty: Bool { urlPayments.isEmpty && addressPayments.isEmpty }
 
@@ -91,7 +111,7 @@ private final class StubPayments: GiftCardPaying {
         let amount = requestedByURL
         try await validate(Confirmation(
             merchantName: nil, isSecure: true, recipients: [(address: "yTestRecipient", amount: amount)],
-            amount: amount, estimatedFee: 0, network: .testnet, paymentURL: nil, scheme: "dash",
+            amount: amount, estimatedFee: feeByURL, network: .testnet, paymentURL: nil, scheme: "dash",
             merchantData: nil, memo: nil, callbackScheme: nil,
             request: PaymentRequest(serializedDetails: Data())))
         if let failure { throw failure }
@@ -99,7 +119,9 @@ private final class StubPayments: GiftCardPaying {
         return Self.txidWire
     }
 
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data {
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
+        lastChecks.append(lastCheck != nil)
         if let failure { throw failure }
         addressPayments.append((address, amount))
         return Self.txidWire
@@ -117,6 +139,7 @@ private final class StubPurchaseRecorder: GiftCardPurchaseRecording {
 
 /// The stores the production purchase recorder writes to, kept in memory.
 private final class StubTransactionMetadataDAO: TransactionMetadataDAO {
+    func createIfMissing(dto: TransactionMetadata) {}
     func create(dto: TransactionMetadata) {}
     func get(by hash: Data, ignoreCache: Bool) -> TransactionMetadata? { nil }
     func update(dto: TransactionMetadata) {}
@@ -147,11 +170,17 @@ private final class StubGiftCardsDAO: GiftCardsDAO, @unchecked Sendable {
     func get(byTxId txId: Data) async -> GiftCard? { nil }
     func observeAll() -> AnyPublisher<[GiftCard], Never> { Empty().eraseToAnyPublisher() }
     func update(dto: GiftCard) async {}
-    func updateCardDetails(txId: Data, number: String, pin: String?) async {}
-    func updateBarcode(txId: Data, value: String, format: String) async {}
+    func updateCardDetails(txId: Data, number: String, pin: String?,
+                           barcodeValue: String, barcodeFormat: String) async throws {}
     func updateRedeemUrl(txId: Data, url: String, challenge: String?) async {}
     func delete(byTxId txId: Data) async {}
     func all() async -> [GiftCard] { [] }
+}
+
+/// A CardsRelay session of its own, so it cannot be taken for another provider's.
+private final class StubCardsRelaySession: GiftCardProviderSession {
+    @Published var isUserSignedIn = true
+    var isUserSignedInPublisher: AnyPublisher<Bool, Never> { $isUserSignedIn.eraseToAnyPublisher() }
 }
 
 // MARK: - Tests
@@ -170,6 +199,7 @@ final class DashSpendPurchaseTests: XCTestCase {
     private var payments: StubPayments!
     private var recorder: StubPurchaseRecorder!
     private var piggyCards: StubPiggyCardsRepository!
+    private var cardsRelay: StubCardsRelaySession!
 
     override func setUp() async throws {
         try await super.setUp()
@@ -177,6 +207,7 @@ final class DashSpendPurchaseTests: XCTestCase {
         payments = StubPayments()
         recorder = StubPurchaseRecorder()
         piggyCards = StubPiggyCardsRepository()
+        cardsRelay = StubCardsRelaySession()
     }
 
     private var merchant: ExplorePointOfUse {
@@ -198,7 +229,9 @@ final class DashSpendPurchaseTests: XCTestCase {
     private func viewModelOnTheStubs(provider: GiftCardProvider) -> DashSpendPayViewModel {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
-            ctx: ctx, piggyCards: piggyCards, payments: payments, purchases: recorder)
+            ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
+            payments: payments, purchases: recorder,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         let viewModel = DashSpendPayViewModel(
             merchant: merchant, provider: provider, exchangeRate: { rate }, dependencies: dependencies)
         // No sheet is on screen in these tests, so nothing reports its dismissal.
@@ -291,6 +324,31 @@ final class DashSpendPurchaseTests: XCTestCase {
         }
     }
 
+    // MARK: CardsRelay sign-in state
+
+    func testCardsRelayScreenShowsTheSignInStateOfTheCardsRelaySession() async {
+        ctx.isUserSignedIn = false
+        piggyCards.isUserSignedIn = false
+        let viewModel = viewModelOnTheStubs(provider: .cardsRelay)
+
+        let signedIn = expectation(description: "signed in")
+        let signedOut = expectation(description: "signed out")
+        var states: [Bool] = []
+        let subscription = viewModel.$isUserSignedIn.dropFirst().removeDuplicates().sink { isSignedIn in
+            states.append(isSignedIn)
+            (isSignedIn ? signedIn : signedOut).fulfill()
+        }
+
+        viewModel.subscribeToUpdates()
+        await fulfillment(of: [signedIn], timeout: Self.patience)
+        cardsRelay.isUserSignedIn = false
+        await fulfillment(of: [signedOut], timeout: Self.patience)
+
+        XCTAssertEqual(states, [true, false])
+        subscription.cancel()
+        viewModel.unsubscribeFromAll()
+    }
+
     // MARK: CTX, the price
 
     func testCTXPurchaseAtTheConfirmedPriceIsPaidAndRecorded() async throws {
@@ -329,6 +387,36 @@ final class DashSpendPurchaseTests: XCTestCase {
 
         viewModel.resolvePriceChange(pay: false)
         await assertCancelled(purchase, on: viewModel)
+        XCTAssertTrue(payments.isEmpty)
+        XCTAssertTrue(recorder.records.isEmpty)
+    }
+
+    /// The network fee counts toward the price: a fee that takes the total past the silent
+    /// margin is put to the buyer.
+    func testCTXNetworkFeeAboveTheMarginIsPutToTheBuyer() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .ctx)
+        payments.requestedByURL = Self.confirmedDuffs
+        payments.feeByURL = Self.higherDuffs - Self.confirmedDuffs
+
+        let purchase = startPurchase(snapshot, on: viewModel)
+        let change = await priceChange(on: viewModel)
+
+        XCTAssertEqual(change?.requestedAmount, Self.higherDuffs)
+        viewModel.resolvePriceChange(pay: false)
+        await assertCancelled(purchase, on: viewModel)
+        XCTAssertTrue(payments.isEmpty)
+    }
+
+    /// A quote that pays nothing toward the card is refused, even with a fee on top.
+    func testCTXZeroQuoteWithAFeeIsRefused() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .ctx)
+        payments.requestedByURL = 0
+        payments.feeByURL = 22_600
+
+        do {
+            _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+            XCTFail("a zero quote was paid")
+        } catch {}
         XCTAssertTrue(payments.isEmpty)
         XCTAssertTrue(recorder.records.isEmpty)
     }
@@ -555,6 +643,16 @@ final class DashSpendPurchaseTests: XCTestCase {
         XCTAssertFalse(viewModel.isProcessingPayment)
     }
 
+    /// PiggyCards pays as before the CardsRelay purchase: nothing runs between the PIN and the broadcast.
+    func testPiggyCardsPaymentHasNoLastCheck() async throws {
+        let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .piggyCards)
+        piggyCards.quotedDash = try XCTUnwrap(Decimal(string: "0.625"))
+
+        _ = try await finish(startPurchase(snapshot, on: viewModel), on: viewModel)
+
+        XCTAssertEqual(payments.lastChecks, [false])
+    }
+
     /// Fails when the PiggyCards path pays an order without comparing its amount.
     func testPiggyCardsHigherPriceIsPutToTheBuyerBeforeAnythingIsPaid() async throws {
         let (viewModel, snapshot) = try viewModelWithConfirmSheet(provider: .piggyCards)
@@ -627,6 +725,17 @@ final class DashSpendPurchaseTests: XCTestCase {
 
         XCTAssertTrue(WalletSendService.isBroadcastRejectedError(try XCTUnwrap(thrown) as NSError))
         XCTAssertTrue(recorder.records.isEmpty)
+    }
+
+    /// Only a CardsRelay purchase is silent about a cancelled PIN (cardsrelay-purchase, AC-20): these two
+    /// still hand the error to the screen, which shows its dialog.
+    func testACancelledPINStillReachesTheScreenForCTXAndPiggyCards() async throws {
+        for provider in [GiftCardProvider.ctx, .piggyCards] {
+            let cancelled = NSError(domain: "org.dashfoundation.dash.wallet-send-service", code: 1)
+            let thrown = try await purchase(provider: provider, endingWith: cancelled)
+            XCTAssertTrue(WalletSendService.isAuthenticationCancelledError(try XCTUnwrap(thrown) as NSError))
+            XCTAssertTrue(recorder.records.isEmpty)
+        }
     }
 
     // MARK: What the buyer is told
@@ -806,13 +915,13 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
             .unknown(txid: String(repeating: "d5", count: 32), reason: "no acceptance signal")
         }
         var paid: [(address: String, amount: UInt64, sessionAuthSufficient: Bool)] = []
-        let service = SendCoinsService(sendToAddress: { address, amount, sessionAuthSufficient in
+        let service = SendCoinsService(sendToAddress: { address, amount, sessionAuthSufficient, _ in
             paid.append((address, amount, sessionAuthSufficient))
             return try WalletSendService.broadcastCarryingUnknownOutcome(send)
         })
 
         do {
-            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000)
+            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000, lastCheck: nil)
             XCTFail("the payment reported an accepted broadcast")
         } catch DashSpendError.paymentStatusUnknown(let txid, let reason) {
             XCTAssertEqual(txid, send.txidWire)
@@ -824,16 +933,31 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
         XCTAssertEqual(paid.map(\.amount), [100_000])
     }
 
+    /// A caller's last check reaches the send as it is.
+    func testGiftCardPaymentPassesTheLastCheckOn() async throws {
+        let send = prepared(hashByte: 0xd8) { .accepted(txid: String(repeating: "d8", count: 32)) }
+        let service = SendCoinsService(sendToAddress: { _, _, _, lastCheck in
+            try await lastCheck?.beforeBroadcast(send.txidWire)
+            return try WalletSendService.broadcastCarryingUnknownOutcome(send)
+        })
+        var checked: [Data] = []
+
+        _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000,
+                                               lastCheck: .init(beforeBroadcast: { checked.append($0) }))
+
+        XCTAssertEqual(checked, [send.txidWire])
+    }
+
     /// An unlocked app is not enough to pay for a gift card: the send is asked to prompt.
     func testGiftCardPaymentAsksForThePIN() async throws {
         let send = prepared(hashByte: 0xd7) { .accepted(txid: String(repeating: "d7", count: 32)) }
         var sessionAuthSufficient: [Bool] = []
-        let service = SendCoinsService(sendToAddress: { _, _, flag in
+        let service = SendCoinsService(sendToAddress: { _, _, flag, _ in
             sessionAuthSufficient.append(flag)
             return try WalletSendService.broadcastCarryingUnknownOutcome(send)
         })
 
-        let txid = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000)
+        let txid = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000, lastCheck: nil)
 
         XCTAssertEqual(txid, send.txidWire)
         XCTAssertEqual(sessionAuthSufficient, [false])
@@ -843,12 +967,12 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
         let send = prepared(hashByte: 0xd6) {
             .rejected(txid: String(repeating: "d6", count: 32), reason: "not started")
         }
-        let service = SendCoinsService(sendToAddress: { _, _, _ in
+        let service = SendCoinsService(sendToAddress: { _, _, _, _ in
             try WalletSendService.broadcastCarryingUnknownOutcome(send)
         })
 
         do {
-            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000)
+            _ = try await service.payGiftCardOrder(address: "yTestPaymentAddress", amount: 100_000, lastCheck: nil)
             XCTFail("the payment reported an accepted broadcast")
         } catch {
             XCTAssertTrue(WalletSendService.isBroadcastRejectedError(error as NSError), "\(error)")
@@ -884,5 +1008,193 @@ final class GiftCardUnknownOutcomeTests: XCTestCase {
         }
         XCTAssertEqual(reason, AppLogMessage.errorSummary(underlying))
         XCTAssertFalse(reason.contains("yLEAKADDRESS"))
+    }
+}
+
+// MARK: - T7: CTX and PiggyCards price, cost line and balance check
+
+/// AC-17: the payable price is today's `amount * (1 - savings)`; the balance check keeps counting the face value;
+/// a percentage shows up to 2 decimals. The wallet's rate is $40 per Dash: a $40 card is 100_000_000 duffs, its
+/// price at 4.75% off ($38.10) is 95_250_000.
+extension DashSpendPurchaseTests {
+    private static let paidProviders: [GiftCardProvider] = [.ctx, .piggyCards]
+
+    private func merchant(savingsBasisPoints: Int) -> ExplorePointOfUse {
+        ExplorePointOfUse(
+            id: 0, name: "Test Merchant",
+            category: .merchant(ExplorePointOfUse.Merchant(
+                merchantId: "merchant-1", paymentMethod: .giftCard, type: .online, deeplink: nil,
+                savingsBasisPoints: savingsBasisPoints, denominationsType: "range", denominations: [],
+                redeemType: "online",
+                giftCardProviders: [
+                    .init(providerId: "ctx", savingsPercentage: savingsBasisPoints, denominationsType: "range",
+                          sourceId: nil),
+                    .init(providerId: "piggycards", savingsPercentage: savingsBasisPoints,
+                          denominationsType: "range", sourceId: "1"),
+                ])),
+            active: true, city: nil, territory: nil,
+            address1: nil, address2: nil, address3: nil, address4: nil, latitude: nil, longitude: nil,
+            website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: nil)
+    }
+
+    /// A view model at `savingsBasisPoints` with a wallet whose gate, after its fee reserve, accepts `duffs`.
+    @MainActor
+    private func fundedViewModel(provider: GiftCardProvider, savingsBasisPoints: Int,
+                                 accepting duffs: UInt64) throws -> DashSpendPayViewModel {
+        try XCTSkipIf(SwiftDashSDKHost.shared.wallet != nil, "the host app has a wallet bound")
+        installTestRate(usd: 40)
+        let state = SwiftDashSDKWalletState.shared
+        state.clearAllState()
+        state.applyBalanceOnMainActor(
+            WalletBalance(confirmed: duffs + state.feeAwareMaxSendableAndReserve().reserve))
+        addTeardownBlock {
+            await MainActor.run { SwiftDashSDKWalletState.shared.clearAllState() }
+        }
+        let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
+        let dependencies = DashSpendPayViewModel.Dependencies(
+            ctx: ctx, piggyCards: piggyCards, cardsRelay: cardsRelay, cardsRelayCatalogue: UnexpectedCardsRelayCatalogue(),
+            payments: payments, purchases: recorder,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
+        return DashSpendPayViewModel(
+            merchant: merchant(savingsBasisPoints: savingsBasisPoints), provider: provider,
+            exchangeRate: { rate }, dependencies: dependencies)
+    }
+
+    /// T24: typed $25 on the range shape while the merchant answer is pending, then the provider answers fixed. The
+    /// typed amount stays, the cart is empty: the fixed panel (cart `[:]`) shows no cost line; a cart `{25: 1}` does.
+    @MainActor
+    func testTheFixedAnswerAfterATypedAmountShowsNoCostLineForAnEmptyCart() async throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: 0, accepting: 200_000_000)
+            switch provider {
+            case .ctx:
+                let json = """
+                {"id": "merchant-1", "name": "Test Merchant", "enabled": true, "userDiscount": 0,
+                 "denominationsType": "fixed", "denominations": ["10", "25", "50"], "type": "online",
+                 "redeemType": "online", "currency": "USD"}
+                """
+                ctx.merchantAnswer = try JSONDecoder().decode(MerchantResponse.self, from: Data(json.utf8))
+            case .piggyCards:
+                let json = """
+                [{"id": 1, "name": "Test Merchant", "description": "", "image": "", "price_type": "fixed",
+                  "currency": "USD", "discount_percentage": 0, "min_denomination": 0, "max_denomination": 0,
+                  "denomination": "25", "fee": 0, "quantity": 5, "brand_id": 1}]
+                """
+                piggyCards.giftCardsAnswer = try JSONDecoder().decode([PiggyCardsGiftcard].self, from: Data(json.utf8))
+            case .cardsRelay:
+                XCTFail("not a paid provider here")
+            }
+            viewModel.input = "25"
+            XCTAssertFalse(viewModel.isFixedDenomination, provider.displayName)
+            viewModel.subscribeToUpdates()
+            let deadline = Date().addingTimeInterval(Self.patience)
+            while !viewModel.isFixedDenomination, Date() < deadline { await Task.yield() }
+            while viewModel.isLoading, Date() < deadline { await Task.yield() }
+            XCTAssertTrue(viewModel.isFixedDenomination, "\(provider.displayName): the provider answered fixed")
+            XCTAssertEqual(viewModel.amount, 25, provider.displayName)
+            XCTAssertNil(viewModel.error, provider.displayName)
+            XCTAssertFalse(viewModel.showsCostLine(cart: [:]), "\(provider.displayName): no cart on screen")
+            XCTAssertTrue(viewModel.showsCostLine(cart: [25: 1]), "\(provider.displayName): a cart on screen")
+        }
+    }
+
+    @MainActor
+    func testAC17PayablePriceIsTheFaceValueLessTheSavings() throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: 475, accepting: 200_000_000)
+            viewModel.input = "40"
+            XCTAssertEqual(viewModel.payablePrice, Decimal(string: "38.1"), provider.displayName)
+        }
+    }
+
+    @MainActor
+    func testAC17CostLineShowsTheSavingsWithTwoDecimals() throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: 475, accepting: 200_000_000)
+            viewModel.input = "40"
+            XCTAssertEqual(viewModel.costMessage, "You are buying a $40.00 gift card for $38.10 (4.75% discount)",
+                           provider.displayName)
+        }
+    }
+
+    /// AC-17 (owner, 2026-12-21): a CTX or PiggyCards saving below zero reads as on develop, a negative discount; the
+    /// premium wording is CardsRelay's alone.
+    @MainActor
+    func testAC17NegativeSavingsStillReadAsANegativeDiscount() throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: -150, accepting: 200_000_000)
+            viewModel.input = "40"
+            XCTAssertEqual(viewModel.costMessage, "You are buying a $40.00 gift card for $40.60 (-1.5% discount)",
+                           provider.displayName)
+            XCTAssertFalse(viewModel.readsAsPremium(Decimal(string: "-0.015") ?? 0), provider.displayName)
+        }
+    }
+
+    @MainActor
+    func testAC17ZeroSavingsReadsZeroPercentDiscountAtFaceValue() throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: 0, accepting: 200_000_000)
+            viewModel.input = "40"
+            XCTAssertEqual(viewModel.payablePrice, 40, provider.displayName)
+            XCTAssertEqual(viewModel.costMessage, "You are buying a $40.00 gift card for $40.00 (0% discount)",
+                           provider.displayName)
+        }
+    }
+
+    @MainActor
+    func testAC17ConfirmSnapshotCarriesThePayablePrice() throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: 475, accepting: 200_000_000)
+            viewModel.input = "40"
+            try viewModel.beginPurchase(mode: .single, cart: [:])
+            let snapshot = try XCTUnwrap(confirmSnapshot(on: viewModel))
+            XCTAssertEqual(snapshot.price, 40, provider.displayName)
+            XCTAssertEqual(snapshot.approval.fiatAmount, Decimal(string: "38.1"), provider.displayName)
+            XCTAssertEqual(snapshot.approval.amount, 95_250_000, provider.displayName)
+        }
+    }
+
+    /// A gate of 98_000_000 duffs covers the $38.10 price (95_250_000) but not the $40 face value (100_000_000):
+    /// CTX and PiggyCards still count the face value, so they refuse.
+    @MainActor
+    func testAC17BalanceCheckStillCountsTheFaceValue() throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: 475, accepting: 98_000_000)
+            viewModel.input = "40"
+            XCTAssertEqual(viewModel.error as? SendAmountError, .insufficientFunds, provider.displayName)
+        }
+    }
+
+    @MainActor
+    func testAC17BalanceCheckAcceptsWhenTheFaceValueIsCovered() throws {
+        for provider in Self.paidProviders {
+            let viewModel = try fundedViewModel(provider: provider, savingsBasisPoints: 475, accepting: 105_000_000)
+            viewModel.input = "40"
+            XCTAssertNil(viewModel.error, provider.displayName)
+        }
+    }
+}
+
+// MARK: - A rate for a test
+
+/// The exchanger's end of the rates feed while a test holds it.
+private var heldRatesFeed: (([RateObject]) -> Void)?
+
+extension XCTestCase {
+    /// Puts `usd` where the funds check reads the rate and keeps the live feed off it until the test ends: the host
+    /// app fetches real rates while the tests run.
+    func installTestRate(usd: Decimal) {
+        _ = CurrencyExchanger.shared
+        let provider = RatesProviderFactory.base
+        if let feed = provider.updateHandler {
+            provider.updateHandler = nil
+            heldRatesFeed = feed
+            addTeardownBlock {
+                provider.updateHandler = feed
+                heldRatesFeed = nil
+                feed([])
+            }
+        }
+        heldRatesFeed?([RateObject(code: "USD", name: "USD", price: usd)])
     }
 }

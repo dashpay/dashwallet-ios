@@ -55,7 +55,7 @@ struct SendToContactPickerScreen: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ContactsSearchField(
-                    placeholder: String(localized: "Search Contacts", comment: "DashPay Contacts"),
+                    placeholder: String(localized: "Search Contacts", comment: "Payments › Send to username: placeholder of the search field above the contact list."),
                     text: $viewModel.searchText)
                     .padding(.horizontal, 15)
                     .padding(.top, 12)
@@ -111,7 +111,8 @@ struct SendToContactPickerScreen: View {
     }
 
     private var noMatchesNote: some View {
-        Text(String(localized: "No contacts match “\(viewModel.trimmedSearchText)”", comment: "DashPay: contact picker search found nothing"))
+        Text(String(localized: "No contacts match “\(viewModel.trimmedSearchText)”",
+            comment: "Payments › Send to username: note when the search finds no contact. %@ = the text the user typed."))
             .font(.system(size: secondarySize)) // a11y-ignore: A11Y007 size is @ScaledMetric
             .foregroundColor(.dash.secondaryText)
             .multilineTextAlignment(.center)
@@ -146,7 +147,7 @@ struct SendToContactPickerScreen: View {
                 showingAddContact = true
             } label: {
                 Label(
-                    String(localized: "Search for a User", comment: "DashPay Contacts"),
+                    String(localized: "Search for a User", comment: "Payments › Send to username: button that opens the search for a DashPay user to add as a contact."),
                     systemImage: "magnifyingglass")
                     .font(.system(size: secondarySize, weight: .semibold)) // a11y-ignore: A11Y007 size is @ScaledMetric
                     .foregroundColor(Color.dash.whiteText)
@@ -179,7 +180,7 @@ private struct SendToContactHeader: View {
                 DashUIKit.NavigationBarElement.back.button(action: onBack)
             },
             central: {
-                Text(String(localized: "Send", comment: ""))
+                Text(String(localized: "Send", comment: "Payments › Send to username: screen title in the navigation bar. Verb."))
                     .dashFont(.subheadMedium)
                     .foregroundColor(Color.dash.primaryText)
             })

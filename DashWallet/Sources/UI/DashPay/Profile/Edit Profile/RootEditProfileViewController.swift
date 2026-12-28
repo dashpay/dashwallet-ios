@@ -54,7 +54,7 @@ class RootEditProfileViewController: ActionButtonViewController, DWEditProfileVi
     }
     
     override var actionButtonTitle: String {
-        return String(localized: "Save", comment: "")
+        return String(localized: "Save", comment: "DashPay › Edit profile: button, a verb: save the changes to the profile.")
     }
     
     @objc private func cancelButtonAction() {

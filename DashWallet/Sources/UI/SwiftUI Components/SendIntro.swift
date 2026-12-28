@@ -22,7 +22,7 @@ struct SendIntro<Content: View>: View {
     @State private var balanceHidden: Bool = true
     
     var title: String
-    var preposition: String = String(localized: "to", comment: "Send Screen")
+    var preposition: String = String(localized: "to", comment: "Send › Enter amount: preposition between the title Send and the recipient (Send to address). Keep it short.")
     var destination: String? = nil
     var dashBalance: UInt64? = nil
     var balanceLabel: String? = nil
@@ -55,7 +55,7 @@ struct SendIntro<Content: View>: View {
                     if let balanceLabel = balanceLabel {
                         Text(balanceLabel).font(.subheadline)
                     } else {
-                        Text(String(localized: "Balance", comment: "Send Screen: to address") + ":").font(.subheadline)
+                        Text(String(localized: "Balance", comment: "Send screen: label before the user's balance, a noun; a colon and the amount follow.") + ":").font(.subheadline)
                     }
 
                     if balanceHidden {
@@ -100,7 +100,8 @@ struct SendIntro<Content: View>: View {
     
     @ViewBuilder
     private func FormattedFiatText(from dashAmount: UInt64) -> some View {
-        let text = (try? CurrencyExchanger.shared.convertDash(amount: dashAmount.dashAmount, to: App.fiatCurrency).formattedFiatAmount) ?? String(localized: "Not available", comment: "")
+        let text = (try? CurrencyExchanger.shared.convertDash(amount: dashAmount.dashAmount, to: App.fiatCurrency).formattedFiatAmount) ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase.")
             
         Text(text)
             .font(.subheadline)

@@ -41,24 +41,24 @@ enum ConvertCryptoOrderItem: PreviewOrderItem {
     var localizedTitle: String {
         switch self {
         case .origin:
-            return String(localized: "You send", comment: "Coinbase")
+            return String(localized: "You send", comment: "Coinbase › Convert Crypto › Order preview: row title for the amount the user gives.")
         case .destination:
-            return String(localized: "You receive", comment: "Coinbase")
+            return String(localized: "You receive", comment: "Coinbase › Convert Crypto › Order preview: row title for the amount the user gets.")
         case .purchaseAmount:
-            return String(localized: "Purchase", comment: "Coinbase/Buy Dash")
+            return String(localized: "Purchase", comment: "Order preview (Coinbase, Dash DEX): row title, the amount being bought. Noun.")
         case .feeAmount:
-            return String(localized: "Coinbase Fee", comment: "Coinbase/Buy Dash")
+            return String(localized: "Coinbase Fee", comment: "Coinbase › Buy Dash and Convert Crypto order preview: row title, the fee Coinbase charges for the order.")
         case .totalAmount:
-            return String(localized: "Total", comment: "Coinbase/Buy Dash")
+            return String(localized: "Total", comment: "Coinbase › Convert crypto › Order preview: row title, the total amount, fees included.")
         }
     }
 
     var localizedDescription: String? {
         switch self {
         case .origin:
-            return String(localized: "from your Coinbase account", comment: "Coinbase")
+            return String(localized: "from your Coinbase account", comment: "Coinbase › Convert Crypto › Order preview: description under 'You send', where the coins come from.")
         case .destination:
-            return String(localized: "to Dash Wallet on this device", comment: "Coinbase")
+            return String(localized: "to Dash Wallet on this device", comment: "Coinbase › Convert Crypto › Order preview: description under 'You receive', where the Dash goes.")
         default:
             return nil
         }

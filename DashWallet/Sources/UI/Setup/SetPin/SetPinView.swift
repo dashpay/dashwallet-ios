@@ -189,12 +189,12 @@ struct SetPinView: View {
         VStack(spacing: 16) {
             ZStack {
                 if viewModel.step == .set {
-                    step(title: String(localized: "Set PIN", comment: ""), filled: viewModel.pin.count)
+                    step(title: String(localized: "Set PIN", comment: "Set PIN screen: title, a verb phrase: choose the app PIN."), filled: viewModel.pin.count)
                         .accessibilityIdentifier("pin_set_step")
                         .frame(maxWidth: .infinity)
                         .transition(.asymmetric(insertion: .move(edge: .leading), removal: .opacity.animation(.linear(duration: 0.01))))
                 } else {
-                    step(title: String(localized: "Confirm PIN", comment: ""), filled: viewModel.confirmation.count)
+                    step(title: String(localized: "Confirm PIN", comment: "Set PIN screen: title of the second step, a verb phrase: enter the new PIN again to confirm it."), filled: viewModel.confirmation.count)
                         .accessibilityIdentifier("pin_confirm_step")
                         .modifier(ShakeEffect(shakes: CGFloat(viewModel.rejections)))
                         .animation(.linear(duration: 0.4), value: viewModel.rejections)
@@ -209,7 +209,7 @@ struct SetPinView: View {
             // width, so the incoming one slides in from the screen edge.
             .clipped()
 
-            Text(String(localized: "This PIN will be required to unlock your app every time when you use it.", comment: ""))
+            Text(String(localized: "This PIN will be required to unlock your app every time when you use it.", comment: "Set PIN screen: description under the PIN keypad."))
                 .font(.system(.callout))
                 .foregroundColor(Color("SecondaryTextColor"))
                 .multilineTextAlignment(.center)

@@ -153,7 +153,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
             title: String(localized: "Error"),
             message: String(localized: "An unknown error occurred. Please try again later."),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), style: .cancel) { [weak self] _ in
             self?.cancelRestore()
         })
         alert.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { [weak self] _ in

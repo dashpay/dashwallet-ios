@@ -144,12 +144,14 @@ final class UngroupedCountTests: XCTestCase {
         "Vote for all approves %d usernames",
         "Vote for all approves the linked request for %d usernames",
         "Voting ends in %lld days",
+        "Wrong code. %lld attempts left.",
         "Write down these %lld words in order and keep them somewhere safe. They are the ONLY way to recover "
             + "this wallet. Anyone with them can spend your funds.",
         "Your device time is %@ by %lld seconds. You cannot use CoinJoin due to this difference.\n\nThe time "
             + "settings on your device needs to be changed to “Set time automatically” to use CoinJoin.",
         "Your device time is off by %lld minutes. You probably cannot send or receive Dash due to this "
             + "problem.\n\nYou should check and if necessary correct your date, time and timezone settings.",
+        "Confirm in %lld s", // 10 at most
     ]
 
     /// Every in-use Catalog key with an integer placeholder is decided: either it is a `sites` key

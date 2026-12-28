@@ -45,14 +45,14 @@ final class BiometricAuthViewModel: ObservableObject {
 
     var title: String {
         model.biometryType == .faceID
-            ? String(localized: "Login with Face ID", comment: "")
-            : String(localized: "Login with Touch ID", comment: "")
+            ? String(localized: "Login with Face ID", comment: "Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is.")
+            : String(localized: "Login with Touch ID", comment: "Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is.")
     }
 
     var enableTitle: String {
         model.biometryType == .faceID
-            ? String(localized: "Enable Face ID", comment: "")
-            : String(localized: "Enable Touch ID", comment: "")
+            ? String(localized: "Enable Face ID", comment: "Set up › biometric login screen: button and system prompt reason, a verb phrase: use Face ID to unlock the app. Face ID is an Apple name, keep as is.")
+            : String(localized: "Enable Touch ID", comment: "Set up › biometric login screen: button and system prompt reason, a verb phrase: use Touch ID to unlock the app. Touch ID is an Apple name, keep as is.")
     }
 
     func enable() {
@@ -95,7 +95,7 @@ struct BiometricAuthView: View {
                 Button(viewModel.enableTitle, action: viewModel.enable)
                     .buttonStyle(SetupActionButtonStyle())
                     .accessibilityIdentifier("biometrics_enable_button")
-                Button(String(localized: "Skip", comment: ""), action: viewModel.skip)
+                Button(String(localized: "Skip", comment: "Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check)."), action: viewModel.skip)
                     .buttonStyle(SetupTextButtonStyle())
                     .accessibilityIdentifier("biometrics_skip_button")
             }

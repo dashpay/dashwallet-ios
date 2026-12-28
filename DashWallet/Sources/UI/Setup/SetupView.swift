@@ -44,10 +44,10 @@ struct SetupView: View {
                               y: (isLogoSettled ? buttonsTop / 2 : height / 2) - proxy.safeAreaInsets.top)
 
                 VStack(spacing: 8) {
-                    Button(String(localized: "Create a New Wallet", comment: ""), action: onCreate)
+                    Button(String(localized: "Create a New Wallet", comment: "Welcome screen: button, a verb phrase: create a new wallet."), action: onCreate)
                         .buttonStyle(SetupActionButtonStyle())
                         .accessibilityIdentifier("setup_create_wallet_button")
-                    Button(String(localized: "Recover Wallet", comment: ""), action: onRecover)
+                    Button(String(localized: "Recover Wallet", comment: "Welcome screen button and screen title, a verb phrase: restore an existing wallet from its recovery phrase."), action: onRecover)
                         .buttonStyle(SetupTextButtonStyle())
                         .accessibilityIdentifier("setup_recover_wallet_button")
                 }
