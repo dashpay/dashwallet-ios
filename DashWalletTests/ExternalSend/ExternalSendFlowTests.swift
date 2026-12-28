@@ -2189,7 +2189,7 @@ final class ExternalSendFlowTests: XCTestCase {
         let bodyEnd = try XCTUnwrap(root.range(of: "\n}\n", range: reset ..< root.endIndex)).lowerBound
         let body = String(root[reset ..< bodyEnd])
         for holder in ["showsInvitationAfterUnlock = NO", "heldPaymentEntry = nil", "discardHeldNotice",
-                       "cancelPendingRoute"] {
+                       "[[DWDashConnectInbox shared] discard]", "cancelPendingRoute"] {
             XCTAssertTrue(body.contains(holder), holder)
         }
     }

@@ -626,6 +626,3 @@ extension HomeViewController: ShortcutsActionDelegate {
         }
     }
 }
-
-// MARK: - Scanner
-

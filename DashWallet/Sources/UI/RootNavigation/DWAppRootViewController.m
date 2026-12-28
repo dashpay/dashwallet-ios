@@ -137,8 +137,8 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
     // Defer URL until unlocked: a link opens Send, which shows the source balances and may contact a merchant, so
     // nothing of it runs while locked. Only the first entry is kept, and a later DashConnect link apart from it: any
-    // other later link is dropped, never handled behind the lock and never replacing what is already held. A code scanned on the lock screen does replace it
-    // (`didHoldScannedInputForUnlock:`).
+    // other later link is dropped, never handled behind the lock and never replacing what is already held. A code
+    // scanned on the lock screen does replace it (`didHoldScannedInputForUnlock:`).
     // This also prevents an issue with too fast unlocking via Face ID.
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
     if (isLocked) {
@@ -194,6 +194,11 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                             holdForUnlock:^{
                                 [self holdForUnlock:url];
                             }];
+    }
+    else if ([action isKindOfClass:DWURLDashConnectAction.class] && [DWExternalSendLauncher isRoutePending]) {
+        // The modals being cleared for a payment would take the request's sheet with them.
+        [self noteMissedEntry:url];
+        [self presentMissedRequestNoticeOnceSettled];
     }
     else if ([action isKindOfClass:DWURLDashConnectAction.class]) {
         [self.mainController openDashConnect:[(DWURLDashConnectAction *)action uri]];
@@ -610,7 +615,7 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                     }
                 }
                 [[DWDashConnectInbox shared] openHeldUnlessPaying:opensPayment];
-                [self presentMissedRequestNoticeIfPossible];
+                [self presentMissedRequestNoticeOnceSettled];
             };
 #if DASHPAY
             // Explain a link refused while locked (already has a username, another invitation pending, could not be
@@ -661,18 +666,32 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
     return [action isKindOfClass:DWURLPayAction.class] || [action isKindOfClass:DWURLScanQRAction.class];
 }
 
-/// Not over a send that waits for the network, nor while an entry clears the modals, which would take the notice away
-/// unread: it then stays for the next unlock or the end of a send.
-- (void)presentMissedRequestNoticeIfPossible {
-    if (DWSendInFlight.isActive || [DWExternalSendLauncher isRoutePending]) {
+/// Tells the user about a DashConnect request that did not open, once the screen has settled: not while an entry clears
+/// the modals or a screen still comes up, which would take the notice away unread. While the app is locked or a send
+/// waits for the network it stays, and the unlock or the end of the send calls this again.
+- (void)presentMissedRequestNoticeOnceSettled {
+    if (![DWDashConnectInbox shared].hasMissedOne) {
         return;
     }
-    [[DWDashConnectInbox shared] presentMissedNoticeFrom:self];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(SEND_OUTCOME_SETTLE_DELAY * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       __strong typeof(weakSelf) strongSelf = weakSelf;
+                       if (strongSelf == nil || DWSendInFlight.isActive || [strongSelf lockCheck]()) {
+                           return;
+                       }
+                       if (![DWExternalSendLauncher isRoutePending]) {
+                           [[DWDashConnectInbox shared] presentMissedNoticeFrom:strongSelf];
+                       }
+                       [strongSelf presentMissedRequestNoticeOnceSettled];
+                   });
 }
 
 #pragma mark - Send in flight
 
 - (void)sendInFlightDidEndNotification {
+    [self presentMissedRequestNoticeOnceSettled];
+#if DASHPAY
     // An invitation refused during the wait, once unlocked, is explained after the outcome:
     // late enough for the outcome's own presentation to have settled. While locked, or while an
     // entry is held or being routed, it stays held, as at an unlock.
@@ -684,11 +703,9 @@ static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
                            strongSelf.heldPaymentEntry != nil || [DWExternalSendLauncher isRoutePending]) {
                            return;
                        }
-#if DASHPAY
                        [DWInvitationEntry presentHeldNoticeFrom:strongSelf];
-#endif
-                       [[DWDashConnectInbox shared] presentMissedNoticeFrom:strongSelf];
                    });
+#endif
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {

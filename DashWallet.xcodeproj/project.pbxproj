@@ -2271,8 +2271,6 @@ FF9D88432B0292498590D377 /* QuickVotingViewModelTests.swift in Sources */ = {isa
 		A11CE0BE57AA000000000111 /* AppSignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignHistoryTests.swift; path = DashConnect/AppSignHistoryTests.swift; sourceTree = "<group>"; };
 		A11CE0BE57AA000000000101 /* AppSignEffectsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSignEffectsTests.swift; path = DashConnect/AppSignEffectsTests.swift; sourceTree = "<group>"; };
 		A11CE0BE57AA000000000001 /* DWIdentityKeyMaintenance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DWIdentityKeyMaintenance.swift; sourceTree = "<group>"; };
-		C5E5D0010000000000000010 /* CreditSendActivityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditSendActivityStore.swift; sourceTree = "<group>"; };
-		C5E5D0010000000000000040 /* CreditSendHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditSendHistory.swift; sourceTree = "<group>"; };
 		757E09971ADB8EEB006FD352 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		E5E0D0C90000000000000001 /* ConfirmViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmViewModel.swift; sourceTree = "<group>"; };
 		E5E0D0CA0000000000000001 /* ConfirmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmSheet.swift; sourceTree = "<group>"; };

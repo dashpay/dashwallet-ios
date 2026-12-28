@@ -28,7 +28,8 @@ final class DashConnectInbox: NSObject {
     }
 
     private var held: [(uri: String, scanned: Bool)] = []
-    private var hasMissedOne = false
+    /// A request did not open, and the user is not told yet.
+    @objc private(set) var hasMissedOne = false
     private let isLocked: @MainActor () -> Bool
     private let openNow: @MainActor (_ uri: String, _ scanned: Bool) -> Void
 
@@ -87,15 +88,17 @@ final class DashConnectInbox: NSObject {
         hasMissedOne = true
     }
 
-    /// Says so, over the payment's outcome.
+    /// Says so, over what is on screen. While that still comes or goes nothing
+    /// is said, and `hasMissedOne` stays: UIKit would drop the notice.
     @objc(presentMissedNoticeFrom:)
     func presentMissedNotice(from presenter: UIViewController) {
-        guard hasMissedOne else { return }
+        let top = presenter.topController()
+        guard hasMissedOne, !top.isBeingPresented, !top.isBeingDismissed else { return }
         hasMissedOne = false
         let alert = UIAlertController(
             title: nil, message: ConnectionsViewModel.anotherRequestArrivedText, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "OK", comment: ""), style: .cancel))
-        presenter.topController().present(alert, animated: true)
+        top.present(alert, animated: true)
     }
 
     /// Nothing received before a wipe may be acted on after it.

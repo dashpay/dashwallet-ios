@@ -98,14 +98,15 @@ signed bytes before it sends them and only ever sends those again.
   the balance is read again, and a second top-up is only the user's own choice. When the balance is short of the estimated fee
   alone, no balance is chosen for the user: the request can be approved as it is, and Platform decides.
 - **What the request moves is in the Home history** like the wallet's own sends, in the credit-send
-  ledger of the external-send redesign (#1501), whose table and rows come with this change. A row
-  follows the stored record, so a late answer never undoes a confirmed one. An own transfer is one row:
-  the arrival is paired with it.
+  ledger of the external-send redesign (#1501). A row follows the stored record, so a late answer never
+  undoes a confirmed one. An own transfer is one row: the arrival is paired with it. A top-up that comes
+  with a request is recorded where every identity top-up is.
 - **The sheet is its own**, over the tab bar on any tab, and not part of the Connections page: signing
   needs no username and leaves no connection. One request is on screen at a time across both, and an open
   sheet takes no other, whatever became of its own.
 - **Every scanner opens a request**, and so does a code pasted into an address field; fields for a private
-  key or a masternode never do. One read behind the lock screen waits for the unlock.
+  key or a masternode never do. One read behind the lock screen waits for the unlock. A
+  payment that waited for the same unlock keeps the screen, and the wallet says that a request did not open.
 - **Going back to the app** follows [ADR-0056](0056-know-no-app-and-ask-before-returning-to-one.md): only
   for a request that came as a link, and only when the user taps the button that names the host.
 
@@ -118,7 +119,7 @@ signed bytes before it sends them and only ever sends those again.
 - The key rules and the reading of Platform's answers are written once for both wallets.
 
 **Negative**
-- The app cannot be built without an SDK that has the three calls, so `.platform-ref` moves with it.
+- The app cannot be built without an SDK that has the three calls (dashpay/platform#7346).
 - A signed transition stays in the wallet's settings until its result is known. It holds nothing secret
   and is what goes on chain, but whoever has it can send it.
 - A long request has to be scrolled through before it can be approved.

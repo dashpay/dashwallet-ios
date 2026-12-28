@@ -87,12 +87,17 @@ final class AddressViewModel: ObservableObject {
     private let network: WalletEnvironment.NetworkKind
     private let identityLookup: IdentityLooking
     private let pasteboard: ClipboardReading
+    /// Opens a DashConnect code that was put into the field, on its own sheet as one scanned here does; false for any
+    /// other text.
+    private let opensDashConnect: @MainActor (String) -> Bool
 
     init(network: WalletEnvironment.NetworkKind, identityLookup: IdentityLooking,
-         pasteboard: ClipboardReading = LiveClipboard()) {
+         pasteboard: ClipboardReading = LiveClipboard(),
+         opensDashConnect: @escaping @MainActor (String) -> Bool = { DashConnectInbox.takesPasted($0) }) {
         self.network = network
         self.identityLookup = identityLookup
         self.pasteboard = pasteboard
+        self.opensDashConnect = opensDashConnect
     }
 
     var canContinue: Bool { state == .entered && !isHandedOn }
@@ -134,8 +139,7 @@ final class AddressViewModel: ObservableObject {
             objectWillChange.send()
             return
         }
-        // A DashConnect code opens its own sheet, as one scanned here does.
-        replaceText(with: DashConnectInbox.takesPasted(edited) ? "" : edited)
+        replaceText(with: opensDashConnect(edited) ? "" : edited)
     }
 
     /// Puts `newText` in the field as new contents: any link, check or clipboard row of the old ones is gone.
@@ -187,7 +191,7 @@ final class AddressViewModel: ObservableObject {
             clipboard = pasteboard.hasContent ? .button : .nothing
             return
         }
-        guard !DashConnectInbox.takesPasted(content) else {
+        guard !opensDashConnect(content) else {
             clipboard = .button
             return
         }

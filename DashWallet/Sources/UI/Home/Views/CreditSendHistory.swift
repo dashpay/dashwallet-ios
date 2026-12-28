@@ -41,7 +41,11 @@ struct CreditSendActivityItem: Identifiable, Equatable {
         let isContact: Bool
     }
 
-    init(record: CreditSendRecord, recipient: Recipient? = nil) {
+    init(record: CreditSendRecord) {
+        self.init(record: record, recipient: nil)
+    }
+
+    init(record: CreditSendRecord, recipient: Recipient?) {
         self.recipient = recipient
         recordId = record.id
         send = record.send

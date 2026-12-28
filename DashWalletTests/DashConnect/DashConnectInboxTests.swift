@@ -33,6 +33,17 @@ final class DashConnectInboxTests: XCTestCase {
         XCTAssertEqual(opened, ["link \(AppSignVector.uri)"])
     }
 
+    /// A payment that waited too keeps the screen; the request is not opened over it later either.
+    func testNothingOpensOverAPaymentThatWaitedToo() {
+        let inbox = inbox()
+        inbox.hold(link: URL(string: AppSignVector.uri)!)
+        XCTAssertTrue(inbox.isHolding)
+        inbox.openHeld(unlessPaying: true)
+        XCTAssertFalse(inbox.isHolding)
+        inbox.openHeld()
+        XCTAssertEqual(opened, [])
+    }
+
     func testAWipeForgetsWhatWaited() {
         let inbox = inbox()
         inbox.hold(link: URL(string: AppSignVector.uri)!)
