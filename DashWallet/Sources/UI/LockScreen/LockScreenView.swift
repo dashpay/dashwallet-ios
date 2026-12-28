@@ -260,20 +260,6 @@ private struct LockScreenPinInput: View {
     }
 }
 
-/// Moves the boxes side to side, three times per wrong PIN.
-private struct ShakeEffect: GeometryEffect {
-    var shakes: CGFloat
-
-    var animatableData: CGFloat {
-        get { shakes }
-        set { shakes = newValue }
-    }
-
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: 10 * sin(shakes * .pi * 6), y: 0))
-    }
-}
-
 // MARK: - LockScreenActionButton
 
 /// An icon over a caption: Quick Receive, biometric login, Scan to Send.
