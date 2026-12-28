@@ -79,14 +79,17 @@ and that every write after an `await` checks against a wipe ticket.
   any rise of that identity's credits the app sees, in the refusal's wallet, allows one more
   write in the run (MO-1236's credits criterion, Roman 2026-12-28). Whatever added the credits
   counts — the Top Up the credits banner opens, a Send, a top-up that ended «sent, not confirmed»
-  and landed later, a resumed lock — and the rule lives in one place: the publisher compares the
-  credits `DWCurrentUserIdentityInfo` holds for the identity with those seen before the refused
-  write, on every tick (each read of the credits posts the registration status, which ticks it)
-  and after its own reads from Platform, every 60 s five times and hourly after that while the
-  refusal waits. Credits not known before the write make the next ones seen the baseline. The
-  grant holds only while the record and the wallet were not cleared since the refusal (its
-  ticket), checked when the write is decided; only a signed write uses it up. At most one write
-  per rise; never after a write whose outcome is not known or a refusal for another reason.
+  and landed later, a resumed lock — and the rule lives in one place, the publisher, over the
+  credits `DWCurrentUserIdentityInfo` holds for the identity (a zero only once Platform answered
+  it). The baseline is the credits read from Platform right after the refusal, lowered to any
+  lower credits seen since; a rise above it grants. The publisher checks on every tick (a read
+  that changes the credits posts the registration status, which ticks it), reads the credits
+  itself on a completed top-up and on the return to the foreground, and every 60 s five times,
+  then hourly, while the refusal waits and its scope is the session's. A refusal ends without a
+  grant once the record or its wallet was cleared since its ticket, or the scope is marked. The
+  grant is checked against that ticket again when the write is decided; only a signed write uses
+  it up. At most one write per rise; never after a write whose outcome is not known or a refusal
+  for another reason.
 - **The reading fence.** A read or write takes a ticket from the record before its first `await`.
   Every record write after an `await` (the mark, the last known state, the credits message set and
   cleared) is a no-op once the record or the scope's wallet was cleared since the ticket. A reading

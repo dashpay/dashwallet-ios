@@ -188,8 +188,13 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             readiness: coordinator.identityShielded.$state.map { _ in () }.eraseToAnyPublisher(),
             editProfileSaves: DWProfileUpdateCoordinator.shared.$editProfileSaves.eraseToAnyPublisher(),
             publishesByItself: { [record = ProfileShieldedAddressPublishRecord(defaults: .standard)] scope in
-                ProfileShieldedAutoPublishDecision.runsOn(scope) && !record.isMarked(scope)
+                publishesByItself(scope, isMarked: record.isMarked(scope))
             })
+    }
+
+    /// Whether the app will still add `scope`'s address by itself: a network it publishes on, and no mark.
+    static func publishesByItself(_ scope: IdentityShieldedScope, isMarked: Bool) -> Bool {
+        ProfileShieldedAutoPublishDecision.runsOn(scope) && !isMarked
     }
 
     /// A new opening reads, or first waits for a profile write of the scope that is still running.

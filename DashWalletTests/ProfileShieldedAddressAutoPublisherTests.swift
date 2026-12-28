@@ -3,8 +3,9 @@
 //  DashWalletTests
 //
 //  The session auto-publisher: one attempt per identity and network for the
-//  run of the app, one more after a completed top-up that follows a credits
-//  refusal, the outcome rule, the 60-second re-reads and its log lines.
+//  run of the app, one more after each rise of the identity's credits that
+//  follows a credits refusal, the outcome rule, the 60-second re-reads and its
+//  log lines.
 //
 
 @testable import dashpay
@@ -566,13 +567,13 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         credits = 100
         store.outcomes = [.refusedCredits, .published]
         await tick()
-        XCTAssertEqual(creditsReads, 0)
+        XCTAssertEqual(creditsReads, 1, "the credits were not read right after the refusal")
         creditsOnPlatform = 150
         await pass(60)
-        XCTAssertEqual(creditsReads, 1, "the credits were not read again while the refusal waited")
+        XCTAssertEqual(creditsReads, 2, "the credits were not read again while the refusal waited")
         XCTAssertEqual(store.executions, [active, active], "credits that landed later gave no retry")
         await pass(60)
-        XCTAssertEqual(creditsReads, 1, "the credits were still read after the retry")
+        XCTAssertEqual(creditsReads, 2, "the credits were still read after the retry")
     }
 
     func testTheCreditsAreReadEverySixtySecondsFiveTimesThenHourly() async {
@@ -581,21 +582,105 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         store.outcomes = [.refusedCredits]
         await tick()
         for _ in 0..<6 { await pass(60) }
-        XCTAssertEqual(creditsReads, 6)
+        XCTAssertEqual(creditsReads, 7, "one read after the refusal, then one per timer")
         XCTAssertEqual(clock.sleeps, [60, 60, 60, 60, 60, 3600, 3600], "the reads after the fifth did not wait an hour")
     }
 
-    func testARiseDuringTheRefusedWriteCounts() async {
+    func testTheBaselineIsTheCreditsReadFromPlatformAfterTheRefusalNotAStaleCache() async {
+        let active = ready()
+        credits = 100
+        creditsOnPlatform = 150
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        await pass(60)
+        await tick()
+        XCTAssertEqual(store.executions, [active], "a cache below Platform's credits was taken for a rise")
+        creditsOnPlatform = 160
+        await pass(60)
+        XCTAssertEqual(store.executions, [active, active])
+    }
+
+    func testAZeroBalanceThenATopUpRetries() async {
+        let active = ready()
+        credits = 0
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        credits = 1_000
+        await tick()
+        XCTAssertEqual(store.executions, [active, active], "a top-up from zero gave no retry")
+    }
+
+    func testARiseAfterASpendBelowTheBaselineCounts() async {
         let active = ready()
         credits = 100
         store.outcomes = [.refusedCredits, .published]
-        store.hold = true
         await tick()
-        credits = 150
-        store.hold = false
-        store.release()
+        credits = 40
+        await tick()
+        credits = 90
+        await tick()
+        XCTAssertEqual(store.executions, [active, active], "a rise from the lowest credits since gave no retry")
+    }
+
+    func testACompletedTopUpOrTheForegroundReadsTheCreditsAtOnce() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        creditsOnPlatform = 150
+        autoPublisher.readCreditsIfARefusalWaits()
         await settle()
-        XCTAssertEqual(store.executions, [active, active], "credits added during the refused write gave no retry")
+        XCTAssertEqual(creditsReads, 2)
+        XCTAssertEqual(store.executions, [active, active], "the credits were not read on the top-up")
+        autoPublisher.readCreditsIfARefusalWaits()
+        await settle()
+        XCTAssertEqual(creditsReads, 2, "the credits were read with no refusal waiting")
+    }
+
+    func testARefusalEndsWhenTheScopeIsMarkedOrWipedAndItsReadsStop() async {
+        for end in ["marked", "cleared"] {
+            let publisher = freshPublisher()
+            let active = ready()
+            credits = 100
+            creditsReads = 0
+            store.outcomes = [.refusedCredits, .published]
+            publisher.tick()
+            await settle()
+            if end == "marked" {
+                record.recordMark(active)
+            } else {
+                ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
+            }
+            publisher.tick()
+            await settle()
+            XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsRefusal ended reason=\(end)"), end)
+            let reads = creditsReads
+            clock.pass(60)
+            await settle()
+            credits = 500
+            publisher.tick()
+            await settle()
+            XCTAssertEqual(creditsReads, reads, "\(end): the credits were still read")
+            XCTAssertEqual(store.executions, [active], "\(end): a write after the refusal ended")
+            store.reset()
+            lines.removeAll()
+        }
+    }
+
+    func testTheCreditsReadsPauseWhileAnotherScopeIsTheSessionsAndGoOnWhenItComesBack() async {
+        let active = ready()
+        credits = 100
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        let readsAtRefusal = creditsReads
+        _ = ready(scope(identity: 6))
+        store.outcomes = [.refused]
+        await pass(60)
+        XCTAssertEqual(creditsReads, readsAtRefusal, "another scope's refusal was read")
+        _ = ready(active)
+        credits = 150
+        await tick()
+        XCTAssertEqual(store.executions.filter { $0 == active }.count, 2, "the refusal did not go on when its scope came back")
     }
 
     func testCreditsNotKnownBeforeTheWriteMakeTheNextOnesSeenTheBaseline() async {
@@ -663,7 +748,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
             XCTAssertEqual(store.executions, [active], "wipeAll=\(wipeAll): a rise after a wipe wrote")
             store.reset()
         }
-        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsRose ignored reason=cleared"))
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH creditsRefusal ended reason=cleared"))
     }
 
     func testAGrantWaitingWhenTheWalletIsWipedWritesNothing() async {

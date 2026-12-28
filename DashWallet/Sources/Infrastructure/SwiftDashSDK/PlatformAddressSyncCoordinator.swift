@@ -355,13 +355,21 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                     return hasRegisteredUsername(scope: scope, snapshotIdentityId: info.identityId,
                                                  usernames: info.usernames)
                 },
-                // The one place the app holds the identity's credits; every read of them posts
+                // The one place the app holds the identity's credits; a read that changes them posts
                 // `.DWDashPayRegistrationStatusUpdated`, which ticks the auto-publisher.
                 identityCredits: { scope in
                     let snapshot = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
-                    return snapshot.identityId == scope.identityId ? snapshot.balanceCredits : nil
+                    return identityCredits(scope: scope, snapshotIdentityId: snapshot.identityId,
+                                           shownCredits: snapshot.shownCredits)
                 },
                 readIdentityCredits: { _ in await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork() })
+        }
+
+        /// The identity snapshot's credits (a zero only once Platform answered it) count only when the snapshot is of
+        /// the scope's identity: after a switch of wallet or identity the snapshot may still hold the one before.
+        static func identityCredits(scope: IdentityShieldedScope, snapshotIdentityId: Data?,
+                                    shownCredits: UInt64?) -> UInt64? {
+            snapshotIdentityId == scope.identityId ? shownCredits : nil
         }
 
         /// The identity snapshot's usernames count only when the snapshot is of the scope's identity: after a switch
@@ -514,6 +522,14 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         profileCoordinator.$reservation.filter { $0 == nil }.sink { _ in tick() }.store(in: &autoPublishObservers)
         for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
             notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
+        }
+        // A completed top-up or the return to the foreground may have raised the credits a refused write waits for.
+        for name in [IdentityTopUpDidComplete.name, UIApplication.didBecomeActiveNotification] {
+            notificationCenter.publisher(for: name)
+                .sink { [weak publisher = profileShieldedAddressAutoPublisher] _ in
+                    Task { @MainActor in publisher?.readCreditsIfARefusalWaits() }
+                }
+                .store(in: &autoPublishObservers)
         }
     }
 

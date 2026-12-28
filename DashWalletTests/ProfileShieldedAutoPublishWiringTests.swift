@@ -219,6 +219,17 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertEqual(writer.writes.count, 2, "a rise after a written retry wrote again")
     }
 
+    func testTheIdentityCreditsCountOnlyForTheScopesIdentity() {
+        let scope = IdentityShieldedScope(walletId: walletId, network: "1", identityId: Data(repeating: 1, count: 32),
+                                          identityIndex: 0, managerInstance: ObjectIdentifier(manager))
+        typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
+        XCTAssertEqual(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, shownCredits: 0),
+                       0, "a zero Platform answered was not a known zero")
+        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshotIdentityId: Data(repeating: 2, count: 32),
+                                                  shownCredits: 500), "another identity's credits counted")
+        XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshotIdentityId: scope.identityId, shownCredits: nil))
+    }
+
     func testTheEndOfAPendingSaveTicks() async {
         profileCoordinator.beginSavePending()
         setScope()

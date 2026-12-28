@@ -167,6 +167,19 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         }
     }
 
+    func testTheAppPublishesByItselfOnlyOnItsNetworksAndWithoutAMark() {
+        typealias Section = ProfileShieldedAddressSectionViewModel
+        for network in Network.allCases {
+            let scope = IdentityShieldedScope(walletId: Data(repeating: 1, count: 32),
+                                              network: IdentityShieldedScope.networkKey(network),
+                                              identityId: Data(repeating: 5, count: 32), identityIndex: 0,
+                                              managerInstance: ObjectIdentifier(manager))
+            let runs = ProfileShieldedAutoPublishDecision.runsOn(scope)
+            XCTAssertEqual(Section.publishesByItself(scope, isMarked: false), runs, "\(network)")
+            XCTAssertFalse(Section.publishesByItself(scope, isMarked: true), "\(network): marked")
+        }
+    }
+
     func testCheckAgainReadsAnew() async {
         let sut = await opened(.notKnown)
         XCTAssertTrue(sut.display.offersCheckAgain)
