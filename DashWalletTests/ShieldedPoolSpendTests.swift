@@ -255,6 +255,12 @@ final class ShieldedPoolSpendTests: XCTestCase {
         XCTAssertFalse(text.contains("raw SDK text"))
         XCTAssertNotEqual(text, Failure.shieldedPoolFeeUnavailable.localizedDescription)
     }
+
+    func testABalanceAnEarlierPaymentHoldsIsNotCalledShort() {
+        let text = ShieldedSpendQuote.pricingFailureText(
+            PlatformWalletError.shieldedBalanceHeld("raw SDK text"), purpose: .unshield)
+        XCTAssertEqual(text, NotSentReason.earlierPaymentPending.localizedMessage)
+    }
 }
 
 // MARK: - The figures on the confirmations

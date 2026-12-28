@@ -330,7 +330,8 @@ enum SendOutcome {
              .keyExchangeRecipientUnavailable, .keyExchangeAlreadyEstablished, .keyExchangeReadNotSettled,
              .keyExchangeSigningTurnedOff, .assetLockRecipientUnknown, .assetLockConsumptionUnknown,
              .assetLockAbandonedBeforeSend, .invitationVoucherTooSmall, .shieldedTipNameNotFound,
-             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged:
+             .shieldedTipNoShieldedAddress, .shieldedTipRecipientChanged, .keyExchangeRequestsUsedUp,
+             .contactInfoNotFullyReadable, .shieldedBalanceHeld:
             return .inFlight
         }
     }

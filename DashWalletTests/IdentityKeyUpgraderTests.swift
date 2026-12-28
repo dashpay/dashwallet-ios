@@ -93,6 +93,7 @@ final class IdentityKeyUpgraderTests: XCTestCase {
                         throw SwiftDashSDKContactsService.ServiceError.sdk(error)
                     }
                 },
+                checkRequest: { self.steps.append("check") },
                 send: { _ in self.steps.append("send") })
             XCTFail("The action ran past refused keys")
         } catch {

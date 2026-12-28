@@ -77,6 +77,10 @@ final class SwiftDashSDKContactsService: ObservableObject {
         case authCancelled
         case authFailed
         case requestNotFound
+        /// The requests that came through key exchanges could not be read, so no request went out.
+        case requestsNotRead
+        /// Requests with this contact go through a key exchange, which this app does not send or answer.
+        case needsNewerApp
         case sdk(Error)
 
         var errorDescription: String? {
@@ -96,9 +100,21 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 return String(localized: "Authentication failed", comment: "DashPay › Contacts: error when the PIN or Face ID check failed, so the contact action did not run.")
             case .requestNotFound:
                 return String(localized: "Contact request not found", comment: "DashPay › Contacts: error when the contact request the user acted on no longer exists.")
+            case .requestsNotRead:
+                return Self.requestsNotReadNotice
+            case .needsNewerApp:
+                return String(
+                    localized: "Contact requests with this person need a newer version of the app. Nothing was sent.",
+                    comment: "DashPay › Contacts: error when the user sends or accepts a contact request of a newer kind, which this version of the app cannot send or answer.")
             case .sdk(let underlying):
                 return Self.message(for: underlying)
             }
+        }
+
+        private static var requestsNotReadNotice: String {
+            String(
+                localized: "Your contact requests could not be read, so nothing was sent. Please try again.",
+                comment: "DashPay › Contacts: error when the app could not load the user's contact requests from the network, which it does before it sends or accepts one.")
         }
 
         /// Where the network's DashPay contract takes no new contact request.
@@ -115,7 +131,20 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 return requestsClosedNotice
             }
             if PlatformRefusal.of(error) == .documentTypeClosed { return requestsClosedNotice }
-            return PlatformRefusal.text(for: error)
+            switch error {
+            case PlatformWalletError.privateContactStoreNotRead:
+                return requestsNotReadNotice
+            case PlatformWalletError.keyExchangeRequestsUsedUp:
+                return String(
+                    localized: "You cannot send this contact any more contact requests. Nothing was sent.",
+                    comment: "DashPay › Contacts: error when the user already sent this contact the highest number of contact requests the network allows.")
+            case PlatformWalletError.contactInfoNotFullyReadable:
+                return String(
+                    localized: "The saved details of this contact could not be read in full, so nothing was changed. Please try again later.",
+                    comment: "DashPay › Contact profile: error when saving a contact's nickname, note or hidden setting. Saving would have lost details the app could not read.")
+            default:
+                return PlatformRefusal.text(for: error)
+            }
         }
     }
 
@@ -391,19 +420,70 @@ final class SwiftDashSDKContactsService: ObservableObject {
     // MARK: - Actions
 
     /// Runs a contact action in the one order every such action takes: the
-    /// user's approval, the identity's own key pair, the request. A step that
-    /// throws stops the ones after it, so a refused PIN adds no key and sends
-    /// nothing.
+    /// user's approval, the identity's own key pair, the check that a request
+    /// may go out (`checkClassicalRequest`), the request. A step that throws
+    /// stops the ones after it, so a refused PIN adds no key and sends nothing.
     ///
     /// The steps are injected so tests run without an SDK.
     static func runContactAction<Output>(
         authorize: () async throws -> Void,
         ensureOwnKeys: () async throws -> Bool,
+        checkRequest: () async throws -> Void,
         send: (_ keysAdded: Bool) async throws -> Output
     ) async throws -> Output {
         try await authorize()
         let keysAdded = try await ensureOwnKeys()
+        try await checkRequest()
         return try await send(keysAdded)
+    }
+
+    /// Whether a request to `contactId`, or the answer to one from it, may go
+    /// out as the classical kind, the only one this app sends.
+    ///
+    /// From protocol version 16 a request can also come through a key
+    /// exchange. The SDK refuses a classical one between two identities that
+    /// hold key exchange keys until the wallet has read those requests in this
+    /// process (code 74), and the background DashPay sync does not read them.
+    private static func checkClassicalRequest(
+        wallet: ManagedPlatformWallet,
+        ownerId: Data,
+        contactId: Data
+    ) async throws {
+        try await checkClassicalRequest(
+            readKeyExchangeRequests: {
+                _ = try await wallet.syncKeyExchangeContactRequests(secretStore: KeyExchangeSecretStore())
+            },
+            route: { try await wallet.contactRequestRoute(identityId: ownerId, contactId: contactId) })
+    }
+
+    /// The reads are injected so tests run without an SDK. Below protocol
+    /// version 16 there are no key exchanges, so nothing more is asked. A read
+    /// that ends without an error can still have left requests for later; the
+    /// SDK then says with the route whether they matter for this contact.
+    static func checkClassicalRequest(
+        readKeyExchangeRequests: () async throws -> Void,
+        route: () async throws -> ContactRequestRoute
+    ) async throws {
+        do {
+            try await readKeyExchangeRequests()
+        } catch PlatformWalletError.protocolVersionNotActive {
+            return
+        } catch {
+            logger.error("👥 CONTACTS :: reading key exchange contact requests failed: \(error)")
+            throw ServiceError.requestsNotRead
+        }
+        do {
+            switch try await route() {
+            // The send itself refuses for an identity that lacks the classical keys.
+            case .classical, .classicalKeysMissing: return
+            case .keyExchange, .keyExchangeKeysMissing: throw ServiceError.needsNewerApp
+            }
+        } catch let error as ServiceError {
+            throw error
+        } catch {
+            logger.error("👥 CONTACTS :: contact request route failed: \(error)")
+            throw ServiceError.sdk(error)
+        }
     }
 
     /// Send a contact request. PIN/biometric-gated (broadcasts a
@@ -417,6 +497,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
             authorize: { try await self.authorize() },
             ensureOwnKeys: {
                 try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            checkRequest: {
+                try await Self.checkClassicalRequest(wallet: wallet, ownerId: ownerId, contactId: recipientId)
             },
             send: { _ in
                 guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
@@ -494,6 +577,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
             authorize: { try await self.authorize() },
             ensureOwnKeys: {
                 try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
+            },
+            checkRequest: {
+                try await Self.checkClassicalRequest(wallet: wallet, ownerId: ownerId, contactId: senderId)
             },
             send: { _ in
                 guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
@@ -935,6 +1021,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             ensureOwnKeys: {
                 try await self.ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
             },
+            checkRequest: {}, // Enabling DashPay sends no contact request.
             send: { keysAdded in keysAdded })
         Self.logger.info("👥 CONTACTS :: enable DashPay finished (broadcast=\(upgraded, privacy: .public))")
         return upgraded

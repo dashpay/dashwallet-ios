@@ -385,6 +385,30 @@ final class CreditSendHistoryTests: XCTestCase {
         return (context, container)
     }
 
+    /// The SDK keeps one row per account for an address two accounts of a wallet hold (dashpay/platform#7890).
+    @MainActor
+    func testAnAddressTwoAccountsHoldIsStillTheWalletsOwn() throws {
+        let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
+        let context = container.mainContext
+        let wallet = PersistentWallet(walletId: walletId)
+        context.insert(wallet)
+        for index: UInt32 in 0..<2 {
+            let account = PersistentAccount(
+                wallet: wallet, accountType: 0, accountIndex: index, accountTypeName: "BIP44")
+            context.insert(account)
+            let row = PersistentCoreAddress(
+                address: ownCoreAddress, poolTypeTag: 0, addressIndex: 0, derivationPath: "t", walletId: walletId)
+            row.account = account
+            context.insert(row)
+        }
+        try context.save()
+
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<PersistentCoreAddress>()), 2)
+        XCTAssertEqual(SwiftDashSDKWalletSource.isCoreAddress(ownCoreAddress, ofWallet: walletId, in: context), true)
+        XCTAssertEqual(
+            SwiftDashSDKWalletSource.isCoreAddress(ownCoreAddress, ofWallet: Data(repeating: 9, count: 32), in: context), false)
+    }
+
     /// One recording site: runs it for `walletId` with `spend` and the destination `destination`.
     private struct Site {
         let name: String

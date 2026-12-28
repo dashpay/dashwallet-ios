@@ -172,6 +172,8 @@ struct ShieldedSpendQuote: Equatable {
             return error.localizedDescription
         case PlatformWalletError.shieldedInsufficientBalance:
             return String(localized: "Not enough shielded funds", comment: "Payment from the Shielded balance › Confirm: error when the shielded (private) balance is smaller than the amount plus its fee.")
+        case PlatformWalletError.shieldedBalanceHeld:
+            return NotSentReason.earlierPaymentPending.localizedMessage
         case PlatformWalletError.shieldedSpendTooManyNotes:
             if let ceiling = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: purpose.feeKind) {
                 return Failure.shieldedAmountExceedsBundle(ceiling).localizedDescription

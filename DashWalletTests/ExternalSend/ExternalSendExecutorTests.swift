@@ -3896,6 +3896,11 @@ final class ExternalSendExecutorTests: XCTestCase {
             (PlatformWalletError.unknown("?", payment: Self.planRefused), .clear, .notesShort),
             (PlatformWalletError.shieldedIdentityDebitPending("debit", payment: Self.planRefused), .clear,
              .blockedByAnotherPayment),
+            // Notes an unsettled Shielded payment holds: the app's own record of it clears the refusal, where it has one.
+            (PlatformWalletError.shieldedBalanceHeld("130", payment: Self.planRefused), .waiting(5_000),
+             .earlierPaymentPending),
+            (PlatformWalletError.shieldedBalanceHeld("130", payment: Self.planRefused), .clear, .blockedByAnotherPayment),
+            (PlatformWalletError.shieldedBalanceHeld("130", payment: Self.planRefused), .unknown, .blockedByAnotherPayment),
             (PlatformWalletError.shieldedRecoveryCorrupted("record", payment: Self.planRefused), .waiting(5_000), .needsRecovery),
             (PlatformWalletError.shieldedRecoveryKeysRequired("keys", payment: Self.planRefused), .clear, .needsRecovery),
             (PlatformWalletError.shieldedSpendTooManyNotes("78", payment: Self.planRefused), .waiting(5_000), .tooManyNotes),
