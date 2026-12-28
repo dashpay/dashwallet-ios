@@ -3,11 +3,11 @@ import Combine
 import SwiftDashSDK
 import XCTest
 
-/// No shielded address is published, removed or replaced without the holder's confirmed action (AC-15, AC-11).
+/// My Profile has no control that publishes, removes or replaces the shielded address (MO-1236 AC-1): its section
+/// only reads, and the store's automatic publish is the one write of the address.
 @MainActor
 final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
     typealias FakeReader = ProfileShieldedAddressStoreTests.FakeReader
-    typealias FakeAuthorizer = ProfileShieldedAddressStoreTests.FakeAuthorizer
     typealias RecordingWriter = ProfileShieldedAddressStoreTests.RecordingWriter
     typealias FakeWriter = ProfileUpdateCoordinatorGateTests.FakeWriter
 
@@ -27,7 +27,7 @@ final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
         .reading(ShieldedAddressReading(address: address, profileExists: profile, hasOtherFields: otherFields))
     }
 
-    /// Every read result a section can show, each display state of SCR-02 reached from one of them.
+    /// Every read result a section can show, each display state reached from one of them.
     private static let reads: [ProfileShieldedAddressReadResult] = [
         .notKnown, .notReady, .unsupported,
         reading(.none, profile: false, otherFields: false), reading(.none), reading(.own),
@@ -50,15 +50,14 @@ final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
 
     func testNoTriggerWritesInAnyDisplayState() async {
         for read in Self.reads {
-            for storeState in [ProfileShieldedAddressScopeState.idle, .unconfirmed(target: .own)] {
+            for writing in [false, true] {
                 for trigger in Trigger.allCases {
                     let writer = RecordingWriter()
-                    let authorizer = FakeAuthorizer()
                     let reader = FakeReader()
                     reader.fallback = read
-                    let store = ProfileShieldedAddressStore(reader: reader, authorizer: authorizer, writer: writer)
+                    let store = ProfileShieldedAddressStore(reader: reader, writer: writer)
                     store.setScope(scope())
-                    if storeState != .idle { store.setUnconfirmed(scope: scope(), target: .own) }
+                    if writing { XCTAssertTrue(store.beginWriting(scope: scope())) }
                     let readiness = PassthroughSubject<Void, Never>()
                     let sut = ProfileShieldedAddressSectionViewModel(store: store, reader: reader,
                                                                      readiness: readiness.eraseToAnyPublisher())
@@ -75,8 +74,9 @@ final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
                         sut.onAppear()
                     }
                     await settle()
-                    XCTAssertTrue(writer.writes.isEmpty, "\(read) \(storeState) \(trigger)")
-                    XCTAssertEqual(authorizer.prompts, 0, "\(read) \(storeState) \(trigger)")
+                    XCTAssertTrue(writer.writes.isEmpty, "\(read) writing=\(writing) \(trigger)")
+                    XCTAssertTrue(sut.display.offersCheckAgain == (sut.display.kind == .notKnown),
+                                  "\(read) writing=\(writing) \(trigger): an action other than Check again")
                 }
             }
         }
@@ -116,5 +116,16 @@ final class ShieldedAddressNoUnaskedWriteTests: XCTestCase {
             if calls > declarations { callers.append(url.lastPathComponent) }
         }
         XCTAssertEqual(callers, ["ProfileShieldedAddressStore.swift"])
+    }
+
+    func testTheAutomaticPublishIsTheStoresOneWriteAndItOnlySetsTheAddress() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let store = root.appendingPathComponent(
+            "DashWallet/Sources/Infrastructure/SwiftDashSDK/Identity/ProfileShieldedAddressStore.swift")
+        let text = try String(contentsOf: store, encoding: .utf8)
+        XCTAssertEqual(text.components(separatedBy: "await writeOutcome(").count - 1, 1,
+                       "the store writes the address from more than one entry")
+        XCTAssertEqual(text.components(separatedBy: "await writeOutcome(.set(address)").count - 1, 1)
+        XCTAssertFalse(text.contains(".remove"), "the store can remove the address")
     }
 }

@@ -150,7 +150,7 @@ final class ProfileShieldedAddressCreditsNoticeTests: XCTestCase {
         await refuseForCredits(scope())
         XCTAssertTrue(model.isShown)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        let root = UIHostingController(rootView: ProfileShieldedAddressCreditsBanner(model: model))
+        let root = UIHostingController(rootView: ProfileShieldedAddressCreditsBanner(model: model, onTopUp: {}))
         window.rootViewController = root
         window.makeKeyAndVisible()
         root.view.layoutIfNeeded()
@@ -163,6 +163,9 @@ final class ProfileShieldedAddressCreditsNoticeTests: XCTestCase {
         XCTAssertEqual(ProfileShieldedAddressCreditsBannerContent.heading, "Shielded address not added")
         XCTAssertEqual(ProfileShieldedAddressCreditsBannerContent.paragraph,
                        "Your identity's credits don't cover adding your shielded address to your profile. "
-                           + "Add credits with Top Up in My Profile, then tap Publish there.")
+                           + "Top up your credits, and the app will try again.")
+        XCTAssertEqual(ProfileShieldedAddressCreditsBannerContent.topUp, "Top up credits")
+        XCTAssertFalse(ProfileShieldedAddressCreditsBannerContent.paragraph.contains("Publish"),
+                       "the message names a control My Profile no longer has")
     }
 }

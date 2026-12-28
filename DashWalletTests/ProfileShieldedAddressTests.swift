@@ -66,17 +66,4 @@ final class ProfileShieldedAddressTests: XCTestCase {
         XCTAssertEqual(results[0].reading?.address, ShieldedAddressReading.Address.none)
     }
 
-    // MARK: - Intent
-
-    func testAnIntentCarriesTheDecidedScopeAndState() {
-        let scope = IdentityShieldedScope(walletId: Data(repeating: 7, count: 32), network: "1",
-                                          identityId: Data(repeating: 9, count: 32), identityIndex: 1,
-                                          managerInstance: ObjectIdentifier(NSObject.self))
-        let decided = ShieldedAddressReading(address: .other(Data([1, 2, 3])), profileExists: true,
-                                             hasOtherFields: true)
-        let intent = ProfileShieldedAddressIntent(action: .replace, scope: scope, decided: decided)
-        XCTAssertEqual(intent.action, .replace)
-        XCTAssertEqual(intent.scope, scope)
-        XCTAssertEqual(intent.decided, decided)
-    }
 }

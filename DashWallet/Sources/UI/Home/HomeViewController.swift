@@ -175,7 +175,12 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
     }
 
     @objc func profileAction() {
-        let sheet = SDKIdentityProfileSheet { [weak self] in
+        presentProfile(opensTopUp: false)
+    }
+
+    /// My Profile; with `opensTopUp`, its Top Up opens as soon as the identity is loaded.
+    private func presentProfile(opensTopUp: Bool) {
+        var sheet = SDKIdentityProfileSheet { [weak self] in
             // SDKIdentityProfileSheet dismisses before invoking this callback.
             guard let self else { return }
             let controller = RootEditProfileViewController()
@@ -184,6 +189,7 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             navigation.modalPresentationStyle = .fullScreen
             self.present(navigation, animated: true, completion: nil)
         }
+        sheet.opensTopUp = opensTopUp
         let hosting = UIHostingController(rootView: sheet)
         present(hosting, animated: true, completion: nil)
     }
@@ -569,6 +575,11 @@ extension HomeViewController: HomeViewDelegate {
 
     func homeViewEditProfile() {
         profileAction()
+    }
+
+    func homeViewTopUpIdentityCredits() {
+        DWLogger.log("PROFILE-SHIELDED topUp requested from=home")
+        presentProfile(opensTopUp: true)
     }
 
     func homeViewShowNotifications() {

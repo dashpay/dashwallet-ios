@@ -210,6 +210,11 @@ final class ProfileShieldedAddressPublishRecord {
                       writes: ended)
     }
 
+    /// Whether no clear of the whole record or of `walletId`'s keys happened since `ticket` was taken.
+    func isCurrent(_ ticket: Ticket, walletId: Data) -> Bool {
+        Self.lock.withLock { isCurrent(ticket, walletIdHex: walletId.hexEncodedString()) }
+    }
+
     /// Call with the lock held: no clear since `ticket` was taken. A write of the scope does not fence the mark or
     /// the credits message: the mark is true of any proved reading, whenever it ended.
     private func isCurrent(_ ticket: Ticket, walletIdHex: String) -> Bool {

@@ -19,11 +19,8 @@ enum ProfileShieldedAutoPublishDecision {
         var hasRegisteredUsername: Bool
         /// Identity Shielded has a default address to publish.
         var isReady: Bool
-        var isProfileOpen: Bool
         /// A profile write is being written, or an Edit Profile save has passed its gate and not ended.
         var isAnotherWriteInFlight: Bool
-        /// Feature 2's «sent, not confirmed» mark stands for the scope.
-        var hasUnconfirmedMark: Bool
         var isReading: Bool
         /// The last fresh read failed or answered unsupported less than 60 seconds ago.
         var isRetryNotDue: Bool
@@ -43,9 +40,7 @@ enum ProfileShieldedAutoPublishDecision {
     enum WaitReason: Equatable {
         case noUsername
         case notReady
-        case profileOpen
         case anotherWrite
-        case unconfirmedMark
         case reading
         case retryNotDue
     }
@@ -76,9 +71,7 @@ enum ProfileShieldedAutoPublishDecision {
     private static func waitReason(_ inputs: Inputs) -> WaitReason? {
         if !inputs.hasRegisteredUsername { return .noUsername }
         if !inputs.isReady { return .notReady }
-        if inputs.isProfileOpen { return .profileOpen }
         if inputs.isAnotherWriteInFlight { return .anotherWrite }
-        if inputs.hasUnconfirmedMark { return .unconfirmedMark }
         if inputs.isReading { return .reading }
         if inputs.isRetryNotDue { return .retryNotDue }
         return nil
@@ -95,15 +88,14 @@ enum ProfileShieldedAutoPublishDecision {
     }
 }
 
-/// What the auto-publisher needs from the profile store: the session's scope, whether My Profile is open, what
-/// the store holds for a scope, and the automatic write.
+/// What the auto-publisher needs from the profile store: the session's scope, what the store holds for a scope, and
+/// the automatic write.
 @MainActor
 protocol ProfileShieldedAutoPublishStore: AnyObject {
     var scope: IdentityShieldedScope? { get }
     /// The scope owner's last decision, which a scope only not known for a while keeps.
     var decidedScope: ProfileShieldedAddressStore.DecidedScope { get }
     var scopeEpoch: UInt64 { get }
-    var isProfileOpen: Bool { get }
 
     func state(for scope: IdentityShieldedScope) -> ProfileShieldedAddressScopeState
     func executeAutomatic(scope: IdentityShieldedScope,
@@ -114,9 +106,10 @@ protocol ProfileShieldedAutoPublishStore: AnyObject {
 extension ProfileShieldedAddressStore: ProfileShieldedAutoPublishStore {}
 
 /// Publishes the active identity's shielded address on its profile by itself, at most one attempt per identity
-/// and network for the run of the app (AC-07). Each `tick()` decides with the pure table; the write goes through
-/// the store's no-PIN entry, and a write whose outcome is not known is only read back, every 60 seconds, until it
-/// shows the address. Owned by `PlatformAddressSyncCoordinator`, which ticks it.
+/// and network for the run of the app (AC-07), and one more after each completed top-up of an identity whose
+/// write was refused for credits. Each `tick()` decides with the pure table; the write goes through the store's
+/// no-PIN entry, and a write whose outcome is not known is only read back, every 60 seconds, until it shows the
+/// address. Owned by `PlatformAddressSyncCoordinator`, which ticks it and tells it of completed top-ups.
 @MainActor
 final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     /// The inputs that live outside the store and the record.
@@ -168,8 +161,12 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         let network: String
 
         init(_ scope: IdentityShieldedScope) {
-            identityId = scope.identityId
-            network = scope.network
+            self.init(identityId: scope.identityId, network: scope.network)
+        }
+
+        init(identityId: Data, network: String) {
+            self.identityId = identityId
+            self.network = network
         }
     }
 
@@ -191,6 +188,14 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private var hostWaitEpoch: [AttemptKey: UInt64] = [:]
     /// The read backs scheduled since the write whose outcome is not known.
     private var readBacks: [AttemptKey: Int] = [:]
+    /// The attempts whose write Platform refused for credits, with the wallet it ran in and the record's ticket
+    /// taken before it: a completed top-up of that identity, network and wallet gives the attempt back once.
+    private var creditsRefusals: [AttemptKey: CreditsRefusal] = [:]
+
+    private struct CreditsRefusal {
+        let walletId: Data
+        let ticket: ProfileShieldedAddressPublishRecord.Ticket
+    }
     private var isRunning = false
     /// A tick met the publisher's own operation (an attempt or a read back), so its decision is taken again when
     /// that operation ends.
@@ -228,7 +233,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             logOnChange(result, "waiting reason=\(Self.name(reason))")
             switch reason {
             case .retryNotDue: inputs.scope.map { scheduleRetry(AttemptKey($0)) }
-            case .noUsername, .notReady, .profileOpen, .anotherWrite, .unconfirmedMark, .reading: break
+            case .noUsername, .notReady, .anotherWrite, .reading: break
             }
         case .readBack:
             guard let scope = inputs.scope else { return }
@@ -241,6 +246,24 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             let epoch = store.scopeEpoch
             run { await self.publish(scope, epoch: epoch) }
         }
+    }
+
+    /// A top-up of `identityId` from `walletId` on `network` completed (`IdentityTopUpDidComplete`). When this
+    /// run's attempt for the identity and network was refused for credits in that wallet, and the record was not
+    /// cleared since (no wipe of the wallet or the device), the attempt is given back once and decided again at
+    /// once. Any other attempt is left as it is: one written, not confirmed or refused for another reason is never
+    /// written again in the run.
+    func topUpCompleted(walletId: Data, network: String, identityId: Data) {
+        let key = AttemptKey(identityId: identityId, network: network)
+        guard let refusal = creditsRefusals[key], refusal.walletId == walletId else { return }
+        creditsRefusals[key] = nil
+        guard record.isCurrent(refusal.ticket, walletId: walletId) else {
+            log("topUp ignored reason=cleared")
+            return
+        }
+        usedAttempts.remove(key)
+        log("topUp attempt given back")
+        tick()
     }
 
     // MARK: - Internals
@@ -265,9 +288,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             isMarked: standing == .marked,
             hasRegisteredUsername: scope.map(sources.hasRegisteredUsername) ?? false,
             isReady: scope.map { reader.defaultAddress(scope: $0) != nil } ?? false,
-            isProfileOpen: store.isProfileOpen,
             isAnotherWriteInFlight: standing == .writing || sources.isOtherWriteInFlight(),
-            hasUnconfirmedMark: standing == .unconfirmedMark,
             isReading: isRunning,
             isRetryNotDue: key.map(isRetryNotDue) ?? false,
             isAttemptUsed: key.map(usedAttempts.contains) ?? false,
@@ -313,6 +334,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private func publish(_ scope: IdentityShieldedScope, epoch: UInt64) async {
         let key = AttemptKey(scope)
         usedAttempts.insert(key)
+        // A new attempt: an earlier refusal for credits is no longer the attempt's outcome.
+        creditsRefusals[key] = nil
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
         let ticket = record.ticket(scope)
         let outcome = await store.executeAutomatic(scope: scope, admit: { [unowned self] in self.admissionStop(scope) })
@@ -330,9 +353,10 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         case .notSent(let reason):
             notSent(reason, key: key, epoch: epoch)
         case .refusedCredits:
-            // No mark: the attempt stays used for this run, and the next run tries again, after a top-up for one.
-            // The message stands until the holder closes it or it no longer applies; a scope that changed meanwhile
-            // clears it at the next tick.
+            // No mark: the attempt stays used until a completed top-up of the identity in this wallet gives it back
+            // (`topUpCompleted`), and the next run tries again. The message stands until the holder closes it or it
+            // no longer applies; a scope that changed meanwhile clears it at the next tick.
+            creditsRefusals[key] = CreditsRefusal(walletId: scope.walletId, ticket: ticket)
             record.setCreditsMessage(scope, since: ticket)
             log("refused kind=credits")
             clearCreditsMessagesOfOtherScopes()
@@ -375,10 +399,6 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             log("waiting reason=notReady")
         case .writing, .anotherWriteInFlight:
             log("waiting reason=anotherWrite")
-        case .profileOpen:
-            log("waiting reason=profileOpen")
-        case .unconfirmedMark:
-            log("waiting reason=unconfirmedMark")
         case .marked:
             log("skipped reason=marked")
         }
@@ -454,9 +474,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         switch reason {
         case .noUsername: "noUsername"
         case .notReady: "notReady"
-        case .profileOpen: "profileOpen"
         case .anotherWrite: "anotherWrite"
-        case .unconfirmedMark: "unconfirmedMark"
         case .reading: "reading"
         case .retryNotDue: "retryNotDue"
         }

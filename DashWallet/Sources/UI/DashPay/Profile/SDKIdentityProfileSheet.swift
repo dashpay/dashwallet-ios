@@ -69,6 +69,10 @@ struct SDKIdentityProfileSheet: View {
     var snapshotProvider: () -> DWCurrentUserIdentityInfo.Snapshot = {
         DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
     }
+    /// Opens Top Up as soon as the identity is loaded: Home's credits banner routes its Top Up here.
+    var opensTopUp = false
+    /// The Top Up `opensTopUp` asks for was opened: once per My Profile.
+    @State private var requestedTopUpOpened = false
 
     var body: some View {
         DashUIKit.BottomSheet(
@@ -80,7 +84,7 @@ struct SDKIdentityProfileSheet: View {
                     header
                     ProtocolCompatibilityBanner(controller: SwiftDashSDKHost.shared.protocolCompatibility)
                     #if DASHPAY
-                    ProfileShieldedAddressCreditsBanner(model: .live())
+                    ProfileShieldedAddressCreditsBanner(model: .live(), onTopUp: openTopUp)
                     #endif
                     Divider()
                     infoSection
@@ -112,7 +116,7 @@ struct SDKIdentityProfileSheet: View {
                     if hasIdentity && showsShieldedAddress {
                         Divider()
                         ProfileShieldedAddressSection(state: shieldedAddress.display,
-                                                      onAction: shieldedAddress.handle)
+                                                      onCheckAgain: shieldedAddress.checkAgain)
                     }
                     // Edit Profile gated on hasIdentity: the editor's
                     // Save path resolves the identity via the SDK
@@ -248,6 +252,18 @@ struct SDKIdentityProfileSheet: View {
         pendingContestedName = snapshot.pendingContestedName
         pendingVotingEndTime = snapshot.pendingVotingEndTime
         avatarURL = snapshot.avatarURL
+        if opensTopUp, !requestedTopUpOpened, identityIdData != nil {
+            requestedTopUpOpened = true
+            openTopUp()
+        }
+    }
+
+    /// The existing Top Up of the identity's credits, also from the credits banner; nothing while the identity is
+    /// not loaded.
+    private func openTopUp() {
+        guard identityIdData != nil else { return }
+        DWLogger.log("PROFILE-SHIELDED topUp opened")
+        showingTopUp = true
     }
 
     /// Whether one of My Profile's own covers or sheets is shown over it (My Profile stays open beneath).

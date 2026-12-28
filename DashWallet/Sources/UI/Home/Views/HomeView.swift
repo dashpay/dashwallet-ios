@@ -62,6 +62,8 @@ protocol HomeViewDelegate: AnyObject {
     /// Android's `VotingRequestDetailsFragment`.
     func homeViewShowUsernameRequestStatus(username: String?)
     func homeViewEditProfile()
+    /// Opens My Profile with the identity's Top Up (the shielded address credits banner's Top Up).
+    func homeViewTopUpIdentityCredits()
     /// Opens the notifications list (header nav-bar bell).
     func homeViewShowNotifications()
 #endif
@@ -368,8 +370,9 @@ struct HomeViewContent<Content: View>: View {
                         .padding(.horizontal, 16)
 
                     #if DASHPAY
-                    // Inline in the content: it presents nothing and covers nothing.
-                    ProfileShieldedAddressCreditsBanner(model: .live())
+                    // Inline in the content: it presents nothing by itself and covers nothing.
+                    ProfileShieldedAddressCreditsBanner(model: .live(),
+                                                        onTopUp: { delegate?.homeViewTopUpIdentityCredits() })
                         .padding(.horizontal, 16)
                     #endif
 

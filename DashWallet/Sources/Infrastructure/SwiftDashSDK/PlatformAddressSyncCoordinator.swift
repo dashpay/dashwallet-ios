@@ -494,13 +494,24 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         let store = profileShieldedAddress
         store.$scope.sink { _ in tick() }.store(in: &autoPublishObservers)
         store.$state.sink { _ in tick() }.store(in: &autoPublishObservers)
-        store.$isProfileOpen.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
         identityShieldedStore.$state.sink { _ in tick() }.store(in: &autoPublishObservers)
         profileCoordinator.$savePending.filter { !$0 }.sink { _ in tick() }.store(in: &autoPublishObservers)
         profileCoordinator.$reservation.filter { $0 == nil }.sink { _ in tick() }.store(in: &autoPublishObservers)
         for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
             notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
         }
+        // Every completed top-up of an identity posts this, on the main actor: a write refused for credits may be
+        // tried once more.
+        notificationCenter.publisher(for: IdentityTopUpDidComplete.name)
+            .compactMap(IdentityTopUpDidComplete.init(notification:))
+            .sink { [weak publisher = profileShieldedAddressAutoPublisher] event in
+                MainActor.assumeIsolated {
+                    publisher?.topUpCompleted(walletId: event.walletId,
+                                              network: IdentityShieldedScope.networkKey(event.network),
+                                              identityId: event.identityId)
+                }
+            }
+            .store(in: &autoPublishObservers)
     }
 
     /// A reader of the active identity's profile over the host's SDK; the section reads through one of its own.
@@ -513,10 +524,9 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
             record: ProfileShieldedAddressPublishRecord(defaults: .standard))
     }
 
-    /// The store over the host's SDK, the PIN or biometric gate and the profile coordinator.
+    /// The store over the host's SDK and the profile coordinator.
     private static func liveProfileShieldedAddressStore() -> ProfileShieldedAddressStore {
-        ProfileShieldedAddressStore(reader: liveProfileShieldedAddressReader(), authorizer: DWIdentityAuthorizer(),
-                                    writer: DWProfileUpdateCoordinator.shared)
+        ProfileShieldedAddressStore(reader: liveProfileShieldedAddressReader(), writer: DWProfileUpdateCoordinator.shared)
     }
     #endif
 

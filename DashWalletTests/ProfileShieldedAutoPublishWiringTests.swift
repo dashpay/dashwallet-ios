@@ -3,14 +3,14 @@
 //  DashWalletTests
 //
 //  The sync coordinator owns one auto-publisher over its profile store, the
-//  given record and reader, hands it to the profile coordinator for the first
-//  save, and ticks it from every live source: the scope, Identity Shielded's
-//  state, the store's state, My Profile closed, the app's return to the
-//  foreground, the registration status and the end of a pending save. A first
-//  save runs inside its pending save, so what it leaves is decided when that
-//  pending save ends.
+//  given record and reader, and ticks it from every live source: the scope,
+//  Identity Shielded's state, the store's state, the app's return to the
+//  foreground, the registration status and the end of a pending save; a
+//  completed top-up reaches it too. A first save runs inside its pending save,
+//  so what it leaves is decided when that pending save ends.
 //
 
+import Combine
 @testable import dashpay
 import SwiftDashSDK
 import UIKit
@@ -41,7 +41,7 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
     private let suite = "ProfileShieldedAutoPublishWiringTests.\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? UserDefaults()
     private lazy var record = ProfileShieldedAddressPublishRecord(defaults: defaults)
-    private lazy var store = ProfileShieldedAddressStore(reader: reader, authorizer: FakeAuthorizer(), writer: writer)
+    private lazy var store = ProfileShieldedAddressStore(reader: reader, writer: writer)
     private let profileWriter = FakeWriter()
     private lazy var profileCoordinator = DWProfileUpdateCoordinator(
         writer: profileWriter, didWrite: {}, authorizer: FakeAuthorizer(),
@@ -181,27 +181,35 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertEqual(writer.writes.count, 1)
     }
 
-    func testClosingMyProfileTicks() async {
-        store.sectionOpened()
+    func testAnOpenMyProfileDoesNotHoldTheWrite() async {
+        let section = ProfileShieldedAddressSectionViewModel(store: store, reader: reader,
+                                                             readiness: Empty().eraseToAnyPublisher())
+        section.onAppear()
         setScope()
         await settle()
-        XCTAssertTrue(writer.writes.isEmpty)
-        store.sectionClosed()
-        await settle()
-        XCTAssertEqual(writer.writes.count, 1)
+        XCTAssertEqual(writer.writes.count, 1, "My Profile open held the automatic write")
+        section.onDisappear()
     }
 
-    func testTheEndOfTheStoresMarkTicks() async throws {
-        hasUsername = false
-        setScope()
-        let scope = try XCTUnwrap(store.scope)
-        store.setUnconfirmed(scope: scope, target: .own)
-        hasUsername = true
-        await settle()
-        XCTAssertTrue(writer.writes.isEmpty)
-        store.endMark(scope: scope, read: reader.fallback, onCheckAgain: true)
+    func testACompletedTopUpAfterACreditsRefusalWritesOnceMore() async throws {
+        setScope(network: IdentityShieldedScope.networkKey(.testnet))
+        writer.error = PlatformWalletError.consensusRejection(
+            PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "reworded")
         await settle()
         XCTAssertEqual(writer.writes.count, 1)
+        let scope = try XCTUnwrap(store.scope)
+        XCTAssertTrue(record.hasCreditsMessage(scope))
+        writer.error = nil
+        reader.results = [reader.fallback, .reading(ShieldedAddressReading(address: .own, profileExists: true,
+                                                                           hasOtherFields: true))]
+        IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
+                                 balanceAfter: 1_000_000, suppliedCredits: 1_000_000).post(to: center)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 2, "the completed top-up did not lead to a retry")
+        IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
+                                 balanceAfter: 2_000_000, suppliedCredits: 1_000_000).post(to: center)
+        await settle()
+        XCTAssertEqual(writer.writes.count, 2, "a top-up after a written retry wrote again")
     }
 
     func testTheEndOfAPendingSaveTicks() async {

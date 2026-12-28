@@ -3,7 +3,8 @@
 //  DashWalletTests
 //
 //  The session auto-publisher: one attempt per identity and network for the
-//  run of the app, the outcome rule, the 60-second re-reads and its log lines.
+//  run of the app, one more after a completed top-up that follows a credits
+//  refusal, the outcome rule, the 60-second re-reads and its log lines.
 //
 
 @testable import dashpay
@@ -26,7 +27,6 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         var decidedScope: ProfileShieldedAddressStore.DecidedScope {
             decidedOverride ?? scope.map { .identity(ProfileShieldedAddressScopeKey($0)) } ?? .notYet
         }
-        var isProfileOpen = false
         var scopeState: ProfileShieldedAddressScopeState = .idle
         var outcomes: [ProfileShieldedAddressAutomaticOutcome] = []
         var fallback: ProfileShieldedAddressAutomaticOutcome = .published
@@ -134,7 +134,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions, [scope(identity: 5)])
     }
 
-    func testTheStoreIsGivenTheAdmissionOfTheDevicesMarkAndTheHoldersMark() async {
+    func testTheStoreIsGivenTheAdmissionOfTheDevicesMarkAndAWriteOfTheScope() async {
         let active = ready()
         store.hold = true
         await tick()
@@ -145,11 +145,11 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
 
         let other = ready(scope(identity: 6))
         store.reset()
-        store.scopeState = .unconfirmed(target: .own)
+        store.scopeState = .writing
         store.hold = false
         await tick()
-        XCTAssertTrue(store.executions.isEmpty, "the table did not wait on the holder's mark")
-        XCTAssertEqual(lines.last, "AUTO-PUBLISH waiting reason=unconfirmedMark")
+        XCTAssertTrue(store.executions.isEmpty, "the table did not wait on the scope's write")
+        XCTAssertEqual(lines.last, "AUTO-PUBLISH waiting reason=anotherWrite")
         store.scopeState = .idle
         await tick()
         XCTAssertEqual(store.executions, [other])
@@ -230,26 +230,18 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         reader.defaultAddressValue = nil
         await tick()
         reader.defaultAddressValue = Data(repeating: 1, count: 43)
-        store.isProfileOpen = true
-        await tick()
-        store.isProfileOpen = false
         otherWrite = true
         await tick()
         otherWrite = false
-        store.scopeState = .writing(.holder(.publish))
-        await tick()
-        store.scopeState = .writing(.automatic)
-        await tick()
-        store.scopeState = .unconfirmed(target: .own)
+        store.scopeState = .writing
         await tick()
         XCTAssertTrue(store.executions.isEmpty)
         store.scopeState = .idle
         await tick()
         XCTAssertEqual(store.executions, [active])
-        XCTAssertEqual(Array(lines.prefix(5)), [
+        XCTAssertEqual(Array(lines.prefix(3)), [
             "AUTO-PUBLISH waiting reason=noUsername", "AUTO-PUBLISH waiting reason=notReady",
-            "AUTO-PUBLISH waiting reason=profileOpen", "AUTO-PUBLISH waiting reason=anotherWrite",
-            "AUTO-PUBLISH waiting reason=unconfirmedMark",
+            "AUTO-PUBLISH waiting reason=anotherWrite",
         ], "the store's own write and another write are one wait, logged once")
     }
 
@@ -435,7 +427,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         let unsigned: [ProfileShieldedAddressAutomaticOutcome] = [
             .alreadyPublished, .anotherAddress, .notSent(.scopeChanged), .notSent(.readFailed),
             .notSent(.unsupported), .notSent(.notReady), .notSent(.writing), .notSent(.anotherWriteInFlight),
-            .notSent(.profileOpen),
+            .notSent(.notDelivered), .notSent(.marked),
         ]
         for outcome in unsigned {
             let publisher = freshPublisher()
@@ -505,6 +497,88 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         nextRun.tick()
         await settle()
         XCTAssertEqual(store.executions.count, 2, "the next run did not try again")
+    }
+
+    // MARK: - A completed top-up after a credits refusal
+
+    private func topUp(_ scope: IdentityShieldedScope, wallet: Data? = nil) async {
+        autoPublisher.topUpCompleted(walletId: wallet ?? scope.walletId, network: scope.network,
+                                     identityId: scope.identityId)
+        await settle()
+    }
+
+    func testACompletedTopUpAfterACreditsRefusalTriesOnceMoreInTheSameRun() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        await topUp(active)
+        XCTAssertEqual(store.executions, [active, active], "the top-up did not lead to a retry")
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH topUp attempt given back"))
+        await topUp(active)
+        await tick()
+        XCTAssertEqual(store.executions.count, 2, "a second top-up after a written retry wrote again")
+    }
+
+    func testEachCompletedTopUpAllowsOneWriteAndOnlyAfterACreditsRefusal() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .refusedCredits, .published]
+        await tick()
+        await topUp(active)
+        await tick(3)
+        XCTAssertEqual(store.executions.count, 2, "one top-up gave more than one write")
+        await topUp(active)
+        XCTAssertEqual(store.executions.count, 3, "a top-up after a second credits refusal gave no retry")
+    }
+
+    func testATopUpGivesNoRetryAfterAnUnknownOutcomeOrAnotherRefusal() async {
+        for outcome: ProfileShieldedAddressAutomaticOutcome in [.refused, .notConfirmed, .published] {
+            let publisher = freshPublisher()
+            let active = ready()
+            store.outcomes = [outcome]
+            reader.results = [.notKnown]
+            publisher.tick()
+            await settle()
+            publisher.topUpCompleted(walletId: active.walletId, network: active.network,
+                                     identityId: active.identityId)
+            await settle()
+            publisher.tick()
+            await settle()
+            XCTAssertEqual(store.executions, [active], "\(outcome): a top-up led to a second write")
+            store.reset()
+        }
+    }
+
+    func testATopUpOfAnotherIdentityNetworkOrWalletGivesNoRetry() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        await topUp(scope(identity: 6))
+        await topUp(scope(network: .mainnet))
+        await topUp(active, wallet: Data(repeating: 2, count: 32))
+        await tick()
+        XCTAssertEqual(store.executions, [active])
+        await topUp(active)
+        XCTAssertEqual(store.executions, [active, active], "the refusal was used up by another scope's top-up")
+    }
+
+    func testATopUpAfterAWipeOfTheWalletGivesNoRetry() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
+        await topUp(active)
+        XCTAssertEqual(store.executions, [active], "a top-up after a wipe wrote again")
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH topUp ignored reason=cleared"))
+    }
+
+    func testATopUpBeforeAnyCreditsRefusalChangesNothing() async {
+        let active = ready()
+        await topUp(active)
+        XCTAssertTrue(store.executions.isEmpty, "a top-up alone started a write")
+        store.outcomes = [.refused]
+        await tick()
+        await topUp(active)
+        XCTAssertEqual(store.executions, [active])
     }
 
     func testACreditsRefusalThatEndsAfterAWipeRecordsNoMark() async {
@@ -667,7 +741,7 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
 
     func testNoTickDuringAnOperationDecidesNothingMoreWhenItEnds() async {
         _ = ready()
-        store.outcomes = [.notSent(.profileOpen)]
+        store.outcomes = [.notSent(.anotherWriteInFlight)]
         store.hold = true
         await tick()
         store.release()

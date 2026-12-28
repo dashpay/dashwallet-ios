@@ -3,8 +3,7 @@
 //  DashWallet
 //
 //  Value types of the profile's shielded address: what a read of the active
-//  identity's DashPay profile found, what the holder decided about, and how a
-//  change ended. An unknown state is a case of its own and is never folded
+//  identity's DashPay profile found, and how a write of it ended. An unknown state is a case of its own and is never folded
 //  into published or not published.
 //
 
@@ -53,37 +52,19 @@ enum ProfileShieldedAddressReadResult: Equatable {
     }
 }
 
-enum ProfileShieldedAddressAction: Equatable {
-    case publish
-    case remove
-    case replace
-}
-
-/// What the holder confirmed: the action, and the scope and state they decided about.
-struct ProfileShieldedAddressIntent: Equatable {
-    let action: ProfileShieldedAddressAction
-    let scope: IdentityShieldedScope
-    let decided: ShieldedAddressReading
-}
-
+/// Why a profile write of the shielded address stopped before it was signed.
 enum ProfileShieldedAddressNotSentReason: Equatable {
-    /// The wallet, network or identity differs from the decided scope.
+    /// The host no longer runs the write's wallet, network or identity.
     case scopeChanged
-    /// The fresh read shows another shielded-address state than the decided one.
-    case stateChanged
-    /// The fresh read or the ownership check failed or did not finish in time.
-    case couldNotCheck
-    /// Removing the address would leave the profile with no field.
-    case onlyField
     /// Another profile write was running.
     case anotherWriteInFlight
     /// The wallet refused the change before it left the device, as the SDK classed the failure (not sent).
     case notDelivered
 }
 
-/// How one confirmed change ended.
+/// How one profile write of the shielded address ended, as the store classifies it.
 enum ProfileShieldedAddressOutcome: Equatable {
-    /// The read back shows the state the change aimed at.
+    /// Written.
     case confirmed
     /// The change may have been applied; its result is not known.
     case unconfirmed
@@ -93,15 +74,6 @@ enum ProfileShieldedAddressOutcome: Equatable {
     case refused
     /// The app stopped before the write began.
     case notSent(ProfileShieldedAddressNotSentReason)
-    /// The PIN or biometric check was cancelled or failed; nothing is reported.
-    case cancelled
-}
-
-/// Who a profile write of the shielded address is for: the holder's confirmed action, or the app's automatic
-/// publish.
-enum ProfileShieldedAddressWriteKind: Equatable {
-    case holder(ProfileShieldedAddressAction)
-    case automatic
 }
 
 /// Why an automatic write signed nothing.
@@ -120,22 +92,16 @@ enum ProfileShieldedAutomaticNotSentReason: Equatable {
     case anotherWriteInFlight
     /// The SDK classed the write's failure as never having left the wallet (no network, for one).
     case notDelivered
-    /// A My Profile section is open: the automatic write waits until it closes.
-    case profileOpen
-    /// The holder's «sent, not confirmed» mark stands: the automatic write waits until a read ends it.
-    case unconfirmedMark
     /// The device's auto-publish mark was recorded meanwhile: nothing is published for the scope again.
     case marked
 }
 
 /// Whether the app may write the shielded address by itself for a scope now: the one predicate the automatic write
-/// and the first save's carry both ask at their last synchronous point before signing.
+/// asks at its last synchronous point before signing.
 enum ProfileShieldedAutomaticAdmission {
     enum Stop: Equatable {
         /// The device's mark: another address or the identity's own was seen on the profile.
         case marked
-        /// The holder's «sent, not confirmed» mark.
-        case unconfirmedMark
         /// A change of the scope is being written; its read back may set a mark.
         case writing
     }
@@ -145,7 +111,6 @@ enum ProfileShieldedAutomaticAdmission {
         switch storeState {
         case .idle: return nil
         case .writing: return .writing
-        case .unconfirmed: return .unconfirmedMark
         }
     }
 
@@ -153,7 +118,6 @@ enum ProfileShieldedAutomaticAdmission {
     static func notSent(_ stop: Stop) -> ProfileShieldedAutomaticNotSentReason {
         switch stop {
         case .marked: return .marked
-        case .unconfirmedMark: return .unconfirmedMark
         case .writing: return .writing
         }
     }
