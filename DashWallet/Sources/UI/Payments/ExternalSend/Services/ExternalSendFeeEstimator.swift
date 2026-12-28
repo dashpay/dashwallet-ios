@@ -132,7 +132,7 @@ struct ExternalSendFeeEstimator: SendFeeEstimating {
             return Self.duffs(IdentityTopUpViewModel.observedTopUpTransitionFeeCredits)
         case .identityToCore:
             // The transition fee and the Core fee the withdrawal carries on top (`WithdrawalCoreFee`).
-            return IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent)
+            return IdentityWithdrawViewModel.estimatedWithdrawalFeeCredits
         case .identityToPlatform:
             return IdentityWithdrawViewModel.minimumFeeCredits(target: .platform)
         case .identityToIdentity:

@@ -112,7 +112,7 @@ final class SendOutcomeRouterTests: XCTestCase {
 
     func testOnlyASentOutcomeShowsASuccessScreen() {
         for route in allRoutes {
-            for outcome in [SendOutcome.inFlight, .notSent(.failed)] {
+            for outcome in [SendOutcome.inFlight, .heldRefusal(code: 1), .notSent(.failed)] {
                 let destination = router.destination(
                     for: outcome, request: request(route), hasTransaction: true, sentDetails: details)
                 if case .success = destination { XCTFail("\(route) \(outcome): \(destination)") }
@@ -137,6 +137,13 @@ final class SendOutcomeRouterTests: XCTestCase {
             router.destination(for: .inFlight, request: request()),
             .infoToast(title: "Send in progress",
                        message: "Don't send it again. It can take a few minutes to finish."))
+    }
+
+    /// A Shielded spend the network refused while its notes stay held: the notice says why, and offers no Retry.
+    func testAHeldRefusalSaysWhyAndNeverOffersRetry() {
+        let destination = router.destination(for: .heldRefusal(code: 10_500), request: request(.shieldedToCore))
+        XCTAssertEqual(destination, .infoToast(title: "", message: PlatformRefusal.heldSpendMessage(code: 10_500)))
+        XCTAssertFalse(offersRetry(destination))
     }
 
     func testInFlightNeverOffersRetryOnAnyRoute() {

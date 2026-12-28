@@ -118,6 +118,7 @@ final class CreditSendHistoryTests: XCTestCase {
         let table: [(outcome: SendOutcome, statuses: [CreditSendStatus])] = [
             (.sent, [.sent]),
             (.inFlight, [.pending]),
+            (.heldRefusal(code: 1), [.pending]),
             (.lockHeld(lock), [.pending]),
             (.notSent(.failed), []),
             (.notSent(.balanceChanged), []),
@@ -367,7 +368,8 @@ final class CreditSendHistoryTests: XCTestCase {
         let container = try ShieldedWithdrawalHistoryFixture.makeContainer()
         let wallet = PersistentWallet(walletId: walletId)
         let account = PersistentAccount(wallet: wallet, accountType: 0, accountIndex: 0, accountTypeName: "BIP44")
-        let core = PersistentCoreAddress(address: ownCoreAddress, poolTypeTag: 0, addressIndex: 0, derivationPath: "t")
+        let core = PersistentCoreAddress(
+            address: ownCoreAddress, poolTypeTag: 0, addressIndex: 0, derivationPath: "t", walletId: walletId)
         core.account = account
         wallet.accounts = [account]
         account.coreAddresses = [core]
@@ -672,8 +674,8 @@ final class CreditSendHistoryTests: XCTestCase {
     /// Every site that tells the ledger a destination is a wallet's own passes the id of the wallet its address or
     /// identity was read for, read in the same step: the receive address with its wallet (Internal Transfer's and the
     /// identity withdrawal's Transparent target), the Platform snapshot with the wallet it was read for (the identity
-    /// withdrawal's Platform target), the wallet the Top Up sheet proved manages the identity (Platform and Shielded
-    /// routes) and Send's read of the Current identity (the new Send). No other site passes one.
+    /// withdrawal's Platform target, of either address type), the wallet the Top Up sheet proved manages the identity
+    /// (its Platform route) and Send's read of the Current identity (the new Send). No other site passes one.
     func testEveryOwnDestinationHintCarriesTheWalletItWasReadFor() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -686,14 +688,14 @@ final class CreditSendHistoryTests: XCTestCase {
              [".spendingWallet(own.walletId)"],
              ["let own = SwiftDashSDKReceiveAddressReader.receiveDestination()", "coreAddress = own.address"]),
             ("UI/Payments/InternalTransfer/IdentityWithdrawViewModel.swift",
-             [".spendingWallet(own.walletId)", ".spendingWallet(addressesWalletId)"],
+             [".spendingWallet(own.walletId)", ".spendingWallet(addressesWalletId)",
+              ".spendingWallet(addressesWalletId)"],
              ["let own = SwiftDashSDKReceiveAddressReader.receiveDestination()", "toCoreAddress: own.address",
-              "guard let destination = coordinator.derivedAddresses.nextReceiveAddress?.address,\n"
-                + "            let addressesWalletId = coordinator.derivedAddressesWalletId,"]),
+              "guard let addressesWalletId = coordinator.derivedAddressesWalletId else {",
+              "destination = try coordinator.ownFundingAddress("]),
             ("UI/DashPay/Profile/SDKIdentityProfileSheet.swift",
-             [".spendingWallet(wallet.walletId)", ".spendingWallet(wallet.walletId)"],
-             ["try IdentityCreditsTopUp.requireActiveWallet(wallet, manages: identityId)",
-              "try Self.requireActiveWallet(wallet, manages: identityId)"]),
+             [".spendingWallet(wallet.walletId)"],
+             ["try IdentityCreditsTopUp.requireActiveWallet(wallet, manages: identityId)"]),
             ("UI/Payments/ExternalSend/Send/SendAmountViewModel.swift",
              [".spendingWallet($0)"],
              ["ownIdentityWalletId: pairFacts.ownIdentityWalletId"]),
@@ -729,12 +731,12 @@ final class CreditSendHistoryTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DashWallet/Sources")
         let calls: [(pattern: String, allowed: [String: Int])] = [
-            (#"addressWallet\.transfer\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
-            (#"addressWallet\.withdraw\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
-            (#"\.topUpIdentityFromAddresses\("#,
+            (#"addressWallet\.transfer(WithP2pqkh)?\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
+            (#"addressWallet\.withdraw(WithP2pqkh)?\("#, ["PlatformAddressSyncCoordinator.swift": 1]),
+            (#"\.topUpIdentityFrom(Account)?Addresses\("#,
              ["SDKIdentityProfileSheet.swift": 1, "DWIdentityRegistrationCoordinator.swift": 1]),
             (#"\.withdrawCredits\("#, ["IdentityWithdrawViewModel.swift": 1]),
-            (#"\.transferCreditsToAddresses\("#, ["IdentityWithdrawViewModel.swift": 1]),
+            (#"\.transferCreditsToAddresses\("#, ["IdentityWithdrawViewModel.swift": 2]),
             (#"\.transferCredits\("#, ["IdentityWithdrawViewModel.swift": 1]),
         ]
         var found: [String: [String: Int]] = [:]

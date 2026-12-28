@@ -1425,7 +1425,7 @@ final class ExternalSendExecutor: ExternalSendExecuting {
             case .failed:
                 return .feeUnavailable
             }
-        case .sent, .inFlight, .lockHeld:
+        case .sent, .inFlight, .heldRefusal, .lockHeld:
             return .feeUnavailable
         }
     }
@@ -2869,6 +2869,8 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         let route: SendRoute
         let destination: Destination
         let credits: UInt64
+        /// The fee Confirm showed, which a Platform transfer or withdrawal is held to (`platformFeeLimitCredits`).
+        let bindingFeeDuffs: UInt64
         let isMax: Bool
         let shieldedPlan: PlannedShieldedSpend?
     }
@@ -2889,7 +2891,8 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         shieldedPlan: PlannedShieldedSpend?
     ) async -> CreditsSendResult {
         switch Self.request(
-            route: route, destination: destination, amount: amount, isMax: isMax, shieldedPlan: shieldedPlan) {
+            route: route, destination: destination, amount: amount, bindingFeeDuffs: bindingFeeDuffs, isMax: isMax,
+            shieldedPlan: shieldedPlan) {
         case .success(let request): return await perform(request)
         case .failure(let error): return .failed(error, handedOver: false)
         }
@@ -2903,7 +2906,8 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         shieldedPlan: PlannedShieldedSpend?
     ) async -> Error? {
         switch Self.request(
-            route: route, destination: destination, amount: amount, isMax: isMax, shieldedPlan: shieldedPlan) {
+            route: route, destination: destination, amount: amount, bindingFeeDuffs: bindingFeeDuffs, isMax: isMax,
+            shieldedPlan: shieldedPlan) {
         case .success(let request): return await refusal(before: request)
         case .failure(let error): return error
         }
@@ -2911,14 +2915,26 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
 
     /// The send in the credits the coordinator counts: what the SDK plan's recipient receives on a Shielded source.
     private static func request(
-        route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, shieldedPlan: PlannedShieldedSpend?
+        route: SendRoute, destination: Destination, amount: UInt64, bindingFeeDuffs: UInt64, isMax: Bool,
+        shieldedPlan: PlannedShieldedSpend?
     ) -> Result<Request, PlatformAddressSyncCoordinator.SendError> {
         let (amountCredits, amountOverflow) = amount.multipliedReportingOverflow(
             by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
         guard !amountOverflow else { return .failure(.invalidAmount) }
         return .success(Request(
             route: route, destination: destination, credits: shieldedPlan?.recipientCredits ?? amountCredits,
-            isMax: isMax, shieldedPlan: shieldedPlan))
+            bindingFeeDuffs: bindingFeeDuffs, isMax: isMax, shieldedPlan: shieldedPlan))
+    }
+
+    /// The most a Platform transfer or withdrawal may keep for its Platform fee, from the fee Confirm showed. A
+    /// withdrawal's shown fee also holds the Core fee, which Platform takes out of what it withdraws, so it is not
+    /// part of the limit. nil when the shown fee cannot hold a Platform fee: the coordinator then refuses the spend.
+    static func platformFeeLimitCredits(route: SendRoute, bindingFeeDuffs: UInt64) -> UInt64? {
+        let (shown, overflow) = bindingFeeDuffs.multipliedReportingOverflow(
+            by: PlatformPaymentIdentityFundingPolicy.creditsPerDuff)
+        guard !overflow, shown > 0 else { return nil }
+        guard route == .platformToCore else { return shown }
+        return shown > WithdrawalCoreFee.feeCredits ? shown - WithdrawalCoreFee.feeCredits : nil
     }
 
     @MainActor
@@ -3022,7 +3038,7 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         }
         guard route == .platformToShielded else { return failure }
         switch error {
-        case .platformShieldCapacityChanged, .platformShieldPreflightFailed:
+        case .platformShieldCapacityChanged, .platformShieldPreflightFailed, .platformFeeUnavailable, .platformFeeRose:
             DWLogger.log("External send refused: the Platform to Shielded Max could not be confirmed at send")
             return MaxNotConfirmedAtSend(underlying: error)
         case .noWallet, .noNetwork, .noModelContainer, .noManager, .noShieldedAddress, .noReceiveAddress,
@@ -3030,7 +3046,8 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
              .addressFundingFeeUnavailable, .shieldedSweepWaiting, .shieldedSweepChanged, .shieldedAmountExceedsBundle,
              .withdrawalAboveMaximum, .withdrawalBelowMinimum, .coinJoinDrainRequiresSync, .assetLockInFlight, .walletReloading, .drainRecipientUnknown,
              .drainRecipientUnavailable, .assetLockRowMissing, .resumeRecipientMismatch, .drainBalanceChanged,
-             .drainPreviewUnreadable, .assetLockFeeRose, .transferFailed:
+             .drainPreviewUnreadable, .assetLockFeeRose, .shieldedFeeChanged, .shieldedPlanChanged,
+             .shieldedPoolTooSmall, .shieldedSpendRefused, .transferFailed:
             return failure
         }
     }
@@ -3097,15 +3114,15 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         case let .transfer(credits, sweepAll, raw43, plan):
             guard let sdkPlan = plan.sdkPlan else { return .notStarted }
             await coordinator.performShieldedTransfer(
-                amountCredits: credits, sweepAll: sweepAll, recipientRaw43: raw43, plan: sdkPlan)
+                amountCredits: credits, quote: nil, sweepAll: sweepAll, recipientRaw43: raw43, plan: sdkPlan)
         case let .withdraw(credits, sweepAll, address, plan):
             guard let sdkPlan = plan.sdkPlan else { return .notStarted }
             await coordinator.performWithdraw(
-                amountCredits: credits, sweepAll: sweepAll, toCoreAddress: address, plan: sdkPlan)
+                amountCredits: credits, quote: nil, sweepAll: sweepAll, toCoreAddress: address, plan: sdkPlan)
         case let .unshield(credits, sweepAll, address, plan):
             guard let sdkPlan = plan.sdkPlan else { return .notStarted }
             await coordinator.performUnshield(
-                amountCredits: credits, sweepAll: sweepAll, toPlatformAddress: address, plan: sdkPlan)
+                amountCredits: credits, quote: nil, sweepAll: sweepAll, toPlatformAddress: address, plan: sdkPlan)
         case let .identityTopUp(credits, sweepAll, identityId, plan):
             guard let sdkPlan = plan.sdkPlan else { return .notStarted }
             await coordinator.performIdentityTopUpFromPool(
@@ -3120,15 +3137,23 @@ struct LiveShieldedPlatformSend: ShieldedPlatformSending {
         _ coordinator: ShieldedTransferCoordinator, _ request: Request
     ) async -> CreditsSendResult? {
         let destination = request.destination
+        let feeLimit = Self.platformFeeLimitCredits(route: request.route, bindingFeeDuffs: request.bindingFeeDuffs)
         switch request.route {
         case .platformToPlatform:
-            await coordinator.performPlatformSend(destination: destination.text, amountCredits: request.credits)
+            await coordinator.performPlatformSend(
+                destination: destination.text, amountCredits: request.credits, maxFeeCredits: feeLimit)
         case .platformToCore:
             // Exactly the amount, a Max too (the SDK's maximum); the SDK adds the fee (#1606).
-            await coordinator.performPlatformWithdraw(amountCredits: request.credits, toCoreAddress: destination.text)
+            await coordinator.performPlatformWithdraw(
+                amountCredits: request.credits, maxFeeCredits: feeLimit, toCoreAddress: destination.text)
         case .platformToShielded:
             guard let raw43 = shieldedRaw43(destination) else { return noShieldedAddress }
-            await coordinator.performShield(amountCredits: request.credits, recipientRaw43: raw43)
+            // Confirm's "~" fee is the pool fee alone, below what the SDK keeps on the paying address, so the shield is
+            // held to that reserve as the SDK reports it now.
+            // TODO(pq-send): show the reserve on Confirm and hold the shield to the shown figure.
+            let reserve = try? await PlatformAddressSyncCoordinator.shared.preflightShield().feeReserveCredits
+            await coordinator.performShield(
+                amountCredits: request.credits, maxFeeCredits: reserve, recipientRaw43: raw43)
         default:
             preconditionFailure("\(request.route) is not a Platform-source coordinator route")
         }

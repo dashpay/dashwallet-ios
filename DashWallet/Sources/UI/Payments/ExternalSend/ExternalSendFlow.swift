@@ -141,7 +141,7 @@ final class ExternalSendFlow: ObservableObject {
         switch outcome {
         case .notSent(.offline), .notSent(.earlierPaymentPending):
             return false
-        case .sent, .inFlight, .lockHeld, .notSent:
+        case .sent, .inFlight, .heldRefusal, .lockHeld, .notSent:
             return true
         }
     }
@@ -614,7 +614,8 @@ final class ExternalSendFlow: ObservableObject {
     }
 
     /// How a send the holder closed while it waited on the network ended, reported once: the holder was told it is in
-    /// progress, so a definite outcome (sent, or nothing sent) is theirs to see. Still in flight says nothing new.
+    /// progress, so a definite outcome (sent, or nothing sent) and a refusal that keeps the funds held are theirs to
+    /// see. Still in flight says nothing new.
     /// Its success is shown after leaving as the Sent Toast, so it carries no details to draw.
     private static func reportLate(_ outcome: SendOutcome, request: SendAmountRequest, router: SendOutcomeRouter,
                                    recorder: PreparedSendRecorder, report: ((Finish, UInt64) -> Void)?) {
@@ -627,9 +628,12 @@ final class ExternalSendFlow: ObservableObject {
             finish = .failedAfterLeaving(content)
         case .lockHeld:
             finish = .leftHeldLock(finishing: false)
-        case .infoToast:
-            DWLogger.log("External send: a send closed while waiting is still in flight")
-            return
+        case let .infoToast(title, message):
+            guard case .heldRefusal = outcome else {
+                DWLogger.log("External send: a send closed while waiting is still in flight")
+                return
+            }
+            finish = .toast(title: title, message: message)
         }
         report?(finish, recorder.lastSent?.context?.generation ?? SwiftDashSDKWalletRuntime.activeWalletGeneration)
     }

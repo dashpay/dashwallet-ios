@@ -145,6 +145,8 @@ struct SendOutcomeRouter {
             return .success(sentDetails.map(SendSuccessView.sendDetails) ?? .sentToast)
         case .inFlight:
             return .infoToast(title: SendOutcomeText.inProgressTitle, message: SendOutcomeText.inProgressMessage)
+        case .heldRefusal(let code):
+            return .infoToast(title: "", message: PlatformRefusal.heldSpendMessage(code: code))
         case .lockHeld(let lock):
             return .lockHeld(lock)
         case .notSent(let reason):

@@ -467,6 +467,7 @@ final class SendOutcomeMappingTests: XCTestCase {
         let capacityErrors: [CoordinatorError] = [
             .platformShieldCapacityChanged(maxShieldableCredits: 5), .platformShieldCapacityChanged(maxShieldableCredits: nil),
             .platformShieldPreflightFailed(NSError(domain: "preflight", code: 1)),
+            .platformFeeUnavailable, .platformFeeRose(feeCredits: 5),
         ]
         for error in capacityErrors {
             XCTAssertEqual(assertNotSent(error), .failed, "a typed amount: \(error)")
@@ -482,6 +483,29 @@ final class SendOutcomeMappingTests: XCTestCase {
         let auth = LiveShieldedPlatformSend.maxRead(
             CoordinatorError.authCancelled, route: .platformToShielded, isMax: true)
         XCTAssertEqual(assertNotSent(auth), .failed)
+    }
+
+    /// A Shielded spend the network refused while the SDK keeps its notes held is never "nothing was sent", however the
+    /// error arrives; its code stays, for the notice.
+    func testARefusedShieldedSpendWithHeldNotesKeepsItsCode() {
+        let refused = CoordinatorError.shieldedSpendRefused(code: 10_500)
+        let read = LiveCoreTwoStepSend.verdictRead(refused, sentNothing: false)
+        for error in [refused as Error, PaymentMayHaveLeft(underlying: refused), read,
+                      TransferStoppedBeforeLock(underlying: refused)] {
+            guard case .heldRefusal(10_500) = SendOutcome(error: error) else {
+                XCTFail("\(error): \(SendOutcome(error: error))")
+                continue
+            }
+        }
+        XCTAssertEqual(SendOutcome(error: refused).logName, "heldRefusal(10500)")
+    }
+
+    /// Refusals of the coordinator before a Shielded spend reserves or sends anything.
+    func testAShieldedSpendRefusedBeforeItStartsIsNotSent() {
+        for error in [CoordinatorError.shieldedPlanChanged, .shieldedPoolTooSmall(current: 3)] {
+            XCTAssertEqual(assertNotSent(error), .failed, "\(error)")
+            XCTAssertEqual(assertNotSent(TransferStoppedBeforeLock(underlying: error)), .failed, "\(error)")
+        }
     }
 
     /// A Shielded spend's SDK plan that no longer holds at send (`shieldedPlanChanged`), read as the base reads every

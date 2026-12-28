@@ -71,6 +71,10 @@ enum SendOutcome {
     case sent
     /// Submitted, its result unknown: it settles with sync.
     case inFlight
+    /// The network refused a spend from the Shielded balance with this consensus code while the SDK keeps its notes
+    /// held and may send it again: the result is unknown, and the notice says why
+    /// (`PlatformRefusal.heldSpendMessage(code:)`).
+    case heldRefusal(code: UInt32)
     /// The money left the source into an asset lock that is recorded, and the Platform step did not finish: it stays
     /// in the lock until the lock is resumed.
     case lockHeld(HeldAssetLock)
@@ -97,8 +101,13 @@ enum SendOutcome {
             self = .notSent(refused.reason)
         } else if error is MinimumAmountRefusal {
             self = .notSent(.belowMinimum)
-        } else if error is PaymentMayHaveLeft {
-            self = .inFlight
+        } else if let mayHaveLeft = error as? PaymentMayHaveLeft {
+            // The coordinator never proves a held refusal sent nothing, so its code arrives wrapped here.
+            if case ShieldedTransferCoordinator.CoordinatorError.shieldedSpendRefused(let code) = mayHaveLeft.underlying {
+                self = .heldRefusal(code: code)
+            } else {
+                self = .inFlight
+            }
         } else if let stopped = error as? TransferStoppedBeforeLock {
             self = Self.outcome(beforeLock: stopped.underlying)
         } else if error is AssetLockInputLimit.TooManyInputsError {
@@ -120,6 +129,7 @@ enum SendOutcome {
         switch self {
         case .sent: return "sent"
         case .inFlight: return "inFlight"
+        case .heldRefusal(let code): return "heldRefusal(\(code))"
         case .lockHeld(let lock): return "lockHeld(type=\(lock.fundingTypeRaw))"
         case .notSent(let reason): return "notSent(\(reason.category))"
         }
@@ -149,8 +159,11 @@ enum SendOutcome {
              .addressFundingFeeUnavailable, .platformShieldCapacityChanged, .platformShieldPreflightFailed,
              .shieldedAmountExceedsBundle, .withdrawalAboveMaximum, .coinJoinDrainRequiresSync, .assetLockInFlight,
              .walletReloading, .drainRecipientUnknown, .drainRecipientUnavailable, .assetLockRowMissing,
-             .resumeRecipientMismatch, .assetLockFeeRose, .transferFailed:
+             .resumeRecipientMismatch, .assetLockFeeRose, .platformFeeUnavailable, .platformFeeRose,
+             .shieldedFeeChanged, .shieldedPlanChanged, .shieldedPoolTooSmall, .transferFailed:
             return .notSent(.failed)
+        case .shieldedSpendRefused(let code):
+            return .heldRefusal(code: code)
         }
     }
 
@@ -193,6 +206,15 @@ enum SendOutcome {
         // The asset lock's build would pay more miner fee than confirmed: refused before the lock was built.
         case .assetLockFeeRose:
             return .notSent(.failed)
+        // The Platform fee was not known or rose above the confirmed one: refused before anything was signed.
+        case .platformFeeUnavailable, .platformFeeRose:
+            return .notSent(.failed)
+        // Another total, other notes or a pool too small for a Shielded spend: refused before anything was reserved or
+        // sent.
+        case .shieldedFeeChanged, .shieldedPlanChanged, .shieldedPoolTooSmall:
+            return .notSent(.failed)
+        case .shieldedSpendRefused(let code):
+            return .heldRefusal(code: code)
         case .transferFailed(let inner):
             return SendOutcome(error: inner)
         // A lock may exist or a drain may already be paying: recovery finishes it.
@@ -202,15 +224,11 @@ enum SendOutcome {
         }
     }
 
-    /// The identity top-up from credits (`IdentityCreditsTopUp`): the wallet that changed and the missing address are
-    /// raised before any SDK call; the shielded route's second leg moved the money to Platform first, so it is in
-    /// progress whatever follows.
+    /// The identity top-up from credits (`IdentityCreditsTopUp`): the wallet that changed is raised before any SDK call.
     private static func outcome(for error: IdentityTopUpViewModel.TopUpError) -> SendOutcome {
         switch error {
-        case .walletChanged, .noPlatformReceiveAddress:
+        case .walletChanged:
             return .notSent(.failed)
-        case .movedToPlatform, .secondLegCancelled:
-            return .inFlight
         }
     }
 

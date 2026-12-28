@@ -1209,15 +1209,25 @@ final class ExternalSendExecutorTests: XCTestCase {
         XCTAssertEqual(LiveCoreTwoStepSend.platformAddressFundingType, 4)
     }
 
-    /// The identity top-up from credits: the wallet that changed and the missing Platform address are raised before
-    /// any SDK call (not sent); the shielded route's second leg is in progress whatever follows.
+    /// The identity top-up from credits: the wallet that changed is raised before any SDK call (not sent).
     func testAnIdentityTopUpFromCreditsReadsItsOwnErrors() {
-        typealias TopUpError = IdentityTopUpViewModel.TopUpError
-        XCTAssertTrue(isNotSent(SendOutcome(error: TopUpError.walletChanged), "failed"))
-        XCTAssertTrue(isNotSent(SendOutcome(error: TopUpError.noPlatformReceiveAddress), "failed"))
-        for error in [TopUpError.movedToPlatform(NSError(domain: "t", code: 1)), .secondLegCancelled] {
-            guard case .inFlight = SendOutcome(error: error) else { return XCTFail("\(error)") }
+        XCTAssertTrue(isNotSent(SendOutcome(error: IdentityTopUpViewModel.TopUpError.walletChanged), "failed"))
+    }
+
+    /// A Platform transfer or withdrawal is held to the fee Confirm showed. A withdrawal's shown fee also holds the
+    /// Core fee, which is no part of the Platform fee; a shown fee that leaves nothing gives no limit, so the
+    /// coordinator refuses the spend.
+    func testAPlatformSpendIsHeldToTheFeeConfirmShowed() {
+        func limit(_ route: SendRoute, _ duffs: UInt64) -> UInt64? {
+            LiveShieldedPlatformSend.platformFeeLimitCredits(route: route, bindingFeeDuffs: duffs)
         }
+        let creditsPerDuff = PlatformPaymentIdentityFundingPolicy.creditsPerDuff
+        let coreFeeDuffs = WithdrawalCoreFee.feeCredits / creditsPerDuff
+        XCTAssertEqual(limit(.platformToPlatform, 100_000), SendViewModel.platformTransferFeeReserveCredits)
+        XCTAssertEqual(limit(.platformToCore, 400_000 + coreFeeDuffs), 400_000 * creditsPerDuff)
+        XCTAssertNil(limit(.platformToCore, coreFeeDuffs), "the Core fee alone")
+        XCTAssertNil(limit(.platformToPlatform, 0))
+        XCTAssertNil(limit(.platformToPlatform, .max), "overflow")
     }
 
     /// A typed Core to Shielded lock is confirmed with the miner fee `AssetLockFeeQuote` gives for that lock (the

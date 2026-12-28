@@ -488,7 +488,7 @@ enum CreditSendLedger {
     nonisolated static func settlement(for outcome: SendOutcome) -> CreditSendSettlement {
         switch outcome {
         case .sent: return .sent
-        case .inFlight, .lockHeld: return .pending
+        case .inFlight, .heldRefusal, .lockHeld: return .pending
         case .notSent: return .removed
         }
     }

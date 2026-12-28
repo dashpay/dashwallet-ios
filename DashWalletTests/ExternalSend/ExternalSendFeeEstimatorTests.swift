@@ -214,7 +214,7 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
     /// Platform's withdrawal minimum plus `WithdrawalCoreFee.feeCredits`.
     func testIdentityToCoreIsTheWithdrawalMinimumPlusTheCoreFeeInCredits() async {
         let result = await estimate(.identityToCore, FakeSources())
-        let expected = await MainActor.run { IdentityWithdrawViewModel.estimatedFeeCredits(target: .transparent) }
+        let expected = await MainActor.run { IdentityWithdrawViewModel.estimatedWithdrawalFeeCredits }
         XCTAssertEqual(result, .fee(expected))
         XCTAssertEqual(result, .fee(IdentityWithdrawViewModel.minimumFeeCredits(target: .transparent)
                 + WithdrawalCoreFee.feeCredits))
