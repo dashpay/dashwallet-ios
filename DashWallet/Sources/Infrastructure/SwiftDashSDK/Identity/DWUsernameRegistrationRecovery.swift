@@ -130,22 +130,31 @@ struct ShieldedChargedFailureStore {
         defaults.removeObject(forKey: key)
     }
 
-    /// Drops the active wallet's record on the active network: a registration there is about to pay.
-    @MainActor
-    static func clearActive() {
-        ShieldedChargedFailureStore().clear(
-            networkRawValue: WalletEnvironment.networkKind.rawValue,
-            walletIdHex: WalletEnvironment.activeWalletIdHex as String?)
+    /// Drops the record of the wallet and network a registration captured: it is about to pay there.
+    func clear(walletId: Data, network: Network) {
+        clear(networkRawValue: WalletEnvironment.networkKind(for: network).rawValue,
+              walletIdHex: walletId.hexEncodedString())
     }
 
     /// Whether the active wallet owns a username or contends for one in a vote: the one read
     /// every surface of the record uses to decide that the failure no longer needs explaining.
+    /// Only a confirmed request counts as a vote: a running registration's provisional marker is
+    /// set before its availability lookup, and a refusal there must keep the explanation.
     @MainActor
     static func activeWalletHoldsName() -> Bool {
         let identity = DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
         return holdsName(
             ownsUsername: identity.ownsUsername,
-            pendingContestedLabel: DWContestedNameStatusService.shared.pendingLabel ?? identity.pendingContestedName)
+            pendingContestedLabel: confirmedVoteLabel(network: WalletEnvironment.network, identityId: identity.identityId))
+    }
+
+    /// The identity's oldest name in a vote whose request is confirmed sent; nil `walletId` is
+    /// the active wallet.
+    @MainActor
+    static func confirmedVoteLabel(network: Network?, identityId: Data?, walletId: Data? = nil) -> String? {
+        guard let network else { return nil }
+        return DWContestedNameStatusService.shared.pendingLabels(
+            for: network, identityId: identityId, walletId: walletId, confirmedOnly: true).first
     }
 
     /// A name owned, or one in a vote, both end the explanation.
@@ -179,28 +188,31 @@ enum ShieldedChargedFailureExplanation {
     }
 
     static var plain: String {
-        String(localized: "The registration did not go through.", comment: "Usernames")
+        String(localized: "The registration did not go through.",
+            comment: "Home and More › DashPay row: first sentence of the message after a private (Shielded) username registration failed; details about the returned money follow.")
     }
 
     static func text(returnedDuffs: UInt64?, retry: Retry?) -> (block1: String, block2: String?) {
         guard let returnedDuffs else {
-            return (plain, String(localized: "Checking where the money went…", comment: "Usernames"))
+            return (plain, String(localized: "Checking where the money went…",
+                comment: "DashPay › Username registration failed (paid from the Shielded balance): second paragraph while the app checks whether the paid Dash came back."))
         }
         let returned = returnedDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
         guard let retry else {
             // A returned amount once stated stays stated; no advice until the balances are known.
-            return (plain, String(localized: "\(returned) Dash came back to your Platform balance.", comment: "Usernames"))
+            return (plain, String(localized: "\(returned) Dash came back to your Platform balance.",
+                comment: "DashPay › Username registration failed (paid from Shielded): second paragraph. %@ = Dash returned to the Platform balance (a number)."))
         }
         let balance = retry.platformBalanceDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
         if retry.amountToAddDuffs == 0 {
             return (plain, String(
                 localized: "\(returned) Dash came back to your Platform balance, which now holds \(balance) Dash — enough to register this username from it now.",
-                comment: "Usernames"))
+                comment: "DashPay › Username registration failed: second paragraph. First %@ = Dash returned to Platform balance, second %@ = that balance now."))
         }
         let toAdd = retry.amountToAddDuffs.dashAmount.formattedDashAmountWithoutCurrencySymbol
         return (plain, String(
             localized: "\(returned) Dash came back to your Platform balance, which now holds \(balance) Dash. Add \(toAdd) Dash there to try again.",
-            comment: "Usernames"))
+            comment: "DashPay › Username failed: second paragraph. First %@ = Dash returned to Platform balance, second %@ = balance now, third %@ = still missing."))
     }
 }
 
@@ -284,7 +296,8 @@ enum UsernameRegistrationFailureWording {
         // registration's failure as text with no consensus code, so the
         // locked contest (40110) is matched by its text.
         if raw.contains("vote_poll_status: Locked") || raw.contains("is currently already locked") {
-            return String(localized: "“\(username)” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username.", comment: "Usernames")
+            return String(localized: "“\(username)” was locked by a masternode vote, so it cannot be registered by anyone. Please choose a different username.",
+                comment: "DashPay › Request a username: error; masternodes voted to lock the name, so nobody can register it. %@ = the username requested.")
         }
         // The identity's own balance, and only that: "Insufficient identity …
         // balance … required …" (consensus), "identity insufficient balance"
@@ -300,7 +313,7 @@ enum UsernameRegistrationFailureWording {
             || raw.range(of: #"Identity \S+ has \d+ credits but \d+ are required"#, options: .regularExpression) != nil {
             return String(
                 localized: "Not enough identity credits to register this name. Use Top Up in My Profile, then try again. Your existing identity will be reused.",
-                comment: "Identity recovery insufficient credits")
+                comment: "DashPay › Request a username: error, identity balance (credits) too small for the name. Top Up and My Profile = a button and a screen.")
         }
         // DPNS document rejections, from the platform's consensus error texts.
         // An id that is "already present" means this same document went in
@@ -309,23 +322,26 @@ enum UsernameRegistrationFailureWording {
         // TODO(platform-error-codes): the same gap as above for the DPNS
         // rejections below (40105, 40111, 40141, 40112, 40104).
         if raw.contains("has duplicate unique properties") {
-            return String(localized: "“\(username)” was just taken. Please choose a different username.", comment: "Usernames")
+            return String(localized: "“\(username)” was just taken. Please choose a different username.",
+                comment: "DashPay › Request a username: error when someone else registered the name a moment earlier. %@ = the username the user asked for.")
         }
         if raw.contains("is not joinable") {
             return String(
                 localized: "Requests for “\(username)” are closed — its vote has started. Please choose a different username.",
-                comment: "Usernames")
+                comment: "DashPay › Request a username: error, the vote on the name has already started, so no new requests are taken. %@ = the username.")
         }
         if raw.contains("contenders, the most a contest accepts") {
             return String(
                 localized: "“\(username)” already has the most requests a vote accepts. Please choose a different username.",
-                comment: "Usernames")
+                comment: "DashPay › Request a username: error, the name already has the most competing requests a vote takes. %@ = the username requested.")
         }
         if raw.contains("is already a contestant for the vote_poll") {
-            return String(localized: "You have already requested “\(username)”.", comment: "Usernames")
+            return String(localized: "You have already requested “\(username)”.",
+                comment: "DashPay › Request a username: error when this identity has already sent a request for the same name. %@ = the username the user asked for.")
         }
         if raw.contains("are out of block time window") {
-            return String(localized: "Check the date and time on your device, then try again.", comment: "Usernames")
+            return String(localized: "Check the date and time on your device, then try again.",
+                comment: "DashPay › Request a username: error when the network rejected the registration because the device's clock is wrong.")
         }
         return paidFromShielded ? ShieldedChargedFailureExplanation.plain : raw
     }

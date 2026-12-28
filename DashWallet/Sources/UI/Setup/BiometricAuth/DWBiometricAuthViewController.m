@@ -92,15 +92,19 @@ NS_ASSUME_NONNULL_BEGIN
     switch (self.model.biometryType) {
         case LABiometryTypeTouchID: {
             self.logoImageView.image = [UIImage imageNamed:@"icon_touchid"];
-            self.titleLabel.text = NSLocalizedString(@"Login with Touch ID", nil);
-            [self.enableBiometricButton setTitle:NSLocalizedString(@"Enable Touch ID", nil)
+            self.titleLabel.text = NSLocalizedString(@"Login with Touch ID",
+                                                     @"Lock screen button and the biometric login setup screen title: unlock the app with Touch ID. Touch ID is an Apple name, keep as is.");
+            [self.enableBiometricButton setTitle:NSLocalizedString(@"Enable Touch ID",
+                                                                   @"Set up › biometric login screen: button and system prompt reason, a verb phrase: use Touch ID to unlock the app. Touch ID is an Apple name, keep as is.")
                                         forState:UIControlStateNormal];
             break;
         }
         case LABiometryTypeFaceID: {
             self.logoImageView.image = [UIImage imageNamed:@"icon_faceid"];
-            self.titleLabel.text = NSLocalizedString(@"Login with Face ID", nil);
-            [self.enableBiometricButton setTitle:NSLocalizedString(@"Enable Face ID", nil)
+            self.titleLabel.text = NSLocalizedString(@"Login with Face ID",
+                                                     @"Lock screen button and the biometric login setup screen title: unlock the app with Face ID. Face ID is an Apple name, keep as is.");
+            [self.enableBiometricButton setTitle:NSLocalizedString(@"Enable Face ID",
+                                                                   @"Set up › biometric login screen: button and system prompt reason, a verb phrase: use Face ID to unlock the app. Face ID is an Apple name, keep as is.")
                                         forState:UIControlStateNormal];
             break;
         }
@@ -112,7 +116,8 @@ NS_ASSUME_NONNULL_BEGIN
 
     self.titleLabel.font = [UIFont dw_fontForTextStyle:UIFontTextStyleTitle3];
 
-    [self.skipBiometricButton setTitle:NSLocalizedString(@"Skip", nil)
+    [self.skipBiometricButton setTitle:NSLocalizedString(@"Skip",
+                                                         @"Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check).")
                               forState:UIControlStateNormal];
     self.skipBiometricButton.accessibilityIdentifier = @"biometrics_skip_button";
     self.enableBiometricButton.accessibilityIdentifier = @"biometrics_enable_button";

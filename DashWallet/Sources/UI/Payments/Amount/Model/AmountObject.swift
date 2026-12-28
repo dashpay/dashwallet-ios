@@ -56,7 +56,7 @@ struct AmountObject: Equatable {
         dashFormatter.locale = inputLocale
         mainFormatted = dashFormatter
             .inputString(from: dashNumber as NSNumber, and: dashAmountString, locale: inputLocale) ??
-            String(localized: "Invalid Input", comment: "Invalid Amount Input")
+            String(localized: "Invalid Input", comment: "Send › Amount step: shown in place of the amount when the typed value is not a valid number.")
 
         if plainAmount == 0 {
             supplementaryAmount = 0
@@ -67,7 +67,8 @@ struct AmountObject: Equatable {
             supplementaryFormatted = str
         } else {
             supplementaryAmount = 0
-            supplementaryFormatted = String(localized: "Updating Price", comment: "Updating Price")
+            supplementaryFormatted = String(localized: "Updating Price",
+                comment: "Send › Amount step: shown in place of the local currency amount while the exchange rate is not available yet.")
         }
     }
 
@@ -107,7 +108,7 @@ struct AmountObject: Equatable {
             mainFormatted = str
         } else {
             plainAmount = 0
-            mainFormatted = String(localized: "Updating Price", comment: "Updating Price")
+            mainFormatted = String(localized: "Updating Price", comment: "Send › Amount step: shown in place of the Dash amount while the exchange rate is not available yet.")
         }
     }
 

@@ -217,7 +217,7 @@ extension ShortcutActionType {
                                      comment: "Translate it as short as possible! (24 symbols max)")
         case .scanToPay:
             return String(localized: "Scan QR",
-                                     comment: "Translate it as short as possible! (24 symbols max)")
+                                     comment: "Home › shortcut bar: button, a verb phrase: open the camera to scan a QR code. Very short, 24 characters max.")
         case .payToAddress:
             return String(localized: "Send to Address",
                                      comment: "Translate it as short as possible! (24 symbols max)")
@@ -229,7 +229,7 @@ extension ShortcutActionType {
                                      comment: "Translate it as short as possible! (24 symbols max)")
         case .localCurrency:
             return String(localized: "Local Currency",
-                                     comment: "Translate it as short as possible! (24 symbols max)")
+                                     comment: "Home › shortcut bar: button that opens the local currency choice. Keep it as short as possible, 24 characters at most.")
         case .importPrivateKey:
             return String(localized: "Import Private Key",
                                      comment: "Translate it as short as possible! (24 symbols max)")
@@ -245,31 +245,38 @@ extension ShortcutActionType {
         case .createUsername:
             return String(localized: "Join Evolution", comment: "Translate it as short as possible! (24 symbols max)")
         case .receive:
-            return String(localized: "Receive", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Receive",
+                comment: "Button, tab and shortcut label, a verb: receive Dash (show an address or QR code to get paid). Keep it short: 24 characters max.")
         case .explore:
-            return String(localized: "Explore", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Explore",
+                comment: "Home › shortcut bar: button that opens the Explore section (merchants, ATMs, usernames). Translate it as short as possible! (24 symbols max)")
         case .spend:
             return String(localized: "Spend", comment: "Translate it as short as possible! (24 symbols max)")
         case .send:
-            return String(localized: "Send", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Send", comment: "Home › shortcut bar: button, a verb: send Dash. Translate it as short as possible (24 characters max).")
         case .atm:
             return String(localized: "ATM", comment: "Translate it as short as possible! (24 symbols max)")
         case .sendToContact:
             return String(localized: "Send to Contact", comment: "Translate it as short as possible! (24 symbols max)")
         case .coinbase:
-            return String(localized: "Coinbase", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Coinbase", comment: "Buy & Sell Dash and the Home shortcut bar: name of the Coinbase exchange service. Brand name, keep as is.")
         case .uphold:
-            return String(localized: "Uphold", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Uphold",
+                comment: "Uphold, an exchange: Buy & Sell Dash item, alert title and Home shortcut label. Brand name, keep as is. 24 characters max.")
         case .topper:
-            return String(localized: "Topper", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Topper",
+                comment: "Topper, a service for buying Dash: Buy & Sell Dash item and Home shortcut label. Brand name, keep as is. 24 characters max.")
         case .getTestDash:
             return String(localized: "1 tDash", comment: "Translate it as short as possible! (24 symbols max)")
         case .switchWallet:
-            return String(localized: "Switch Wallet", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Switch Wallet",
+                comment: "Switch wallet alert and sheet title, and a Home shortcut label, a verb phrase: open another wallet on this device. Keep it short: 24 characters max.")
         case .dashDEX:
-            return String(localized: "Dash DEX", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Dash DEX",
+                comment: "Name of the in-app coin swap service: portal title and Home shortcut label. Product name, usually kept as is. Keep it short: 24 characters max.")
         case .nodes:
-            return String(localized: "Nodes", comment: "Shortcut")
+            return String(localized: "Nodes",
+                comment: "Home shortcut bar: label of the shortcut to the user's masternodes (Dash network servers). Noun, plural. Keep it short: 24 characters max.")
         }
     }
 
@@ -279,7 +286,8 @@ extension ShortcutActionType {
     var shortTitle: String {
         switch self {
         case .payToAddress:
-            return String(localized: "Address", comment: "Translate it as short as possible! (24 symbols max)")
+            return String(localized: "Address",
+                comment: "Home › shortcut bar: short label of the button that sends Dash to an address. A noun. Keep it as short as possible, 24 characters at most.")
         default:
             return title
         }

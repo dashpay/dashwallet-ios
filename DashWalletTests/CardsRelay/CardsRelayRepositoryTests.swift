@@ -516,7 +516,7 @@ final class CardsRelayRepositoryTests: XCTestCase {
 
         let request = CardsRelayOrderRequest(merchantId: "mock-number-fixed",
                                              amount: .denomination(CardsRelayAmount(text: "25")),
-                                             refundAddress: "yRefund", attemptKey: UUID().uuidString)
+                                             refundAddress: "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr", attemptKey: UUID().uuidString)
         do {
             _ = try await api.placeOrder(request, expecting: key(walletA))
             XCTFail("the order was placed")

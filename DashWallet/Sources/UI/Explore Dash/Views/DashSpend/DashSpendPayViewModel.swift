@@ -77,15 +77,17 @@ enum CardsRelayNotice: Equatable {
     var message: String {
         switch self {
         case .loading:
-            return String(localized: "Loading gift card options...", comment: "DashSpend")
+            return String(localized: "Loading gift card options...",
+                          comment: "DashSpend › Buy gift card screen: text shown while the store's gift card amounts load.")
         case .couldNotLoad:
-            return String(localized: "Unable to load merchant details. Please try again.", comment: "DashSpend")
+            return String(localized: "Unable to load merchant details. Please try again.",
+                          comment: "DashSpend › Buy gift card screen: error message when the store's gift card options could not be loaded.")
         case .unavailable:
             return DashSpendError.merchantUnavailable.errorDescription ?? ""
         case .soldOut:
             return String(
                 localized: "This gift card is sold out. Please try again later or choose a different merchant.",
-                comment: "DashSpend")
+                comment: "DashSpend › Buy gift card screen: error shown when every amount of the gift card is sold out.")
         }
     }
 
@@ -140,6 +142,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     private var foregroundObserver: AnyCancellable?
     private let fiatFormatter = NumberFormatter.fiatFormatter(currencyCode: defaultCurrency)
     private let provider: GiftCardProvider
+    var denominationIconName: String { provider.denominationIconName }
     private let dependencies: Dependencies
     private let exchangeRate: () -> GiftCardPaymentGuard.ExchangeRate
     private let now: () -> Date
@@ -432,9 +435,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         if premium {
             return String(
                 localized: "You are buying a \(originalPrice) gift card for \(formattedPayablePrice) (\(percentText)% premium)",
-                comment: "DashSpend")
+                comment: "DashSpend › Buy gift card: First %@ = the card value (e.g. $50.00), second %@ = the price the user pays (e.g. $50.75), third %@ = the premium number.")
         }
-        return String(localized: "You are buying a \(originalPrice) gift card for \(formattedPayablePrice) (\(percentText)% discount)", comment: "DashSpend")
+        return String(localized: "You are buying a \(originalPrice) gift card for \(formattedPayablePrice) (\(percentText)% discount)",
+            comment: "DashSpend › Buy gift card: First %@ = the card value (e.g. $50.00), second %@ = the discounted price (e.g. $45.00), third %@ = the discount number.")
     }
     /// Whether Pay can be tapped for the amount on screen: no wallet check refuses it, and for CardsRelay the live
     /// details are loaded and the amount can be chosen on the offer. CTX and PiggyCards also wait for their load.
@@ -483,8 +487,10 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     }
     var showLimits: Bool { error == nil && !showCost && hasValidLimits }
     var hasValidLimits: Bool { minimumAmount > 0 || maximumAmount > 0 }
-    var minimumLimitMessage: String { String(localized: "Min: \(fiatFormatter.string(for: minimumAmount) ?? "0.0")", comment: "DashSpend") }
-    var maximumLimitMessage: String { String(localized: "Max: \(fiatFormatter.string(for: maximumAmount) ?? "0.0")", comment: "DashSpend") }
+    var minimumLimitMessage: String { String(localized: "Min: \(fiatFormatter.string(for: minimumAmount) ?? "0.0")",
+        comment: "Explore › DashSpend › gift card amount: the smallest amount the merchant accepts. Min: minimum. %@ = a fiat amount with currency sign (e.g. $5.00).") }
+    var maximumLimitMessage: String { String(localized: "Max: \(fiatFormatter.string(for: maximumAmount) ?? "0.0")",
+        comment: "Explore › DashSpend › gift card amount: the largest amount the merchant accepts. Max: maximum. %@ = a fiat amount with currency sign (e.g. $500.00).") }
     /// Always false: legacy DashSync mixing was removed with `CoinJoinService`
     /// (only the SDK sweep survives), so no mix is ever in progress here.
     var isMixing: Bool { false }
@@ -515,7 +521,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
         #if PIGGYCARDS_ENABLED
         if provider == .piggyCards {
             let formatted = fiatFormatter.string(for: PiggyCardsConstants.maxOrderAmount) ?? "$2,500"
-            return String(localized: "You can buy up to \(formatted) in gift cards per order", comment: "DashSpend")
+            return String(localized: "You can buy up to \(formatted) in gift cards per order",
+                comment: "DashSpend › Buy gift card screen: note about the order limit of the PiggyCards provider. %@ = an amount with its currency (e.g. $2,500.00).")
         }
         #endif
         return nil
@@ -864,6 +871,16 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
             throw DashSpendError.purchaseCancelled
         }
 
+        // Another payment is waiting for the network: refused before any provider order is
+        // created or any price question asked. The sheet closes first, or it would cover the
+        // refusal.
+        do {
+            try SendInFlight.refuseIfActive()
+        } catch {
+            purchaseSheet = nil
+            throw error
+        }
+
         let approval = snapshot.approval
         let confirmedPrice = snapshot.price
 
@@ -897,7 +914,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
 
             // Process the payment using the payment URL
             guard let url = response.paymentUrls?.first?.value else {
-                throw DashSpendError.paymentProcessingError(String(localized: "No payment URL received", comment: "DashSpend"))
+                throw DashSpendError.paymentProcessingError(String(localized: "No payment URL received",
+                    comment: "DashSpend: error reason when the CTX gift card provider sent no payment link for the order."))
             }
 
             giftCardNote = response.id
@@ -1021,7 +1039,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     /// `nil` when the provider has no support channel: the error dialog then offers no support action.
     var contactSupportButtonText: String? {
         guard provider.supportEmail != nil else { return nil }
-        return String(localized: "Contact \(provider.displayName) Support", comment: "DashSpend")
+        return String(localized: "Contact \(provider.displayName) Support",
+            comment: "DashSpend: button that opens the gift card provider's support. %@ = the provider's name (e.g. CTX, PiggyCards).")
     }
 
     func contactSupport() {
@@ -1172,7 +1191,7 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
     }
     
     private static var cardsRelayUnsupportedMessage: String {
-        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "DashSpend")
+        String(localized: "Buying gift cards from CardsRelay is not available yet.", comment: "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet")
     }
 
     // MARK: - CardsRelay live merchant details
@@ -1532,7 +1551,8 @@ class DashSpendPayViewModel: NSObject, ObservableObject, NetworkReachabilityHand
                     self.error = dashError
                 } else {
                     self.error = DashSpendError.customError(
-                        String(localized: "Unable to load merchant details. Please try again.", comment: "DashSpend")
+                        String(localized: "Unable to load merchant details. Please try again.",
+                            comment: "DashSpend › Buy gift card screen: error message when the store's gift card options could not be loaded.")
                     )
                 }
             }

@@ -28,10 +28,15 @@ struct GiftCardDetailsInfoCard: View {
     var orderEndedMessage: String? = nil
     /// Offered when the poller gave up on a run of failures; nil hides the affordance.
     var onRetryLoading: (() -> Void)? = nil
-    let onOpenClaimLink: (String) -> Void
+    var copiesCodeOnRedeem = false
+    let onRedeemLink: (String) -> Void
     let onCopy: (String) -> Void
 
     private var isClaimLink: Bool { card?.isClaimLink ?? false }
+
+    private func isSquareBarcode(_ image: UIImage) -> Bool {
+        image.size.width == image.size.height
+    }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -48,8 +53,10 @@ struct GiftCardDetailsInfoCard: View {
             EmptyView()
         } else if let barcodeImage = card?.barcodeImage {
             Image(uiImage: barcodeImage)
+                .interpolation(.none)
                 .resizable()
-                .frame(width: 200, height: 80)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 200, height: isSquareBarcode(barcodeImage) ? 200 : 80)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
         } else {
@@ -60,7 +67,8 @@ struct GiftCardDetailsInfoCard: View {
 
                 if isLoadingCardDetails {
                     if hasBeenPollingForLongTime {
-                        Text(String(localized: "As soon as your code is generated, it will be displayed here", comment: "DashSpend"))
+                        Text(String(localized: "As soon as your code is generated, it will be displayed here",
+                            comment: "DashSpend › Gift card details: text shown while the provider is still creating the gift card code."))
                             .font(.footnote)
                             .foregroundColor(.dash.tertiaryText)
                             .multilineTextAlignment(.center)
@@ -72,7 +80,8 @@ struct GiftCardDetailsInfoCard: View {
                     }
                 } else if loadingError != nil {
                     VStack(spacing: 6) {
-                        Text(orderEndedMessage ?? String(localized: "Failed to load barcode", comment: "DashSpend"))
+                        Text(orderEndedMessage ?? String(localized: "Failed to load barcode",
+                            comment: "DashSpend › Gift card details: error message when the gift card's barcode could not be loaded."))
                             .font(.footnote)
                             .foregroundColor(.dash.red)
                             .multilineTextAlignment(.center)
@@ -80,12 +89,19 @@ struct GiftCardDetailsInfoCard: View {
 
                         if let onRetryLoading {
                             Button(action: onRetryLoading) {
-                                Text(String(localized: "Retry", comment: "DashSpend"))
+                                Text(String(localized: "Retry", comment: "Button, a verb: try the failed action again."))
                                     .font(.footnote.weight(.medium))
                                     .foregroundColor(.dash.blue)
                             }
                         }
                     }
+                } else if card?.needsNumberAtCashier == true {
+                    Text(String(localized: "Show the card number to the cashier",
+                        comment: "DashSpend › Gift card details: text shown in place of a barcode when the cashier needs the card number."))
+                        .font(.footnote)
+                        .foregroundColor(.dash.tertiaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                 }
             }
             .padding(.horizontal, 6)
@@ -96,29 +112,31 @@ struct GiftCardDetailsInfoCard: View {
     @ViewBuilder
     private var detailsRowsSection: some View {
         if isClaimLink {
-            let actionConfig: (actionName: String, action: () -> Void)? = {
-                guard let claimLink = card?.cardNumber else { return nil }
-
-                return (
-                    actionName: String(localized: "See card details", comment: "DashSpend"),
-                    action: { onOpenClaimLink(claimLink) }
-                )
-            }()
-
             VStack(spacing: 20) {
                 textValueRow(
-                    title: String(localized: "Original Price", comment: "DashSpend"),
-                    value: formattedPrice,
-                    actionConfig: actionConfig
+                    title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."),
+                    value: formattedPrice
                 )
 
-                if let redeemUrlChallenge = card?.redeemUrlChallenge, !redeemUrlChallenge.isEmpty {
+                if let challengeCode = card?.challengeCode {
                     cardValueRow(
-                        title: String(localized: "Challenge", comment: "DashSpend"),
-                        value: redeemUrlChallenge,
+                        title: String(localized: "Challenge", comment: "DashSpend › Gift card details: row title, a noun: the challenge code the gift card web page asks for."),
+                        value: challengeCode,
                         onCopy: {
-                            onCopy(redeemUrlChallenge)
+                            onCopy(challengeCode)
                         }
+                    )
+                }
+
+                if let redeemLink = card?.redeemLink {
+                    DashButton(
+                        text: copiesCodeOnRedeem
+                            ? String(localized: "Copy code and open link",
+                                comment: "DashSpend › Gift card details: button that copies the challenge code and opens the gift card web page.")
+                            : String(localized: "Redeem gift card",
+                                comment: "DashSpend › Gift card details: button, a verb phrase: open the web page where the gift card is claimed."),
+                        style: .filledBlue,
+                        action: { onRedeemLink(redeemLink) }
                     )
                 }
             }
@@ -128,13 +146,13 @@ struct GiftCardDetailsInfoCard: View {
         } else {
             VStack(spacing: 2) {
                 textValueRow(
-                    title: String(localized: "Original Price", comment: "DashSpend"),
+                    title: String(localized: "Original Price", comment: "DashSpend › Gift card details: row title, the gift card's value before the discount."),
                     value: formattedPrice
                 )
 
                 if let cardNumber = card?.cardNumber {
                     cardValueRow(
-                        title: String(localized: "Card number", comment: "DashSpend"),
+                        title: String(localized: "Card number", comment: "DashSpend › Gift card details: row title, the gift card's number."),
                         value: cardNumber,
                         onCopy: {
                             onCopy(cardNumber)
@@ -144,7 +162,7 @@ struct GiftCardDetailsInfoCard: View {
 
                 if let cardPin = card?.cardPin {
                     cardValueRow(
-                        title: String(localized: "Card PIN", comment: "DashSpend"),
+                        title: String(localized: "Card PIN", comment: "DashSpend › Gift card details: row title, the gift card's PIN code."),
                         value: cardPin,
                         onCopy: {
                             onCopy(cardPin)
@@ -153,10 +171,10 @@ struct GiftCardDetailsInfoCard: View {
                 }
 
                 multilineValueRow(
-                    title: String(localized: "Cashier instructions", comment: "DashSpend"),
+                    title: String(localized: "Cashier instructions", comment: "DashSpend › Gift card details: row title, what to tell the cashier."),
                     value: String(
                         localized: "Tell the cashier that you'd like to pay with a gift card and share the card number and pin.",
-                        comment: "DashSpend"
+                        comment: "DashSpend › Gift card details: in-store instruction for paying with the gift card. Pin = the card's PIN code."
                     )
                 )
             }
@@ -164,11 +182,7 @@ struct GiftCardDetailsInfoCard: View {
         }
     }
 
-    private func textValueRow(
-        title: String,
-        value: String,
-        actionConfig: (actionName: String, action: () -> Void)? = nil
-    ) -> some View {
+    private func textValueRow(title: String, value: String) -> some View {
         HStack(alignment: .top, spacing: 0) {
             Text(title)
                 .font(.subheadMedium)
@@ -176,23 +190,10 @@ struct GiftCardDetailsInfoCard: View {
 
             Spacer()
 
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(value)
-                    .font(.subhead)
-                    .foregroundColor(.dash.primaryText)
-
-                if let actionConfig {
-                    Button(action: actionConfig.action) {
-                        Text(actionConfig.actionName)
-                            .font(.footnote)
-                            .fontWeight(.medium)
-                            .foregroundColor(.dash.blue)
-                            .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            Text(value)
+                .font(.subhead)
+                .foregroundColor(.dash.primaryText)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.vertical, 12)
     }
@@ -251,7 +252,29 @@ struct GiftCardDetailsInfoCard: View {
         isLoadingCardDetails: false,
         hasBeenPollingForLongTime: false,
         loadingError: nil,
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
+        onCopy: { _ in }
+    )
+    .padding()
+    .background(Color.dash.primaryBackground)
+}
+
+#Preview("Barcode cannot be drawn") {
+    GiftCardDetailsInfoCard(
+        formattedPrice: "$75.00",
+        card: GiftCardDetailsCardItem(
+            id: "preview-no-barcode",
+            formattedPrice: "$75.00",
+            cardNumber: "1234 5678 9012",
+            cardPin: "7890",
+            redeemUrlChallenge: nil,
+            barcodeImage: nil,
+            isClaimLink: false
+        ),
+        isLoadingCardDetails: false,
+        hasBeenPollingForLongTime: false,
+        loadingError: nil,
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()
@@ -273,7 +296,7 @@ struct GiftCardDetailsInfoCard: View {
         isLoadingCardDetails: false,
         hasBeenPollingForLongTime: false,
         loadingError: nil,
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()
@@ -287,7 +310,7 @@ struct GiftCardDetailsInfoCard: View {
         isLoadingCardDetails: true,
         hasBeenPollingForLongTime: true,
         loadingError: nil,
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()
@@ -302,7 +325,7 @@ struct GiftCardDetailsInfoCard: View {
         hasBeenPollingForLongTime: false,
         loadingError: DashSpendError.customError("Gift card order expired. Please contact support."),
         orderEndedMessage: "Gift card order expired. Please contact support.",
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()
@@ -317,7 +340,7 @@ struct GiftCardDetailsInfoCard: View {
         hasBeenPollingForLongTime: false,
         loadingError: DashSpendError.networkError,
         onRetryLoading: {},
-        onOpenClaimLink: { _ in },
+        onRedeemLink: { _ in },
         onCopy: { _ in }
     )
     .padding()

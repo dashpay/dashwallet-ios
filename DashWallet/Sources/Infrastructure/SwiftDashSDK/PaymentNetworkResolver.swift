@@ -25,9 +25,9 @@ enum PaymentNetworkResolver {
         token(for: WalletEnvironment.networkKind)
     }
 
-    /// The `PaymentNetwork` token of a network the caller already holds.
-    static func token(for network: WalletEnvironment.NetworkKind) -> PaymentNetwork {
-        switch network {
+    /// The `PaymentNetwork` token of a given network (see `current()` for why devnet stays distinct).
+    static func token(for kind: WalletEnvironment.NetworkKind) -> PaymentNetwork {
+        switch kind {
         case .mainnet: return .mainnet
         case .testnet: return .testnet
         case .devnet: return .devnet

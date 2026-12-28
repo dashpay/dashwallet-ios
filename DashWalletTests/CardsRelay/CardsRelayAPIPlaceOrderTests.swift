@@ -68,8 +68,11 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
 
     private let wallet = Data(repeating: 0xA1, count: 32)
     private let ordersPath = "/gift-cards"
-    private let neverLoggedAddress = "yFakeAddressFixture000000000000000000"
+    /// A testnet address (public test fixture of the payment tests): the order checks it before sending.
+    private let neverLoggedAddress = "ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr"
     private let neverLoggedAttempt = "attempt-HIDDEN-7342"
+    /// The refund address the order fixtures answer with.
+    private let answeredRefundAddress = "yFakeAddressFixture000000000000000000"
     private let firstPair = CardsRelaySessionPair(accessToken: "test-access-1", refreshToken: "test-refresh-1")
     private let renewedBody = """
     {"accessToken": "test-access-2", "refreshToken": "test-refresh-2"}
@@ -173,7 +176,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         for fragment in fragments {
             XCTAssertTrue(text.contains(fragment), "\(fragment) missing in: \(text)", file: file, line: line)
         }
-        let hidden = [neverLoggedAddress, neverLoggedAttempt, "test-access-1", "test-access-2",
+        let hidden = [neverLoggedAddress, answeredRefundAddress, neverLoggedAttempt, "test-access-1", "test-access-2",
                       Fixtures.errorMessageText]
         for value in hidden {
             XCTAssertFalse(text.contains(value), "the log line carries \(value)", file: file, line: line)
@@ -200,7 +203,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         XCTAssertEqual(order.status, .unpaid)
         XCTAssertEqual(order.paymentCryptoAmount, CardsRelayAmount(text: "1.2345"))
         XCTAssertEqual(order.paymentFiatAmount, CardsRelayAmount(text: "47.50"))
-        XCTAssertEqual(order.refundAddress, neverLoggedAddress)
+        XCTAssertEqual(order.refundAddress, answeredRefundAddress)
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.count, 1)
         let request = sends.first
         XCTAssertEqual(request?.method, "POST")
@@ -872,6 +875,53 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
         XCTAssertFalse(recorder.lines.joined().contains("mayExist"))
     }
 
+    /// A refund goes back to this address: only a P2PKH or P2SH address of the call's network is sent (review T8).
+    func testRefundAddressThatIsNotOfTheCallsNetworkIsInvalidInputAndSendsNothing() async throws {
+        try await signIn()
+        let api = makeAPI()
+        let mainnetAddress = "Xrt6xwqYD4PQWbwwnJ9e2ejR1KX94b9EZe"
+        let broken = String(neverLoggedAddress.dropLast()) + "x"
+        for address in ["", "not-an-address", mainnetAddress, broken, neverLoggedAddress + " ", "0x1234"] {
+            let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed",
+                                                 amount: .denomination(CardsRelayAmount(text: "25")),
+                                                 refundAddress: address, attemptKey: neverLoggedAttempt)
+            await assertThrows(.invalidInput(inputs: ["refundAddress"])) { _ = try await api.placeOrder(request, expecting: activeSession) }
+        }
+        let allBad = CardsRelayOrderRequest(merchantId: "../x\n", amount: .denomination(CardsRelayAmount(text: "25")),
+                                            refundAddress: mainnetAddress, attemptKey: "")
+        await assertThrows(.invalidInput(inputs: ["merchantId", "refundAddress", "attemptKey"])) {
+            _ = try await api.placeOrder(allBad, expecting: activeSession)
+        }
+        XCTAssertEqual(sends.count, 0)
+        XCTAssertFalse(recorder.lines.joined().contains(mainnetAddress), "the refused address reached the log")
+    }
+
+    /// The card's amount must read as a plain positive decimal; it is named by the body field it goes in (review R7).
+    func testAnAmountThatIsNotAPositiveDecimalIsInvalidInputAndSendsNothing() async throws {
+        try await signIn()
+        let api = makeAPI()
+        for text in ["", "0", "0.00", "-5", "abc", "25junk", "1e3", String(repeating: "9", count: 31)] {
+            let amount = CardsRelayAmount(text: text)
+            for (orderAmount, input) in [(CardsRelayOrderAmount.denomination(amount), "denomination"),
+                                         (.range(amount), "fiatAmount")] {
+                let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: orderAmount,
+                                                     refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
+                await assertThrows(.invalidInput(inputs: [input])) { _ = try await api.placeOrder(request, expecting: activeSession) }
+            }
+        }
+        XCTAssertEqual(sends.count, 0)
+    }
+
+    func testRefundAddressIsCheckedAgainstEachNetwork() {
+        let testnet = neverLoggedAddress
+        let mainnet = "Xrt6xwqYD4PQWbwwnJ9e2ejR1KX94b9EZe"
+        XCTAssertTrue(CardsRelayAPI.isRefundAddress(testnet, on: .testnet))
+        XCTAssertTrue(CardsRelayAPI.isRefundAddress(testnet, on: .devnet))
+        XCTAssertFalse(CardsRelayAPI.isRefundAddress(testnet, on: .mainnet))
+        XCTAssertTrue(CardsRelayAPI.isRefundAddress(mainnet, on: .mainnet))
+        XCTAssertFalse(CardsRelayAPI.isRefundAddress(mainnet, on: .testnet))
+    }
+
     func testFailureBeforeAnySendIsNotWrapped() async throws {
         let api = makeAPI()
         await assertThrows(.noSession) { _ = try await api.placeOrder(fixedRequest, expecting: activeSession) }
@@ -888,7 +938,9 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
                                         .rateLimited(retryAfter: 1), .orderRefused, .invalidInput(inputs: []),
                                         .notAvailableOnNetwork, .orderMayExist(after: .connectionFailed),
                                         .unexpectedResponse(httpStatus: 401),
-                                        .unrecognised(code: "X", httpStatus: 401, inputs: [])]
+                                        .unrecognised(code: "X", httpStatus: 401, inputs: []),
+                                        .unexpectedResponse(httpStatus: 429),
+                                        .unrecognised(code: "X", httpStatus: 429, inputs: [], retryAfter: 5)]
         for error in known { XCTAssertFalse(CardsRelayAPI.leavesOrderUnknown(error), "\(error)") }
     }
 

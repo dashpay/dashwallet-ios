@@ -217,6 +217,7 @@ private class MaxButton: UIButton {
 
         backgroundColor = color.withAlphaComponent(0.1)
 
-        setTitle(String(localized: "Max", comment: "Contracted variant of 'Maximum' word"), for: .normal)
+        setTitle(String(localized: "Max",
+            comment: "Enter amount: button that fills in the whole available balance. Max = maximum, short form. Keep it short: a small button."), for: .normal)
     }
 }

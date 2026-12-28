@@ -1389,7 +1389,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
                                   offered: OfferedGiftCardProviders? = nil,
                                   deeplink: String? = nil,
                                   duplicateNote: CardsRelayEntryPicker.DuplicateNote? = nil,
-                                  merchantId: String = "merchant-t9") async -> POIDetailsViewModel {
+                                  merchantId: String = "merchant-details") async -> POIDetailsViewModel {
         var merchantData = ExplorePointOfUse.Merchant(
             merchantId: merchantId, paymentMethod: .giftCard, type: .online, deeplink: deeplink,
             savingsBasisPoints: 0, denominationsType: "range", denominations: [], redeemType: "online",
