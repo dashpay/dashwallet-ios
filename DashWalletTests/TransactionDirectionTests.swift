@@ -59,8 +59,11 @@ final class TransactionDirectionTests: XCTestCase {
         let sender = Data(repeating: 1, count: 32)
         let row = PersistentTransaction(txid: Data(repeating: 3, count: 32), transactionData: Data(),
                                         direction: 0, netAmount: 999)
-        let payment = PersistentTxo(transaction: row, vout: 0, amount: 100, address: "recipient")
-        row.outputs = [payment]
+        // The sender's own output: the SDK shows a transaction only to a wallet that takes part in it.
+        let change = PersistentTxo(transaction: row, vout: 0, amount: 5, address: "change")
+        change.walletId = sender
+        let payment = PersistentTxo(transaction: row, vout: 1, amount: 100, address: "recipient")
+        row.outputs = [change, payment]
         let pending = Transaction(persistentTransaction: row, walletId: sender)
         XCTAssertTrue(pending.isAwaitingAccounting)
         let detail = TxDetailModel(transaction: pending)
