@@ -1097,7 +1097,7 @@ struct ContactProfileShieldedRow: View {
     }
 
     private var shieldedText: String {
-        String(localized: "Shielded", comment: "Shielded activity: funds moved into the private shielded balance")
+        String(localized: "Shielded", comment: "DashPay › Contact profile › Activity: caption on a payment row saying the payment to this contact was a private (shielded) payment. Adjective.")
     }
 
     var body: some View {
@@ -1150,7 +1150,7 @@ struct ContactProfileShieldedRow: View {
 /// decided (owner, 2026-12-22; identity-shielded AC-17). Not tappable. VoiceOver reads it as one element.
 struct ContactProfileIdentitySyncingRow: View {
     private var titleText: String {
-        String(localized: "Identity Shielded", comment: "The identity's own shielded balance")
+        String(localized: "Identity Shielded", comment: "DashPay › Contact profile › Activity: title of the row that stands for the payments made from the identity's own shielded balance while they are not known yet. The name of that balance.")
     }
 
     private var syncingText: String {
