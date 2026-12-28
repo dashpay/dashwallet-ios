@@ -184,7 +184,7 @@ final class RecoveryPhraseViewControllerTests: XCTestCase {
 
     func testVerifiedBackupWithThePhraseAsRootKeepsOnlyTheSuccessScreen() {
         let phrase = makePhraseController()
-        let success = VerifiedSuccessfullyViewController.controller()
+        let success = VerifiedSuccessfullyViewController()
         let navigation = UINavigationController(rootViewController: phrase)
         navigation.setViewControllers([phrase, UIViewController(), success], animated: false)
 

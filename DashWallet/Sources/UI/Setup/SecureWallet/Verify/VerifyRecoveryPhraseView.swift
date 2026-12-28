@@ -205,7 +205,7 @@ struct VerifyRecoveryPhraseView: View {
                 .multilineTextAlignment(.center)
 
             if !viewModel.isPhraseValid {
-                Text(String(localized: "The wallet recovery phrase is invalid. Please try again.", comment: ""))
+                Text(String(localized: "The wallet recovery phrase is invalid. Please try again.", comment: "Back up wallet › Verify recovery phrase: error shown instead of the word buttons when the stored recovery phrase is not valid."))
                     .font(.system(.callout))
                     .foregroundColor(Color("RedColor"))
                     .multilineTextAlignment(.center)
