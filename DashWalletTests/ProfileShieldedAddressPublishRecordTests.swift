@@ -123,10 +123,11 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
         let walletA = Data([0xAB, 0x01]), walletB = Data([0xAB, 0x02])
         for wallet in [walletA, walletB] {
             for network in ["1", "2"] {
-                publishRecord.recordMark(scope(wallet: wallet, network: network))
-                publishRecord.setLastKnownState(.published, scope: scope(wallet: wallet, network: network))
+                // The message before the mark: a marked scope takes none.
                 publishRecord.setCreditsMessage(scope(wallet: wallet, network: network),
                                                 since: publishRecord.ticket(scope(wallet: wallet, network: network)))
+                publishRecord.recordMark(scope(wallet: wallet, network: network))
+                publishRecord.setLastKnownState(.published, scope: scope(wallet: wallet, network: network))
             }
         }
         defaults.set("kept", forKey: "unrelated.ab01")
@@ -194,25 +195,67 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
     func testAClearOfAnotherWalletKeepsTheWrite() {
         let ticket = publishRecord.ticket(scope())
         publishRecord.clear(walletIdHex: "01")
+        publishRecord.setCreditsMessage(scope(), since: ticket)
         publishRecord.recordMark(scope(), since: ticket)
         publishRecord.setLastKnownState(.published, scope: scope(), since: ticket)
-        publishRecord.setCreditsMessage(scope(), since: ticket)
         XCTAssertTrue(publishRecord.isMarked(scope()))
         XCTAssertEqual(publishRecord.lastKnownState(scope()), .published)
         XCTAssertTrue(publishRecord.hasCreditsMessage(scope()))
     }
 
-    func testAReadingThatStartedEarlierNeverReplacesTheStateALaterOneRecorded() {
-        let earlier = publishRecord.ticket(scope())
-        let later = ProfileShieldedAddressPublishRecord(defaults: defaults).ticket(scope())
-        publishRecord.setLastKnownState(.published, scope: scope(), since: later)
-        publishRecord.setLastKnownState(.notPublished, scope: scope(), since: earlier)
-        XCTAssertEqual(publishRecord.lastKnownState(scope()), .published, "an older reading overwrote a newer one")
+    func testAReadingThatAWriteOfThisDeviceCrossedRecordsNoState() {
+        publishRecord.setLastKnownState(.published, scope: scope())
+        let crossed = publishRecord.ticket(scope())
+        ProfileShieldedAddressPublishRecord(defaults: defaults).profileWriteEnded(scope())
+        publishRecord.setLastKnownState(.notPublished, scope: scope(), since: crossed)
+        XCTAssertEqual(publishRecord.lastKnownState(scope()), .published, "a reading from before the write recorded")
 
-        // In start order, each reading replaces the one before.
-        let next = publishRecord.ticket(scope())
-        publishRecord.setLastKnownState(.notPublished, scope: scope(), since: next)
-        XCTAssertEqual(publishRecord.lastKnownState(scope()), .notPublished)
+        let after = publishRecord.ticket(scope())
+        publishRecord.setLastKnownState(.notPublished, scope: scope(), since: after)
+        XCTAssertEqual(publishRecord.lastKnownState(scope()), .notPublished, "the reading after the write records")
+    }
+
+    func testAWriteOfAnotherScopeDoesNotFenceTheState() {
+        let ticket = publishRecord.ticket(scope())
+        publishRecord.profileWriteEnded(scope(identity: Data([0xCD, 0x03])))
+        publishRecord.profileWriteEnded(scope(network: "2"))
+        publishRecord.setLastKnownState(.published, scope: scope(), since: ticket)
+        XCTAssertEqual(publishRecord.lastKnownState(scope()), .published)
+    }
+
+    func testReadingsNoWriteCrossedRecordInTheOrderTheyEnd() {
+        for (first, second) in [(ProfileShieldedAddressPublishState.published, ProfileShieldedAddressPublishState.notPublished),
+                                (.notPublished, .published)] {
+            let a = publishRecord.ticket(scope()), b = publishRecord.ticket(scope())
+            publishRecord.setLastKnownState(first, scope: scope(), since: b)
+            publishRecord.setLastKnownState(second, scope: scope(), since: a)
+            XCTAssertEqual(publishRecord.lastKnownState(scope()), second, "the last reading to end wins")
+        }
+    }
+
+    func testACrossedReadingStillSetsTheMarkAndEndsTheCreditsMessage() {
+        let crossed = publishRecord.ticket(scope())
+        publishRecord.setCreditsMessage(scope(), since: crossed)
+        publishRecord.profileWriteEnded(scope())
+        publishRecord.recordMark(scope(), since: crossed)
+        publishRecord.clearCreditsMessage(scope())
+        XCTAssertTrue(publishRecord.isMarked(scope()), "the mark is true of any proved reading")
+        XCTAssertFalse(publishRecord.hasCreditsMessage(scope()))
+    }
+
+    func testAMarkedScopeTakesNoCreditsMessage() {
+        // A refusal that ends after a reading marked the scope, and the reverse order: both end marked, no message.
+        let refusal = publishRecord.ticket(scope())
+        publishRecord.recordMark(scope(), since: publishRecord.ticket(scope()))
+        publishRecord.setCreditsMessage(scope(), since: refusal)
+        XCTAssertFalse(publishRecord.hasCreditsMessage(scope()))
+
+        let other = scope(identity: Data([0xCD, 0x04]))
+        publishRecord.setCreditsMessage(other, since: publishRecord.ticket(other))
+        publishRecord.recordMark(other, since: publishRecord.ticket(other))
+        publishRecord.clearCreditsMessage(other)
+        XCTAssertTrue(publishRecord.isMarked(other))
+        XCTAssertFalse(publishRecord.hasCreditsMessage(other))
     }
 
     func testATicketTakenAfterTheClearWrites() {

@@ -86,6 +86,10 @@ final class ProfileShieldedAddressReader {
         try? calls.defaultAddress(scope: scope)
     }
 
+    func profileWriteEnded(scope: IdentityShieldedScope) {
+        record.profileWriteEnded(scope)
+    }
+
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult {
         let started = clock.now
         // Taken before the read's first await: a wipe while it runs leaves its reading unrecorded.

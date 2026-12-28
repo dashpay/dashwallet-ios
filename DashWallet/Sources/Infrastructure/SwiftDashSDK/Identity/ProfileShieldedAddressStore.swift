@@ -71,6 +71,8 @@ struct ProfileShieldedAddressExecution: Equatable {
 protocol ProfileShieldedAddressStateReading: AnyObject {
     func read(scope: IdentityShieldedScope) async -> ProfileShieldedAddressReadResult
     func defaultAddress(scope: IdentityShieldedScope) -> Data?
+    /// A write of the scope's shielded address ended that may have changed the profile.
+    func profileWriteEnded(scope: IdentityShieldedScope)
 }
 
 /// The PIN or biometric check; throws when it is cancelled or fails.
@@ -337,7 +339,8 @@ final class ProfileShieldedAddressStore: ObservableObject {
         guard beginWriting(scope: intended, kind: .automatic) else { return .notSent(.writing) }
         DWLogger.log("PROFILE-SHIELDED automatic guard=passed")
         let started = sessionId
-        let written = await writeOutcome(.set(address), slot: slot, profileExists: reading.profileExists)
+        let written = await writeOutcome(.set(address), scope: intended, slot: slot,
+                                         profileExists: reading.profileExists)
         switch written {
         case .confirmed, .unconfirmed, .refused, .refusedCredits: writtenChanges &+= 1
         case .notSent, .cancelled: break
@@ -483,7 +486,7 @@ final class ProfileShieldedAddressStore: ObservableObject {
         guard began else {
             return ProfileShieldedAddressExecution(outcome: .notSent(.anotherWriteInFlight), read: nil)
         }
-        let outcome = await writeOutcome(update, slot: slot, profileExists: fresh.profileExists)
+        let outcome = await writeOutcome(update, scope: intent.scope, slot: slot, profileExists: fresh.profileExists)
         switch outcome {
         case .confirmed, .unconfirmed, .refused, .refusedCredits: writtenChanges &+= 1
         case .notSent, .cancelled: break
@@ -509,9 +512,21 @@ final class ProfileShieldedAddressStore: ObservableObject {
 
     /// Writes once and classifies the result: written; not sent for an error raised before anything was signed
     /// (another write, the host no longer running the change's wallet, network or identity); otherwise as
-    /// `classify` says (OD-37).
-    private func writeOutcome(_ update: DashPayPaymentAddressUpdate, slot: ProfileWriteReservation,
+    /// `classify` says (OD-37). A write that may have changed the profile is told to the reader before this
+    /// returns, so a reading it crossed records no last known state and the read back that follows does.
+    private func writeOutcome(_ update: DashPayPaymentAddressUpdate, scope: IdentityShieldedScope,
+                              slot: ProfileWriteReservation,
                               profileExists: Bool) async -> ProfileShieldedAddressOutcome {
+        let outcome = await classifiedWrite(update, slot: slot, profileExists: profileExists)
+        switch outcome {
+        case .confirmed, .unconfirmed: reader.profileWriteEnded(scope: scope)
+        case .refused, .refusedCredits, .notSent, .cancelled: break
+        }
+        return outcome
+    }
+
+    private func classifiedWrite(_ update: DashPayPaymentAddressUpdate, slot: ProfileWriteReservation,
+                                 profileExists: Bool) async -> ProfileShieldedAddressOutcome {
         do {
             try await writer.writeShieldedAddress(update, reservation: slot, profileExists: profileExists)
             return .confirmed

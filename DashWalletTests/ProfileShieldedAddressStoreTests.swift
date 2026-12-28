@@ -23,6 +23,9 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         }
 
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { defaultAddressValue }
+
+        private(set) var writesEnded: [IdentityShieldedScope] = []
+        func profileWriteEnded(scope: IdentityShieldedScope) { writesEnded.append(scope) }
     }
 
     @MainActor
@@ -102,6 +105,8 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         }
 
         func defaultAddress(scope: IdentityShieldedScope) -> Data? { Data(repeating: 1, count: 43) }
+
+        func profileWriteEnded(scope: IdentityShieldedScope) {}
 
         func answer(_ result: ProfileShieldedAddressReadResult) {
             guard !waiting.isEmpty else { return }
@@ -1212,6 +1217,32 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
             payment: PlatformPaymentClass(delivery: .maybeSent, isRetryable: false))
         let outcome = await automatic(a)
         XCTAssertEqual(outcome, .notConfirmed, "a write that may have landed was reported as not sent")
+    }
+
+    func testOnlyAWriteThatMayHaveChangedTheProfileFencesTheReadingsItCrossed() async {
+        // Automatic path: written and not confirmed end a write; a refusal changed nothing.
+        let a = scope()
+        store.setScope(a)
+        let cases: [(Error?, Bool)] = [(nil, true), (FakeFailure(), true),
+                                       (rejection(PlatformConsensusCode.duplicateUniqueIndex), false),
+                                       (rejection(PlatformConsensusCode.identityInsufficientBalance), false)]
+        for (error, ended) in cases {
+            let before = reader.writesEnded.count
+            reader.results = [.reading(reading(.none)), .reading(reading(.own))]
+            writer.error = error
+            _ = await automatic(a)
+            XCTAssertEqual(reader.writesEnded.count - before, ended ? 1 : 0, "\(String(describing: error))")
+        }
+        // The holder's path goes through the same classifier.
+        let before = reader.writesEnded.count
+        writer.error = nil
+        reader.results = [.reading(reading(.none)), .reading(reading(.own))]
+        _ = await store.execute(intent(.publish, reading(.none)))
+        XCTAssertEqual(reader.writesEnded.count - before, 1)
+        writer.error = rejection(PlatformConsensusCode.duplicateUniqueIndex)
+        reader.results = [.reading(reading(.none)), .reading(reading(.none))]
+        _ = await store.execute(intent(.publish, reading(.none)))
+        XCTAssertEqual(reader.writesEnded.count - before, 1, "a refused write fenced the readings")
     }
 
     func testAHoldersCreateThatMeetsAProfileItDidNotReadIsARefusal() async {

@@ -42,9 +42,10 @@ final class ProfileShieldedRecordWipeTests: XCTestCase {
     private func seed(_ wallets: [Data]) {
         for wallet in wallets {
             for network in networks {
+                // The message before the mark: a marked scope takes none.
+                record.setCreditsMessage(scope(wallet, network), since: record.ticket(scope(wallet, network)))
                 record.recordMark(scope(wallet, network))
                 record.setLastKnownState(.published, scope: scope(wallet, network))
-                record.setCreditsMessage(scope(wallet, network), since: record.ticket(scope(wallet, network)))
             }
         }
         seeded += wallets
