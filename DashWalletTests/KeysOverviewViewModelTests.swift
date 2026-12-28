@@ -21,11 +21,14 @@ import XCTest
 final class KeysOverviewViewModelTests: XCTestCase {
     func testTapWhilePromptIsPendingAsksNothing() async {
         var prompts = 0
-        var pending: CheckedContinuation<Bool, Never>?
-        let viewModel = KeysOverviewViewModel(items: [], authenticate: {
+        var pending: CheckedContinuation<AuthenticationGate.Outcome, Never>?
+        let viewModel = makeViewModel {
             prompts += 1
+            // Only the first request suspends: a second one that gets through
+            // answers at once, so the test fails instead of hanging.
+            guard prompts == 1 else { return .ok }
             return await withCheckedContinuation { pending = $0 }
-        })
+        }
 
         let first = Task { await viewModel.authorizeKeyAccess() }
         while pending == nil { await Task.yield() }
@@ -33,19 +36,33 @@ final class KeysOverviewViewModelTests: XCTestCase {
 
         XCTAssertFalse(second)
         XCTAssertEqual(prompts, 1)
-        pending?.resume(returning: true)
+        pending?.resume(returning: .ok)
         let firstAllowed = await first.value
         XCTAssertTrue(firstAllowed)
     }
 
-    func testAnsweredPromptLetsTheNextTapAskAgain() async {
-        var answers = [false, true]
-        let viewModel = KeysOverviewViewModel(items: [], authenticate: { answers.removeFirst() })
+    func testOnlyAnAcceptedPINOpensAndEveryAnswerFreesTheNextTap() async {
+        var answers: [AuthenticationGate.Outcome] = [.cancelled, .failed, .timedOut, .ok]
+        let viewModel = makeViewModel { answers.removeFirst() }
 
-        let refused = await viewModel.authorizeKeyAccess()
+        for expected in [false, false, false, true] {
+            let allowed = await viewModel.authorizeKeyAccess()
+            XCTAssertEqual(allowed, expected)
+        }
+        XCTAssertTrue(answers.isEmpty)
+    }
+
+    func testAcceptedPINOpensNothingWhileTheAppIsNotActive() async {
+        let viewModel = makeViewModel(isAppActive: false) { .ok }
+
         let allowed = await viewModel.authorizeKeyAccess()
 
-        XCTAssertFalse(refused)
-        XCTAssertTrue(allowed)
+        XCTAssertFalse(allowed)
+    }
+
+    private func makeViewModel(
+        isAppActive: Bool = true,
+        authenticate: @escaping @MainActor () async -> AuthenticationGate.Outcome) -> KeysOverviewViewModel {
+        KeysOverviewViewModel(items: [], authenticate: authenticate, isAppActive: { isAppActive })
     }
 }
