@@ -252968,7 +252968,7 @@
       }
     },
     "Identity Shielded" : {
-      "comment" : "More: the shielded account of the user's identity\nSend › Select source and Enter amount: name of the shielded balance of the user's identity. Keep it short.\nThe identity's own shielded balance"
+      "comment" : "DashPay › Contact profile › Activity: title of the row that stands for the payments made from the identity's own shielded balance while they are not known yet. The name of that balance.\nMore: the shielded account of the user's identity\nSend › Select source and Enter amount: name of the shielded balance of the user's identity. Keep it short.\nThe identity's own shielded balance"
     },
     "Identity Shielded → Shielded" : {
       "comment" : "Own funds between shielded balances"
@@ -376453,7 +376453,7 @@
       }
     },
     "Pay via Core" : {
-      "comment" : "External send"
+      "comment" : "Send › paying a contact: button under the refusal that the contact has not published a shielded address; opens a regular Core payment to the same contact with the amount entered. A verb phrase; Core is the wallet's regular, non-shielded balance."
     },
     "Pay with" : {
       "comment" : "Coinbase › Buy Dash: label above the selected payment method.",
@@ -481877,7 +481877,7 @@
       }
     },
     "Shielded" : {
-      "comment" : "DashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.\nHome › Shielded activity › Internal Transfer details: From or To value, names the private Shielded balance, not Identity Shielded. Adjective used as a name; keep it short.\nHome › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.\nHome › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short.\nName of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).\nReceive: option of the network switch for the private Shielded balance. Adjective. Keep it short.\nSend to a contact › Pay choice sheet: option title: pay privately from a Shielded balance. Adjective used as a name; keep it short.\nSend › Select source and Enter amount: name of the private Shielded balance. Adjective used as a name; keep it short.\nSettings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name.\nShielded activity: funds moved into the private shielded balance",
+      "comment" : "DashPay › Contact profile › Activity: caption on a payment row saying the payment to this contact was a private (shielded) payment. Adjective.\nDashPay › Identity profile › Top up: name of the private Shielded balance the top-up can be paid from. Adjective used as a name.\nHome › Shielded activity › Internal Transfer details: From or To value, names the private Shielded balance, not Identity Shielded. Adjective used as a name; keep it short.\nHome › Shielded activity: Type value of a row and its details; names the private Shielded balance the funds belong to. Used as a name; keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds moved from. Keep it short.\nHome › Shielded activity: Type value of a row; names the private Shielded balance the funds were sent from. Keep it short.\nHome › balance info sheet: title, the name of the Shielded balance (a private balance whose amounts are encrypted). Keep it short.\nName of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).\nReceive: option of the network switch for the private Shielded balance. Adjective. Keep it short.\nSend to a contact › Pay choice sheet: option title: pay privately from a Shielded balance. Adjective used as a name; keep it short.\nSend › Select source and Enter amount: name of the private Shielded balance. Adjective used as a name; keep it short.\nSettings › Advanced mode info sheet: title of the feature about the private Shielded balance. Adjective used as a name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

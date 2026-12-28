@@ -1155,7 +1155,7 @@ struct ContactProfileIdentitySyncingRow: View {
 
     private var syncingText: String {
         String(localized: "Syncing…",
-               comment: "Contact profile: the identity's shielded payments are not known yet, the identity is not decided")
+               comment: "DashPay › Contact profile › Activity: status beside «Identity Shielded» on the row that stands for the payments made from the identity's shielded balance; they are not known yet while the wallet's active identity is still being read.")
     }
 
     /// What VoiceOver reads for the row: «Identity Shielded, Syncing…».
