@@ -710,8 +710,7 @@ struct ContactProfileSheet: View {
                 ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
                 .foregroundColor(payment.direction == .sent ? .dash.blue : .dashGreen)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "\(payment.direction == .sent ? "-" : "+")"
-                    + "\(Self.dashString(duffs: payment.amountDuffs)) DASH")
+                Text(verbatim: payment.signedDashText)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.dash.primaryText)
                 if let fiat = payment.fiatString {
@@ -759,11 +758,6 @@ struct ContactProfileSheet: View {
         }
         payments = rows
         resolvedByTxid = resolved
-    }
-
-    private static func dashString(duffs: UInt64) -> String {
-        let dash = Decimal(duffs) / Decimal(100_000_000)
-        return "\(dash)"
     }
 
     private func run(_ operation: @escaping () async throws -> Void) {

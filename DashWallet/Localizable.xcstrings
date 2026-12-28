@@ -384090,6 +384090,9 @@
         }
       }
     },
+    "People with an older app can only send you contact requests after you enable DashPay." : {
+      "comment" : "DashPay › Contacts: text under the button 'Enable DashPay' above the list of contacts. Older app = an older version of a Dash wallet app."
+    },
     "Per-Phase Progress" : {
       "comment" : "Sync Info › Core Sync Status: title of the card with the progress of each sync step separately.",
       "localizations" : {

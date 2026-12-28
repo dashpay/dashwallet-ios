@@ -1225,6 +1225,12 @@ final class SwiftDashSDKContactsService: ObservableObject {
         let fiatString: String?
         var id: String { txid }
 
+        /// `amountDuffs` with its direction, in the region's number format:
+        /// "-0,0345 DASH".
+        var signedDashText: String {
+            "\(direction == .sent ? "-" : "+")\(amountDuffs.formattedDashAmountWithoutCurrencySymbol) DASH"
+        }
+
         /// Wire-order txid (the byte reverse of the display-order hex
         /// key) — the form `SwiftDashSDKWalletSource.fetch(txid:)` and
         /// `TxDetailModel(txidWire:)` expect, matching
