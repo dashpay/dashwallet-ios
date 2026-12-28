@@ -118,26 +118,25 @@ final class ProfileShieldedAddressReader {
                                since ticket: ProfileShieldedAddressPublishRecord.Ticket) {
         switch result {
         case .reading(let reading):
-            switch reading.address {
-            case .own:
+            let recorded = Self.recorded(reading)
+            if recorded.marks {
                 record.recordMark(scope, since: ticket)
-                record.setLastKnownState(.published, scope: scope, since: ticket)
-                // Published: the credits message no longer applies.
+                // Published, or another address that is never replaced automatically: the credits message no
+                // longer applies.
                 record.clearCreditsMessage(scope, since: ticket)
-            case .other:
-                record.recordMark(scope, since: ticket)
-                record.setLastKnownState(.notPublished, scope: scope, since: ticket)
-                // Another address is never replaced automatically: the credits message no longer applies.
-                record.clearCreditsMessage(scope, since: ticket)
-            case .none:
-                if reading.holdsUnreadableAddress {
-                    record.recordMark(scope, since: ticket)
-                    record.clearCreditsMessage(scope, since: ticket)
-                }
-                record.setLastKnownState(.notPublished, scope: scope, since: ticket)
             }
+            record.setLastKnownState(recorded.state, scope: scope, since: ticket)
         case .unsupported, .notReady, .notKnown:
             break
+        }
+    }
+
+    /// What a reading records: its last known state, and whether it ends the automatic publish (the mark).
+    static func recorded(_ reading: ShieldedAddressReading) -> (state: ProfileShieldedAddressPublishState, marks: Bool) {
+        switch reading.address {
+        case .own: (.published, true)
+        case .other: (.notPublished, true)
+        case .none: (.notPublished, reading.holdsUnreadableAddress)
         }
     }
 

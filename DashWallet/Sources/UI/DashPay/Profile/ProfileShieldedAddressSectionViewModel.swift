@@ -138,9 +138,9 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             readFacts = nil
         }
     }
-    /// The record's facts for the scope right after the shown read recorded its own: facts that differ later were
-    /// written by another reading (the automatic publish's), so the section reads again. Its own read's write is in
-    /// them, so that write never reads again.
+    /// The record's facts for the scope as the shown read alone leaves them: its own recording over the facts at its
+    /// start. Facts that differ were written by another reading (the automatic publish's, during or after the read),
+    /// so the section reads again; its own read's write never does.
     private var readFacts: RecordFacts?
     /// The store's change count the shown read is current for; nil for a read not taken from the profile. Another
     /// count means the store's write changed since: the section reads again.
@@ -419,20 +419,32 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
             return
         }
         phase = .reading
+        let factsBefore = recordFacts(scope)
         Task { @MainActor in
             let result = await reader.read(scope: scope)
-            finishRead(result, stamp: stamp, generation: readGeneration)
+            finishRead(result, stamp: stamp, factsBefore: factsBefore, generation: readGeneration)
         }
     }
 
-    private func finishRead(_ result: ProfileShieldedAddressReadResult, stamp: UInt64,
+    /// The record's facts after `result` was recorded over `before`, as the reader records it.
+    static func facts(after result: ProfileShieldedAddressReadResult, from before: RecordFacts) -> RecordFacts {
+        switch result {
+        case .reading(let reading):
+            let recorded = ProfileShieldedAddressReader.recorded(reading)
+            return RecordFacts(state: recorded.state, isMarked: before.isMarked || recorded.marks)
+        case .notKnown, .unsupported, .notReady:
+            return before
+        }
+    }
+
+    private func finishRead(_ result: ProfileShieldedAddressReadResult, stamp: UInt64, factsBefore: RecordFacts?,
                             generation readGeneration: Int) {
         guard readGeneration == generation, phase == .reading else { return }
         phase = .idle
         read = result
         // Current for the count at its start, and for the record as the read left it.
         readStamp = stamp
-        readFacts = scope.flatMap(recordFacts)
+        readFacts = factsBefore.map { Self.facts(after: result, from: $0) }
         refresh()
         readAgainIfStale()
     }
@@ -454,10 +466,14 @@ final class ProfileShieldedAddressSectionViewModel: ObservableObject {
     }
 
     /// The publish record changed: the shown status follows the mark at once, and a change of the scope's facts
-    /// since the shown read reads again.
+    /// since the shown read reads again. «Not known» after a wait's limit holds no read to compare, so it reads.
     private func recordChanged() {
         refresh()
-        readAgainIfStale()
+        if openedAt != nil, phase == .idle, read == .notKnown, readStamp == nil, scope != nil {
+            requestRead(.stale)
+        } else {
+            readAgainIfStale()
+        }
     }
 
     /// The shown read predates a change of the store's write (an automatic write started or ended, a session

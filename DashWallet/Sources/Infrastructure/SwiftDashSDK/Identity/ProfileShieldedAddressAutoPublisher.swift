@@ -532,8 +532,8 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             // No mark: the attempt stays used until its own read sees the identity's credits rise in this wallet
             // (`applyCreditsRead`), which allows one more write while the run's retries last, and the next run tries
             // again. The refusal waits from here, so a top-up meanwhile is read; its baseline is the credits Platform
-            // answered right before the write, lowered by any lower ones seen since. The credits are read now, so a
-            // rise during the write is seen at the next decision, and again on a timer. With the retries spent nothing
+            // answered right before the write, lowered by any lower ones read since. The credits are read now, so a
+            // rise during the write is seen at once, and again on a timer. With the retries spent nothing
             // waits for a rise. The message stands until the holder closes it or it no longer applies; a scope that
             // changed meanwhile clears it at the next tick.
             record.setCreditsMessage(scope, since: ticket)

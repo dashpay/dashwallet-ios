@@ -558,14 +558,15 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
     // MARK: - An automatic write being waited for
 
     /// Starts an automatic publish of the scope that is held in its write, then opens the section.
-    private func openedDuringAnAutomaticWrite() async -> ProfileShieldedAddressSectionViewModel {
+    private func openedDuringAnAutomaticWrite(followingTheRecord: Bool = false) async
+        -> ProfileShieldedAddressSectionViewModel {
         store.setScope(scope())
         storeReader.results = [reading(.none), reading(.own)]
         writer.hold = true
         Task { _ = await store.executeAutomatic(scope: scope(), admit: { nil }) }
         await settle()
         XCTAssertTrue(writer.isHeld, "the automatic write did not start")
-        let sut = viewModel()
+        let sut = followingTheRecord ? recordFollowingViewModel() : viewModel()
         sut.onAppear()
         await settle()
         return sut
@@ -721,6 +722,55 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         await answerRecording(.own)
         XCTAssertEqual(sut.display.kind, .published)
         XCTAssertEqual(sectionReader.reads.count, 2, "the section's own record write made it read again")
+    }
+
+    func testAnotherReadingThatFindsTheAddressDuringTheSectionsReadIsFollowed() async {
+        store.setScope(scope())
+        let sut = recordFollowingViewModel()
+        sut.onAppear()
+        await settle()
+        // The automatic publish's read back finds the address while the section's read runs; the section's read,
+        // from a node behind, answers none and is recorded last.
+        record.recordMark(scope())
+        record.setLastKnownState(.published, scope: scope())
+        await settle()
+        await answerRecording(.none)
+        XCTAssertEqual(sectionReader.reads.count, 2, "a record change during the section's read was not followed")
+        await answerRecording(.own)
+        XCTAssertEqual(sut.display.kind, .published)
+        XCTAssertEqual(sectionReader.reads.count, 2)
+    }
+
+    func testAReadThatEndsNotKnownAfterAnotherReadingRecordedTheAddressReadsAgain() async {
+        store.setScope(scope())
+        let sut = recordFollowingViewModel()
+        sut.onAppear()
+        await settle()
+        record.recordMark(scope())
+        record.setLastKnownState(.published, scope: scope())
+        await settle()
+        sectionReader.answer(.notKnown)
+        await settle()
+        XCTAssertEqual(sectionReader.reads.count, 2, "a record change during a read that proved nothing was not followed")
+        await answerRecording(.own)
+        XCTAssertEqual(sut.display.kind, .published)
+    }
+
+    func testNotKnownAfterTheWaitsLimitFollowsARecordChange() async {
+        let sut = await openedDuringAnAutomaticWrite(followingTheRecord: true)
+        clock.pass(30)
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notKnown)
+        XCTAssertTrue(sectionReader.reads.isEmpty)
+        // The automatic publish's read back records the address.
+        record.recordMark(scope())
+        record.setLastKnownState(.published, scope: scope())
+        await settle()
+        XCTAssertEqual(sectionReader.reads, [scope()], "«not known» stayed after the record changed")
+        await answerRecording(.own)
+        XCTAssertEqual(sut.display.kind, .published)
+        writer.release()
+        await settle()
     }
 
     func testARecordChangeThatLeavesTheScopesFactsAsTheyWereReadsNothing() async {
