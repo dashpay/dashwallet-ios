@@ -56,10 +56,20 @@ final class SendOutcomeRouterContactTests: XCTestCase {
     }
 
     /// An earlier payment may be this same one and may already have paid: the info line makes no claim that the money
-    /// is still in the balance.
-    func testAnEarlierPaymentMakesNoClaimAboutTheBalance() throws {
-        XCTAssertEqual(try failed(.earlierPaymentMayArrive)?.info,
-                       "This payment was not sent. The earlier one may still take money from your Identity Shielded balance.")
+    /// is still in the balance. It may have come from any source of the wallet, so the line names no source, whatever
+    /// the route of this attempt.
+    func testAnEarlierPaymentMakesNoClaimAboutTheBalanceAndNamesNoSource() throws {
+        let routes: [SendRoute] = [.identityShieldedToContact, .shieldedToContact, .coreToCore, .platformToCore,
+                                   .identityToCore]
+        XCTAssertEqual(Set(routes.map(\.source.title)), Set(SendSource.allCases.map(\.title)))
+        for route in routes {
+            let info = try XCTUnwrap(try failed(.earlierPaymentMayArrive, route: route)?.info, "\(route)")
+            XCTAssertEqual(info, "This payment was not sent. An earlier payment from this wallet may still arrive.",
+                           "\(route)")
+            for source in SendSource.allCases {
+                XCTAssertFalse(info.contains("\(source.title) balance"), "\(route) names \(source)")
+            }
+        }
     }
 
     func testTheInfoLineNamesTheSource() throws {

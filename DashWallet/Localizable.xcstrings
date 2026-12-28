@@ -586503,8 +586503,8 @@
         }
       }
     },
-    "This payment was not sent. The earlier one may still take money from your %@ balance." : {
-      "comment" : "Send › Send failed sheet: message when an earlier payment may still be sent. %@ = the name of the balance the payment came from."
+    "This payment was not sent. An earlier payment from this wallet may still arrive." : {
+      "comment" : "Send › Send failed sheet: message, this payment was not sent; an earlier payment from this wallet, from any of its balances, may still reach its recipient."
     },
     "This payment was not started. Try again once the other one finishes." : {
       "comment" : "Send › scan or link: message under 'Another payment is in progress': the new payment was not started."

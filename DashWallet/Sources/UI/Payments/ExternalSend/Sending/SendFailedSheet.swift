@@ -88,7 +88,7 @@ private func previewSheet(_ reason: NotSentReason, source: String = "Core") -> s
         title: reason == .earlierPaymentMayArrive ? "Nothing was sent now" : "Send failed",
         reason: reason.localizedMessage,
         info: reason == .earlierPaymentMayArrive
-            ? "This payment was not sent. The earlier one may still take money from your \(source) balance."
+            ? "This payment was not sent. An earlier payment from this wallet may still arrive."
             : "Nothing was sent. Your money is still in your \(source) balance.",
         offersRetry: reason.offersRetry)
     return Color.dash.primaryBackground.ignoresSafeArea()
