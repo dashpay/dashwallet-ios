@@ -76,7 +76,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
         try manager.migrateDatabase()
 
         XCTAssertFalse(manager.needsMigration())
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         XCTAssertEqual(dao.all().count, 2)
         for walletId in [walletA, walletB, nil] {
             let kept = try XCTUnwrap(dao.get(by: txHash, walletId: walletId))
@@ -96,7 +96,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     func testAWalletsFirstWriteCopiesTheOldRowAndLeavesIt() throws {
         let connection = try makeConnection()
         try insertOldRow(txHash, category: TxMetadataTaxCategory.income.rawValue, memo: "rent", into: connection)
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         // Both wallets read the old row first, so both have it cached.
         XCTAssertEqual(dao.get(by: txHash, walletId: walletA)?.taxCategory, .income)
         XCTAssertEqual(dao.get(by: txHash, walletId: walletB)?.taxCategory, .income)
@@ -121,7 +121,8 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     // MARK: - Two wallets, one transaction
 
     func testACategorySetInOneWalletDoesNotChangeTheOther() throws {
-        let dao = TransactionMetadataDAOImpl(connection: try makeConnection())
+        let connection = try makeConnection()
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         dao.update(dto: row(txHash, walletA, .expense))
         dao.update(dto: row(txHash, walletB, .income))
         dao.update(dto: row(txHash, walletA, .transferOut))
@@ -137,7 +138,8 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     /// What the details, the lists and the CSV report all read.
     func testTheCategoryOfATransactionIsItsWalletsOwn() throws {
         let taxes = Taxes()
-        taxes.txUserInfos = TransactionMetadataDAOImpl(connection: try makeConnection())
+        let connection = try makeConnection()
+        taxes.txUserInfos = TransactionMetadataDAOImpl(connection: { connection })
         taxes.txUserInfos.update(dto: row(txHash, walletA, .expense))
 
         func sent(from walletId: Data) -> Transaction {
@@ -152,7 +154,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     func testDeletingAWalletsRowLeavesTheOthers() throws {
         let connection = try makeConnection()
         try insertOldRow(txHash, category: TxMetadataTaxCategory.income.rawValue, into: connection)
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         dao.update(dto: row(txHash, walletA, .transferIn))
         dao.update(dto: row(txHash, walletB, .transferIn))
 
@@ -165,7 +167,8 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     /// The icon and the label on Home belong to the transaction: they go only
     /// with its last row.
     func testATransactionIsPublishedAsDeletedOnlyWithItsLastRow() throws {
-        let dao = TransactionMetadataDAOImpl(connection: try makeConnection())
+        let connection = try makeConnection()
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         var withIcon = row(txHash, walletB, .income)
         withIcon.customIconId = Data([9, 9])
         dao.update(dto: row(txHash, walletA, .expense))
@@ -207,7 +210,8 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     /// The wallet that receives a transfer may list it days later. It takes the
     /// rate the sending wallet recorded, not the one of that day.
     func testASecondWalletTakesTheRateAlreadyRecorded() throws {
-        let dao = TransactionMetadataDAOImpl(connection: try makeConnection())
+        let connection = try makeConnection()
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         XCTAssertFalse(dao.copyRecordedRate(of: txHash, to: walletB), "nobody recorded one")
         dao.update(dto: rated(txHash, walletA, 4025))
         dao.update(dto: row(txHash, walletA, .expense))
@@ -230,7 +234,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
         let connection = try Connection(.inMemory)
         try makeManager(connection).migrateDatabase(toVersion: Self.perWalletVersion - 1)
         try insertOldRow(txHash, category: TxMetadataTaxCategory.income.rawValue, into: connection)
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
 
         XCTAssertEqual(dao.all().count, 0)
         XCTAssertEqual(dao.getCustomIcons().count, 0)
@@ -261,7 +265,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     func testRemovingAWalletDeletesOnlyItsRows() throws {
         let connection = try makeConnection()
         try insertOldRow(otherTxHash, category: TxMetadataTaxCategory.income.rawValue, into: connection)
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         dao.update(dto: row(txHash, walletA, .expense))
         dao.update(dto: row(txHash, walletB, .income))
 
@@ -277,7 +281,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     @MainActor
     func testARestoredWalletFindsTheRateAndTheIconButNotTheCategory() throws {
         let connection = try makeConnection()
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         var bought = rated(txHash, walletA, 4025)
         bought.taxCategory = .expense
         bought.memo = "gift"
@@ -306,7 +310,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     func testRemovingAWalletLeavesTheOldRowAsItIs() throws {
         let connection = try makeConnection()
         try insertOldRow(txHash, category: TxMetadataTaxCategory.income.rawValue, memo: "rent", into: connection)
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         dao.update(dto: row(txHash, walletA, .expense))
 
         try remove(walletA, metadata: dao, connection: connection)
@@ -320,7 +324,7 @@ final class TransactionMetadataPerWalletTests: XCTestCase {
     @MainActor
     func testAWalletThatStaysKeepsItsRows() throws {
         let connection = try makeConnection()
-        let dao = TransactionMetadataDAOImpl(connection: connection)
+        let dao = TransactionMetadataDAOImpl(connection: { connection })
         dao.update(dto: row(txHash, walletA, .expense))
 
         XCTAssertThrowsError(try remove(walletA, metadata: dao, connection: connection, failing: true))

@@ -612,10 +612,12 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedProvider?.displayName, "CardsRelay")
     }
 
-    func testBuyIsDisabledForCardsRelaySignedIn() async {
+    /// AC-14: signed in to CardsRelay, Buy opens the Enter amount screen.
+    func testBuyForCardsRelaySignedInOpensThePurchase() async {
         let viewModel = await makeViewModel()
         XCTAssertTrue(viewModel.isUserSignedIn)
-        XCTAssertFalse(viewModel.providerAllowsBuy)
+        XCTAssertTrue(viewModel.providerAllowsBuy)
+        XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.cardsRelay))
     }
 
     func testBuyIsDisabledForCardsRelayRemovalPending() async {
@@ -647,7 +649,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         let viewModel = await makeListedViewModel(providerIds: ["ctx", "cardsrelay"])
         viewModel.selectProvider(.cardsRelay)
         await mainQueueTurn()
-        XCTAssertFalse(viewModel.providerAllowsBuy)
+        XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.cardsRelay))
         viewModel.selectProvider(.ctx)
         await mainQueueTurn()
         XCTAssertTrue(viewModel.providerAllowsBuy)
@@ -718,10 +720,10 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertFalse(viewModel.providerAllowsBuy)
     }
 
-    func testADeeplinkDoesNotEnableBuyWhileSignedInToCardsRelay() async {
+    func testADeeplinkIsIgnoredWhileSignedInToCardsRelay() async {
         let viewModel = await deeplinkViewModel(canOpen: true, select: .cardsRelay)
         XCTAssertTrue(viewModel.isUserSignedIn)
-        XCTAssertFalse(viewModel.providerAllowsBuy)
+        XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.cardsRelay))
     }
 
     func testADeeplinkDoesNotEnableBuyWhileCardsRelayRemovalIsPending() async {
@@ -758,10 +760,10 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
         XCTAssertTrue(viewModel.providerAllowsBuy)
     }
 
-    func testBuyWithCardsRelaySignedInOrRemovalPendingIsNoActionWithADeeplink() async {
+    func testBuyWithCardsRelaySignedInBuysAndRemovalPendingIsNoActionWithADeeplink() async {
         let signedIn = await providersViewModel(["cardsrelay"], deeplink: "https://example.com/gift",
                                                 select: .cardsRelay)
-        XCTAssertEqual(signedIn.buyAction, .none)
+        XCTAssertEqual(signedIn.buyAction, .buyGiftCard(.cardsRelay))
         cardsRelay.email = nil
         cardsRelay.isRemovalPending = true
         let pending = await providersViewModel(["cardsrelay"], deeplink: "https://example.com/gift",
@@ -878,9 +880,10 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     // MARK: After sign-in
 
-    func testSignInToCardsRelayReturnsToTheMerchantDetails() async {
+    /// AC-14: after a CardsRelay sign-in the Enter amount screen opens, as for CTX and PiggyCards.
+    func testSignInToCardsRelayOpensThePaymentScreen() async {
         let viewModel = await makeViewModel()
-        XCTAssertEqual(viewModel.destinationAfterSignIn(provider: .cardsRelay), .merchantDetails)
+        XCTAssertEqual(viewModel.destinationAfterSignIn(provider: .cardsRelay), .payment)
     }
 
     func testSignInToCTXOpensThePaymentScreen() async {
@@ -1539,7 +1542,7 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
     // AC-09: Buy with CardsRelay chosen
 
-    func testBuyWithAnEnabledCardsRelayChosenOffersOnlySignInWhenSignedOutAndNothingWhenSignedIn() async {
+    func testBuyWithAnEnabledCardsRelayChosenSignsInWhenSignedOutAndBuysWhenSignedIn() async {
         cardsRelay.isUserSignedIn = false
         cardsRelay.email = nil
         let signedOut = await detailsViewModel(entries: [Entry(id: "cardsrelay")], deeplink: "https://example.com/gift")
@@ -1547,14 +1550,14 @@ final class POIDetailsViewModelCardsRelayTests: XCTestCase {
 
         cardsRelay.isUserSignedIn = true
         let signedIn = await detailsViewModel(entries: [Entry(id: "cardsrelay")], deeplink: "https://example.com/gift")
-        XCTAssertEqual(signedIn.buyAction, POIDetailsViewModel.BuyAction.none)
+        XCTAssertEqual(signedIn.buyAction, .buyGiftCard(.cardsRelay))
     }
 
     func testChoosingCTXOnTheSameMerchantGivesCTXsOwnBuy() async {
         let viewModel = await detailsViewModel(entries: [Entry(id: "ctx", percent: 5), Entry(id: "cardsrelay")])
         viewModel.selectProvider(.cardsRelay)
         await mainQueueTurn()
-        XCTAssertEqual(viewModel.buyAction, POIDetailsViewModel.BuyAction.none)
+        XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.cardsRelay))
         viewModel.selectProvider(.ctx)
         await mainQueueTurn()
         XCTAssertEqual(viewModel.buyAction, .buyGiftCard(.ctx))

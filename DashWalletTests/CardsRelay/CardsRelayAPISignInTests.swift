@@ -534,6 +534,13 @@ final class CardsRelayAPISignInTests: XCTestCase {
         XCTAssertEqual(list.map { $0.savingsBasisPoints }, [300, 350, nil])
     }
 
+    func testMerchantAnswerForAnotherCardIsAnUnexpectedResponse() async {
+        CardsRelayStubURLProtocol.stub(path: "/merchants/demo-product-range", status: 200, body: Fixtures.fixedMerchant)
+        let api = makeAPI()
+        await assertThrows(.unexpectedResponse(httpStatus: 200)) { _ = try await api.merchant(id: "demo-product-range") }
+        assertOneLine(["call=merchant", "outcome=unexpectedResponse", "merchant=demo-product-range"])
+    }
+
     func testMerchantNotFoundIsDistinctFromEndpointNotFound() async {
         CardsRelayStubURLProtocol.stub(path: "/merchants/x", status: 404, body: Fixtures.errorMerchantNotFound)
         let api = makeAPI()
@@ -608,7 +615,9 @@ final class CardsRelayAPISignInTests: XCTestCase {
         XCTAssertEqual(longest.count, 128)
         let ids = [longest, "0b8f4a52-0000-4000-8000-000000000001", "demo-product-fixed"]
         for id in ids {
-            CardsRelayStubURLProtocol.stub(path: "/merchants/\(id)", status: 200, body: Fixtures.fixedMerchant)
+            CardsRelayStubURLProtocol.stub(path: "/merchants/\(id)", status: 200,
+                                           body: Fixtures.fixedMerchant.replacingOccurrences(of: "demo-product-fixed",
+                                                                                             with: id))
             _ = try await makeAPI(walletId: nil).merchant(id: id)
         }
         XCTAssertEqual(CardsRelayStubURLProtocol.requests.map(\.path), ids.map { "/merchants/\($0)" })

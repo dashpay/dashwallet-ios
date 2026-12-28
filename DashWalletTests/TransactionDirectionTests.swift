@@ -3,6 +3,7 @@
 //  DashWalletTests
 //
 
+import Combine
 import Foundation
 import SwiftData
 import UIKit
@@ -157,6 +158,75 @@ final class TransactionDirectionTests: XCTestCase {
                 XCTAssertNil(tx.dashPayPayment, "sent row first: \(sentRowFirst)")
                 XCTAssertEqual(tx.direction, .moved)
             }
+        }
+    }
+
+    /// The screen's header is worked out from the transaction as it is at each
+    /// rebuild: once the accounting lands, a rebuild shows the amount and the
+    /// direction, with nothing kept from the transaction opened without them.
+    @MainActor
+    func testTheHeaderFollowsTheTransactionOnceItsAccountingLands() {
+        let sender = Data(repeating: 1, count: 32)
+        let row = PersistentTransaction(txid: Data(repeating: 3, count: 32), transactionData: Data(),
+                                        direction: 0, netAmount: 999)
+        let payment = PersistentTxo(transaction: row, vout: 0, amount: 100, address: "recipient")
+        // A wallet reads its accounting only for a transaction it owns part of.
+        let change = PersistentTxo(transaction: row, vout: 1, amount: 5, address: "change")
+        change.walletId = sender
+        row.outputs = [payment, change]
+        let pending = Transaction(persistentTransaction: row, walletId: sender)
+        XCTAssertTrue(pending.isAwaitingAccounting)
+        let detail = TxDetailModel(transaction: pending)
+        let viewModel = TxDetailViewModel(model: detail, recoveryInputs: Empty().eraseToAnyPublisher())
+
+        viewModel.rebuild()
+        XCTAssertEqual(viewModel.header?.dashAmount, TxDetailModel.missingValue)
+        XCTAssertEqual(viewModel.header?.title, String(localized: "Amount unavailable"))
+
+        row.walletAccounting = [PersistentTransactionAccounting(walletId: sender, txid: row.txid, netAmount: -110,
+                                                                direction: 1, fee: 10, transaction: row)]
+        XCTAssertTrue(detail.applyAccounting(Transaction(persistentTransaction: row, walletId: sender)))
+        viewModel.rebuild()
+
+        XCTAssertNotEqual(viewModel.header?.dashAmount, TxDetailModel.missingValue)
+        XCTAssertEqual(viewModel.header?.title, TransactionDirection.sent.title)
+    }
+
+    /// A payment between two wallets on the device is one transaction with a
+    /// rate of its own in each (ADR-0105).
+    @MainActor
+    func testTheHeaderShowsTheFiatValueOfTheWalletTheTransactionWasOpenedFrom() async throws {
+        let wallets = [Data(repeating: 0xE1, count: 32), Data(repeating: 0xE2, count: 32)]
+        let row = PersistentTransaction(txid: Data((0 ..< 32).map { _ in UInt8.random(in: 0 ... 255) }), transactionData: Data())
+        row.outputs = wallets.enumerated().map { vout, wallet in
+            let output = PersistentTxo(transaction: row, vout: UInt32(vout), amount: 1, address: "own \(vout)")
+            output.walletId = wallet
+            return output
+        }
+        row.walletAccounting = wallets.map {
+            PersistentTransactionAccounting(walletId: $0, txid: row.txid, netAmount: -100_000_010,
+                                            direction: 1, fee: 10, transaction: row)
+        }
+        let dao = TransactionMetadataDAOImpl.shared
+        for (wallet, rate) in zip(wallets, [20, 50]) {
+            let transaction = Transaction(persistentTransaction: row, walletId: wallet)
+            var metadata = TransactionMetadata(txHash: transaction.txHashData, walletId: wallet)
+            metadata.update(rate: rate, currency: "USD", maximumFractionDigits: 0)
+            dao.create(dto: metadata)
+        }
+        addTeardownBlock {
+            for wallet in wallets { dao.delete(dto: TransactionMetadata(txHash: row.txid, walletId: wallet)) }
+        }
+
+        for (wallet, value) in zip(wallets, [20, 50] as [NSNumber]) {
+            let detail = TxDetailModel(transaction: Transaction(persistentTransaction: row, walletId: wallet))
+            let viewModel = TxDetailViewModel(model: detail, recoveryInputs: Empty().eraseToAnyPublisher())
+            viewModel.start()
+            for _ in 0 ..< 200 where viewModel.header?.fiatAmount == " " {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertEqual(viewModel.header?.fiatAmount,
+                           NumberFormatter.fiatFormatter(currencyCode: "USD").string(from: value))
         }
     }
 

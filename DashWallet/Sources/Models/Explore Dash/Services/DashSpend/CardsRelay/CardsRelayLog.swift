@@ -77,6 +77,11 @@ enum CardsRelayLog {
         return value
     }
 
+    /// A txid of the server is written only as 64 hexadecimal characters.
+    static func cleanTxId(_ txid: String) -> String {
+        txid.utf8.count == 64 && txid.utf8.allSatisfy { Character(UnicodeScalar($0)).isHexDigit } ? txid : unreadable
+    }
+
     /// `requestedId` names the id a read by id asked for; it is written for a failure only. An order success
     /// names the id the answer carries, a merchant success names none.
     static func line(call: Call, network: WalletEnvironment.NetworkKind, outcome: Outcome,
@@ -118,8 +123,8 @@ enum CardsRelayLog {
     private static func orderTokens(_ order: CardsRelayOrder) -> [String] {
         var tokens = ["order=\(clean(order.id))", "status=\(name(of: order.status))"]
         if let reason = order.reason { tokens.append("reason=\(name(of: reason))") }
-        if let txId = order.refund?.txId { tokens.append("refundTx=\(clean(txId))") }
-        if let txId = order.partialRefund?.details?.txId { tokens.append("partialRefundTx=\(clean(txId))") }
+        if let txId = order.refund?.txId { tokens.append("refundTx=\(cleanTxId(txId))") }
+        if let txId = order.partialRefund?.details?.txId { tokens.append("partialRefundTx=\(cleanTxId(txId))") }
         return tokens
     }
 
@@ -178,8 +183,8 @@ enum CardsRelayLog {
              .stillProcessing, .sessionStoreFailed, .rateLimited, .codeInvalid, .codeExpired,
              .tooManyAttempts, .merchantNotFound, .orderNotFound, .endpointNotFound,
              .mixedCartNotSupported, .dailyLimitReached, .cryptoUnavailable, .merchantDisabled,
-             .orderRefused, .idempotencyConflict, .clientUnknown, .methodNotAllowed, .payloadTooLarge,
-             .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse:
+             .orderRefused, .unpaidOrdersPaused, .idempotencyConflict, .clientUnknown, .methodNotAllowed,
+             .payloadTooLarge, .regionNotAllowed, .notAvailableOnNetwork, .unexpectedResponse:
             return []
         }
     }
@@ -213,6 +218,7 @@ enum CardsRelayLog {
         case .cryptoUnavailable: return "cryptoUnavailable"
         case .merchantDisabled: return "merchantDisabled"
         case .orderRefused: return "orderRefused"
+        case .unpaidOrdersPaused: return "unpaidOrdersPaused"
         case .idempotencyConflict: return "idempotencyConflict"
         case .clientUnknown: return "clientUnknown"
         case .methodNotAllowed: return "methodNotAllowed"

@@ -301,9 +301,14 @@ final class CardsRelaySessionCleanupTests: XCTestCase {
         let ids: Set<Data> = [Data(repeating: 0xC3, count: 32), Data(repeating: 0xD4, count: 32)]
         var events: [String] = []
         var signedOut: Set<Data> = []
+        var recorded: Set<Data> = []
 
         await SwiftDashSDKWalletWiper.prepareForDeletion(
             of: ids,
+            recordWipe: { walletIds in
+                recorded = walletIds
+                events.append("record")
+            },
             signOut: { walletIds in
                 signedOut = walletIds
                 events.append("signOut")
@@ -311,7 +316,8 @@ final class CardsRelaySessionCleanupTests: XCTestCase {
             awaitShieldedStop: { events.append("shieldedStop") })
 
         XCTAssertEqual(signedOut, ids)
-        XCTAssertEqual(events, ["signOut", "shieldedStop"])
+        XCTAssertEqual(recorded, ids)
+        XCTAssertEqual(events, ["record", "signOut", "shieldedStop"])
     }
 
     // MARK: - Sign-in during a wallet deletion (#1653)
