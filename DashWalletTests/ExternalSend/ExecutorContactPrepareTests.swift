@@ -1065,6 +1065,8 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertFalse(changed.isConfirmEnabled)
         changed.acknowledgeAddressCaution()
         XCTAssertTrue(changed.isConfirmEnabled)
+        XCTAssertEqual(changed.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000)).toText, shown,
+                       "Sent names the contact as Confirm did, with the address the caution asked to check")
 
         reader.answer = .payable(review)
         let unchanged = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
@@ -1074,6 +1076,7 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertNil(unchanged.cautionAddress)
         XCTAssertFalse(unchanged.toText.contains(address))
         XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
+        XCTAssertFalse(unchanged.sentDetails(at: Date(timeIntervalSince1970: 1_796_000_000)).toText.contains(address))
     }
 
     /// The caution's warning asks to check with the contact, locks Confirm until acknowledged on this Confirm only: a
