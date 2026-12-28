@@ -137,7 +137,7 @@ final class CardsRelayPayableOrderTests: XCTestCase {
         for query in ["?amount=1.2345&req-r=https://pay.example/request", "?amount=1.2345&req-foo=1",
                       "?amount=1.2345&r=https://pay.example/request", "?r=https://pay.example/request",
                       "?amount=1.2345&r=https://pay.example/a&r=https://pay.example/b",
-                      "?amount=1.2345&req-sender=a://x&req-sender=b://y", "?amount=1.2345&label=a\nb"] {
+                      "?amount=1.2345&req-sender=a://x&req-sender=b://y", "?amount=1.2345&req-sender=someapp", "?amount=1.2345&label=a\nb"] {
             assertRefused(try order(uri: "dash:\(paymentAddress)\(query)"), .unpayableLink)
         }
         if case .failure(let refusal) = check(try order(uri: "dash:\(paymentAddress)?amount=1.2345&label=Shop&message=Card"),
