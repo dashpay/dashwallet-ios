@@ -78,14 +78,14 @@ struct TxReclassifyTransactionsInfoScreen: View {
                         .accessibilityHidden(true)
                         .padding(.bottom, 20)
 
-                    Text(String(localized: "Reclassify Your Transactions", comment: "Reclassify transactions info screen"))
+                    Text(String(localized: "Reclassify Your Transactions", comment: "Reclassify transactions info screen: screen title; explains how transactions are sorted into tax categories."))
                         .font(Font(UIFont.dw_font(forTextStyle: .title1)).weight(.bold))
                         .foregroundColor(Color(uiColor: .dw_label()))
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
 
                     Text(String(localized: "These classifications will be reflected on the CSV export that can be used for import into tax reporting services.",
-                                           comment: "Reclassify transactions info screen"))
+                                           comment: "Reclassify transactions info screen: text under the title. CSV export = a spreadsheet file of the transactions."))
                         .font(Font(UIFont.dw_font(forTextStyle: .subheadline)))
                         .foregroundColor(Color(uiColor: .dw_label()))
                         .multilineTextAlignment(.center)
@@ -94,7 +94,7 @@ struct TxReclassifyTransactionsInfoScreen: View {
                     Button {
                         showsWhereToChange = true
                     } label: {
-                        Text(String(localized: "Where can I change the transaction type?", comment: "Reclassify transactions info screen"))
+                        Text(String(localized: "Where can I change the transaction type?", comment: "Reclassify transactions info screen: button that explains where the transaction type (tax category) can be changed."))
                             .font(Font(UIFont.dw_font(forTextStyle: .footnote)).weight(.semibold))
                             .foregroundColor(.dash.blue)
                             .multilineTextAlignment(.center)
@@ -109,19 +109,19 @@ struct TxReclassifyTransactionsInfoScreen: View {
                     VStack(alignment: .leading, spacing: 28) {
                         ReclassifyRuleRow(
                             symbol: "arrow.up.circle", tint: .dash.blue,
-                            title: String(localized: "Outgoing transactions", comment: "Reclassify transactions info screen"),
+                            title: String(localized: "Outgoing transactions", comment: "Reclassify transactions info screen: title of the section about transactions the user sent."),
                             defaultCategory: TransactionDirection.sent.defaultTaxCategory,
                             alternative: TransactionDirection.sent.defaultTaxCategory.nextTaxCategory)
                         ReclassifyRuleRow(
                             symbol: "arrow.down.circle", tint: .dash.green,
-                            title: String(localized: "Incoming transactions", comment: "Reclassify transactions info screen"),
+                            title: String(localized: "Incoming transactions", comment: "Reclassify transactions info screen: title of the section about transactions the user received."),
                             defaultCategory: TransactionDirection.received.defaultTaxCategory,
                             alternative: TransactionDirection.received.defaultTaxCategory.nextTaxCategory)
                         ReclassifyRuleRow(
                             symbol: "arrow.left.arrow.right.circle", tint: Color(uiColor: .systemGray),
-                            title: String(localized: "Linked accounts", comment: "Reclassify transactions info screen"),
+                            title: String(localized: "Linked accounts", comment: "Reclassify transactions info screen: title of the section about accounts on exchanges and other services linked to the wallet."),
                             note: String(localized: "by default all transactions to or from your linked accounts (exchanges, staking, etc) will be marked as a transfer.",
-                                                    comment: "Reclassify transactions info screen"))
+                                                    comment: "Reclassify info: Linked accounts text, lowercase start. Transfer = tax category for own-account moves."))
                     }
                     .padding(.top, 28)
                 }
@@ -130,7 +130,7 @@ struct TxReclassifyTransactionsInfoScreen: View {
             }
 
             DashUIKit.DashButton(
-                text: String(localized: "I Understand", comment: "Reclassify transactions info screen"),
+                text: String(localized: "I Understand", comment: "Reclassify transactions info screen: button that closes the screen; the user confirms having read it."),
                 fillsWidth: true, size: .large, style: .filledBlue, action: onUnderstand)
                 .padding(.horizontal, 15)
                 .padding(.vertical, 15)
@@ -234,7 +234,7 @@ struct TxReclassifyWhereToChangeScreen: View {
                 .padding(.horizontal, 20)
 
             Text(String(localized: "These classifications will be reflected on the CSV export that can be used for import into tax reporting services.",
-                                   comment: "Reclassify transactions: where to change the tax category screen"))
+                                   comment: "Tax category help: explanation text. CSV export = the transaction history file the app exports."))
                 .font(Font(UIFont.dw_font(forTextStyle: .subheadline)))
                 .foregroundColor(Color(uiColor: .dw_secondaryText()))
                 .padding(.horizontal, 20)
