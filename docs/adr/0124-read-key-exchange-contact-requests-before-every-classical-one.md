@@ -53,7 +53,8 @@ opens a request that came through a key exchange, not at every read.
 ## Consequences
 
 - At protocol 16 a request or an answer takes as long as one more read of the network.
-- Someone who sends this wallet a request through a key exchange gets no answer from this version of the app.
+- Someone who sends this wallet a request through a key exchange gets no answer from this version of the app. Their
+  request is listed in Contacts once it has been read; accepting it says that a newer version of the app is needed.
 - Requests through key exchanges will need option 2 beside this check, and this record will then be superseded.
 
 ## Links
