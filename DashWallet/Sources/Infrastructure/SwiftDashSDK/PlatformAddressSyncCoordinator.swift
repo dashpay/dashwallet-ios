@@ -322,16 +322,17 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         /// auto-publisher whether it carries the address.
         let profileCoordinator: DWProfileUpdateCoordinator
         let hasRegisteredUsername: @MainActor (IdentityShieldedScope) -> Bool
-        /// The identity's credits as the app last saw them, and a read of them from Platform.
+        /// The identity's credits as the app last saw them, and a read of them from Platform that answers the credits
+        /// it read, nil when it failed or did not run.
         let identityCredits: @MainActor (IdentityShieldedScope) -> UInt64?
-        let readIdentityCredits: @MainActor (IdentityShieldedScope) async -> Void
+        let readIdentityCredits: @MainActor (IdentityShieldedScope) async -> UInt64?
         let log: (String) -> Void
 
         init(reader: ProfileShieldedAddressStateReading, record: ProfileShieldedAddressPublishRecord,
              profileCoordinator: DWProfileUpdateCoordinator,
              hasRegisteredUsername: @escaping @MainActor (IdentityShieldedScope) -> Bool,
              identityCredits: @escaping @MainActor (IdentityShieldedScope) -> UInt64? = { _ in nil },
-             readIdentityCredits: @escaping @MainActor (IdentityShieldedScope) async -> Void = { _ in },
+             readIdentityCredits: @escaping @MainActor (IdentityShieldedScope) async -> UInt64? = { _ in nil },
              log: @escaping (String) -> Void = { DWLogger.log($0) }) {
             self.reader = reader
             self.record = record
@@ -361,7 +362,27 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
                 identityCredits: { scope in
                     identityCredits(scope: scope, snapshot: DWCurrentUserIdentityInfo.shared.refreshedSnapshot())
                 },
-                readIdentityCredits: { _ in await DWCurrentUserIdentityInfo.shared.refreshCurrentBalanceFromNetwork() })
+                readIdentityCredits: { scope in
+                    let host = SwiftDashSDKHost.shared
+                    let info = DWCurrentUserIdentityInfo.shared
+                    guard info.isCurrentNetworkContextReady, let wallet = host.wallet else { return nil }
+                    return await readIdentityCredits(
+                        scope: scope, hostWalletId: wallet.walletId, hostNetwork: host.runningNetwork,
+                        read: { network in
+                            await info.refreshBalanceFromNetwork(identityId: scope.identityId, wallet: wallet,
+                                                                 network: network)
+                        })
+                })
+        }
+
+        /// A read of the scope's identity credits from Platform runs only while the host runs the scope's wallet and
+        /// network, and reads the scope's identity: the credits it answered, nil when it did not run or failed.
+        @MainActor
+        static func readIdentityCredits(scope: IdentityShieldedScope, hostWalletId: Data, hostNetwork: Network?,
+                                        read: @MainActor (Network) async -> Result<UInt64, Error>) async -> UInt64? {
+            guard hostWalletId == scope.walletId, let hostNetwork,
+                  IdentityShieldedScope.networkKey(hostNetwork) == scope.network else { return nil }
+            return try? await read(hostNetwork).get()
         }
 
         /// The credits Platform answered this session for the snapshot's identity (never its cached balance), which

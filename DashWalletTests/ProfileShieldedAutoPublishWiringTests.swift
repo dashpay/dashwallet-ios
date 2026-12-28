@@ -65,11 +65,14 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
             reader: reader, record: record, profileCoordinator: profileCoordinator,
             hasRegisteredUsername: { [unowned self] _ in self.hasUsername },
             identityCredits: { [unowned self] _ in self.credits },
-            readIdentityCredits: { [unowned self] _ in self.creditsReads += 1 },
+            readIdentityCredits: { [unowned self] _ in
+                self.creditsReads += 1
+                return self.credits
+            },
             log: { [unowned self] in self.lines.append($0) }))
     private var creditsReads = 0
-    /// The identity's credits as the app sees them.
-    private var credits: UInt64?
+    /// The identity's credits as the app sees them, and as a read from Platform answers them.
+    private var credits: UInt64? = 1_000
 
     override func setUp() {
         super.setUp()
@@ -228,7 +231,7 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
             PlatformConsensusError(code: PlatformConsensusCode.identityInsufficientBalance, kind: .state), "reworded")
         await settle()
         let readsAfterRefusal = creditsReads
-        XCTAssertEqual(readsAfterRefusal, 1, "the credits were not read after the refusal")
+        XCTAssertEqual(readsAfterRefusal, 2, "the credits were not read before the write and after the refusal")
         let scope = try XCTUnwrap(store.scope)
         IdentityTopUpDidComplete(walletId: walletId, network: .testnet, identityId: scope.identityId,
                                  balanceAfter: 1_000, suppliedCredits: 1_000).post(to: center)
@@ -256,6 +259,32 @@ final class ProfileShieldedAutoPublishWiringTests: XCTestCase {
         XCTAssertNil(Dependencies.identityCredits(scope: scope, snapshot: snapshot(identity: Data(repeating: 2, count: 32),
                                                                                    cached: nil, platform: 700)),
                      "another identity's credits counted")
+    }
+
+    func testTheCreditsReadRunsOnlyForTheHostsWalletAndNetworkAndAnswersWhatItRead() async {
+        let scope = IdentityShieldedScope(walletId: walletId, network: IdentityShieldedScope.networkKey(.testnet),
+                                          identityId: Data(repeating: 1, count: 32), identityIndex: 0,
+                                          managerInstance: ObjectIdentifier(manager))
+        typealias Dependencies = PlatformAddressSyncCoordinator.AutoPublishDependencies
+        struct Failed: Error {}
+        var reads = 0
+        let answer: @MainActor (Network) async -> Result<UInt64, Error> = { _ in reads += 1; return .success(700) }
+        let read = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId, hostNetwork: .testnet,
+                                                          read: answer)
+        XCTAssertEqual(read, 700)
+        let otherWallet = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: Data(repeating: 9, count: 32),
+                                                                 hostNetwork: .testnet, read: answer)
+        let otherNetwork = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId,
+                                                                  hostNetwork: .mainnet, read: answer)
+        let noNetwork = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId, hostNetwork: nil,
+                                                               read: answer)
+        XCTAssertNil(otherWallet, "another wallet's read answered for the scope")
+        XCTAssertNil(otherNetwork, "another network's read answered for the scope")
+        XCTAssertNil(noNetwork)
+        XCTAssertEqual(reads, 1, "a read ran outside the scope's wallet and network")
+        let failed = await Dependencies.readIdentityCredits(scope: scope, hostWalletId: walletId, hostNetwork: .testnet,
+                                                            read: { _ in .failure(Failed()) })
+        XCTAssertNil(failed, "a failed read answered credits")
     }
 
     func testTheEndOfAPendingSaveTicks() async {

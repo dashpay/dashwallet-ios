@@ -20,7 +20,8 @@ Shielded scope is ADR-0104's.
 
 - No unasked spending: at most one automatic signed write per identity and network for a run of
   the app (AC-07, AC-11), one more after each rise of the identity's credits that follows a
-  refusal for credits, and never a second write after one whose outcome is not known.
+  refusal for credits, at most three of those per identity, network and wallet in a run, and
+  never a second write after one whose outcome is not known.
 - One write path: the automatic write goes through one store entry, under the profile
   coordinator's write slot that Edit Profile's save takes too (fix-review-findings «prefer one
   choke point»).
@@ -81,18 +82,24 @@ and that every write after an `await` checks against a wipe ticket.
   counts — the Top Up the credits banner opens, a Send, a top-up that ended «sent, not confirmed»
   and landed later, a resumed lock — and the rule lives in one place, the publisher, over the
   credits `DWCurrentUserIdentityInfo` holds for the identity as Platform last answered them in
-  the session (never a cache). The baseline is the credits Platform answered before the refused write (read just before
-  it when none were this session), lowered to
-  any lower credits seen since; a rise above it grants, so a top-up during the write counts. The
+  the session (never a cache). Every write, the first and each retry, is preceded by a read of
+  the identity's credits from Platform (Roman 2026-12-28): with no answer within 30 s there is no
+  write this time, the attempt (or the grant) is given back and the decision is taken again after
+  60 s. That answer is the baseline of a refusal, lowered to any lower credits seen since, so a
+  balance the app saw earlier never hides a top-up; a rise above it grants, so a top-up during the
+  write counts. The
   refusal waits from its outcome on, and the credits are read right then. The publisher checks on every tick (a read
   that changes the credits posts the registration status, which ticks it), reads the credits
   itself on a completed top-up and on the return to the foreground, and every 60 s five times,
   then every five minutes (a top-up or the foreground starts the short reads again), while the
   refusal waits and its scope is the session's; each read waits at most 30 s. A refusal ends
-  without a grant once the record or its wallet was cleared since its ticket, or the scope is marked. The
-  grant is checked against that ticket again when the write is decided; only a signed write uses
-  it up. At most one write per rise; never after a write whose outcome is not known or a refusal
-  for another reason.
+  without a grant once the record or its wallet was cleared since its ticket, the scope is marked,
+  or the run's retries are spent. The grant is checked against that ticket again when the write
+  is decided; only a signed write uses it up. At most one write per rise, and at most three
+  retries per identity, network and wallet in a run of the app (Roman 2026-12-28: anyone can send
+  credits to an identity): after the third retry is refused for credits nothing waits for a rise,
+  the credits message stays, and the next run tries again. Never after a write whose outcome is
+  not known or a refusal for another reason.
 - **The reading fence.** A read or write takes a ticket from the record before its first `await`.
   Every record write after an `await` (the mark, the last known state, the credits message set and
   cleared) is a no-op once the record or the scope's wallet was cleared since the ticket. A reading

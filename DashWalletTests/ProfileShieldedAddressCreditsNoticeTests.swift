@@ -32,7 +32,7 @@ final class ProfileShieldedAddressCreditsNoticeTests: XCTestCase {
     private lazy var autoPublisher = ProfileShieldedAddressAutoPublisher(
         store: store, reader: reader, record: record, clock: FakeClock(),
         sources: .init(hasRegisteredUsername: { _ in true }, isOtherWriteInFlight: { false },
-                       identityCredits: { _ in nil }, readIdentityCredits: { _ in }),
+                       identityCredits: { _ in nil }, readIdentityCredits: { _ in 1_000 }),
         log: { _ in })
 
     override func tearDown() {
