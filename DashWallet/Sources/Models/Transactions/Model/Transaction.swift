@@ -622,6 +622,7 @@ class Transaction: TransactionDataItem, Identifiable {
     /// `fiatAmount` from metadata the caller read itself, off the main
     /// thread, so showing it needs no database read here.
     func fiatAmount(using metadata: TransactionMetadata?) -> String {
+        if isAwaitingAccounting { return String(localized: "Not available", comment: "") }
         let isReadLive = dashPayPayment != nil || shieldedTransferAmountDuffs != nil || platformFundingAmountDuffs != nil || identityFundingAmountDuffs != nil
         let amount = isReadLive ? dashAmount : _dashAmount
         return metadata?.fiatAmountString(from: amount) ?? String(localized: "Not available", comment: "")

@@ -120,6 +120,7 @@ final class TxDetailViewModel: ObservableObject {
     private let recoveryInputs: AnyPublisher<TxDetailModel.RecoveryInput, Never>
     private var recoveryObservation: AnyCancellable?
     private var accountingObservation: AnyCancellable?
+    private var fiatTask: Task<Void, Never>?
     private var started = false
     /// Single-flight guard shared by the retry and the removal.
     private var isBusy = false
@@ -189,11 +190,14 @@ final class TxDetailViewModel: ObservableObject {
             return
         }
         let txHash = model.transaction.txHashData
-        Task { [weak self] in
+        // One read at a time: an older read finishing last must not put its
+        // value over the newer one.
+        fiatTask?.cancel()
+        fiatTask = Task { [weak self] in
             let metadata = await Task.detached(priority: .userInitiated) {
                 TransactionMetadataDAOImpl.shared.get(by: txHash)
             }.value
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             self.fiatAmount = self.model.transaction.fiatAmount(using: metadata)
             // The header only: the rows did not change.
             self.updateHeader()
