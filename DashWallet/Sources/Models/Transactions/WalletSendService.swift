@@ -627,7 +627,7 @@ final class WalletSendService: NSObject {
         if let sender = error as? SwiftDashSDKTransactionSender.SendError {
             switch sender {
             case .invalidInput, .invalidSwapMemo, .walletNotReady, .transactionRejected, .coinJoinMoveQuoteStale,
-                 .signerChanged, .failedBeforeSubmit:
+                 .signerChanged, .failedBeforeSubmit, .outputBelowMinimum:
                 return true
             case .transactionStatusUnknown:
                 return false
@@ -639,7 +639,7 @@ final class WalletSendService: NSObject {
         guard nsError.domain == errorDomain, let code = ErrorCode(rawValue: nsError.code) else { return false }
         switch code {
         case .authenticationCancelled, .authenticationFailed, .coinJoinSweepUnavailable, .dashPayPaymentUnavailable,
-             .initialRestoreSync, .offline, .broadcastRejected, .invalidSwapMemo:
+             .initialRestoreSync, .offline, .broadcastRejected, .invalidSwapMemo, .sendInFlight, .walletStopping:
             return true
         case .alreadyBroadcast, .broadcastUnknown, .coinJoinSweepPartial:
             return false

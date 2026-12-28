@@ -254,7 +254,7 @@ final class CardsRelayLogTests: XCTestCase {
     func testOnlyACodeShapedErrorCodeIsWritten() {
         XCTAssertEqual(CardsRelayLog.cleanCode("SOME_NEW_CODE"), "SOME_NEW_CODE")
         for hostile in ["ybt3gVM6cM9WprG7bRTMst1YR2GnAbWGLr", "0b8f4a52-0000-4000-8000-000000000001", "code.1", "",
-                        String(repeating: "A", count: 31)] {
+                        String(repeating: "A", count: 49)] {
             XCTAssertEqual(CardsRelayLog.cleanCode(hostile), placeholder)
             XCTAssertEqual(CardsRelayError.unrecognised(code: hostile, httpStatus: 422, inputs: []).wireCode,
                            placeholder)

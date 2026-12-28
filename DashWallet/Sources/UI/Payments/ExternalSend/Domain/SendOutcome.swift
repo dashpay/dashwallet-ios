@@ -220,7 +220,7 @@ enum SendOutcome {
             return .notSent(.rejected)
         // Refused before anything was signed or broadcast.
         case .walletNotReady, .invalidInput, .invalidSwapMemo, .coinJoinMoveQuoteStale, .signerChanged,
-             .outputBelowMinimum:
+             .outputBelowMinimum, .failedBeforeSubmit:
             return .notSent(.failed)
         case .transactionStatusUnknown:
             return .inFlight

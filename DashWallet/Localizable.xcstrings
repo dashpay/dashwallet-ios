@@ -570989,11 +570989,11 @@
     "This amount is outside what Platform allows for a withdrawal after the Core fee." : {
       "comment" : "Send › Enter amount: error when the amount is outside what Platform allows for a withdrawal to Core after the Core fee."
     },
-    "This amount needs more notes than one payment can carry. Send less." : {
-      "comment" : "Send › Enter amount: error when a Shielded payment needs more notes than one payment can carry. Notes = private Shielded coins."
-    },
     "This amount is sold out. Please choose another amount or provider." : {
       "comment" : "DashSpend"
+    },
+    "This amount needs more notes than one payment can carry. Send less." : {
+      "comment" : "Send › Enter amount: error when a Shielded payment needs more notes than one payment can carry. Notes = private Shielded coins."
     },
     "This app asks for more keys than one approval can add. Ask the app to ask for fewer." : {
       "comment" : "DashConnect › approval sheet: why the wallet refuses an app's sign-in request.",
@@ -605166,7 +605166,7 @@
       }
     },
     "Too many requests. Try again in %@." : {
-      "comment" : "Message on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
+      "comment" : "DashSpend sign-in, m:ss or h:mm:ss\nMessage on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
     },
     "Tools" : {
       "comment" : "Menu › Tools: screen title. The screen lists utilities: key export, CSV export, logs and others. Noun, plural.\nMenu: row that opens the Tools screen (key export, CSV export, logs and other utilities). Noun, plural.",

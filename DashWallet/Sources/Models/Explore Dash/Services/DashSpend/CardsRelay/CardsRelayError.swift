@@ -193,7 +193,7 @@ extension CardsRelayError {
         case .methodNotAllowed: return "METHOD_NOT_ALLOWED"
         case .payloadTooLarge: return "PAYLOAD_TOO_LARGE"
         case .regionNotAllowed: return "REGION_NOT_ALLOWED"
-        case .unrecognised(let code, _, _): return CardsRelayLog.cleanCode(code)
+        case .unrecognised(let code, _, _, _): return CardsRelayLog.cleanCode(code)
         case .orderMayExist(let after): return after.wireCode
         case .noSession, .renewalAbandoned, .connectionFailed, .sessionStoreFailed, .notAvailableOnNetwork,
              .unexpectedResponse:

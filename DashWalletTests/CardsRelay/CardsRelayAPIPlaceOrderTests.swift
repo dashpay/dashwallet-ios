@@ -885,12 +885,12 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
             let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed",
                                                  amount: .denomination(CardsRelayAmount(text: "25")),
                                                  refundAddress: address, attemptKey: neverLoggedAttempt)
-            await assertThrows(.invalidInput(inputs: ["refundAddress"])) { _ = try await api.placeOrder(request) }
+            await assertThrows(.invalidInput(inputs: ["refundAddress"])) { _ = try await api.placeOrder(request, expecting: activeSession) }
         }
         let allBad = CardsRelayOrderRequest(merchantId: "../x\n", amount: .denomination(CardsRelayAmount(text: "25")),
                                             refundAddress: mainnetAddress, attemptKey: "")
         await assertThrows(.invalidInput(inputs: ["merchantId", "refundAddress", "attemptKey"])) {
-            _ = try await api.placeOrder(allBad)
+            _ = try await api.placeOrder(allBad, expecting: activeSession)
         }
         XCTAssertEqual(sends.count, 0)
         XCTAssertFalse(recorder.lines.joined().contains(mainnetAddress), "the refused address reached the log")
@@ -906,7 +906,7 @@ final class CardsRelayAPIPlaceOrderTests: XCTestCase {
                                          (.range(amount), "fiatAmount")] {
                 let request = CardsRelayOrderRequest(merchantId: "4f1c-fixed", amount: orderAmount,
                                                      refundAddress: neverLoggedAddress, attemptKey: neverLoggedAttempt)
-                await assertThrows(.invalidInput(inputs: [input])) { _ = try await api.placeOrder(request) }
+                await assertThrows(.invalidInput(inputs: [input])) { _ = try await api.placeOrder(request, expecting: activeSession) }
             }
         }
         XCTAssertEqual(sends.count, 0)
