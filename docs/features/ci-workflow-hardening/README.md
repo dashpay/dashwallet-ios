@@ -67,6 +67,12 @@ The choice of an in-repo policy script over zizmor is
 - Migration: none.
 - Configuration: none. Releases of branches cut before `.xcode-version` existed fall back to the
   release tooling's copy and need no edit.
+- Xcode 27: the jobs run on the `xcode-27` image, which has no Xcode 26.x. A release of a ref whose
+  `.xcode-version` is still 26.x stops at Select Xcode until that ref's pin is raised; a hotfix cut
+  from `master` is dispatched from its own ref, which keeps `macos-26`, until its pin is bumped.
+- Cold runs: a new Xcode version changes the XCFramework cache key, so the first `develop` run after
+  such a change (and every pull request run until then) builds the SDK from scratch and can take
+  up to the 210-minute job limit; a rerun reads the cache the first run saved.
 - Rollback: revert the PR. No state outside the repository changes.
 
 ## Not in scope

@@ -79,7 +79,7 @@ jobs:
     name: DashWalletTests on simulator
     needs: membership
     runs-on: xcode-27
-    timeout-minutes: 150
+    timeout-minutes: 210
     defaults:
       run:
         shell: bash
