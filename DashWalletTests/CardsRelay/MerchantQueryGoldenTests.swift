@@ -243,7 +243,7 @@ final class MerchantQueryGoldenTests: XCTestCase {
             self.network = network
             let hidden: Set<String>
             switch network {
-            case .testnet, .devnet:
+            case .testnet, .devnet, .local:
                 hidden = []
             case .mainnet:
                 hidden = restricted ? Self.ac10HiddenOnMainnetRestricted : Self.ac10HiddenOnMainnet

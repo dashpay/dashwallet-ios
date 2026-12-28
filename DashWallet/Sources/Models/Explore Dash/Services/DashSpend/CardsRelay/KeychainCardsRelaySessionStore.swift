@@ -456,6 +456,7 @@ actor KeychainCardsRelaySessionStore: CardsRelaySessionStore {
         case .mainnet: network = "mainnet"
         case .testnet: network = "testnet"
         case .devnet: network = "devnet"
+        case .local: network = "local"
         }
         return network + ":" + key.walletId.map { String(format: "%02x", $0) }.joined()
     }

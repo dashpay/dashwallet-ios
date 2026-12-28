@@ -128,6 +128,7 @@ enum CardsRelayLog {
         case .mainnet: return "mainnet"
         case .testnet: return "testnet"
         case .devnet: return "devnet"
+        case .local: return "local"
         }
     }
 
