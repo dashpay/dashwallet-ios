@@ -563912,7 +563912,7 @@
       }
     },
     "The wallet recovery phrase is invalid. Please try again." : {
-      "comment" : "Settings › Security › Wallets: error when the wallet's recovery phrase (the secret list of words) is not valid.",
+      "comment" : "Back up wallet › Verify recovery phrase: error shown instead of the word buttons when the stored recovery phrase is not valid.\nSettings › Security › Wallets: error when the wallet's recovery phrase (the secret list of words) is not valid.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
