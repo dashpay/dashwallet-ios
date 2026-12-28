@@ -434,11 +434,26 @@ final class SendAmountViewModelTests: XCTestCase {
                                      initialRestoreSync: restoreSync(startingAt: restoreSyncBlocks),
                                      chainSynced: chainSyncGate.eraseToAnyPublisher(),
                                      decimalSeparator: decimalSeparator,
+                                     contactSmallestFee: { [unowned self] in contactSmallestFee },
+                                     contactPlanChecks: NoContactPlanRefusals(),
                                      sourceReadability: readability.eraseToAnyPublisher())
         vm.typingDebounce = .zero
         vm.onContinue = { [unowned self] request in continued.append(request) }
         if load { await vm.load() }
         return vm
+    }
+
+    /// The smallest transfer fee a contact's Send reads, in credits; nil when it cannot be read.
+    private var contactSmallestFee: UInt64?
+
+    /// Feature 1's planner for a contact's paying account that refuses nothing and reads nothing.
+    @MainActor
+    private final class NoContactPlanRefusals: ContactSourcePlanChecking {
+        func outcome(route: SendRoute, amount: IdentityShieldedSpendAmount) async -> IdentityShieldedPlanOutcome? {
+            nil
+        }
+        func spendableCredits(route: SendRoute) async -> UInt64? { nil }
+        func maxRefusal(route: SendRoute) async -> ContactPrepareRefusal? { nil }
     }
 
     /// A shielded source turning readable or not, for every view model `makeVM` makes; `send` moves it.
@@ -468,6 +483,32 @@ final class SendAmountViewModelTests: XCTestCase {
         }
         XCTAssertTrue(estimator.isWaiting(amount), "the estimate never started for \(amount)")
     }
+
+    #if DASHPAY
+    /// AC-07: Send refuses a contact payment that is not more than its transfer fee, also when a pick overtook the load
+    /// that chose the starting source: the fee is read with the source.
+    func testAContactPaymentBelowItsFeeIsRefusedAfterAPickOvertookTheLoad() async throws {
+        let fee: UInt64 = 1_000_000_000
+        contactSmallestFee = fee
+        balances.table = [.core: oneDash, .shielded: oneDash, .platform: oneDash, .identityShielded: oneDash]
+        let contact = ContactItem.fixture(
+            idByte: 0xC1, relationship: .established, username: "alice", createdAt: Date(timeIntervalSince1970: 1))
+        let vm = await makeVM(Destination(contact: try XCTUnwrap(ContactTarget(contact: contact))), load: false)
+        identity.hold = true
+        let loading = Task { await vm.load() }
+        for _ in 0 ..< 200 where !identity.isHolding { await Task.yield() }
+        XCTAssertTrue(identity.isHolding)
+        await vm.pickSource(.shielded, facts: currentFacts)
+        identity.release()
+        await loading.value
+        XCTAssertEqual(vm.source, .shielded)
+
+        await vm.setAmountText("0.001")
+
+        XCTAssertEqual(vm.amountErrorMessage, ContactPaymentMinimum.refusalOnSend(smallestFeeCredits: fee))
+        XCTAssertFalse(vm.isContinueEnabled)
+    }
+    #endif
 
     // MARK: - AC-04 / AC-01: what the screen names
 
