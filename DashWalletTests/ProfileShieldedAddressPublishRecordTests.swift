@@ -321,4 +321,17 @@ final class ProfileShieldedAddressPublishRecordTests: XCTestCase {
                 || $0.hasPrefix("profileShieldedAddressCreditsMessage.v1.")
         }
     }
+
+    func testATicketIsCurrentUntilTheRecordOrItsWalletIsCleared() {
+        let a = scope()
+        let ticket = publishRecord.ticket(a)
+        XCTAssertTrue(publishRecord.isCurrent(ticket, walletId: a.walletId))
+        publishRecord.clear(walletIdHex: "0e0f")
+        XCTAssertTrue(publishRecord.isCurrent(ticket, walletId: a.walletId), "another wallet's clear voided the ticket")
+        publishRecord.clear(walletIdHex: a.walletId.hexEncodedString())
+        XCTAssertFalse(publishRecord.isCurrent(ticket, walletId: a.walletId))
+        let next = publishRecord.ticket(a)
+        publishRecord.clearAll()
+        XCTAssertFalse(publishRecord.isCurrent(next, walletId: a.walletId))
+    }
 }

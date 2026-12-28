@@ -188,10 +188,19 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private var hostWaitEpoch: [AttemptKey: UInt64] = [:]
     /// The read backs scheduled since the write whose outcome is not known.
     private var readBacks: [AttemptKey: Int] = [:]
-    /// The attempts whose write Platform refused for credits, with the wallet it ran in and the record's ticket
-    /// taken before it: a completed top-up of that identity, network and wallet gives the attempt back once.
+    /// The attempts whose write Platform refused for credits and that wait for a top-up: a completed top-up of that
+    /// identity, network and wallet turns one into a grant.
     private var creditsRefusals: [AttemptKey: CreditsRefusal] = [:]
+    /// One more write a completed top-up allows, used up by the next attempt. It holds only in the wallet of the
+    /// refusal and while the record and that wallet were not cleared since the refusal's ticket.
+    private var topUpGrants: [AttemptKey: CreditsRefusal] = [:]
+    /// The attempt running now, from its decision to its outcome.
+    private var runningAttempt: AttemptKey?
+    /// The wallet of a top-up of the running attempt's identity that completed while it ran: a refusal for credits
+    /// that ends that attempt may predate the credits, so it is granted at once.
+    private var topUpDuringAttempt: Data?
 
+    /// A refusal for credits: the wallet it ran in and the record's ticket taken before the write.
     private struct CreditsRefusal {
         let walletId: Data
         let ticket: ProfileShieldedAddressPublishRecord.Ticket
@@ -250,20 +259,38 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
 
     /// A top-up of `identityId` from `walletId` on `network` completed (`IdentityTopUpDidComplete`). When this
     /// run's attempt for the identity and network was refused for credits in that wallet, and the record was not
-    /// cleared since (no wipe of the wallet or the device), the attempt is given back once and decided again at
-    /// once. Any other attempt is left as it is: one written, not confirmed or refused for another reason is never
-    /// written again in the run.
+    /// cleared since (no wipe of the wallet or the device), the top-up grants one more write and the publisher
+    /// decides again. A top-up during that identity's attempt is kept until the attempt ends. Any other attempt is
+    /// left as it is: one written, not confirmed or refused for another reason is never written again in the run.
     func topUpCompleted(walletId: Data, network: String, identityId: Data) {
         let key = AttemptKey(identityId: identityId, network: network)
-        guard let refusal = creditsRefusals[key], refusal.walletId == walletId else { return }
-        creditsRefusals[key] = nil
-        guard record.isCurrent(refusal.ticket, walletId: walletId) else {
-            log("topUp ignored reason=cleared")
+        if runningAttempt == key {
+            topUpDuringAttempt = walletId
             return
         }
-        usedAttempts.remove(key)
-        log("topUp attempt given back")
+        guard let refusal = creditsRefusals[key], refusal.walletId == walletId else { return }
+        creditsRefusals[key] = nil
+        guard grant(refusal, key: key) else { return }
         tick()
+    }
+
+    /// Grants one more write for `refusal` unless the record or its wallet was cleared since its ticket.
+    private func grant(_ refusal: CreditsRefusal, key: AttemptKey) -> Bool {
+        guard record.isCurrent(refusal.ticket, walletId: refusal.walletId) else {
+            log("topUp ignored reason=cleared")
+            return false
+        }
+        topUpGrants[key] = refusal
+        log("topUp attempt given back")
+        return true
+    }
+
+    /// Whether this run's attempt for `scope` is used: taken, and no top-up grant of the scope's wallet holds.
+    private func isAttemptUsed(_ scope: IdentityShieldedScope) -> Bool {
+        let key = AttemptKey(scope)
+        guard usedAttempts.contains(key) else { return false }
+        guard let grant = topUpGrants[key], grant.walletId == scope.walletId else { return true }
+        return !record.isCurrent(grant.ticket, walletId: grant.walletId)
     }
 
     // MARK: - Internals
@@ -291,7 +318,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             isAnotherWriteInFlight: standing == .writing || sources.isOtherWriteInFlight(),
             isReading: isRunning,
             isRetryNotDue: key.map(isRetryNotDue) ?? false,
-            isAttemptUsed: key.map(usedAttempts.contains) ?? false,
+            isAttemptUsed: scope.map(isAttemptUsed) ?? false,
             isReadBackPending: key.map(readBackPending.contains) ?? false)
     }
 
@@ -334,12 +361,17 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private func publish(_ scope: IdentityShieldedScope, epoch: UInt64) async {
         let key = AttemptKey(scope)
         usedAttempts.insert(key)
-        // A new attempt: an earlier refusal for credits is no longer the attempt's outcome.
-        creditsRefusals[key] = nil
+        // A top-up's grant is used up by this attempt.
+        topUpGrants[key] = nil
+        runningAttempt = key
+        topUpDuringAttempt = nil
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
         let ticket = record.ticket(scope)
         let outcome = await store.executeAutomatic(scope: scope, admit: { [unowned self] in self.admissionStop(scope) })
         isPublishing = false
+        runningAttempt = nil
+        let toppedUpFrom = topUpDuringAttempt
+        topUpDuringAttempt = nil
         if Self.signed(outcome) { log("submitted") }
         switch outcome {
         case .published:
@@ -353,10 +385,17 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
         case .notSent(let reason):
             notSent(reason, key: key, epoch: epoch)
         case .refusedCredits:
-            // No mark: the attempt stays used until a completed top-up of the identity in this wallet gives it back
-            // (`topUpCompleted`), and the next run tries again. The message stands until the holder closes it or it
-            // no longer applies; a scope that changed meanwhile clears it at the next tick.
-            creditsRefusals[key] = CreditsRefusal(walletId: scope.walletId, ticket: ticket)
+            // No mark: the attempt stays used until a completed top-up of the identity in this wallet grants one more
+            // write (`topUpCompleted`), and the next run tries again. A top-up that completed while this write ran
+            // grants it at once: the refusal may predate its credits. The message stands until the holder closes it
+            // or it no longer applies; a scope that changed meanwhile clears it at the next tick.
+            let refusal = CreditsRefusal(walletId: scope.walletId, ticket: ticket)
+            if toppedUpFrom == scope.walletId {
+                // Decided again when the attempt's operation ends.
+                if grant(refusal, key: key) { tickMetOperation = true }
+            } else {
+                creditsRefusals[key] = refusal
+            }
             record.setCreditsMessage(scope, since: ticket)
             log("refused kind=credits")
             clearCreditsMessagesOfOtherScopes()

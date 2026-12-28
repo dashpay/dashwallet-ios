@@ -178,8 +178,10 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
         presentProfile(opensTopUp: false)
     }
 
-    /// My Profile; with `opensTopUp`, its Top Up opens as soon as the identity is loaded.
+    /// My Profile; with `opensTopUp`, its Top Up is asked for once My Profile is on screen (a sheet asked for during
+    /// the presentation would be dropped), and opens as soon as the identity is loaded.
     private func presentProfile(opensTopUp: Bool) {
+        let topUpRequests = PassthroughSubject<Void, Never>()
         var sheet = SDKIdentityProfileSheet { [weak self] in
             // SDKIdentityProfileSheet dismisses before invoking this callback.
             guard let self else { return }
@@ -189,9 +191,11 @@ class HomeViewController: DWBasePayViewController, NavigationBarDisplayable {
             navigation.modalPresentationStyle = .fullScreen
             self.present(navigation, animated: true, completion: nil)
         }
-        sheet.opensTopUp = opensTopUp
+        sheet.topUpRequests = topUpRequests.eraseToAnyPublisher()
         let hosting = UIHostingController(rootView: sheet)
-        present(hosting, animated: true, completion: nil)
+        present(hosting, animated: true) {
+            if opensTopUp { topUpRequests.send() }
+        }
     }
     #endif
 

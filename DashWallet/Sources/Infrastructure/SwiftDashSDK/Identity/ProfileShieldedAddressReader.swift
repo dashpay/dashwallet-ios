@@ -80,7 +80,7 @@ final class ProfileShieldedAddressReader {
         self.clock = clock ?? SystemProfileShieldedAddressClock()
     }
 
-    /// The default address of the scope's Identity Shielded, the one Publish and Replace write; nil when the
+    /// The default address of the scope's Identity Shielded, the one the automatic publish writes; nil when the
     /// wallet cannot name it now.
     func defaultAddress(scope: IdentityShieldedScope) -> Data? {
         try? calls.defaultAddress(scope: scope)
@@ -223,7 +223,7 @@ final class ProfileShieldedAddressReader {
         let address: ShieldedAddressReading.Address
         switch isOwn {
         // Only the account's default address is the identity's published one (AC-02); another address of its own
-        // account — a fresh one, possibly handed to a contact — reads as another address, so Replace is offered.
+        // account — a fresh one, possibly handed to a contact — reads as another address, never replaced automatically.
         case .some(true): address = named == defaultAddress ? .own : .other(named)
         case .some(false): address = .other(named)
         case .none: return .failed("ownership unknown")

@@ -155,7 +155,7 @@ final class DWProfileUpdateCoordinator: ObservableObject, DWShieldedAddressProfi
     private let host: @MainActor () -> ProfileWriteHost
 
     /// The one profile write slot. A side holds it from the start of its write — an Edit Profile save from
-    /// `updateProfile`'s first line, the section's confirmed change from before its PIN — until the write ended
+    /// `updateProfile`'s first line, the automatic publish from just before its write — until the write ended
     /// on every path; the other side is refused before it asks anything or signs anything (OD-34).
     @Published private(set) var reservation: ProfileWriteReservation? {
         didSet {

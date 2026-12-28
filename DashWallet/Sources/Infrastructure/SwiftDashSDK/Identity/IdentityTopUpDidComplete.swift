@@ -17,13 +17,24 @@ struct IdentityTopUpDidComplete: Equatable {
     let balanceAfter: UInt64
     /// The credits handed to the transition, the most it can have added.
     let suppliedCredits: UInt64
+    /// Which flow made the top-up.
+    let source: Source
 
-    init(walletId: Data, network: Network, identityId: Data, balanceAfter: UInt64, suppliedCredits: UInt64) {
+    /// The flow behind a top-up: the holder's own Top Up (`IdentityTopUpViewModel`), or a top-up another
+    /// operation makes for itself (a registration, a name purchase, a recovery, a send).
+    enum Source: Equatable {
+        case identityTopUp
+        case other
+    }
+
+    init(walletId: Data, network: Network, identityId: Data, balanceAfter: UInt64, suppliedCredits: UInt64,
+         source: Source = .other) {
         self.walletId = walletId
         self.network = network
         self.identityId = identityId
         self.balanceAfter = balanceAfter
         self.suppliedCredits = suppliedCredits
+        self.source = source
     }
 
     init?(notification: Notification) {
@@ -45,12 +56,13 @@ struct IdentityTopUpDidComplete: Equatable {
         walletId: Data,
         network: Network,
         identityId: Data,
+        source: Source = .other,
         center: NotificationCenter = .default
     ) {
         guard let balanceAfter else { return }
         IdentityTopUpDidComplete(
             walletId: walletId, network: network, identityId: identityId,
-            balanceAfter: balanceAfter, suppliedCredits: suppliedCredits)
+            balanceAfter: balanceAfter, suppliedCredits: suppliedCredits, source: source)
             .post(to: center)
     }
 

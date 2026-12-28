@@ -238,12 +238,11 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     /// `resetIdentityShieldedScopeForWipe`) and `identityShieldedSyncPassFinished`.
     let identityShielded: IdentityShieldedAccountStore
     #if DASHPAY
-    /// The shielded-address change of the active identity's profile and its «sent, not confirmed» mark, for this
-    /// session. Its scope is set on the line that sets `identityShielded`'s. Profiles are a DashPay feature.
+    /// The automatic write of the active identity's profile shielded address, for this session. Its scope is set on the line that sets `identityShielded`'s. Profiles are a DashPay feature.
     let profileShieldedAddress: ProfileShieldedAddressStore
     /// Publishes the active identity's shielded address on its profile by itself; ticked from the scope,
-    /// Identity Shielded's and the store's state, My Profile closed, the foreground, the registration status and
-    /// the end of a pending Edit Profile save.
+    /// Identity Shielded's and the store's state, the foreground, the registration status and the end of a
+    /// pending Edit Profile save; told of every completed top-up.
     let profileShieldedAddressAutoPublisher: ProfileShieldedAddressAutoPublisher
     private var autoPublishObservers = Set<AnyCancellable>()
     #endif
@@ -500,10 +499,12 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
         for name in [UIApplication.didBecomeActiveNotification, .DWDashPayRegistrationStatusUpdated] {
             notificationCenter.publisher(for: name).sink { _ in tick() }.store(in: &autoPublishObservers)
         }
-        // Every completed top-up of an identity posts this, on the main actor: a write refused for credits may be
-        // tried once more.
+        // The holder's own Top Up, completed (posted on the main actor): a write refused for credits may be tried once
+        // more. A top-up another operation makes for itself (a registration, a name purchase, a send) funds that
+        // operation, so it gives no retry.
         notificationCenter.publisher(for: IdentityTopUpDidComplete.name)
             .compactMap(IdentityTopUpDidComplete.init(notification:))
+            .filter { $0.source == .identityTopUp }
             .sink { [weak publisher = profileShieldedAddressAutoPublisher] event in
                 MainActor.assumeIsolated {
                     publisher?.topUpCompleted(walletId: event.walletId,

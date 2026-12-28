@@ -571,6 +571,69 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertTrue(lines.contains("AUTO-PUBLISH topUp ignored reason=cleared"))
     }
 
+    func testAGrantWaitingWhenTheWalletOrTheDeviceIsWipedWritesNothing() async {
+        for wipeAll in [false, true] {
+            let publisher = freshPublisher()
+            let active = ready()
+            store.outcomes = [.refusedCredits, .published]
+            publisher.tick()
+            await settle()
+            // The grant cannot be used at once: another profile write holds it.
+            otherWrite = true
+            publisher.topUpCompleted(walletId: active.walletId, network: active.network, identityId: active.identityId)
+            await settle()
+            let wiper = ProfileShieldedAddressPublishRecord(defaults: defaults)
+            if wipeAll { wiper.clearAll() } else { wiper.clear(walletIdHex: active.walletId.hexEncodedString()) }
+            otherWrite = false
+            publisher.tick()
+            await settle()
+            XCTAssertEqual(store.executions, [active], "wipeAll=\(wipeAll): a grant from before the wipe wrote")
+            store.reset()
+        }
+    }
+
+    func testAWipeOfAnotherWalletKeepsTheRetry() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .published]
+        await tick()
+        ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: String(repeating: "02", count: 32))
+        await topUp(active)
+        XCTAssertEqual(store.executions, [active, active], "another wallet's wipe blocked the retry")
+    }
+
+    func testATopUpThatCompletesWhileTheRefusedWriteRunsRetriesOnce() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .refusedCredits, .published]
+        store.hold = true
+        await tick()
+        await topUp(active)
+        XCTAssertEqual(store.executions, [active], "the top-up wrote while the attempt ran")
+        store.hold = false
+        store.release()
+        await settle()
+        XCTAssertEqual(store.executions, [active, active], "a top-up during the refused write gave no retry")
+        XCTAssertTrue(lines.contains("AUTO-PUBLISH topUp attempt given back"))
+        // That retry was refused for credits too: the next top-up retries once more.
+        await topUp(active)
+        XCTAssertEqual(store.executions.count, 3)
+        await topUp(active)
+        await tick()
+        XCTAssertEqual(store.executions.count, 3, "a top-up after a written retry wrote again")
+    }
+
+    func testATopUpDuringAnAttemptThatIsNotRefusedForCreditsGivesNothing() async {
+        let active = ready()
+        store.outcomes = [.refused]
+        store.hold = true
+        await tick()
+        await topUp(active)
+        store.hold = false
+        store.release()
+        await settle()
+        await tick()
+        XCTAssertEqual(store.executions, [active])
+    }
+
     func testATopUpBeforeAnyCreditsRefusalChangesNothing() async {
         let active = ready()
         await topUp(active)

@@ -206,6 +206,22 @@ final class ShieldedAddressSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.display.kind, .published)
     }
 
+    func testAnotherIdentityOrANewManagerWhileOpenReadsTheNewScope() async {
+        let sut = await opened(reading(.own))
+        store.setScope(scope(identity: 6))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .checking)
+        XCTAssertEqual(sectionReader.reads.last, scope(identity: 6))
+        sectionReader.answer(reading(.none))
+        await settle()
+        XCTAssertEqual(sut.display.kind, .notPublished)
+        let newManager = scope(identity: 6, manager: managerB)
+        store.setScope(newManager)
+        await settle()
+        XCTAssertEqual(sectionReader.reads.last, newManager, "a new SDK manager of the identity was not read")
+        XCTAssertEqual(sectionReader.reads.count, 3)
+    }
+
     func testAStaleReadWaitsForASaveOfTheScopesIdentityInsteadOfReadingDuringIt() async {
         let sut = await opened(reading(.none))
         saves.send([Data(repeating: 5, count: 32)])

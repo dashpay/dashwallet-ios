@@ -199,6 +199,23 @@ final class EditProfileSaveGateTests: XCTestCase {
 
     // MARK: - What counts as being written
 
+    func testTheAutomaticWriteCountsUntilItsReadBackEnded() async {
+        let reader = HeldReader()
+        let store = ProfileShieldedAddressStore(reader: reader, writer: RecordingWriter())
+        let writing = EditProfileSaveGate.writingSource(coordinator: coordinator(), store: store,
+                                                        isPublishing: { false })
+        store.setScope(scope)
+        let running = Task { await store.executeAutomatic(scope: self.scope, admit: { nil }) }
+        await settle()
+        reader.answer(.reading(reading(.none)))
+        await settle()
+        XCTAssertEqual(reader.pending, 1, "the read back did not start")
+        XCTAssertEqual(writing(), .automatic, "Save passed while the automatic write was still being read back")
+        reader.answer(.reading(reading(.own)))
+        _ = await running.value
+        XCTAssertEqual(writing(), .none)
+    }
+
     func testTheCoordinatorsSlotCounts() throws {
         let coordinator = coordinator()
         let store = ProfileShieldedAddressStore(reader: HeldReader(),

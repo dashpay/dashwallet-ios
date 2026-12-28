@@ -498,6 +498,35 @@ final class ProfileShieldedAddressStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .idle)
     }
 
+    func testTheWriteSlotIsFreedOnEveryExitOfTheAutomaticWrite() async {
+        let a = scope()
+        store.setScope(a)
+        let cases: [(Error?, ProfileShieldedAddressReadResult?)] = [
+            (nil, .reading(reading(.own))), (PlatformWalletError.unknown("lost"), nil),
+            (rejection(PlatformConsensusCode.identityInsufficientBalance), nil),
+            (PlatformWalletError.walletOperation("no key",
+                                                payment: PlatformPaymentClass(delivery: .notSent, isRetryable: false)),
+             nil),
+        ]
+        for (error, back) in cases {
+            writer.error = error
+            reader.results = [.reading(reading(.none))] + (back.map { [$0] } ?? [])
+            _ = await automatic(a)
+            XCTAssertNil(writer.slot, "\(String(describing: error)): the slot was kept")
+        }
+        // A write whose session ended while it ran frees the slot too.
+        writer.error = nil
+        writer.hold = true
+        reader.results = [.reading(reading(.none))]
+        let run = Task { await self.automatic(a) }
+        while !writer.isHeld { await Task.yield() }
+        XCTAssertNotNil(writer.slot)
+        store.endSession(reason: "test")
+        writer.release()
+        _ = await run.value
+        XCTAssertNil(writer.slot, "a write whose session ended kept the slot")
+    }
+
     func testTheDecidedScopeTellsNoIdentityFromAScopeNotKnownForAWhile() {
         XCTAssertEqual(store.decidedScope, .notYet)
         let a = scope()

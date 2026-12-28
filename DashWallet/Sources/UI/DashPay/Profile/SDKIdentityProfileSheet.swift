@@ -69,10 +69,10 @@ struct SDKIdentityProfileSheet: View {
     var snapshotProvider: () -> DWCurrentUserIdentityInfo.Snapshot = {
         DWCurrentUserIdentityInfo.shared.refreshedSnapshot()
     }
-    /// Opens Top Up as soon as the identity is loaded: Home's credits banner routes its Top Up here.
-    var opensTopUp = false
-    /// The Top Up `opensTopUp` asks for was opened: once per My Profile.
-    @State private var requestedTopUpOpened = false
+    /// Asks for Top Up: Home's credits banner routes its Top Up here, sent once My Profile is on screen.
+    var topUpRequests: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
+    /// A Top Up asked for while the identity was loading, opened once it is loaded.
+    @State private var topUpRequested = false
 
     var body: some View {
         DashUIKit.BottomSheet(
@@ -156,6 +156,7 @@ struct SDKIdentityProfileSheet: View {
                                             topUp: showingTopUp) else { return }
                 shieldedAddress.onDisappear()
             }
+            .onReceive(topUpRequests) { openTopUp() }
             .onReceive(PlatformAddressSyncCoordinator.shared.identityShielded.$state) { state in
                 identityShieldedState = state
                 updateShieldedAddressVisibility()
@@ -224,6 +225,8 @@ struct SDKIdentityProfileSheet: View {
     }
 
     private func restartIdentityLoading() {
+        // A Top Up asked for the identity before the switch is not opened for the one after it.
+        topUpRequested = false
         identityLoadTimedOut = false
         identityLoadAttempt += 1
         DWCurrentUserIdentityInfo.shared.retryNameRefresh()
@@ -252,16 +255,21 @@ struct SDKIdentityProfileSheet: View {
         pendingContestedName = snapshot.pendingContestedName
         pendingVotingEndTime = snapshot.pendingVotingEndTime
         avatarURL = snapshot.avatarURL
-        if opensTopUp, !requestedTopUpOpened, identityIdData != nil {
-            requestedTopUpOpened = true
+        // Top Up needs the identity's id: a request waits until it is loaded.
+        if topUpRequested, identityIdData != nil {
+            topUpRequested = false
             openTopUp()
         }
     }
 
-    /// The existing Top Up of the identity's credits, also from the credits banner; nothing while the identity is
-    /// not loaded.
+    /// The existing Top Up of the identity's credits, also from the credits banner. While the identity is not
+    /// loaded the request waits and Top Up opens once it is.
     private func openTopUp() {
-        guard identityIdData != nil else { return }
+        guard identityIdData != nil else {
+            DWLogger.log("PROFILE-SHIELDED topUp waits reason=identityLoading")
+            topUpRequested = true
+            return
+        }
         DWLogger.log("PROFILE-SHIELDED topUp opened")
         showingTopUp = true
     }
@@ -747,7 +755,8 @@ final class IdentityTopUpViewModel: ObservableObject {
                 suppliedCredits: Self.suppliedCredits(amountDuffs: amountDuffs, source: source),
                 walletId: wallet.walletId,
                 network: network,
-                identityId: identityId)
+                identityId: identityId,
+                source: .identityTopUp)
         }
         return balanceAfter
     }
