@@ -124,7 +124,9 @@ final class ContactPayChoiceViewModel: ObservableObject {
             shielded = Self.hasUsername(listed) ? .checking : .usernameNotKnown
             return
         }
-        Task { await read() }
+        // Started here, before any tap can be handled: the earlier username's state and answer stop counting at once.
+        guard let request = beginRead() else { return }
+        Task { await finishRead(request) }
     }
 
     /// One more read, offered only after a read that could not be checked.
@@ -156,19 +158,34 @@ final class ContactPayChoiceViewModel: ObservableObject {
     }
 
     private func read() async {
+        guard let request = beginRead() else { return }
+        await finishRead(request)
+    }
+
+    private struct ReadRequest {
+        let number: Int
+        let username: String
+    }
+
+    /// A read's synchronous start: the earlier read's answer stops counting, and the row shows «Checking…», or that
+    /// the username is not known (then nothing is read).
+    private func beginRead() -> ReadRequest? {
         readsStarted += 1
-        let thisRead = readsStarted
         guard let username = contact.username, !username.isEmpty else {
             shielded = .usernameNotKnown
-            return
+            return nil
         }
         shielded = .checking
+        return ReadRequest(number: readsStarted, username: username)
+    }
+
+    private func finishRead(_ request: ReadRequest) async {
         // No source is chosen yet: the wallet's Shielded account is read. The pay choice uses only whether the contact
         // can be paid privately; an earlier payment from the source the send picks is refused at Continue (OD-27).
         let answer = await reader.read(
-            username: username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
+            username: request.username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
         // A later read (a changed username) answers for the sheet; this one's answer is dropped.
-        guard thisRead == readsStarted else { return }
+        guard request.number == readsStarted else { return }
         shielded = Self.state(for: answer)
     }
 

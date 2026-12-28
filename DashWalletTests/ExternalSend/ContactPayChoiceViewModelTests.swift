@@ -335,6 +335,28 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(vm.shielded, .notPublished, "alice's answer came last and is dropped")
     }
 
+    /// The moment the title shows another username, Shielded stops being selectable for the earlier one.
+    func testAChangedUsernameStopsShieldedAtOnce() async {
+        reader.answer = .payable(review)
+        let vm = makeViewModel(contact(username: "alice"))
+        var picked: [String] = []
+        vm.onShielded = { picked.append("shielded") }
+        await vm.open()
+        XCTAssertEqual(vm.shielded, .payable)
+
+        reader.hold = true
+        listed.held = [contact(username: "alicia")]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        XCTAssertEqual(vm.shielded, .checking)
+        vm.chooseShielded()
+        XCTAssertEqual(picked, [], "no Shielded on alice's answer under alicia's title")
+        for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
+        reader.release()
+        for _ in 0 ..< 200 where vm.shielded != .payable { await Task.yield() }
+        XCTAssertEqual(reader.usernames, ["alice", "alicia"])
+    }
+
     /// After a choice the sheet is closing: a changed username reads nothing more.
     func testAChangedUsernameAfterAChoiceReadsNothing() async {
         reader.answer = .payable(review)
