@@ -108341,6 +108341,9 @@
         }
       }
     },
+    "CardsRelay declined this order. Nothing was sent. Please contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay refused the order. CardsRelay = the gift card provider."
+    },
     "CardsRelay gift card" : {
       "comment" : "Explore Dash: filter summary chip naming the CardsRelay gift card option"
     },
@@ -167466,6 +167469,9 @@
           }
         }
       }
+    },
+    "Dash payments are temporarily unavailable. Please try again later." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the gift card provider cannot take Dash payments for now."
     },
     "Dash payments can't be less than %@" : {
       "comment" : "Coinbase › Transfer Dash: error, the amount is below the smallest amount the network accepts. %@ = that minimum with the Dash sign.\nSend › Enter amount: error, the amount is below the network's minimum. %@ = the minimum amount with its currency (e.g. 0.00001 DASH).\nSend: error when the payment amount is below the smallest amount the Dash network accepts. %@ = that minimum amount with the Dash sign.",
@@ -325723,6 +325729,9 @@
           }
         }
       }
+    },
+    "New CardsRelay orders are paused because earlier ones were not paid. Please contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid. CardsRelay = the gift card provider."
     },
     "New contenders" : {
       "comment" : "Username marketplace: until when other identities can join the contest",
@@ -570378,6 +570387,26 @@
         }
       }
     },
+    "This amount can't be bought right now. Please choose an amount from %@ to %@." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount is outside the limits. The first %@ = the smallest allowed amount with its currency sign, the second %@ = the largest allowed amount with its currency sign.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This amount can't be bought right now. Please choose an amount from %1$@ to %2$@."
+          }
+        }
+      }
+    },
+    "This amount can't be bought right now. Please choose another amount." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount cannot be bought and the provider names no limits."
+    },
+    "This amount can't be bought right now. The maximum is %@." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount is above the limit. %@ = the largest allowed amount with its currency sign."
+    },
+    "This amount can't be bought right now. The minimum is %@." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount is below the limit. %@ = the smallest allowed amount with its currency sign."
+    },
     "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount." : {
       "comment" : "Dash DEX: error message when no swap service can swap this amount now. Route = a way to swap one coin into another.",
       "localizations" : {
@@ -570959,6 +570988,9 @@
     },
     "This amount is outside what Platform allows for a withdrawal after the Core fee." : {
       "comment" : "Send › Enter amount: error when the amount is outside what Platform allows for a withdrawal to Core after the Core fee."
+    },
+    "This amount is sold out. Please choose another amount or provider." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen gift card amount is sold out."
     },
     "This amount needs more notes than one payment can carry. Send less." : {
       "comment" : "Send › Enter amount: error when a Shielded payment needs more notes than one payment can carry. Notes = private Shielded coins."
@@ -582203,6 +582235,9 @@
           }
         }
       }
+    },
+    "This merchant can't be bought from right now. Please choose another provider." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the gift card provider has turned the merchant off."
     },
     "This merchant is currently unavailable." : {
       "comment" : "DashSpend: error message when the gift card provider does not accept this store.",
@@ -605131,7 +605166,7 @@
       }
     },
     "Too many requests. Try again in %@." : {
-      "comment" : "Message on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
+      "comment" : "DashSpend › Buy gift card screen: error text when the gift card provider asks the user to wait. %@ = the time left as m:ss or h:mm:ss.\nMessage on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
     },
     "Tools" : {
       "comment" : "Menu › Tools: screen title. The screen lists utilities: key export, CSV export, logs and others. Noun, plural.\nMenu: row that opens the Tools screen (key export, CSV export, logs and other utilities). Noun, plural.",
@@ -701717,6 +701752,9 @@
           }
         }
       }
+    },
+    "You've reached today's limit. Please try again tomorrow." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the daily purchase limit of the gift card provider is reached."
     },
     "Your %@ balance is empty." : {
       "comment" : "Send or Internal transfer › Max: error when Max is tapped on an empty balance. %@ = the balance's name (e.g. Core, Platform or Shielded).",
