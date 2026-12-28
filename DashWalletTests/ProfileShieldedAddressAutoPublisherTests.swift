@@ -631,6 +631,45 @@ final class ProfileShieldedAddressAutoPublisherTests: XCTestCase {
         XCTAssertEqual(store.executions, [active, active], "a top-up before the write started was lost")
     }
 
+    func testAGrantedAttemptThatSignsNothingKeepsItsGrantAndItsWipeFence() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .notSent(.notDelivered), .published]
+        await tick()
+        await topUp(active)
+        XCTAssertEqual(store.executions.count, 2, "the grant did not lead to a write")
+        // Nothing was signed: the grant stands, still fenced by the refusal's ticket.
+        ProfileShieldedAddressPublishRecord(defaults: defaults).clear(walletIdHex: active.walletId.hexEncodedString())
+        await pass(60)
+        await tick()
+        XCTAssertEqual(store.executions.count, 2, "a grant from before the wipe wrote after it")
+    }
+
+    func testAGrantedAttemptThatSignsNothingIsTriedAgainWithoutAnotherTopUp() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .notSent(.notDelivered), .published]
+        await tick()
+        await topUp(active)
+        await pass(60)
+        await tick()
+        XCTAssertEqual(store.executions, [active, active, active], "a write that never left the wallet used the grant up")
+        await topUp(active)
+        await tick()
+        XCTAssertEqual(store.executions.count, 3)
+    }
+
+    func testTopUpsFromTwoWalletsDuringTheAttemptKeepTheScopesOne() async {
+        let active = ready()
+        store.outcomes = [.refusedCredits, .published]
+        store.hold = true
+        await tick()
+        await topUp(active)
+        await topUp(active, wallet: Data(repeating: 2, count: 32))
+        store.hold = false
+        store.release()
+        await settle()
+        XCTAssertEqual(store.executions, [active, active], "another wallet's top-up erased the scope wallet's one")
+    }
+
     func testATopUpDuringAnAttemptThatIsNotRefusedForCreditsGivesNothing() async {
         let active = ready()
         store.outcomes = [.refused]

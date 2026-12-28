@@ -770,14 +770,20 @@ struct AssetLockRecoveryService {
                 _ = try await IdentityTopUpDidComplete.announcing(
                     walletId: wallet.walletId, network: network, identityId: identityId,
                     suppliedCredits: UInt64(lock.amountDuffs) * PlatformPaymentIdentityFundingPolicy.creditsPerDuff,
-                    origin: .recovery) {
+                    origin: .holderResume) {
                     try await wallet.resumeTopUpWithAssetLock(
                         identityId: identityId, outPointTxid: txidWire, outPointVout: vout)
                 }
             } else {
-                // top-up not announced: without the lock row or a network nothing true can be said about its credits.
+                // Not announced as IdentityTopUpDidComplete: without the lock row or a network nothing true can be
+                // said about its credits. It is still a top-up the holder made.
                 _ = try await wallet.resumeTopUpWithAssetLock(
                     identityId: identityId, outPointTxid: txidWire, outPointVout: vout)
+                if let network = SwiftDashSDKHost.shared.runningNetwork {
+                    IdentityTopUpDidComplete.announceWithoutBalance(
+                        walletId: wallet.walletId, network: IdentityShieldedScope.networkKey(network),
+                        identityId: identityId, origin: .holderResume)
+                }
             }
         }
         DWCurrentUserIdentityInfo.shared.refreshFromSDK()

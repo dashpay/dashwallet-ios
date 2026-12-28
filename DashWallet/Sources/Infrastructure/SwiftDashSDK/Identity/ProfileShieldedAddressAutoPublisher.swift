@@ -196,9 +196,9 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private var topUpGrants: [AttemptKey: CreditsRefusal] = [:]
     /// The attempt running now, from its decision to its outcome.
     private var runningAttempt: AttemptKey?
-    /// The wallet of a top-up of the running attempt's identity that completed while it ran: a refusal for credits
+    /// The wallets of the top-ups of the running attempt's identity that completed while it ran: a refusal for credits
     /// that ends that attempt may predate the credits, so it is granted at once.
-    private var topUpDuringAttempt: Data?
+    private var topUpDuringAttempt: Set<Data> = []
 
     /// A refusal for credits: the wallet it ran in and the record's ticket taken before the write.
     private struct CreditsRefusal {
@@ -253,7 +253,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             isPublishing = true
             // The attempt runs from this decision on: a top-up completing before the task starts is kept for it.
             runningAttempt = AttemptKey(scope)
-            topUpDuringAttempt = nil
+            topUpDuringAttempt = []
             // The epoch is read with the scope, before the task starts.
             let epoch = store.scopeEpoch
             run { await self.publish(scope, epoch: epoch) }
@@ -268,7 +268,7 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     func topUpCompleted(walletId: Data, network: String, identityId: Data) {
         let key = AttemptKey(identityId: identityId, network: network)
         if runningAttempt == key {
-            topUpDuringAttempt = walletId
+            topUpDuringAttempt.insert(walletId)
             return
         }
         guard let refusal = creditsRefusals[key], refusal.walletId == walletId else { return }
@@ -364,15 +364,15 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
     private func publish(_ scope: IdentityShieldedScope, epoch: UInt64) async {
         let key = AttemptKey(scope)
         usedAttempts.insert(key)
-        // A top-up's grant is used up by this attempt.
-        topUpGrants[key] = nil
+        // A top-up's grant is used up by this attempt; one that signs nothing keeps it.
+        let usedGrant = topUpGrants.removeValue(forKey: key)
         // Taken before the write's first await: a wipe while it runs leaves no mark behind.
         let ticket = record.ticket(scope)
         let outcome = await store.executeAutomatic(scope: scope, admit: { [unowned self] in self.admissionStop(scope) })
         isPublishing = false
         runningAttempt = nil
         let toppedUpFrom = topUpDuringAttempt
-        topUpDuringAttempt = nil
+        topUpDuringAttempt = []
         if Self.signed(outcome) {
             log("submitted")
             // A signed write that was not refused for credits leaves no retry for a top-up to bring: the credits
@@ -390,13 +390,19 @@ final class ProfileShieldedAddressAutoPublisher: ObservableObject {
             log("skipped reason=another")
         case .notSent(let reason):
             notSent(reason, key: key, epoch: epoch)
+            // A granted attempt that signed nothing keeps its grant, and with it the grant's wipe fence: the attempt
+            // stays used, so a wipe since the refusal still voids it.
+            if let usedGrant {
+                usedAttempts.insert(key)
+                topUpGrants[key] = usedGrant
+            }
         case .refusedCredits:
             // No mark: the attempt stays used until a completed top-up of the identity in this wallet grants one more
             // write (`topUpCompleted`), and the next run tries again. A top-up that completed while this write ran
             // grants it at once: the refusal may predate its credits. The message stands until the holder closes it
             // or it no longer applies; a scope that changed meanwhile clears it at the next tick.
             let refusal = CreditsRefusal(walletId: scope.walletId, ticket: ticket)
-            if toppedUpFrom == scope.walletId {
+            if toppedUpFrom.contains(scope.walletId) {
                 // Decided again when the attempt's operation ends.
                 if grant(refusal, key: key) { tickMetOperation = true }
             } else {

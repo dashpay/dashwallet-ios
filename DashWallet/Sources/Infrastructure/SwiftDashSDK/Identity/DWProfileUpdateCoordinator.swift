@@ -477,7 +477,7 @@ final class DWProfileUpdateCoordinator: ObservableObject, DWShieldedAddressProfi
     }
 
     /// Sets or removes the profile's shielded address; every other field keeps its value (`.keep`). Does not
-    /// authorize: the caller has, holding `reservation`. The verb comes from `profileExists`, which the caller
+    /// authorize: its one caller, the automatic publish, signs without a PIN, holding `reservation`. The verb comes from `profileExists`, which the caller
     /// read right before, and never flips: a profile that turns out to exist was not seen, so it is not
     /// updated. Throws the SDK's own error, or a coordinator error before anything is signed.
     @discardableResult

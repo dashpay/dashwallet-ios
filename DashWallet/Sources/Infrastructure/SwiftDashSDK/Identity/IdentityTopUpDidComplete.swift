@@ -47,15 +47,16 @@ struct IdentityTopUpDidComplete: Equatable {
         case registration
         /// The shortfall top-up of a name purchase.
         case namePurchase
-        /// A top-up resumed from its asset lock.
-        case recovery
+        /// A stuck top-up of the identity the holder resumed from its asset lock (Retry in the transaction's details,
+        /// Finish on Send, Sync Info's recover-all), whatever it was first built for (Roman, 2026-12-28).
+        case holderResume
 
         /// Whether a completed top-up of this origin is one the holder made, which may bring the automatic
         /// publish's retry after a credits refusal; another operation's top-up funds that operation.
         var isHolders: Bool {
             switch self {
-            case .holderTopUp, .holderSend: true
-            case .registration, .namePurchase, .recovery: false
+            case .holderTopUp, .holderSend, .holderResume: true
+            case .registration, .namePurchase: false
             }
         }
     }

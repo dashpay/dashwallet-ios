@@ -18,8 +18,9 @@ import SwiftUI
 
 #if DASHPAY
 /// Whether the credits message stands for the session's identity, and its close. The message lives in the device's
-/// publish record: the auto-publisher sets it on a credits refusal, and clears it when the address is read as
-/// published or another identity, wallet or network becomes the session's; a wipe clears it with the record.
+/// publish record: the auto-publisher sets it on a credits refusal, and clears it when the address or another one
+/// is read on the profile, a later automatic write ends any other signed way, or another identity, wallet or network
+/// becomes the session's; a wipe clears it with the record.
 @MainActor
 final class ProfileShieldedAddressCreditsBannerViewModel: ObservableObject {
     @Published private(set) var isShown = false

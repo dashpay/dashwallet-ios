@@ -242,7 +242,7 @@ public final class PlatformAddressSyncCoordinator: NSObject, ObservableObject {
     let profileShieldedAddress: ProfileShieldedAddressStore
     /// Publishes the active identity's shielded address on its profile by itself; ticked from the scope,
     /// Identity Shielded's and the store's state, the foreground, the registration status and the end of a
-    /// pending Edit Profile save; told of every completed top-up.
+    /// pending Edit Profile save; told of every completed top-up the holder made.
     let profileShieldedAddressAutoPublisher: ProfileShieldedAddressAutoPublisher
     private var autoPublishObservers = Set<AnyCancellable>()
     #endif

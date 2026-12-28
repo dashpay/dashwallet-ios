@@ -166,8 +166,8 @@ final class IdentityTopUpEventTests: XCTestCase {
         defer { center.removeObserver(observer) }
         let network = IdentityShieldedScope.networkKey(.testnet)
         let expected = "\(walletId.hexEncodedString())/\(network)/\(identityId.hexEncodedString())"
-        let origins: [IdentityTopUpDidComplete.Origin] = [.holderTopUp, .holderSend, .registration, .namePurchase,
-                                                          .recovery]
+        let origins: [IdentityTopUpDidComplete.Origin] = [.holderTopUp, .holderSend, .holderResume, .registration,
+                                                          .namePurchase]
         for origin in origins {
             holder.removeAll()
             IdentityTopUpDidComplete.announce(balanceAfter: 5, suppliedCredits: 5, walletId: walletId,
@@ -178,7 +178,7 @@ final class IdentityTopUpEventTests: XCTestCase {
                                                             identityId: identityId, origin: origin, center: center)
             XCTAssertEqual(holder, origin.isHolders ? [expected] : [], "\(origin), no balance")
         }
-        XCTAssertEqual(origins.filter(\.isHolders), [.holderTopUp, .holderSend])
+        XCTAssertEqual(origins.filter(\.isHolders), [.holderTopUp, .holderSend, .holderResume])
         // A failed or cancelled top-up posts nothing.
         holder.removeAll()
         IdentityTopUpDidComplete.announce(balanceAfter: nil, suppliedCredits: 5, walletId: walletId, network: .testnet,
@@ -208,7 +208,8 @@ final class IdentityTopUpEventTests: XCTestCase {
             "ShieldedTransferCoordinator.swift": ["shieldedIdentityTopUpFromPool(": 3],
             // Someone else's identity: nothing of this wallet reads it.
             "ExternalSendExecutor.swift": ["topUpExternalIdentityWithFunding(": 1],
-            // A resume of an interrupted top-up the lock does not record the maker of, and of someone else's identity.
+            // The holder's resume without a lock row announces with `announceWithoutBalance(.holderResume)` after the
+            // call; a resume of someone else's identity.
             "AssetLockRecoveryService.swift": ["resumeTopUpWithAssetLock(": 1, "resumeTopUpToRecordedRecipient(": 1],
         ]
         var found: [String: [String: Int]] = [:]
@@ -238,7 +239,7 @@ final class IdentityTopUpEventTests: XCTestCase {
         XCTAssertEqual(origins("ShieldedTransferCoordinator.swift"), ["origin: .holderSend"])
         XCTAssertEqual(origins("DWIdentityRegistrationCoordinator.swift"),
                        ["origin: .registration", "origin: .registration", "origin: .namePurchase"])
-        XCTAssertEqual(origins("AssetLockRecoveryService.swift"), ["origin: .recovery"])
+        XCTAssertEqual(origins("AssetLockRecoveryService.swift"), ["origin: .holderResume", "origin: .holderResume"])
     }
 
     /// The app's Swift sources by file name, as lines.

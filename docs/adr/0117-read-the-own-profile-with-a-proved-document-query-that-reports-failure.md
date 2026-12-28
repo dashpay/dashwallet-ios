@@ -8,7 +8,7 @@
 
 My Profile's shielded-address section must show only what Platform holds at this opening's read,
 and must say «Not known yet» when that read failed; the guard before a write reads the profile
-again after the PIN and writes nothing when that read failed. The SDK's own path,
+again right before it and writes nothing when that read failed. The SDK's own path,
 `ManagedPlatformWallet.syncDashPayProfiles()` followed by its cache (`getDashPayProfile(identityId:)`),
 swallows a failed fetch: `DashPayView::sync_profiles` logs the error and returns `Ok(0)`, the same
 answer as «nothing changed». After a failed sync the cache still holds an older profile and the app
@@ -17,7 +17,7 @@ cannot tell. The pinned SDK has no other own-profile read that throws.
 ## Decision drivers
 
 - Truthful state: an unknown profile state is never shown as published or not published.
-- No write on a stale read: nothing is written when the fresh read after the PIN fails.
+- No write on a stale read: nothing is written when the fresh read before the write fails.
 - No Platform change for this step.
 - Existing capability: the app already reads Platform documents with `SDK.documentList` (DashConnect, `IdentityVerifyService`, `UsernameMarketplaceService`), which runs `Document::fetch_many` (proof-verified) and throws on failure.
 
