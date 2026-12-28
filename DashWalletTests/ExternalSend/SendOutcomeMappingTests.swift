@@ -292,6 +292,7 @@ final class SendOutcomeMappingTests: XCTestCase {
     func testSenderPreparationFailuresAreNotSent() {
         XCTAssertNotNil(assertNotSent(SenderError.walletNotReady(Self.rawSdkText)))
         XCTAssertNotNil(assertNotSent(SenderError.invalidInput(Self.rawSdkText)))
+        XCTAssertNotNil(assertNotSent(SenderError.failedBeforeSubmit(NSError(domain: "sdk", code: 1))))
     }
 
     // After the asset lock is built (ShieldedTransferCoordinator.CoordinatorError drain cases).

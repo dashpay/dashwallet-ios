@@ -81,7 +81,7 @@ where they disagree, ADR-0001 wins.
 | [0077](0077-take-the-wording-checks-reference-from-the-catalog-of-the-last-translation-pull.md) | Take the wording checks' reference from the Catalog of the last translation pull | l10n | Accepted | |
 | [0078](0078-never-remove-a-key-in-a-source-push.md) | Never remove a key in a source push | l10n | Accepted | |
 | [0079](0079-judge-request-age-by-the-wallets-clock-and-expiry-by-block-time.md) | Judge request age by the wallet's clock and key expiry by block time | platform | Proposed | |
-| [0080](0080-refuse-dash-key-and-dash-st-codes-on-every-network.md) | Refuse dash-key and dash-st codes on every network | platform | Proposed | |
+| [0080](0080-refuse-dash-key-and-dash-st-codes-on-every-network.md) | Refuse dash-key and dash-st codes on every network | platform | Accepted | |
 | [0081](0081-render-errors-at-the-call-site-through-applogger.md) | Render errors at the call site through AppLogger | logging | Accepted | |
 | [0082](0082-write-error-detail-only-as-codes.md) | Write error detail only as codes | logging | Accepted | |
 | [0083](0083-enforce-with-swiftlint-regex-rules-and-a-pre-merge-rescan.md) | Enforce with SwiftLint regex rules and a pre-merge rescan | logging | Accepted | |
@@ -90,7 +90,7 @@ where they disagree, ADR-0001 wins.
 | [0086](0086-classify-a-charged-shielded-registration-failure-by-the-sdks-proven-outcome.md) | Classify a charged Shielded registration failure by the SDK's proven outcome | platform | Proposed | |
 | [0087](0087-measure-returned-funds-as-the-fallback-address-increase.md) | Measure returned funds as the fallback address increase | platform | Proposed | |
 | [0088](0088-download-through-the-tx-client-and-upload-the-source-through-the-rest-api.md) | Download through the tx client with a per-run configuration, upload the source through the REST API | l10n | Superseded | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) |
-| [0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) | Hold a login while the username is unknown, and answer it once the names are read | ui | Proposed | |
+| [0089](0089-hold-a-login-while-the-username-is-unknown-and-answer-it-once-read.md) | Hold a login while the username is unknown, and answer it once the names are read | ui | Accepted | |
 | [0090](0090-download-through-the-tx-client-and-upload-through-the-rest-api-with-the-credentials-read-once-per-run.md) | Download through the tx client and upload the source through the REST API, with the credentials read once per run | l10n | Accepted | |
 | [0091](0091-register-app-connect-keys-as-the-point-with-an-expiry.md) | Register App Connect session keys and fences as ECDSA_SECP256K1 with an expiry | platform | Proposed | |
 | [0092](0092-build-external-send-as-a-new-module-over-the-existing-spend-seams.md) | Build external send as a new module over the existing spend seams | payments | Proposed | |
@@ -107,6 +107,13 @@ where they disagree, ADR-0001 wins.
 | [0104](0104-price-a-spend-from-the-shielded-pool-with-its-plan-before-the-confirmation.md) | Price a spend from the shielded pool with its plan before the confirmation | payments | Proposed | |
 | [0105](0105-keep-transaction-metadata-per-wallet.md) | Keep a transaction's metadata per wallet | storage | Proposed | |
 | [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
+| [0110](0110-turn-the-live-merchant-details-into-one-pure-cardsrelay-offer.md) | Turn the live merchant details into one pure CardsRelay offer | payments | Proposed | |
+| [0111](0111-gate-cardsrelays-pay-on-a-load-state-of-its-own-and-re-read-it-on-every-appearance.md) | Gate CardsRelay's Pay on a load state of its own and re-read it on every appearance | payments | Proposed | |
+| [0112](0112-compute-one-cardsrelay-price-half-a-cent-up-and-use-it-everywhere.md) | Compute one CardsRelay price half a cent up and use it everywhere | payments | Proposed | |
+| [0113](0113-run-a-cardsrelay-purchase-in-its-own-object.md) | Run a CardsRelay purchase in its own object | payments | Proposed | |
+| [0114](0114-save-cardsrelay-orders-in-their-own-table.md) | Save CardsRelay orders in their own table | storage | Proposed | |
+| [0115](0115-write-the-payments-txid-to-the-order-before-broadcasting.md) | Write the payment's txid to the order before broadcasting | payments | Proposed | |
+| [0116](0116-report-a-definite-refusal-after-still-processing-as-itself.md) | Report a definite refusal after a still-processing answer as itself | payments | Proposed | |
 | [0124](0124-read-key-exchange-contact-requests-before-every-classical-one.md) | Read the contact requests that came through key exchanges before every classical one | platform | Superseded | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) |
 | [0125](0125-hold-a-send-from-platform-addresses-to-the-fee-shown-on-confirm.md) | Hold a send from Platform addresses to the fee shown on Confirm | payments | Proposed | |
 | [0126](0126-send-contact-requests-by-the-sdks-route-and-pay-private-ones-from-shielded.md) | Send contact requests by the SDK's route and pay for private ones from Shielded, only after the user agrees | platform | Proposed | |

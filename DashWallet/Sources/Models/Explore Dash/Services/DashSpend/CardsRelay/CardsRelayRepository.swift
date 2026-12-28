@@ -76,6 +76,8 @@ final class CardsRelayRepository: CardsRelaySessionControl {
 
     var isUserSignedInPublisher: AnyPublisher<Bool, Never> { $isUserSignedIn.eraseToAnyPublisher() }
     var userEmailPublisher: AnyPublisher<String?, Never> { $userEmail.eraseToAnyPublisher() }
+    /// The email the wallet user signed in with; `nil` when signed out or not known.
+    var signInEmail: String? { userEmail }
     var isRemovalPendingPublisher: AnyPublisher<Bool, Never> { $isRemovalPending.eraseToAnyPublisher() }
 
     init(api: CardsRelayAPI, store: KeychainCardsRelaySessionStore, callContext: CardsRelayCallContextSource,
@@ -432,7 +434,7 @@ extension CardsRelayError {
              .merchantNotFound, .orderNotFound, .endpointNotFound,
              .invalidInput, .amountBelowLimit, .amountAboveLimit, .denominationNotOffered,
              .outOfStock, .quantityAboveLimit, .mixedCartNotSupported, .dailyLimitReached,
-             .cryptoUnavailable, .merchantDisabled, .orderRefused, .idempotencyConflict,
+             .cryptoUnavailable, .merchantDisabled, .orderRefused, .unpaidOrdersPaused, .idempotencyConflict,
              .clientUnknown, .methodNotAllowed, .payloadTooLarge, .regionNotAllowed,
              .notAvailableOnNetwork, .unrecognised, .orderMayExist:
             return false

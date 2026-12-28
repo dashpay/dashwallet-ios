@@ -15,7 +15,9 @@
 //  limitations under the License.
 //
 
+import Combine
 import Foundation
+import SwiftDashSDK
 
 @MainActor
 class DashSpendRepositoryFactory {
@@ -39,7 +41,72 @@ class DashSpendRepositoryFactory {
     private(set) lazy var cardsRelaySessionCleanup = CardsRelaySessionCleanup(
         api: cardsRelayAPI, store: cardsRelayStore)
 
+    /// The one store of saved CardsRelay orders of this run, over the app's database.
+    private(set) lazy var cardsRelayOrderStore = CardsRelayOrderStore.onSharedDatabase()
+
+    /// The one wait between new CardsRelay orders of this run: it holds for every purchase screen, wallet and network.
+    private(set) lazy var cardsRelayOrderWait = CardsRelayOrderWait()
+
+    /// The one reconciler of this run. `DWCardsRelayLaunch` starts it.
+    private(set) lazy var cardsRelayOrderReconciler: CardsRelayOrderReconciler = {
+        let callContext = cardsRelayAPI.callContext
+        let purchases = GiftCardPurchaseStore()
+        return CardsRelayOrderReconciler(CardsRelayOrderReconciler.Dependencies(
+            context: { callContext.current() },
+            store: { [unowned self] in cardsRelayOrderStore },
+            record: { await purchases.recordAndWait($0) },
+            knowsTransaction: { txId, walletId in
+                await Task.detached { SwiftDashSDKWalletSource.hasTransaction(txid: txId, walletId: walletId) }.value
+            },
+            repairMetadata: { await purchases.repairMetadata(of: $0) },
+            walletsOnDevice: { Set(try SwiftDashSDKHost.persistedWalletIds()) },
+            newTransactions: {
+                // SwiftData saves come in bursts while the wallet syncs.
+                NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
+                    .map { _ in () }
+                    .throttle(for: .seconds(2), scheduler: DispatchQueue.main, latest: true)
+                    .eraseToAnyPublisher()
+            }))
+    }()
+
     private init() {}
+
+    /// A purchase of its own for one purchase screen, over the shared client, wait and store.
+    func makeCardsRelayPurchase() -> CardsRelayPurchase {
+        let callContext = cardsRelayAPI.callContext
+        let purchases = GiftCardPurchaseStore()
+        return CardsRelayPurchase(CardsRelayPurchase.Dependencies(
+            context: { callContext.current() },
+            orders: cardsRelayAPI,
+            startRefusal: DashSpendPayViewModel.walletRefusal(sending:),
+            coversQuote: { DashSpendPayViewModel.fundsRefusal(sending: $0) == nil },
+            receiveDestination: { SwiftDashSDKReceiveAddressReader.receiveDestination() },
+            wait: cardsRelayOrderWait,
+            store: cardsRelayOrderStore,
+            payments: SendCoinsService(),
+            record: { await purchases.recordAndWait($0) }))
+    }
+
+    /// What starts a pass of the reconciler besides the launch and new transactions.
+    static var cardsRelayOrderTriggers: AnyPublisher<CardsRelayOrderReconciler.Trigger, Never> {
+        let center = NotificationCenter.default
+        let switches = Publishers.Merge(
+            center.publisher(for: SwiftDashSDKWalletState.activeWalletDidChangeNotification),
+            center.publisher(for: NSNotification.Name.DWCurrentNetworkDidChange))
+            .map { _ in CardsRelayOrderReconciler.Trigger.walletOrNetworkChanged }
+        let syncs = center.publisher(for: .syncStateChangedNotification)
+            .receive(on: DispatchQueue.main)
+            .filter { _ in
+                // Only a sync of the wallet that is active counts for its orders.
+                MainActor.assumeIsolated {
+                    let network = WalletEnvironment.networkKind
+                    return SyncingActivityMonitor.shared.state == .syncDone
+                        && SwiftDashSDKHost.shared.wallet?.walletId == WalletEnvironment.activeWalletId(for: network)
+                }
+            }
+            .map { _ in CardsRelayOrderReconciler.Trigger.syncDone }
+        return switches.merge(with: syncs).eraseToAnyPublisher()
+    }
     
     func create(provider: GiftCardProvider) -> any DashSpendRepository {
         switch provider {

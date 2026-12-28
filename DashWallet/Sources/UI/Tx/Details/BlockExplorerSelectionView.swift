@@ -1,8 +1,9 @@
 import SwiftUI
 import DashUIKit
 
+/// The block explorers to choose from. It does not close itself: the host
+/// that presented it closes it on a choice, so one layer owns the dismissal.
 struct BlockExplorerSelectionView: View {
-    @Environment(\.dismiss) private var dismiss
     var onExplorerSelected: (BlockExplorer) -> Void
     
     var body: some View {
@@ -11,7 +12,6 @@ struct BlockExplorerSelectionView: View {
                 ForEach(BlockExplorer.allCases) { explorer in
                     Button(action: {
                         onExplorerSelected(explorer)
-                        dismiss()
                     }) {
                         HStack(spacing: 16) {
                             Image(explorer.iconName)

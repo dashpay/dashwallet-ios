@@ -15,6 +15,14 @@ import XCTest
 
 // MARK: - Stubs
 
+/// A CardsRelay catalogue that fails the test when it is read.
+private final class UnreadCardsRelayCatalogue: CardsRelayCatalogueReading {
+    func merchant(id: String) async throws -> CardsRelayMerchant {
+        XCTFail("the CardsRelay catalogue was read")
+        throw CancellationError()
+    }
+}
+
 @MainActor
 private final class UnusedCTXRepository: CTXGiftCardOrdering {
     var isUserSignedIn = true
@@ -54,7 +62,8 @@ private final class RecordingPayments: GiftCardPaying {
         return Data(repeating: 0xAB, count: 32)
     }
 
-    func payGiftCardOrder(address: String, amount: UInt64) async throws -> Data {
+    func payGiftCardOrder(address: String, amount: UInt64,
+                          lastCheck: WalletSendService.LastSendCheck?) async throws -> Data {
         paymentCount += 1
         return Data(repeating: 0xAB, count: 32)
     }
@@ -204,7 +213,7 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
             website: nil, phone: nil, logoLocation: nil, coverImage: nil, source: nil)
     }
 
-    /// A purchase for CardsRelay ends in an error and pays nothing: ordering is not built yet.
+    /// A CardsRelay card with no card id cannot be bought: nothing is ordered or paid.
     func testPurchaseForCardsRelayThrowsAndPaysNothing() async throws {
         use(.testnet)
         let payments = RecordingPayments()
@@ -212,7 +221,9 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: UnusedCTXRepository(),
-            payments: payments, purchases: purchases)
+            cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
+            payments: payments, purchases: purchases,
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         let viewModel = DashSpendPayViewModel(
             merchant: testnetCardsRelayMerchant, provider: .cardsRelay, exchangeRate: { rate }, dependencies: dependencies)
         viewModel.sheetDismissalWait = 0.01
@@ -236,7 +247,9 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         let rate = GiftCardPaymentGuard.ExchangeRate(price: 40, retrievedAt: Int(Date().timeIntervalSince1970))
         let dependencies = DashSpendPayViewModel.Dependencies(
             ctx: UnusedCTXRepository(), piggyCards: UnusedPiggyCardsRepository(), cardsRelay: cardsRelay,
-            payments: RecordingPayments(), purchases: RecordingPurchases())
+            cardsRelayCatalogue: UnreadCardsRelayCatalogue(),
+            payments: RecordingPayments(), purchases: RecordingPurchases(),
+            makeCardsRelayPurchase: { preconditionFailure("this test buys nothing from CardsRelay") })
         return DashSpendPayViewModel(merchant: testnetCardsRelayMerchant, provider: provider, exchangeRate: { rate },
                                      dependencies: dependencies)
     }
@@ -246,5 +259,30 @@ final class GiftCardProviderCardsRelayTests: XCTestCase {
         use(.testnet)
         XCTAssertNil(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
         XCTAssertNotNil(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).contactSupportButtonText)
+    }
+
+    /// Every provider's denomination rows carry that provider's own icon, never another's.
+    func testDenominationRowIconComesFromTheProvider() {
+        use(.testnet)
+        XCTAssertEqual(payViewModel(provider: .cardsRelay, cardsRelay: UnusedCTXRepository()).denominationIconName,
+                       "icon-gift_card-cardsrelay")
+        XCTAssertEqual(payViewModel(provider: .ctx, cardsRelay: UnusedCTXRepository()).denominationIconName, "ctx.logo")
+    }
+
+    /// Each provider's denomination icon is an asset of the app, so a row never draws an empty image. `UIImage(named:)`
+    /// reads the last dotted part of a name as a file extension and falls back to the shorter name, so a missing
+    /// «cardsrelay.logo.small» would come back as «cardsrelay.logo» (QA found the empty row on 9.1.8 after another PR
+    /// deleted that asset): the fallback must not stand in for the icon.
+    func testEveryProviderDenominationIconIsInTheApp() {
+        let bundle = Bundle(for: CardsRelayRepository.self)
+        for provider in GiftCardProvider.allCases {
+            let name = provider.denominationIconName
+            let label = "\(provider.displayName): \(name)"
+            XCTAssertNotNil(UIImage(named: name, in: bundle, compatibleWith: nil), label)
+            if let dot = name.lastIndex(of: ".") {
+                let shorter = String(name[..<dot])
+                XCTAssertNil(UIImage(named: shorter, in: bundle, compatibleWith: nil), "\(label) reads as the asset «\(shorter)»")
+            }
+        }
     }
 }

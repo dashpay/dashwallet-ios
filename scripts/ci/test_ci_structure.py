@@ -53,6 +53,8 @@ LINT_CHECK_STEPS = ("Self-test of the empty-test-run guard", "Self-test of the w
                     "CI structure tests", "actionlint", "Workflow policy")
 BUILD_MARKERS = ("build_ios.sh", "xcodebuild build", "xcodebuild archive")
 IGNORE_FILES = (".shellcheckrc", ".github/actionlint.yaml", ".github/actionlint.yml")
+# actionlint does not list GitHub's Xcode 27 runner labels yet (#1867); declaring them is the one config it may carry.
+ACTIONLINT_RUNNER_LABELS = ("xcode-27",)
 WAIVER = re.compile(r"#\s*shellcheck\s+disable=")
 WAIVER_WITH_REASON = re.compile(r"#\s*shellcheck\s+disable=SC\d+(,SC\d+)*\s+#\s*\S")
 
@@ -156,8 +158,25 @@ def check_lint_secret_free(workflow_lint):
     return problems
 
 
+def actionlint_config_declares_only_runner_labels(path):
+    try:
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
+        return False
+    labels = config["self-hosted-runner"]["labels"] if isinstance(config, dict) and list(config) == ["self-hosted-runner"] \
+        and isinstance(config["self-hosted-runner"], dict) and list(config["self-hosted-runner"]) == ["labels"] else None
+    return isinstance(labels, list) and bool(labels) and all(label in ACTIONLINT_RUNNER_LABELS for label in labels)
+
+
 def check_no_ignore_files(root, policy_texts):
-    problems = ["{} exists".format(rel) for rel in IGNORE_FILES if (root / rel).exists()]
+    problems = []
+    for rel in IGNORE_FILES:
+        path = root / rel
+        if not path.exists():
+            continue
+        if rel == ".github/actionlint.yaml" and actionlint_config_declares_only_runner_labels(path):
+            continue
+        problems.append("{} exists".format(rel))
     for rel, text in policy_texts.items():
         for number, line in enumerate(text.splitlines(), 1):
             if WAIVER.search(line) and not WAIVER_WITH_REASON.search(line):
@@ -341,6 +360,26 @@ class StaticChecks(unittest.TestCase):
         self.assertEqual(check_no_ignore_files(ROOT, {"w.yml": "  # shellcheck disable=SC2086 # word split on purpose\n"}), [])
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".shellcheckrc").write_text("disable=SC2086\n", encoding="utf-8")
+            self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
+        for text, allowed in (("self-hosted-runner:\n  labels:\n    - xcode-27\n", True),
+                              ("self-hosted-runner:\n  labels: [xcode-27, xcode-27-xlarge]\n", False),
+                              ("self-hosted-runner:\n  labels: [xcode-27\n", False),
+                              ("self-hosted-runner:\n  labels: [my-runner]\n", False),
+                              ("self-hosted-runner:\n  labels: [xcode-27]\n  extra: 1\n", False),
+                              ("self-hosted-runner:\n  labels: []\n", False),
+                              ("paths:\n  .github/workflows/**:\n    ignore: ['.*']\n", False),
+                              ("self-hosted-runner:\n  labels: [xcode-27]\nignore: ['.*']\n", False)):
+            with self.subTest(config=text), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / ".github").mkdir()
+                (Path(tmp) / ".github/actionlint.yaml").write_text(text, encoding="utf-8")
+                self.assertEqual(check_no_ignore_files(Path(tmp), {}) == [], allowed)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".github").mkdir()
+            (Path(tmp) / ".github/actionlint.yaml").write_bytes(b"\xff\xfe")
+            self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".github").mkdir()
+            (Path(tmp) / ".github/actionlint.yml").write_text("self-hosted-runner:\n  labels: [xcode-27]\n", encoding="utf-8")
             self.assertNotEqual(check_no_ignore_files(Path(tmp), {}), [])
 
     def test_the_workflows_build_separate_cache_keys_from_the_single_sources(self):

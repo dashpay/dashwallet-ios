@@ -36,6 +36,9 @@ struct BIP70URI {
     /// `?amount=` parsed from decimal DASH to duffs. Authoritative amount for a BIP70 send still
     /// comes from the signed `PaymentDetails`; this is for the plain-send fallback / UI hints.
     let amount: UInt64?
+    /// The decoded value of every `amount`/`req-amount` the link names, in any letter case, unparsed; a caller that
+    /// must not guess which one counts reads this instead of `amount`.
+    let amountTexts: [String]
     /// true when `amount=` (or `req-amount=`) is present but not one the wallet can pay: empty, not a plain decimal as
     /// a whole, above the coin supply, a required amount of nothing, or given more than once with different values.
     /// `amount` is nil then too (or 0 for a required zero), and a reader that rejects such a link tells the two apart
@@ -162,6 +165,7 @@ struct BIP70URI {
 
         // Parse the query string.
         var amount: UInt64?
+        var amountTexts: [String] = []
         var hasInvalidAmount = false
         var hasAmount = false
         var label: String?
@@ -198,6 +202,8 @@ struct BIP70URI {
             if key.contains(where: \.isWhitespace) { hasMalformedQuery = true }
 
             if key.hasPrefix("req-") { requiredFields.insert(String(key.dropFirst(4))) }
+
+            if ["amount", "req-amount"].contains(key.lowercased()) { amountTexts.append(value) }
 
             switch key {
             case "amount", "req-amount":
@@ -250,6 +256,7 @@ struct BIP70URI {
         }
 
         self.amount = amount
+        self.amountTexts = amountTexts
         // A required amount of nothing is no invoice the wallet can pay.
         self.hasInvalidAmount = hasInvalidAmount || (requiredFields.contains("amount") && amount == 0)
         self.label = label
@@ -300,6 +307,7 @@ struct BIP70URI {
         scheme = "dash"
         address = bareAddressCandidate
         amount = nil
+        amountTexts = []
         hasInvalidAmount = false
         label = nil
         message = nil
@@ -321,6 +329,7 @@ struct BIP70URI {
         self.scheme = scheme
         address = nil
         amount = nil
+        amountTexts = []
         hasInvalidAmount = false
         label = nil
         message = nil

@@ -29,12 +29,19 @@ struct DashSpendConfirmationDialog: View {
     let merchantName: String
     let merchantIconUrl: String
     let originalPrice: Decimal
+    /// The savings as a fraction; negative for a premium.
     let discount: Decimal
+    /// The fiat price the buyer pays, from the purchase snapshot.
+    let youPay: Decimal
     /// What the buyer pays, in duffs at the wallet's rate.
     let dashAmount: UInt64
     let quantities: [Decimal: Int]?
     /// `true` once the buyer confirmed and the provider's answer is awaited.
     let isWaiting: Bool
+    /// A negative `discount` reads as a premium (CardsRelay); otherwise it stays a discount with its sign.
+    var readsAsPremium: Bool = false
+    /// The seconds until Confirm turns on; `nil` when it is on.
+    var confirmSecondsLeft: Int?
     /// The most height the dialog may take; `nil` for its natural height. When the content
     /// is taller, the details scroll and the buttons stay in place below them.
     var maxHeight: CGFloat? = nil
@@ -42,16 +49,41 @@ struct DashSpendConfirmationDialog: View {
     let onCancel: () -> Void
 
     private let fiatFormatter = NumberFormatter.fiatFormatter(currencyCode: kDefaultCurrencyCode)
-    private var youPayAmount: Decimal { originalPrice * (1 - discount) }
+    /// The savings row's title: «Premium» when `readsAsPremium`, «Discount» otherwise.
+    var savingsRowTitle: String {
+        readsAsPremium
+            ? String(localized: "Premium", comment: "DashSpend › Confirm purchase sheet: row title, a noun: the percentage the user pays above the gift card's value.")
+            : String(localized: "Discount", comment: "DashSpend › Confirm purchase sheet: row title, a noun: the percentage the user saves on the gift card.")
+    }
+
+    /// The savings row's figure, up to 2 decimals: the magnitude of a premium; a discount below zero keeps its sign.
+    var savingsRowFigure: String {
+        let sign = discount < 0 && !readsAsPremium ? "-" : ""
+        return sign + PercentageFormatter.formatUpToTwoDecimals(percent: abs(discount * 100)) + "%"
+    }
+
+    /// The countdown is the button's own text, so the sheet keeps its height when the wait ends.
+    var confirmText: String {
+        guard let confirmSecondsLeft else { return String(localized: "Confirm", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb.") }
+        return String(localized: "Confirm in \(confirmSecondsLeft) s",
+                      comment: "DashSpend › Confirm gift card purchase sheet: text of the buy button while it is off during the wait. %lld = the seconds left, s = seconds.")
+    }
+
+    var isConfirmEnabled: Bool { confirmSecondsLeft == nil }
+
+    /// The «You pay» row: the snapshot's price.
+    var formattedYouPay: String {
+        fiatFormatter.string(from: NSDecimalNumber(decimal: youPay)) ?? ""
+    }
 
     private var formattedPayAmount: String {
-        let hasCents = youPayAmount != Decimal(Int(truncating: NSDecimalNumber(decimal: youPayAmount)))
+        let hasCents = youPay != Decimal(Int(truncating: NSDecimalNumber(decimal: youPay)))
         let formatter = NumberFormatter.fiatFormatter(currencyCode: kDefaultCurrencyCode)
         if !hasCents {
             formatter.minimumFractionDigits = 0
             formatter.maximumFractionDigits = 0
         }
-        return formatter.string(from: NSDecimalNumber(decimal: youPayAmount))?.strippingCurrencySymbol(formatter) ?? ""
+        return formatter.string(from: NSDecimalNumber(decimal: youPay))?.strippingCurrencySymbol(formatter) ?? ""
     }
 
     private var quantityLines: [String] {
@@ -81,7 +113,8 @@ struct DashSpendConfirmationDialog: View {
         } buttons: {
             VStack(spacing: 10) {
                 DashButton(
-                    text: String(localized: "Confirm", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb."),
+                    text: confirmText,
+                    isEnabled: isConfirmEnabled,
                     isLoading: isWaiting,
                     action: onConfirm
                 )
@@ -157,15 +190,15 @@ struct DashSpendConfirmationDialog: View {
                 }
             }
 
-            detailsRow(title: String(localized: "Discount", comment: "DashSpend › Confirm purchase sheet: row title, a noun: the percentage the user saves on the gift card.")) {
-                Text(PercentageFormatter.format(percent: NSDecimalNumber(decimal: discount * 100).doubleValue))
+            detailsRow(title: savingsRowTitle) {
+                Text(savingsRowFigure)
                     .font(.subhead)
                     .foregroundColor(.dash.primaryText)
             }
 
             detailsRow(title: String(localized: "You pay", comment: "DashSpend › Confirm purchase sheet: row title, the amount the user pays after the discount.")) {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(fiatFormatter.string(from: NSDecimalNumber(decimal: youPayAmount)) ?? "")
+                    Text(formattedYouPay)
                         .font(.subhead)
                         .foregroundColor(.dash.primaryText)
                     DashSpendDashFigure(text: GiftCardAmountText.approximateDash(dashAmount),
@@ -299,11 +332,48 @@ private extension String {
     }
 }
 
-#Preview {
-    DashSpendConfirmationDialogPreview()
+#Preview("Discount 4.75%") {
+    DashSpendConfirmationDialogPreview(price: 40, discount: 0.0475, youPay: 38.10, quantities: [40: 1])
+}
+
+#Preview("CardsRelay premium 1.5%") {
+    DashSpendConfirmationDialogPreview(price: 10, discount: -0.015, youPay: 10.15, quantities: [10: 1],
+                                       readsAsPremium: true)
+}
+
+#Preview("CTX negative discount -1.5%") {
+    DashSpendConfirmationDialogPreview(price: 10, discount: -0.015, youPay: 10.15, quantities: [10: 1])
+}
+
+#Preview("Zero savings") {
+    DashSpendConfirmationDialogPreview(price: 10, discount: 0, youPay: 10, quantities: [10: 1])
+}
+
+#Preview("Order wait, 10 s left") {
+    DashSpendConfirmationDialogPreview(price: 25, discount: 0.035, youPay: 24.13, quantities: [25: 1],
+                                       confirmSecondsLeft: 10)
+}
+
+#Preview("Order wait, 1 s left") {
+    DashSpendConfirmationDialogPreview(price: 25, discount: 0.035, youPay: 24.13, quantities: [25: 1],
+                                       confirmSecondsLeft: 1)
+}
+
+#Preview("Order wait over") {
+    DashSpendConfirmationDialogPreview(price: 25, discount: 0.035, youPay: 24.13, quantities: [25: 1])
+}
+
+#Preview("CTX cart") {
+    DashSpendConfirmationDialogPreview(price: 100, discount: 0.10, youPay: 90, quantities: [50: 1, 25: 2])
 }
 
 private struct DashSpendConfirmationDialogPreview: View {
+    let price: Decimal
+    let discount: Decimal
+    let youPay: Decimal
+    let quantities: [Decimal: Int]
+    var readsAsPremium = false
+    var confirmSecondsLeft: Int?
     @State private var isPresented = true
 
     var body: some View {
@@ -321,11 +391,14 @@ private struct DashSpendConfirmationDialogPreview: View {
                 DashSpendConfirmationDialog(
                     merchantName: "Amazon",
                     merchantIconUrl: "",
-                    originalPrice: 75.70,
-                    discount: 0.10,
+                    originalPrice: price,
+                    discount: discount,
+                    youPay: youPay,
                     dashAmount: 174_690_000,
-                    quantities: [50: 1, 25: 2],
+                    quantities: quantities,
                     isWaiting: false,
+                    readsAsPremium: readsAsPremium,
+                    confirmSecondsLeft: confirmSecondsLeft,
                     onConfirm: {},
                     onCancel: {}
                 )

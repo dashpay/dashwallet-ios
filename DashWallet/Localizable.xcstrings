@@ -103596,9 +103596,6 @@
         }
       }
     },
-    "Buying gift cards from CardsRelay is not available yet." : {
-      "comment" : "Message on the DashSpend pay screen saying that buying CardsRelay gift cards is not available in this version yet"
-    },
     "by default all transactions to or from your linked accounts (exchanges, staking, etc) will be marked as a transfer." : {
       "comment" : "Reclassify info: Linked accounts text, lowercase start. Transfer = tax category for own-account moves.",
       "localizations" : {
@@ -108392,6 +108389,9 @@
         }
       }
     },
+    "CardsRelay declined this order. Nothing was sent. Please contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay refused the order. CardsRelay = the gift card provider."
+    },
     "CardsRelay gift card" : {
       "comment" : "Explore Dash: filter summary chip naming the CardsRelay gift card option"
     },
@@ -112141,6 +112141,9 @@
           }
         }
       }
+    },
+    "Changes the tax category" : {
+      "comment" : "Transaction details: VoiceOver hint of the Tax Category row"
     },
     "Check Again" : {
       "comment" : "DashPay › Add contact › user preview sheet: button, a verb: ask again whether a contact request can be sent, after the message above said it cannot."
@@ -118363,7 +118366,7 @@
       }
     },
     "Close" : {
-      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nToast message at the bottom of a screen: VoiceOver label of the X button that closes the message.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
+      "comment" : "Combine coins sheet: button next to 'Try again' after combining failed; closes the sheet. Verb.\nCombine coins sheet: button that closes the sheet. Verb.\nDash DEX › Order preview › fee info sheet: button that closes the sheet.\nDash DEX › swap failed screen: button that closes the screen.\nDashPay › Create username › Voting info sheet: button that closes the sheet. Verb.\nDashPay › Create username › info sheet about contested usernames: button that closes the sheet.\nDashPay › Username request status › Voting info sheet: button that closes the explainer about username voting.\nDashPay › Voting info screen: button that closes the explainer about username voting.\nDashPay › Voting › Quick voting result sheet when some votes failed: button that closes the sheet.\nDashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for.\nDashPay › Voting › result sheet when a vote was only partly cast: button that closes the sheet.\nDashSpend › Buy gift card screen: button that closes the dialog, a verb.\nDashSpend › buy a gift card: button that closes the error dialog.\nDashSpend › gift card redeem web page: VoiceOver label of the X button that closes the page.\nFinish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet without retrying.\nHome › Move your mixed coins (CoinJoin) › failed: button, a verb: closes the sheet.\nHome › shortcuts customize banner: VoiceOver label of the X button that hides the banner.\nNavigation bar: VoiceOver label of the X button that closes the screen.\nOperation success screen: button that closes the screen after an operation finished.\nPayments › Internal transfer: VoiceOver action that closes the error notice at the bottom of the screen.\nSend › Confirm sheet: button that closes the sheet after the payment failed, a verb.\nSend › Confirm sheet: button, a verb: closes the sheet while the payment is still being confirmed by the network.\nSend › Enter amount › fee error dialog: button, a verb: closes the dialog.\nSend › Finish transfer sheet: button, a verb: closes the sheet without finishing the transfer.\nSend › Send failed sheet: button, a verb: closes the sheet.\nSend › Sent details screen: button, a verb: closes the screen.\nToast message at the bottom of a screen: VoiceOver label of the X button that closes the message.\nTools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying.\nTools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet.\nTools › ZenLedger: button that closes the alert saying the chain is still syncing.\nTools › ZenLedger: button that closes the error alert.\nTransaction details: button, a verb: closes the transaction details screen.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -126517,6 +126520,9 @@
           }
         }
       }
+    },
+    "Confirm in %lld s" : {
+      "comment" : "DashSpend › Confirm gift card purchase sheet: text of the buy button while it is off during the wait. %lld = the seconds left, s = seconds."
     },
     "Confirm instant username" : {
       "comment" : "DashPay › Create username › Confirm sheet: title when the user confirms an instant username, one registered at once without a vote.",
@@ -136318,7 +136324,7 @@
       }
     },
     "Contact Support" : {
-      "comment" : "Wallet preparation › Help: button, a verb phrase: write a message to the support team.",
+      "comment" : "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.\nDashSpend › Buy gift card screen: title of the dialog that shows the support email address when no email app can open.\nWallet preparation › Help: button, a verb phrase: write a message to the support team.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -140306,7 +140312,7 @@
       }
     },
     "Copied" : {
-      "comment" : "Shown after something is copied to the clipboard. A past participle: it has been copied.",
+      "comment" : "DashSpend › Buy gift card screen: toast after the support email address was copied. Copied is a past participle.\nShown after something is copied to the clipboard. A past participle: it has been copied.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -140832,7 +140838,7 @@
       }
     },
     "Copy address" : {
-      "comment" : "Accessibility: copies the address shown next to the button\nAccessibility: copies the receive address"
+      "comment" : "Accessibility: copies the address shown next to the button\nAccessibility: copies the receive address\nDashSpend: copies the support email"
     },
     "Copy challenge code" : {
       "comment" : "DashSpend › Redeem gift card web page: VoiceOver label of the copy button. Challenge code = a code the gift card page asks for."
@@ -167550,6 +167556,9 @@
           }
         }
       }
+    },
+    "Dash payments are temporarily unavailable. Please try again later." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the gift card provider cannot take Dash payments for now."
     },
     "Dash payments can't be less than %@" : {
       "comment" : "Coinbase › Transfer Dash: error, the amount is below the smallest amount the network accepts. %@ = that minimum with the Dash sign.\nSend › Enter amount: error, the amount is below the network's minimum. %@ = the minimum amount with its currency (e.g. 0.00001 DASH).\nSend: error when the payment amount is below the smallest amount the Dash network accepts. %@ = that minimum amount with the Dash sign.",
@@ -312035,6 +312044,9 @@
         }
       }
     },
+    "Merchant details couldn't be loaded, so nothing was ordered. Please try again." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the merchant's details could not be read before ordering. Nothing was ordered."
+    },
     "Merchant has only %lld cards available" : {
       "comment" : "DashSpend › Buy gift card screen: warning when the user picks more cards than the store has. %lld = the number of cards left.",
       "localizations" : {
@@ -325837,6 +325849,9 @@
           }
         }
       }
+    },
+    "New CardsRelay orders are paused because earlier ones were not paid. Please contact support." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when CardsRelay pauses new orders because earlier ones were not paid. CardsRelay = the gift card provider."
     },
     "New contenders" : {
       "comment" : "Username marketplace: until when other identities can join the contest",
@@ -361900,6 +361915,9 @@
           }
         }
       }
+    },
+    "One card per order" : {
+      "comment" : "DashSpend › Buy gift card screen: note under the list when the merchant sells only one card per order and that card is chosen."
     },
     "One masternode that votes with this key is registered to a wallet in this app and was not added. Its voting key cannot be added separately." : {
       "comment" : "Username voting › Add your voting keys: notice after adding a key; one of its masternodes belongs to a wallet already in this app and was skipped.",
@@ -401173,6 +401191,9 @@
           }
         }
       }
+    },
+    "Premium" : {
+      "comment" : "DashSpend › Confirm purchase sheet: row title, a noun: the percentage the user pays above the gift card's value."
     },
     "Preparing logs…" : {
       "comment" : "Wallet preparation › Help: progress text while the app logs are being prepared for export.",
@@ -549045,6 +549066,9 @@
     "The private contact requests with this person could not be checked. Please try again." : {
       "comment" : "DashPay › Contacts: error when the network's data that decides a private contact request was not complete, and trying again can help."
     },
+    "The purchase couldn't start and nothing was ordered. Please try again." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the purchase could not start. Nothing was ordered."
+    },
     "The purchase limits for this merchant have changed. Please contact CTX Support for more information." : {
       "comment" : "DashSpend: error message when the store's amount limits changed. CTX is the name of a gift card provider.",
       "localizations" : {
@@ -570693,6 +570717,26 @@
         }
       }
     },
+    "This amount can't be bought right now. Please choose an amount from %@ to %@." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount is outside the limits. The first %@ = the smallest allowed amount with its currency sign, the second %@ = the largest allowed amount with its currency sign.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This amount can't be bought right now. Please choose an amount from %1$@ to %2$@."
+          }
+        }
+      }
+    },
+    "This amount can't be bought right now. Please choose another amount." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount cannot be bought and the provider names no limits."
+    },
+    "This amount can't be bought right now. The maximum is %@." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount is above the limit. %@ = the largest allowed amount with its currency sign."
+    },
+    "This amount can't be bought right now. The minimum is %@." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen amount is below the limit. %@ = the smallest allowed amount with its currency sign."
+    },
     "This amount can't be swapped right now. Routes can be briefly unavailable — try again shortly, or try a different amount." : {
       "comment" : "Dash DEX: error message when no swap service can swap this amount now. Route = a way to swap one coin into another.",
       "localizations" : {
@@ -571277,6 +571321,9 @@
     },
     "This amount is outside what Platform allows for a withdrawal after the Core fee." : {
       "comment" : "Send › Enter amount: error when the amount is outside what Platform allows for a withdrawal to Core after the Core fee."
+    },
+    "This amount is sold out. Please choose another amount or provider." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the chosen gift card amount is sold out."
     },
     "This amount needs more notes than one payment can carry. Send less." : {
       "comment" : "Send › Enter amount: error when a Shielded payment needs more notes than one payment can carry. Notes = private Shielded coins."
@@ -576725,6 +576772,9 @@
           }
         }
       }
+    },
+    "This gift card is sold out. Please try again later or choose a different merchant." : {
+      "comment" : "DashSpend › Buy gift card screen: error shown when every amount of the gift card is sold out."
     },
     "This identity cannot take another key." : {
       "comment" : "DashConnect: error message when the user's Dash Platform identity has no room for another key.",
@@ -582527,6 +582577,9 @@
           }
         }
       }
+    },
+    "This merchant can't be bought from right now. Please choose another provider." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the gift card provider has turned the merchant off."
     },
     "This merchant is currently unavailable." : {
       "comment" : "DashSpend: error message when the gift card provider does not accept this store.",
@@ -605470,7 +605523,7 @@
       }
     },
     "Too many requests. Try again in %@." : {
-      "comment" : "Message on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
+      "comment" : "DashSpend › Buy gift card screen: error text when the gift card provider asks the user to wait. %@ = the time left as m:ss or h:mm:ss.\nMessage on the DashSpend sign-in when CardsRelay asks the user to wait, %@ is the time left as m:ss or h:mm:ss"
     },
     "Tools" : {
       "comment" : "Menu › Tools: screen title. The screen lists utilities: key export, CSV export, logs and others. Noun, plural.\nMenu: row that opens the Tools screen (key export, CSV export, logs and other utilities). Noun, plural.",
@@ -672438,6 +672491,9 @@
         }
       }
     },
+    "We couldn't confirm your order. Nothing was paid. Please try again." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the order could not be confirmed. Nothing was paid."
+    },
     "We couldn't prepare this swap. Please try again." : {
       "comment" : "Dash DEX: error message when the swap transaction could not be prepared.",
       "localizations" : {
@@ -686700,6 +686756,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You are buying a %1$@ gift card for %2$@ (%3$@%% discount)"
+          }
+        }
+      }
+    },
+    "You are buying a %@ gift card for %@ (%@%% premium)" : {
+      "comment" : "DashSpend › Buy gift card: First %@ = the card value (e.g. $50.00), second %@ = the price the user pays (e.g. $50.75), third %@ = the premium number.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You are buying a %1$@ gift card for %2$@ (%3$@%% premium)"
           }
         }
       }
@@ -702074,6 +702141,9 @@
     "You're already connected. This contact can only be paid privately. This version of the app can't do that yet." : {
       "comment" : "DashPay › Add contact › user preview sheet: explanation when the user is already a contact, added with a private contact request. Privately = from the private Shielded balance."
     },
+    "You've reached today's limit. Please try again tomorrow." : {
+      "comment" : "DashSpend › Buy gift card screen: error text when the daily purchase limit of the gift card provider is reached."
+    },
     "Your %@ balance is empty." : {
       "comment" : "Send or Internal transfer › Max: error when Max is tapped on an empty balance. %@ = the balance's name (e.g. Core, Platform or Shielded).",
       "localizations" : {
@@ -705236,6 +705306,9 @@
           }
         }
       }
+    },
+    "Your CardsRelay session ended before the purchase was finished. Nothing was sent. Please sign in again to buy this card." : {
+      "comment" : "DashSpend › Merchant details: dialog text when the CardsRelay sign-in ended before a purchase finished. Nothing was sent."
     },
     "Your coins are combined, but the network fee leaves too little for this amount. Try a smaller amount." : {
       "comment" : "Combine coins sheet: message after merging; the fee of merging left too little for the amount the user entered.",
@@ -709306,6 +709379,9 @@
         }
       }
     },
+    "Your device can't open an email draft. Write to %@." : {
+      "comment" : "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the support email address."
+    },
     "Your device time is %@ by %lld seconds. You cannot use CoinJoin due to this difference.\n\nThe time settings on your device needs to be changed to “Set time automatically” to use CoinJoin." : {
       "comment" : "Home: warning when the device clock is off. %@ = 'ahead' or 'behind' (translated apart), %lld = seconds. 'Set time automatically' is an iOS setting.",
       "localizations" : {
@@ -710400,6 +710476,9 @@
           }
         }
       }
+    },
+    "Your gift card is on its way" : {
+      "comment" : "DashSpend › Gift card details: heading shown in the place of the barcode after paying, while the card is still being prepared."
     },
     "Your history, organized" : {
       "comment" : "DashPay › Contacts › DashPay intro: title of a feature in the list; the payment history grouped by contact.",

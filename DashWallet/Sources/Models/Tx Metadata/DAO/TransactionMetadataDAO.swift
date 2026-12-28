@@ -34,6 +34,8 @@ enum TransactionMetadataChange {
 
 protocol TransactionMetadataDAO {
     func create(dto: TransactionMetadata)
+    /// Writes `dto` unless its wallet reads a row of the transaction already: its own or the shared one.
+    func createIfMissing(dto: TransactionMetadata)
     /// What `walletId` knows about a transaction: its own row, else the one
     /// written before wallets were told apart. nil reads only the latter.
     func get(by hash: Data, walletId: Data?, ignoreCache: Bool) -> TransactionMetadata?
@@ -52,8 +54,8 @@ extension TransactionMetadataDAO {
 // MARK: - TransactionMetadataDAOImpl
 
 class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableObject {
-    private let connection: Connection?
-    private var db: Connection { connection ?? DatabaseConnection.shared.db }
+    private var db: Connection { connection() }
+    private let connection: () -> Connection
     /// By transaction, then by the wallet that asked (empty for none). A wallet
     /// without a row of its own holds the shared one here.
     private var cache: [Data: [Data: TransactionMetadata]] = [:]
@@ -62,9 +64,10 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
     
     @Published private(set) var lastChange: TransactionMetadataChange?
 
-    /// `connection` is for tests; the app's own database otherwise.
-    init(connection: Connection? = nil) {
+    /// - Parameter connection: the database read on each call; by default the app's own.
+    init(connection: @escaping () -> Connection = { DatabaseConnection.shared.db }) {
         self.connection = connection
+        super.init()
     }
 
     /// Drops what the cache holds for a row that changed. The shared row can be
@@ -83,20 +86,18 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 && TransactionMetadata.walletIdColumn == (dto.walletId ?? Data()))
     }
 
+    /// The rows `walletId` reads of a transaction, first the one that counts:
+    /// the wallet's own sorts before the shared one, whose id is empty.
+    static func rows(of hash: Data, readBy walletId: Data?) -> Table {
+        TransactionMetadata.table
+            .filter(TransactionMetadata.txHashColumn == hash
+                && [walletId ?? Data(), Data()].contains(TransactionMetadata.walletIdColumn))
+            .order(TransactionMetadata.walletIdColumn.desc)
+    }
+
     func create(dto: TransactionMetadata) {
         do {
-            let transactionMetadata = TransactionMetadata.table.insert(or: .replace,
-                                                     TransactionMetadata.txHashColumn <- dto.txHash,
-                                                     TransactionMetadata.walletIdColumn <- (dto.walletId ?? Data()),
-                                                     TransactionMetadata.txCategoryColumn <- dto.taxCategory.rawValue,
-                                                     TransactionMetadata.txRateColumn <- dto.rate,
-                                                     TransactionMetadata.txRateCurrencyCodeColumn <- dto.rateCurrency,
-                                                     TransactionMetadata.txRateMaximumFractionDigitsColumn <- dto.rateMaximumFractionDigits,
-                                                     TransactionMetadata.timestamp <- dto.timestamp,
-                                                     TransactionMetadata.memo <- dto.memo,
-                                                     TransactionMetadata.service <- dto.service,
-                                                     TransactionMetadata.customIconId <- dto.customIconId)
-            try db.run(transactionMetadata)
+            try db.run(Self.insertion(of: dto, or: .replace))
 
         } catch {
             logger.error("TransactionMetadataDAO: create failed: \(error)")
@@ -110,6 +111,35 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
                 self?.lastChange = .created(dto)
             }
         }
+    }
+
+    /// For a caller that found no row: a read that failed looks the same, and a row that is there after all is kept.
+    func createIfMissing(dto: TransactionMetadata) {
+        do {
+            try db.transaction {
+                guard try db.scalar(Self.rows(of: dto.txHash, readBy: dto.walletId).count) == 0 else { return }
+                try db.run(Self.insertion(of: dto, or: .ignore))
+            }
+        } catch {
+            logger.error("TransactionMetadataDAO: create failed: \(error)")
+        }
+        guard let stored = get(by: dto.txHash, walletId: dto.walletId, ignoreCache: true) else { return }
+        DispatchQueue.main.async { [weak self] in self?.lastChange = .created(stored) }
+    }
+
+    private static func insertion(of dto: TransactionMetadata, or conflict: OnConflict) -> Insert {
+        TransactionMetadata.table.insert(
+            or: conflict,
+            TransactionMetadata.txHashColumn <- dto.txHash,
+            TransactionMetadata.walletIdColumn <- (dto.walletId ?? Data()),
+            TransactionMetadata.txCategoryColumn <- dto.taxCategory.rawValue,
+            TransactionMetadata.txRateColumn <- dto.rate,
+            TransactionMetadata.txRateCurrencyCodeColumn <- dto.rateCurrency,
+            TransactionMetadata.txRateMaximumFractionDigitsColumn <- dto.rateMaximumFractionDigits,
+            TransactionMetadata.timestamp <- dto.timestamp,
+            TransactionMetadata.memo <- dto.memo,
+            TransactionMetadata.service <- dto.service,
+            TransactionMetadata.customIconId <- dto.customIconId)
     }
 
     func all() -> [TransactionMetadata] {
@@ -141,13 +171,9 @@ class TransactionMetadataDAOImpl: NSObject, TransactionMetadataDAO, ObservableOb
             return cached
         }
 
-        // The wallet's own row sorts before the shared one, whose id is empty.
-        let query = TransactionMetadata.table
-            .filter(TransactionMetadata.txHashColumn == hash
-                && [wallet, Data()].contains(TransactionMetadata.walletIdColumn))
-            .order(TransactionMetadata.walletIdColumn.desc)
-            .limit(1)
-        guard let userInfo = rows(of: query, operation: "get").first else { return nil }
+        guard let userInfo = rows(of: Self.rows(of: hash, readBy: walletId).limit(1), operation: "get").first else {
+            return nil
+        }
         queue.async(flags: .barrier) { [weak self] in
             self?.cache[hash, default: [:]][wallet] = userInfo
         }
