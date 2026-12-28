@@ -1076,6 +1076,31 @@ final class ExecutorContactPrepareTests: XCTestCase {
         XCTAssertFalse(unchanged.toAccessibilityValue.contains(address))
     }
 
+    /// The caution's warning asks to check with the contact, locks Confirm until acknowledged on this Confirm only: a
+    /// new Confirm of the same changed recipient asks again.
+    func testAChangedAddressLocksEachConfirmUntilAcknowledged() async throws {
+        let request = SendAmountRequest(route: .shieldedToContact, destination: try destination(), amount: amount,
+                                        isMax: false, isOwnIdentityDestination: false)
+        let previous = ShieldedTipRecipient(identityId: review.recipient.identityId,
+                                            address: Data(repeating: 0xD5, count: 43))
+        reader.answer = .payable(ShieldedTipReview(
+            recipient: review.recipient, change: .changed(previous: previous), unresolved: false))
+        let first = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await first.start()
+        XCTAssertTrue(first.warnings.contains(
+            "This contact's address changed since you last paid them. Check with them before you send."))
+        XCTAssertFalse(first.isConfirmEnabled)
+        first.acknowledgeAddressCaution()
+        XCTAssertTrue(first.isCautionAcknowledged)
+        XCTAssertTrue(first.isConfirmEnabled)
+
+        let second = ConfirmViewModel(request: request, recipient: nil, executor: makeExecutor(), balances: balances)
+        await second.start()
+        XCTAssertTrue(second.hasAddressCaution)
+        XCTAssertFalse(second.isCautionAcknowledged)
+        XCTAssertFalse(second.isConfirmEnabled)
+    }
+
     /// A caution is never shown without the address it asks to check: a changed recipient whose address cannot be
     /// shown is not offered on Confirm. Nothing is sent; Send's next Continue reads and plans again.
     func testAChangedAddressThatCannotBeShownIsNotOffered() async throws {
