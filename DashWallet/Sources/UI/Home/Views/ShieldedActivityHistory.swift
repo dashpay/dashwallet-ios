@@ -75,7 +75,9 @@ struct ShieldedActivityItem: Identifiable {
     let direction: Direction
     let status: Status
     /// Principal in duffs (the store keeps credits; 1000 credits = 1 duff).
-    let amountDuffs: UInt64
+    /// `nil` when the wallet does not know it: a restore finds a spend's
+    /// change on chain, not what the spend paid.
+    let amountDuffs: UInt64?
     /// The fee the entry recorded, if any, rounded up to a whole duff as the
     /// confirmation shows it.
     let feeDuffs: UInt64?
@@ -126,6 +128,20 @@ struct ShieldedActivityItem: Identifiable {
         "shielded-" + entryId.map { String(format: "%02x", $0) }.joined() + "-\(accountIndex)"
     }
 
+    /// The amount the SDK recorded for `row`, or `nil` when it knows none: it
+    /// stores zero then. For a spend it could not tell from a transfer to the
+    /// wallet itself it stores the sum of the wallet's own notes, which is no
+    /// spent amount either.
+    static func recordedAmountCredits(of row: PersistentShieldedActivity) -> UInt64? {
+        guard row.amount > 0,
+              row.kindTag != Kind.shieldedSpend.rawValue || row.direction != Direction.selfTransfer.rawValue
+        else { return nil }
+        return row.amount
+    }
+
+    /// `amountCreditsOverride` takes precedence over the recorded amount; with
+    /// neither, the amount is unknown.
+    ///
     /// Projects the current persisted status. Only Pending and Confirmed entries
     /// can be shown as awaiting a Core receipt; Failed and Unknown remain explicit.
     init(
@@ -147,7 +163,7 @@ struct ShieldedActivityItem: Identifiable {
         kind = effectiveKind
         direction = Direction(rawValue: row.direction) ?? .selfTransfer
         status = awaitingReceipt ? .pending : storedStatus
-        amountDuffs = (amountCreditsOverride ?? row.amount) / 1000
+        amountDuffs = (amountCreditsOverride ?? Self.recordedAmountCredits(of: row)).map { $0 / 1000 }
         feeDuffs = row.hasFee ? PlatformWithdrawalAmountPolicy.minimumDuffs(row.fee) : nil
         // A row that keeps a note position was found by a sync: its height only
         // bounds the payment's block from above, so it is not shown as one.
@@ -291,16 +307,34 @@ struct ShieldedActivityItem: Identifiable {
         }
     }
 
-    /// Signed duffs for the row amount label. Internal moves and
-    /// self-transfers stay positive (and render signless via
-    /// `showsDirectionSign`) — own funds moved, not gained or lost.
-    var signedDashAmount: Int64 {
-        let magnitude = amountDuffs > UInt64(Int64.max) ? Int64.max : Int64(amountDuffs)
-        return direction == .outgoing && showsDirectionSign ? -magnitude : magnitude
+    /// Signed duffs for the row amount label, `nil` for an unknown amount.
+    /// Internal moves and self-transfers stay positive (and render signless
+    /// via `showsDirectionSign`) — own funds moved, not gained or lost.
+    var signedDashAmount: Int64? {
+        amountDuffs.map {
+            let magnitude = Int64(clamping: $0)
+            return direction == .outgoing && showsDirectionSign ? -magnitude : magnitude
+        }
     }
 
-    var fiatAmount: String {
-        CurrencyExchanger.shared.fiatAmountString(for: amountDuffs.dashAmount)
+    var fiatAmount: String? {
+        amountDuffs.map { CurrencyExchanger.shared.fiatAmountString(for: $0.dashAmount) }
+    }
+
+    /// Shown in place of an amount the wallet does not know.
+    static var unknownAmountText: String {
+        String(localized: "Amount unknown", comment: "Shielded activity: a restored operation whose amount is not recoverable")
+    }
+
+    /// Why the details can be incomplete, for an entry a restore rebuilt.
+    var restoredNote: String? {
+        if amountDuffs == nil {
+            return String(
+                localized: "Restored wallets can't always recover the type and amount of an operation. This entry was reconstructed from on-chain note data and can stand for several operations.",
+                comment: "Shielded activity: a restored entry without an amount")
+        }
+        guard kind == .shieldedSpend else { return nil }
+        return String(localized: "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data.", comment: "Shielded activity")
     }
 
     var trailingStatusText: String? {
@@ -341,20 +375,94 @@ struct ShieldedActivityHistoryRow: View {
     let onSelect: () -> Void
 
     var body: some View {
-        DashUIKit.TransactionView(
-            iconView: icon,
-            secondaryIcon: item.secondarySystemIcon.map { DashIconSource.system($0) },
-            title: item.title,
-            subtitle: item.shortTimeString,
-            details: item.detailsText,
-            dashAmount: item.signedDashAmount,
-            amountSign: item.showsDirectionSign ? .always : .none,
-            amountAccessorySystemImage: item.showsDirectionSign ? nil : "arrow.triangle.2.circlepath",
-            fiat: item.fiatAmount,
-            trailingStatusText: item.trailingStatusText
-        ) { onSelect() }
+        Group {
+            if let amount = item.signedDashAmount {
+                DashUIKit.TransactionView(
+                    iconView: icon,
+                    secondaryIcon: item.secondarySystemIcon.map { DashIconSource.system($0) },
+                    title: item.title,
+                    subtitle: item.shortTimeString,
+                    details: item.detailsText,
+                    dashAmount: amount,
+                    amountSign: item.showsDirectionSign ? .always : .none,
+                    amountAccessorySystemImage: item.showsDirectionSign ? nil : "arrow.triangle.2.circlepath",
+                    fiat: item.fiatAmount,
+                    trailingStatusText: item.trailingStatusText
+                ) { onSelect() }
+            } else {
+                ShieldedUnknownAmountRow(item: item, icon: icon, onSelect: onSelect)
+            }
+        }
         .frame(minHeight: 66)
         .accessibilityIdentifier(item.id)
+    }
+}
+
+/// `DashUIKit.TransactionView` for an item whose amount is unknown: that view
+/// always draws a figure, zero when it is given none.
+private struct ShieldedUnknownAmountRow: View {
+    let item: ShieldedActivityItem
+    let icon: AnyView
+    let onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 16) {
+                icon
+                    .overlay(alignment: .bottomTrailing) { badge }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .dashFont(.footnoteMedium)
+                        .foregroundStyle(Color.dash.primaryText)
+                    HStack(spacing: 8) {
+                        if !item.shortTimeString.isEmpty {
+                            Text(item.shortTimeString)
+                                .dashFont(.footnote)
+                                .foregroundStyle(Color.dash.secondaryText)
+                        }
+                        if let details = item.detailsText {
+                            Text(details)
+                                .dashFont(.caption1Medium)
+                                .foregroundStyle(Color.dash.blueText)
+                                .padding(.horizontal, 4)
+                                .background(Color.dash.blueAlpha10)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .trailing, spacing: 1) {
+                    if let status = item.trailingStatusText {
+                        Text(status)
+                            .dashFont(.caption1Medium)
+                            .foregroundStyle(Color.dash.orange)
+                    }
+                    Text(ShieldedActivityItem.unknownAmountText)
+                        .dashFont(.footnote)
+                        .foregroundStyle(Color.dash.secondaryText)
+                }
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 10)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var badge: some View {
+        if let symbol = item.secondarySystemIcon {
+            Image(systemName: symbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .padding(2)
+                .background(Circle().fill(Color.dash.secondaryBackground))
+                .offset(x: 5, y: 5)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -389,12 +497,19 @@ struct ShieldedActivityDetailsView: View {
                 .foregroundColor(.dash.primaryText)
                 .padding(.top, 12)
 
-            DashAmount(amount: item.signedDashAmount, font: .title2, showDirection: item.showsDirectionSign)
-                .padding(.top, 4)
-            Text(item.fiatAmount)
-                .font(.footnote)
-                .foregroundColor(.dash.tertiaryText)
-                .padding(.top, 2)
+            if let amount = item.signedDashAmount, let fiat = item.fiatAmount {
+                DashAmount(amount: amount, font: .title2, showDirection: item.showsDirectionSign)
+                    .padding(.top, 4)
+                Text(fiat)
+                    .font(.footnote)
+                    .foregroundColor(.dash.tertiaryText)
+                    .padding(.top, 2)
+            } else {
+                Text(ShieldedActivityItem.unknownAmountText)
+                    .font(.title2)
+                    .foregroundColor(.dash.secondaryText)
+                    .padding(.top, 4)
+            }
 
             VStack(spacing: 0) {
                 if let details = item.detailsText {
@@ -452,8 +567,8 @@ struct ShieldedActivityDetailsView: View {
             .padding(.horizontal, 20)
             .padding(.top, 24)
 
-            if item.kind == .shieldedSpend {
-                Text(String(localized: "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data.", comment: "Shielded activity"))
+            if let note = item.restoredNote {
+                Text(note)
                     .font(.caption)
                     .foregroundColor(.dash.tertiaryText)
                     .multilineTextAlignment(.center)

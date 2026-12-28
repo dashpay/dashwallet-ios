@@ -86,7 +86,8 @@ final class HomeAfterRestoreTests: XCTestCase {
     /// A row as the scan stores it: one note, `id` its commitment too. An own
     /// output is also among the notes the wallet sent, and listed twice.
     private func addRow(
-        _ id: UInt8, credits: UInt64, isOwn: Bool, kindTag: Int = 2, amount: UInt64? = nil, createdAtMs: UInt64 = 0,
+        _ id: UInt8, credits: UInt64, isOwn: Bool, kindTag: Int = 2, direction: Int? = nil,
+        amount: UInt64? = nil, createdAtMs: UInt64 = 0,
         to container: ModelContainer
     ) throws {
         let context = container.mainContext
@@ -100,7 +101,7 @@ final class HomeAfterRestoreTests: XCTestCase {
         }
         context.insert(PersistentShieldedActivity(
             walletId: walletId, accountIndex: 0, entryId: bytes(id),
-            kindTag: kindTag, direction: kindTag == 2 ? 0 : 1, status: 1, amount: amount ?? credits, fee: 0, hasFee: false,
+            kindTag: kindTag, direction: direction ?? (kindTag == 2 ? 0 : 1), status: 1, amount: amount ?? credits, fee: 0, hasFee: false,
             blockHeight: 0, hasBlockHeight: false, createdAtMs: createdAtMs,
             identityId: Data(), counterparty: Data(), memo: Data(),
             noteCmxs: isOwn ? bytes(id) + bytes(id) : bytes(id), spentNullifiers: Data()))
@@ -183,8 +184,46 @@ final class HomeAfterRestoreTests: XCTestCase {
     /// The scan lists an own output twice and may leave the amount open.
     func testANoteListedTwiceCountsOnce() throws {
         let container = try makeContainer()
-        try addRow(1, credits: 5_000_000_000, isOwn: true, kindTag: 7, amount: 0, to: container)
+        try addRow(1, credits: 5_000_000_000, isOwn: true, amount: 0, to: container)
         XCTAssertEqual(try items(in: container, lockDuffs: 1).map(\.amountDuffs), [5_000_000])
+    }
+
+    // MARK: - An amount the wallet does not know
+
+    /// The scan stores zero for a spend whose amount it cannot tell. Its notes
+    /// are the change, and the wallet's own deposits of the same batch.
+    func testARestoredSpendIsNotGivenTheSumOfItsNotes() throws {
+        for isOwn in [true, false] {
+            let container = try makeContainer()
+            try addRow(1, credits: 218_337_856_000, isOwn: isOwn, kindTag: 7, amount: 0, to: container)
+            let item = try XCTUnwrap(try items(in: container, lockDuffs: 1).first)
+            XCTAssertNil(item.amountDuffs)
+            XCTAssertNil(item.signedDashAmount)
+            XCTAssertNil(item.fiatAmount)
+            XCTAssertNotEqual(item.restoredNote, restoredTypeNote, "the card says that the amount is missing too")
+            XCTAssertNotNil(item.restoredNote)
+        }
+    }
+
+    /// A change the scan could not link to its spend looks like a transfer to
+    /// the wallet itself: the stored amount is the sum of the notes.
+    func testAnUnlinkedSpendHasNoAmount() throws {
+        let container = try makeContainer()
+        try addRow(1, credits: 130_000_000_000, isOwn: true, kindTag: 7, direction: 2, to: container)
+        XCTAssertEqual(try items(in: container, lockDuffs: 1).map(\.amountDuffs), [nil])
+    }
+
+    func testARestoredSpendWithARecordedAmountKeepsIt() throws {
+        let container = try makeContainer()
+        try addRow(1, credits: 30_000_000_000, isOwn: true, kindTag: 7, amount: 19_000_000_000, to: container)
+        let item = try XCTUnwrap(try items(in: container, lockDuffs: 1).first)
+        XCTAssertEqual(item.signedDashAmount, -19_000_000)
+        XCTAssertNotNil(item.fiatAmount)
+        XCTAssertEqual(item.restoredNote, restoredTypeNote)
+    }
+
+    private var restoredTypeNote: String {
+        String(localized: "Restored wallets can't always recover the operation type. This entry was reconstructed from on-chain note data.")
     }
 
     // MARK: - Refreshing

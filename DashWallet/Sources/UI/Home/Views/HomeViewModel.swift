@@ -2372,10 +2372,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
         var items: [ShieldedActivityItem] = []
         for row in byEntry.values {
             let reconstructedAmountCredits = projectedShieldedAmountCredits(
-                for: row,
-                noteValueByCmx: noteValueByCmx,
-                outgoingNoteValueByCmx: outgoingNoteValueByCmx)
-            let reconstructedAmountDuffs = reconstructedAmountCredits / 1000
+                for: row, noteValueByCmx: noteValueByCmx)
 
             switch row.kindTag {
             case ShieldedActivityItem.Kind.withdrawal.rawValue:
@@ -2448,7 +2445,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                         continue
                     }
                     let receipt = matchingCoreReceipt(
-                        amountDuffs: reconstructedAmountDuffs,
+                        amountDuffs: reconstructedAmountCredits.map { $0 / 1000 },
                         address: address,
                         around: Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0),
                         in: coreTransactions)
@@ -2509,7 +2506,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// chain evidence; the next refresh then resumes normal receipt matching.
     private static func ownWithdrawalHistoryItem(
         row: PersistentShieldedActivity,
-        amountCredits: UInt64,
+        amountCredits: UInt64?,
         address: String,
         coreTransactions: [Transaction],
         observeDestination: (String, Bool) -> Void
@@ -2548,20 +2545,19 @@ class SwiftDashSDKWalletSource: TransactionSource {
         return score
     }
 
+    /// The row's amount, or `nil` when the wallet does not know it.
+    ///
+    /// Only an incoming row's notes add up to its amount: they are what
+    /// arrived. The notes of a spend are its change, and a restore's scan also
+    /// puts the wallet's own deposits of the same batch among them.
     private static func projectedShieldedAmountCredits(
         for row: PersistentShieldedActivity,
-        noteValueByCmx: [Data: UInt64],
-        outgoingNoteValueByCmx: [Data: UInt64]
-    ) -> UInt64 {
-        if row.amount > 0 { return row.amount }
-
-        let incomingCredits = sumNoteValues(of: row, using: noteValueByCmx)
-        if incomingCredits > 0 { return incomingCredits }
-
-        let outgoingCredits = sumNoteValues(of: row, using: outgoingNoteValueByCmx)
-        if outgoingCredits > 0 { return outgoingCredits }
-
-        return 0
+        noteValueByCmx: [Data: UInt64]
+    ) -> UInt64? {
+        if let recorded = ShieldedActivityItem.recordedAmountCredits(of: row) { return recorded }
+        guard row.direction == ShieldedActivityItem.Direction.incoming.rawValue else { return nil }
+        let arrived = sumNoteValues(of: row, using: noteValueByCmx)
+        return arrived > 0 ? arrived : nil
     }
 
     /// The Received rows whose Core → Shielded transaction is among
@@ -2590,8 +2586,9 @@ class SwiftDashSDKWalletSource: TransactionSource {
             expectedFeeCredits: shieldingFeeCredits)
     }
 
+    /// `amountDuffs` is `nil` for an unknown amount, which the policy takes as zero.
     private static func matchingCoreReceipt(
-        amountDuffs: UInt64,
+        amountDuffs: UInt64?,
         address: String,
         around date: Date,
         in transactions: [Transaction]
@@ -2609,7 +2606,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 date: $0.date)
         }
         guard let index = CoreWithdrawalReceiptMatchPolicy.selectedIndex(
-            withdrawnAmountDuffs: amountDuffs,
+            withdrawnAmountDuffs: amountDuffs ?? 0,
             activityDate: date,
             candidates: summaries)
         else { return nil }

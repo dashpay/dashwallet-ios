@@ -68411,6 +68411,9 @@
     "Amount unavailable" : {
 
     },
+    "Amount unknown" : {
+      "comment" : "Shielded activity: a restored operation whose amount is not recoverable"
+    },
     "Amounts and addresses are public on the blockchain" : {
       "comment" : "Balance info sheet",
       "localizations" : {
@@ -446774,6 +446777,9 @@
           }
         }
       }
+    },
+    "Restored wallets can't always recover the type and amount of an operation. This entry was reconstructed from on-chain note data and can stand for several operations." : {
+      "comment" : "Shielded activity: a restored entry without an amount"
     },
     "Restoring a wallet loses the local record of whether each balance transfer finished on Platform, so they come back marked unknown. This asks the network about every one of them at once, finishing the transfers that are still open and marking the rest as already spent. It never builds a new transaction, so it cannot spend anything twice." : {
       "comment" : "SPV diagnostics",
