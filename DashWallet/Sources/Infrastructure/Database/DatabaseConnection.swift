@@ -106,7 +106,8 @@ extension DatabaseConnection {
             AddPayoutIdentityColumnsToSwapOrders(),
             MarkRetiredNotificationTopicsSeen(),
             AddCreditSendActivityTable(),
-            AddCardsRelayOrdersTable()
+            AddCardsRelayOrdersTable(),
+            AddCardsRelayOrderReadsTable()
         ]
     }
 

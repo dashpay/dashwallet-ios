@@ -61,4 +61,49 @@ final class CardsRelaySupportDraftTests: XCTestCase {
         XCTAssertEqual(mail.body?.contains("CardsRelay sign-in email: unknown"), true)
         XCTAssertEqual(mail.body?.contains("Refusal code: unknown"), true)
     }
+
+    // MARK: - The card screen
+
+    private let payment = String(repeating: "ab", count: 32)
+
+    private func cardDraft(orderId: String? = "order-1", status: String? = "rejected",
+                           code: String? = "UNDERPAID") -> CardsRelaySupportDraft {
+        CardsRelaySupportDraft(merchant: "Mock Fail", amount: 25, code: code,
+                               order: .init(id: orderId, paymentTxId: payment, status: status))
+    }
+
+    func testTheCardScreensDraftNamesTheOrderAndItsPayment() throws {
+        let mail = try fields(cardDraft(), email: "reader@example.com")
+        XCTAssertEqual(mail.to, "support@dash.org")
+        XCTAssertEqual(mail.subject, "CardsRelay Issue: Gift Card Order")
+        XCTAssertEqual(mail.body, """
+        Merchant: Mock Fail
+        Amount: 25 USD
+        Order id: order-1
+        Payment transaction: \(payment)
+        Order state: rejected
+        Error code: UNDERPAID
+        App version: 9.2.0
+        CardsRelay sign-in email: reader@example.com
+        """)
+    }
+
+    func testWhatIsNotKnownIsSaidSo() throws {
+        let mail = try fields(cardDraft(orderId: nil, status: nil, code: nil), email: nil)
+        for line in ["Order id: unknown", "Order state: unknown", "Error code: none",
+                     "CardsRelay sign-in email: unknown", "Payment transaction: \(payment)"] {
+            XCTAssertEqual(mail.body?.contains(line), true, line)
+        }
+    }
+
+    func testNoFieldOfTheDraftCanHoldACardSecretOrAnAddress() throws {
+        let order = CardsRelaySavedOrder.fixture(txId: Data(repeating: 0x11, count: 32))
+        let body = try XCTUnwrap(fields(cardDraft(), email: nil).body)
+        for secret in [order.paymentAddress, order.refundAddress, "1111-2222", "1111222233334444"] {
+            XCTAssertFalse(body.contains(secret), secret)
+        }
+        let names = Mirror(reflecting: cardDraft()).children.compactMap(\.label)
+            + Mirror(reflecting: try XCTUnwrap(cardDraft().order)).children.compactMap(\.label)
+        XCTAssertEqual(names, ["merchant", "amount", "code", "order", "id", "paymentTxId", "status"])
+    }
 }
