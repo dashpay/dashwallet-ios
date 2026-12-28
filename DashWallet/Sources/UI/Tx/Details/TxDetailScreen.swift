@@ -55,35 +55,41 @@ struct TxDetailScreen: View {
                 DashUIKit.NavigationBar(leading: { EmptyView() }, trailing: {
                     DashUIKit.NavigationBarElement.close.button(action: onClose)
                 })
+                .disabled(viewModel.holdsScreenForRemoval)
             }
 
-            ScrollView {
-                LazyVStack(spacing: 15) {
-                    ForEach(viewModel.sections, id: \.section) { content in
-                        if content.section == .header {
-                            if let header = viewModel.header {
-                                TxDetailHeader(header: header, model: viewModel.model)
+            VStack(spacing: 0) {
+                ScrollView {
+                    LazyVStack(spacing: 15) {
+                        ForEach(viewModel.sections, id: \.section) { content in
+                            if content.section == .header {
+                                if let header = viewModel.header {
+                                    TxDetailHeader(header: header, model: viewModel.model)
+                                }
+                            } else {
+                                card(content.rows, separated: content.section != .info)
                             }
-                        } else {
-                            card(content.rows, separated: content.section != .info)
                         }
                     }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, chrome == .closeButton ? 0 : 8)
-                .padding(.bottom, 20)
-            }
-
-            if chrome == .bottomCloseButton {
-                DashUIKit.DashButton(
-                    text: String(localized: "Close", comment: ""),
-                    fillsWidth: true, size: .large, style: .filledBlue, action: onClose)
                     .padding(.horizontal, 20)
-                    .padding(.vertical, 15)
+                    .padding(.top, chrome == .closeButton ? 0 : 8)
+                    .padding(.bottom, 20)
+                }
+
+                if chrome == .bottomCloseButton {
+                    DashUIKit.DashButton(
+                        text: String(localized: "Close", comment: ""),
+                        fillsWidth: true, size: .large, style: .filledBlue, action: onClose)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 15)
+                }
             }
+            // The dim covers the content, not the bar: Close stays tappable
+            // and reachable by VoiceOver during a retry. A removal holds the
+            // screen, so Close is off then.
+            .overlay { progressOverlay }
         }
         .background(Color(uiColor: .dw_secondaryBackground()).ignoresSafeArea())
-        .overlay { progressOverlay }
         .overlay(alignment: .bottom) { toastOverlay }
         .onAppear { viewModel.start() }
         .alert(
