@@ -44,6 +44,18 @@ final class DashConnectInboxTests: XCTestCase {
         XCTAssertEqual(opened, [])
     }
 
+    /// A field writes a pasted code twice before it shows its cleared text.
+    func testAPastedCodeOpensOnce() {
+        let inbox = inbox()
+        let start = ContinuousClock.now
+        XCTAssertFalse(inbox.takesPasted("yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr", now: start))
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, now: start))
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, now: start + .milliseconds(20)))
+        XCTAssertEqual(opened, ["scan \(AppSignVector.uri)"])
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri, now: start + .seconds(5)))
+        XCTAssertEqual(opened.count, 2, "pasted again")
+    }
+
     func testAWipeForgetsWhatWaited() {
         let inbox = inbox()
         inbox.hold(link: URL(string: AppSignVector.uri)!)

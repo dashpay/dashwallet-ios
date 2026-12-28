@@ -28,6 +28,7 @@ final class DashConnectInbox: NSObject {
     }
 
     private var held: [(uri: String, scanned: Bool)] = []
+    private var lastPasted: (uri: String, at: ContinuousClock.Instant)?
     /// A request did not open, and the user is not told yet.
     @objc private(set) var hasMissedOne = false
     private let isLocked: @MainActor () -> Bool
@@ -109,10 +110,16 @@ final class DashConnectInbox: NSObject {
 
     /// Opens a DashConnect code that was put into an address field. False for
     /// any other text.
-    static func takesPasted(_ text: String) -> Bool {
+    static func takesPasted(_ text: String) -> Bool { shared.takesPasted(text) }
+
+    /// A field may write what was pasted once more before it shows its cleared
+    /// text: the same code right after opens nothing again.
+    func takesPasted(_ text: String, now: ContinuousClock.Instant = .now) -> Bool {
         // The query tells a whole code from one being typed.
         guard let uri = DashConnectDeepLink.uri(from: text), uri.contains("?") else { return false }
-        shared.openScanned(uri, from: nil)
+        if let lastPasted, lastPasted.uri == uri, now - lastPasted.at < .seconds(1) { return true }
+        lastPasted = (uri, now)
+        openScanned(uri, from: nil)
         return true
     }
 
