@@ -48,6 +48,14 @@ public class ExploreDatabaseSyncManager {
 
     private let storage = Storage.storage()
 
+    /// Where `explore.db` lives, where the sync bookkeeping is kept and where the swap is announced.
+    /// The app uses the defaults; tests give their own so they never touch the app's file, defaults or
+    /// open connections. Only the two swap notifications use `notificationCenter`; the network-change
+    /// observer that `start()` adds stays on the default center.
+    private let documentsDirectory: URL?
+    private let defaults: UserDefaults
+    private let notificationCenter: NotificationCenter
+
     /// The archive this app version reads for a network. Its name is also what the installed-file
     /// marker records, so a file from another network or an older archive version is replaced.
     static func archiveName(network: String) -> String {
@@ -70,7 +78,7 @@ public class ExploreDatabaseSyncManager {
     var lastServerUpdateDate: Date { Date(timeIntervalSince1970: exploreDatabaseLastVersion) }
 
     // Network the sync bookkeeping expects, from the SDK (DWEnvironment is frozen post-M6).
-    private var currentNetworkName: String {
+    var currentNetworkName: String {
         WalletEnvironment.isMainnet ? "mainnet" : "testnet"
     }
 
@@ -80,16 +88,14 @@ public class ExploreDatabaseSyncManager {
     // first mainnet v5 did). Either way the saved version reads as up to date while the file on disk
     // holds other data, so this marker is what forces the re-download after a chain switch, an
     // archive version change, or an older build writing the file. It is nil when unknown.
-    private var installedDatabaseArchive: String? {
+    var installedDatabaseArchive: String? {
         get {
-            let defaults = UserDefaults.standard
             let stored = defaults.string(forKey: kExploreDatabaseInstalledArchiveKey)
             let legacyNetwork = defaults.string(forKey: kExploreDatabaseLegacyInstalledNetworkKey)
             return Self.installedArchive(stored: stored, legacyNetwork: legacyNetwork,
                                          versions: Self.versionKeyValues(defaults))
         }
         set {
-            let defaults = UserDefaults.standard
             let stamp = newValue.map { Self.archiveStamp(archive: $0, versions: Self.versionKeyValues(defaults)) }
             defaults.setValue(stamp, forKey: kExploreDatabaseInstalledArchiveKey)
             // Builds before v5 read only this network marker. Left in place, a build installed over
@@ -101,7 +107,11 @@ public class ExploreDatabaseSyncManager {
 
     private var networkDidChangeObserver: NSObjectProtocol?
 
-    init() {
+    init(documentsDirectory: URL? = nil, defaults: UserDefaults = .standard,
+         notificationCenter: NotificationCenter = .default) {
+        self.documentsDirectory = documentsDirectory
+        self.defaults = defaults
+        self.notificationCenter = notificationCenter
         syncState = .inititialing
     }
 
@@ -279,7 +289,7 @@ public class ExploreDatabaseSyncManager {
     }
 
     deinit {
-        timer.invalidate()
+        timer?.invalidate()
         timer = nil
         if let networkDidChangeObserver {
             NotificationCenter.default.removeObserver(networkDidChangeObserver)
@@ -367,13 +377,13 @@ extension ExploreDatabaseSyncManager {
     /// written for the snapshotted network and the connection opens again. Returns false, with nothing
     /// touched, when the chain switched meanwhile, and false after a failed swap.
     @MainActor
-    private func commitInstall(staged: URL, network: String, archive: String, version: TimeInterval,
-                               syncTimestamp: TimeInterval) -> Bool {
+    func commitInstall(staged: URL, network: String, archive: String, version: TimeInterval,
+                       syncTimestamp: TimeInterval) -> Bool {
         guard network == currentNetworkName else { return false }
 
         let live = getDocumentsDirectory().appendingPathComponent(kExploreDashDatabaseName)
         installedDatabaseArchive = nil
-        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
+        notificationCenter.post(name: ExploreDatabaseSyncManager.databaseWillBeUpdatedNotification, object: nil)
         // The -wal/-shm sidecars describe the *old* file, and SQLite replaying that WAL against the new
         // one is what produces "database disk image is malformed".
         removeDatabaseSidecars()
@@ -388,14 +398,14 @@ extension ExploreDatabaseSyncManager {
             logger.warning("ExploreDash: failed to replace explore.db: \(error)")
             syncState = .error(Date(), error)
             // Opens the connection on whatever is on disk again.
-            NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+            notificationCenter.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
             return false
         }
 
         exploreDatabaseLastSyncTimestamp = syncTimestamp
         exploreDatabaseLastVersion = version
         installedDatabaseArchive = archive
-        NotificationCenter.default.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
+        notificationCenter.post(name: ExploreDatabaseSyncManager.databaseHasBeenUpdatedNotification, object: nil)
         return true
     }
 
@@ -424,6 +434,7 @@ extension ExploreDatabaseSyncManager {
     }
 
     private func getDocumentsDirectory() -> URL {
+        if let documentsDirectory { return documentsDirectory }
         let paths = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
         return paths[0]
     }
@@ -445,11 +456,11 @@ extension ExploreDatabaseSyncManager {
 }
 
 private let kExploreDatabaseLastSyncTimestampKey = "kExploreDatabaseLastSyncTimestampKey"
-private let kExploreDatabaseLastVersion = "kExploreDatabaseLastVersion"
-private let kExploreDatabaseLastVersionMainnet = "kExploreDatabaseLastVersion_Mainnet"
-private let kExploreDatabaseLastVersionTestnet = "kExploreDatabaseLastVersion_Testnet"
-private let kExploreDatabaseInstalledArchiveKey = "kExploreDatabaseInstalledArchive"
-private let kExploreDatabaseLegacyInstalledNetworkKey = "kExploreDatabaseInstalledNetwork"
+let kExploreDatabaseLastVersion = "kExploreDatabaseLastVersion"
+let kExploreDatabaseLastVersionMainnet = "kExploreDatabaseLastVersion_Mainnet"
+let kExploreDatabaseLastVersionTestnet = "kExploreDatabaseLastVersion_Testnet"
+let kExploreDatabaseInstalledArchiveKey = "kExploreDatabaseInstalledArchive"
+let kExploreDatabaseLegacyInstalledNetworkKey = "kExploreDatabaseInstalledNetwork"
 
 extension ExploreDatabaseSyncManager {
     // Network-specific UserDefaults keys
@@ -465,20 +476,20 @@ extension ExploreDatabaseSyncManager {
 
     var exploreDatabaseLastSyncTimestamp: TimeInterval {
         set {
-            UserDefaults.standard.setValue(newValue, forKey: syncTimestampKey)
+            defaults.setValue(newValue, forKey: syncTimestampKey)
         }
         get {
-            let value = UserDefaults.standard.double(forKey: syncTimestampKey)
+            let value = defaults.double(forKey: syncTimestampKey)
             return value == 0 ? bundleExploreDatabaseSyncTime : value
         }
     }
 
     var exploreDatabaseLastVersion: TimeInterval {
         set {
-            UserDefaults.standard.setValue(newValue, forKey: versionKey)
+            defaults.setValue(newValue, forKey: versionKey)
         }
         get {
-            let value = UserDefaults.standard.double(forKey: versionKey)
+            let value = defaults.double(forKey: versionKey)
             return value == 0 ? bundleExploreDatabaseSyncTime : value
         }
     }
