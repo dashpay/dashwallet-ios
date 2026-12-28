@@ -201,6 +201,16 @@ private extension IdentityTopUpViewModel {
         XCTAssertEqual(host.manager!.poolTopUpCredits.count, 1)
     }
 
+    /// The Top Up sheet proved the identity is the wallet's (`requireActiveWallet`), and hands History that proof
+    /// with the wallet's id. A top-up from Shielded has its record in the SDK's activity.
+    func testTheSheetHandsHistoryItsOwnIdentityProof() async {
+        IdentityTopUpFromAddresses.owners = []
+        _ = await IdentityTopUpViewModel().topUp(identityId: Data([2]), amountDuffs: 100, source: .shielded)
+        XCTAssertEqual(IdentityTopUpFromAddresses.owners, [])
+        _ = await IdentityTopUpViewModel().topUp(identityId: Data([2]), amountDuffs: 100, source: .platform)
+        XCTAssertEqual(IdentityTopUpFromAddresses.owners, [.spendingWallet(host.wallet!.walletId)])
+    }
+
     func testCompletedTopUpAnnouncesSuppliedCreditsAndLeavesNothingInFlight() async {
         for source in [IdentityTopUpViewModel.FundingSource.shielded, .platform] {
             var events: [IdentityTopUpDidComplete] = []

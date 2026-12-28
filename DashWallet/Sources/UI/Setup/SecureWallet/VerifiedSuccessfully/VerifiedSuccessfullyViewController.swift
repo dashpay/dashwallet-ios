@@ -56,9 +56,10 @@ final class VerifiedSuccessfullyViewController : UIViewController, NavigationFul
 extension VerifiedSuccessfullyViewController {
     private func setupView() {
         securityImageView.tintColor = UIColor.dw_dashBlue()
-        titleLabel.text = String(localized: "Verified Successfully", comment: "");
-        descriptionLabel.text = String(localized: "Your wallet is secured now. You can use your recovery phrase anytime to recover your account on another device.", comment: "")
-        continueButton.setTitle(String(localized: "Continue", comment: ""), for: .normal)
+        titleLabel.text = String(localized: "Verified Successfully", comment: "Back up wallet: title of the screen shown after the recovery phrase was verified.");
+        descriptionLabel.text = String(localized: "Your wallet is secured now. You can use your recovery phrase anytime to recover your account on another device.",
+            comment: "Back up wallet › Verified Successfully screen: description under the title.")
+        continueButton.setTitle(String(localized: "Continue", comment: "Button, a verb: go on to the next step."), for: .normal)
 
         titleLabel.font = UIFont.dw_font(forTextStyle: UIFont.TextStyle.title3)
         descriptionLabel.font = UIFont.dw_font(forTextStyle: UIFont.TextStyle.callout)

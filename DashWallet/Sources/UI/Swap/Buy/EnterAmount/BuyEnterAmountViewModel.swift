@@ -171,7 +171,7 @@ final class BuyEnterAmountViewModel: ObservableObject {
         let requestID = rateRequestID
 
         isLoading = true
-        statusMessage = String(localized: "Loading rates…", comment: "Dash DEX")
+        statusMessage = String(localized: "Loading rates…", comment: "Dash DEX › Buy Dash › Enter amount: status text while the exchange rates are loading.")
         rateErrorMessage = nil
         defer {
             if requestID == rateRequestID {
@@ -206,7 +206,7 @@ final class BuyEnterAmountViewModel: ObservableObject {
             logger.warning("Swap: buy rate not loaded for \(coin.code, privacy: .public): \(error)")
             rateErrorMessage = String(
                 localized: "Unable to load rate data",
-                comment: "Dash DEX"
+                comment: "Dash DEX › Buy Dash › Enter amount: error when the exchange rates could not be loaded."
             )
         }
     }

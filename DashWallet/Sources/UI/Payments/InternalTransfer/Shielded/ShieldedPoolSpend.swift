@@ -171,7 +171,7 @@ struct ShieldedSpendQuote: Equatable {
         case let error as Failure:
             return error.localizedDescription
         case PlatformWalletError.shieldedInsufficientBalance:
-            return String(localized: "Not enough shielded funds", comment: "Usernames")
+            return String(localized: "Not enough shielded funds", comment: "Payment from the Shielded balance › Confirm: error when the shielded (private) balance is smaller than the amount plus its fee.")
         case PlatformWalletError.shieldedSpendTooManyNotes:
             if let ceiling = ShieldedTransferCoordinator.spendCeilingCredits(feeKind: purpose.feeKind) {
                 return Failure.shieldedAmountExceedsBundle(ceiling).localizedDescription
@@ -226,26 +226,32 @@ enum ShieldedPoolSpend {
     /// `PlatformWalletError.shieldedPlanChanged` with nothing reserved or sent
     /// when the wallet's notes no longer select it.
     static func run(on sdk: ShieldedPoolSpending, quote: ShieldedSpendQuote, recipient: Recipient) async throws {
-        let plan = quote.plan
+        try await run(on: sdk, walletId: quote.walletId, plan: quote.plan, recipient: recipient)
+    }
+
+    /// Runs exactly `plan` for `walletId`, as `run(on:quote:recipient:)` does.
+    static func run(
+        on sdk: ShieldedPoolSpending, walletId: Data, plan: ShieldedSpendPlan, recipient: Recipient
+    ) async throws {
         // Per-operation Orchard spend authority (seedless shielded bind); the
         // SDK holds the resolver alive across the FFI call.
         let resolver = MnemonicResolver()
         switch recipient {
         case .shielded(let raw43):
             try await sdk.shieldedTransfer(
-                walletId: quote.walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: 0,
                 recipientRaw43: raw43, amount: plan.amount, memo: nil, plan: plan)
         case .platform(let address):
             try await sdk.shieldedUnshield(
-                walletId: quote.walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: 0,
                 toPlatformAddress: address, amount: plan.amount, plan: plan)
         case .core(let address):
             try await sdk.shieldedWithdraw(
-                walletId: quote.walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: 0,
                 toCoreAddress: address, amount: plan.amount, coreFeePerByte: plan.coreFeePerByte, plan: plan)
         case .identity(let id):
             try await sdk.shieldedIdentityTopUpFromPool(
-                walletId: quote.walletId, resolver: resolver, account: 0,
+                walletId: walletId, resolver: resolver, account: 0,
                 identityId: id, amount: plan.amount, plan: plan)
         }
     }

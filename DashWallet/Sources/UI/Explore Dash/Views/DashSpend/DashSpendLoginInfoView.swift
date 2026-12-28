@@ -23,6 +23,8 @@ struct DashSpendLoginInfoView: View {
     let onCreateNewAccount: () -> Void
     let onLogIn: () -> Void
     let onTermsAndConditions: () -> Void
+    /// Called when the choice must close without a choice (a wallet or network switch for CardsRelay).
+    var onClose: () -> Void = {}
     @State private var inProgress: Bool = false
     
     var body: some View {
@@ -33,8 +35,11 @@ struct DashSpendLoginInfoView: View {
                     inProgress: $inProgress
                 ) {
                     FeatureTopText(
-                        title: String(localized: "Create an account or log into an existing one", comment: "DashSpend account title"),
-                        label: String(localized: "Terms & conditions", comment: "Terms & conditions"),
+                        title: String(localized: "Create an account or log into an existing one",
+                            comment: "DashSpend › Account sheet: title, the user needs an account with the gift card provider."),
+                        label: provider.termsUrl == nil
+                            ? nil
+                            : String(localized: "Terms & conditions", comment: "DashSpend › Account sheet: link that opens the gift card provider's terms and conditions."),
                         labelIcon: .custom("external.link"),
                         linkAction: onTermsAndConditions
                     )
@@ -44,11 +49,13 @@ struct DashSpendLoginInfoView: View {
                     orientation: .vertical,
                     size: .large,
                     positiveActionEnabled: true,
-                    positiveButtonText: String(localized: "Create new account", comment: ""),
+                    positiveButtonText: String(localized: "Create new account",
+                        comment: "DashSpend › Account sheet: button, a verb phrase: create an account with the gift card provider."),
                     positiveButtonAction: {
                         onCreateNewAccount()
                     },
-                    negativeButtonText: String(localized: "Log in", comment: ""),
+                    negativeButtonText: String(localized: "Log in",
+                        comment: "DashSpend › Account sheet: button, a verb: sign in to an existing account with the gift card provider."),
                     negativeButtonAction: {
                         onLogIn()
                     }
@@ -57,12 +64,22 @@ struct DashSpendLoginInfoView: View {
                 .padding(.bottom, 10)
             }
         }
+        .onReceive(provider.signInClosingSwitches.receive(on: RunLoop.main)) { onClose() }
     }
 }
 
-#Preview {
+#Preview("CTX") {
     DashSpendLoginInfoView(
         provider: .ctx,
+        onCreateNewAccount: {},
+        onLogIn: {},
+        onTermsAndConditions: {}
+    )
+}
+
+#Preview("CardsRelay: logo and terms link") {
+    DashSpendLoginInfoView(
+        provider: .cardsRelay,
         onCreateNewAccount: {},
         onLogIn: {},
         onTermsAndConditions: {}

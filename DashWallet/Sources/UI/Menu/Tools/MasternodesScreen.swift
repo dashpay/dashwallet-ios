@@ -167,8 +167,10 @@ final class MasternodesViewModel: ObservableObject {
 extension PlatformMasternode {
     var typeName: String {
         isEvonode
-            ? String(localized: "Evonode", comment: "")
-            : String(localized: "Masternode", comment: "")
+            ? String(localized: "Evonode",
+                comment: "Name of a node type, on a label or badge: an evonode is a masternode that also runs Dash Platform. A noun, usually kept as Evonode.")
+            : String(localized: "Masternode",
+                comment: "Name of a node type, shown as a label or badge: a masternode is a server that holds collateral and serves the Dash network. A noun.")
     }
 
     /// "Evonode 2" / "Masternode 5" — evonodes and masternodes number
@@ -183,10 +185,13 @@ extension PlatformMasternode {
 
     var statusName: String {
         switch masternodeStatus {
-        case .active: return String(localized: "Active", comment: "Masternode status")
-        case .inactive: return String(localized: "PoSe banned", comment: "Masternode status")
-        case .retired: return String(localized: "Retired", comment: "Masternode status")
-        case .unknown: return String(localized: "Unknown", comment: "Masternode status")
+        case .active: return String(localized: "Active",
+            comment: "More › Tools › Masternodes: status of a masternode that is valid on the network, not banned. An adjective.")
+        case .inactive: return String(localized: "PoSe banned",
+            comment: "Masternodes: status of a masternode in the list and on its details: banned for failing its service checks. PoSe (Proof of Service) is a term, keep it.")
+        case .retired: return String(localized: "Retired",
+            comment: "Masternodes: status of a masternode in the list and on its details, an adjective: its registration was replaced or ended, so it no longer serves.")
+        case .unknown: return String(localized: "Unknown", comment: "Shown when a value is not known (a status, a date, a network name, an error type). Adjective.")
         }
     }
 
@@ -253,7 +258,8 @@ struct MasternodesScreen: View {
                     }
                 },
                 central: {
-                    Text(String(localized: "Masternodes", comment: "Masternodes"))
+                    Text(String(localized: "Masternodes",
+                        comment: "Masternodes: screen title; the screen lists the wallet's masternodes and evonodes (Dash network servers) and the ones the user tracks."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 },
@@ -263,7 +269,8 @@ struct MasternodesScreen: View {
                             UIHostingController(rootView: AddMasternodeScreen(vc: vc, onTracked: { viewModel.load() })),
                             animated: true)
                     }
-                    .accessibilityLabel(String(localized: "Add masternode", comment: "Add masternode"))
+                    .accessibilityLabel(String(localized: "Add masternode",
+                        comment: "Tools › Masternodes: VoiceOver label of the plus button that opens the screen to track a masternode."))
                 })
 
             list
@@ -285,15 +292,17 @@ struct MasternodesScreen: View {
                             .font(.system(size: 40))
                             .foregroundColor(Color.dash.tertiaryText)
 
-                        Text(String(localized: "No masternodes yet", comment: "Masternodes"))
+                        Text(String(localized: "No masternodes yet", comment: "Masternodes: title of the empty screen, when the wallet has no masternodes."))
                             .font(.headline)
 
-                        Text(String(localized: "Masternodes and evonodes registered with this wallet's keys will appear here after the wallet syncs.", comment: "Masternodes"))
+                        Text(String(localized: "Masternodes and evonodes registered with this wallet's keys will appear here after the wallet syncs.",
+                            comment: "Masternodes: text of the empty screen. Evonodes = masternodes that also serve Dash Platform."))
                             .font(.caption)
                             .foregroundColor(Color.dash.secondaryText)
                             .multilineTextAlignment(.center)
 
-                        Text(String(localized: "You can also track any masternode on the network — by IP, proTxHash, or one of its keys — with the + button.", comment: "Add masternode"))
+                        Text(String(localized: "You can also track any masternode on the network — by IP, proTxHash, or one of its keys — with the + button.",
+                            comment: "Masternodes: text of the empty screen. proTxHash = a masternode's registration ID, keep it. Track = keep in the list to watch."))
                             .font(.caption)
                             .foregroundColor(Color.dash.secondaryText)
                             .multilineTextAlignment(.center)
@@ -311,7 +320,7 @@ struct MasternodesScreen: View {
                 }
 
                 if viewModel.trackedUnreadable {
-                    Section(String(localized: "Tracked", comment: "Tracked masternodes")) {
+                    Section(String(localized: "Tracked", comment: "Masternodes: section title, an adjective: masternodes the user added to watch, that are not the wallet's own.")) {
                         Text(String(localized: "Couldn't read your tracked masternodes.", comment: "Tracked masternodes"))
                             .font(.subheadline)
                             .foregroundColor(Color.dash.secondaryText)
@@ -322,7 +331,7 @@ struct MasternodesScreen: View {
                         .font(.subheadline)
                     }
                 } else if !viewModel.trackedMasternodes.isEmpty {
-                    Section(String(localized: "Tracked", comment: "Tracked masternodes")) {
+                    Section(String(localized: "Tracked", comment: "Masternodes: section title, an adjective: masternodes the user added to watch, that are not the wallet's own.")) {
                         ForEach(viewModel.trackedMasternodes, id: \.proTxHash) { masternode in
                             trackedRow(for: masternode)
                         }
@@ -337,7 +346,8 @@ struct MasternodesScreen: View {
                             }
                         } label: {
                             HStack {
-                                Text(String(localized: "Retired", comment: "Masternodes"))
+                                Text(String(localized: "Retired",
+                                    comment: "Masternodes: title of the collapsed group of masternodes that no longer serve (their registration ended). An adjective."))
                                     .font(.subheadline)
                                     .fontWeight(.medium)
 
@@ -421,8 +431,10 @@ private struct MasternodeListRow: View {
 
                 if let epochBlocks {
                     Text(epochBlocks == 1
-                        ? String(localized: "1 block proposed this epoch", comment: "Evonode epoch blocks card")
-                        : String(localized: "\(Self.countFormatter.string(from: NSNumber(value: epochBlocks)) ?? "\(epochBlocks)") blocks proposed this epoch", comment: "Evonode epoch blocks card"))
+                        ? String(localized: "1 block proposed this epoch",
+                            comment: "Masternodes: line under an evonode in the list: it proposed one block in the current epoch (a fixed period of Platform blocks).")
+                        : String(localized: "\(Self.countFormatter.string(from: NSNumber(value: epochBlocks)) ?? "\(epochBlocks)") blocks proposed this epoch",
+                            comment: "More › Tools › Masternodes: line on an evonode's card. %@ = the number of blocks (2 or more). Epoch: a Platform period of about 9 days."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                 }
@@ -499,7 +511,8 @@ final class MasternodeDetailViewModel: ObservableObject {
     private func loadWithdrawalKeys() {
         guard let manager = SwiftDashSDKHost.shared.manager,
               let walletId = SwiftDashSDKHost.shared.wallet?.walletId else {
-            withdrawalKeysError = String(localized: "Wallet is not ready. Try again in a moment.", comment: "Evonode withdrawal")
+            withdrawalKeysError = String(localized: "Wallet is not ready. Try again in a moment.",
+                comment: "Error message when the wallet is still loading and the action cannot start yet (masternode tools, voting keys). The user should retry shortly.")
             return
         }
         do {
@@ -512,7 +525,7 @@ final class MasternodeDetailViewModel: ObservableObject {
             withdrawalKeys = nil
             withdrawalKeysError = String(
                 localized: "Couldn't check which keys of this evonode are in the wallet.",
-                comment: "Evonode withdrawal")
+                comment: "Masternodes › node details: error when the app could not check which of the evonode's keys the wallet holds, so it cannot offer a withdrawal.")
         }
     }
 
@@ -522,7 +535,8 @@ final class MasternodeDetailViewModel: ObservableObject {
     /// blocking — run it off the main actor.
     func fetchClaimableBalance() async {
         guard let sdk = SwiftDashSDKHost.shared.sdk else {
-            balanceError = String(localized: "Platform SDK not ready", comment: "Masternodes")
+            balanceError = String(localized: "Platform SDK not ready",
+                comment: "Masternodes › node details: error under Claimable balance when the app's Dash Platform connection has not started. SDK = software library.")
             return
         }
         let identityId = Data(masternode.proTxHash.reversed())
@@ -539,12 +553,14 @@ final class MasternodeDetailViewModel: ObservableObject {
             case .noIdentity:
                 DWLogger.log("🧱 MASTERNODE :: claimable balance (wallet): no Platform identity")
                 claimableCredits = nil
-                balanceError = String(localized: "This masternode has no Platform identity yet.", comment: "Masternodes")
+                balanceError = String(localized: "This masternode has no Platform identity yet.",
+                    comment: "Masternodes › node details: error under Claimable balance: the evonode has no Dash Platform identity (account) yet, so no balance there.")
             }
         } catch {
             logger.warning("🧱 MASTERNODE :: claimable balance (wallet): read failed with \(String(describing: type(of: error)), privacy: .public)")
             claimableCredits = nil
-            balanceError = String(localized: "Couldn't fetch the balance (network error). Try Refresh.", comment: "Masternodes")
+            balanceError = String(localized: "Couldn't fetch the balance (network error). Try Refresh.",
+                comment: "Masternodes › node details: error under Claimable balance when the balance failed to load. Refresh = the button below, translate as there.")
         }
         balanceLoading = false
     }
@@ -630,7 +646,8 @@ struct MasternodeDetailScreen: View {
                         .foregroundColor(masternode.statusColor)
                 }
                 if let service = masternode.serviceAddress {
-                    MasternodeDetailRow(label: String(localized: "Service", comment: "Masternodes"), value: service)
+                    MasternodeDetailRow(label: String(localized: "Service",
+                        comment: "Masternodes › node details: row title; the value is the IP address and port. Service = where the node serves."), value: service)
                 }
                 if masternode.isEvonode {
                     requestStatusRow
@@ -638,49 +655,64 @@ struct MasternodeDetailScreen: View {
                 unbanRows
             }
 
-            Section(String(localized: "Registration", comment: "Masternodes")) {
+            Section(String(localized: "Registration",
+                comment: "Masternodes › node details: section title, a noun: the masternode's registration on the Dash network (its ID, collateral and keys).")) {
                 MasternodeCopyRow(label: "proTxHash", value: masternode.proTxHashHex)
                 MasternodeDetailRow(
-                    label: String(localized: "Registered at", comment: "Masternodes"),
+                    label: String(localized: "Registered at",
+                        comment: "Masternodes › node details: row title; the value is the block number where the masternode was registered (e.g. Height 1,234,567)."),
                     value: masternode.hasRegistration
-                        ? String(format: String(localized: "Height %u", comment: "Masternodes"),
+                        ? String(format: String(localized: "Height %u", comment: "Masternodes › node details: value of the Registered at row. %u = a block number."),
                                  masternode.registrationHeight)
-                        : String(localized: "Not in wallet history", comment: "Masternodes"))
+                        : String(localized: "Not in wallet history",
+                            comment: "Masternodes › node details: value of the Registered at row when the registration is not in the wallet's transaction history."))
                 MasternodeDetailRow(
-                    label: String(localized: "Provider transactions", comment: "Masternodes"),
+                    label: String(localized: "Provider transactions",
+                        comment: "Masternodes › node details: row title; the value is how many provider (registration and update) transactions the wallet has."),
                     value: "\(masternode.txCount)")
             }
 
-            Section(String(localized: "Keys", comment: "Masternodes")) {
+            Section(String(localized: "Keys", comment: "Masternodes › node details: section title, a noun: the masternode's keys and addresses.")) {
                 if let owner = masternode.ownerAddress {
-                    MasternodeCopyRow(label: String(localized: "Owner address", comment: "Masternodes"), value: owner)
+                    MasternodeCopyRow(label: String(localized: "Owner address",
+                        comment: "Masternodes › node details: row title; the value is the address of the masternode's owner key."), value: owner)
                 }
                 if let ownerHash = masternode.ownerKeyHashHex {
-                    MasternodeCopyRow(label: String(localized: "Owner key hash", comment: "Masternodes"), value: ownerHash)
+                    MasternodeCopyRow(label: String(localized: "Owner key hash",
+                        comment: "Masternodes › node details: row title; the value is the hash (fingerprint) of the masternode's owner key."), value: ownerHash)
                 }
                 if let voting = masternode.votingAddress {
-                    MasternodeCopyRow(label: String(localized: "Voting address", comment: "Masternodes"), value: voting)
+                    MasternodeCopyRow(label: String(localized: "Voting address",
+                        comment: "Masternodes › node details: row title; the value is the address of the masternode's voting key."), value: voting)
                 }
                 if let votingHash = masternode.votingKeyHashHex {
-                    MasternodeCopyRow(label: String(localized: "Voting key hash", comment: "Masternodes"), value: votingHash)
+                    MasternodeCopyRow(label: String(localized: "Voting key hash",
+                        comment: "Masternodes › node details: row title; the value is the hash (fingerprint) of the masternode's voting key."), value: votingHash)
                 }
                 if let operatorKey = masternode.operatorPublicKeyHex {
-                    MasternodeCopyRow(label: String(localized: "Operator public key (BLS)", comment: "Masternodes"), value: operatorKey)
+                    MasternodeCopyRow(label: String(localized: "Operator public key (BLS)",
+                        comment: "Masternodes › node details: row title; the value is the operator's public key. Keep BLS (a key type)."), value: operatorKey)
                 }
                 if let nodeId = masternode.platformNodeIdHex {
-                    MasternodeCopyRow(label: String(localized: "Platform Node ID", comment: ""), value: nodeId)
+                    MasternodeCopyRow(label: String(localized: "Platform Node ID",
+                        comment: "Masternodes › node details: row title; the value is the evonode's node identifier on Dash Platform. ID = identifier."), value: nodeId)
                 }
                 if let payout = masternode.payoutAddress {
-                    MasternodeCopyRow(label: String(localized: "Payout address", comment: "Masternodes"), value: payout)
+                    MasternodeCopyRow(label: String(localized: "Payout address",
+                        comment: "Masternodes › node details: row title; the value is the address that receives the masternode's rewards."), value: payout)
                 }
             }
 
-            Section(String(localized: "Key ownership", comment: "Masternodes")) {
-                MasternodeDetailRow(label: String(localized: "Owner", comment: "Masternodes"), value: ownerOwnership)
-                MasternodeDetailRow(label: String(localized: "Voting", comment: "Masternodes"), value: votingOwnership)
+            Section(String(localized: "Key ownership",
+                comment: "Masternodes › node details: section title: which of the masternode's keys this wallet holds.")) {
+                MasternodeDetailRow(label: String(localized: "Owner",
+                comment: "Masternodes › node details: row in Key ownership: the owner key; the value says if this wallet has it."), value: ownerOwnership)
+                MasternodeDetailRow(label: String(localized: "Voting",
+                    comment: "Masternodes: name of a masternode key type, an adjective: the voting key (the key that signs votes)."), value: votingOwnership)
                 if masternode.operatorPublicKey != nil {
                     MasternodeDetailRow(
-                        label: String(localized: "Operator", comment: "Masternodes"),
+                        label: String(localized: "Operator",
+                            comment: "Masternodes › node details: row title in the Key ownership section: the operator key; the value says whether this wallet holds it."),
                         value: PersistentMasternode.keyOwnershipLabel(
                             inWallet: masternode.operatorInWallet,
                             accountType: masternode.operatorAccountType,
@@ -691,26 +723,31 @@ struct MasternodeDetailScreen: View {
                     // rehydrated yet), say so instead of claiming "not in
                     // this wallet".
                     MasternodeDetailRow(
-                        label: String(localized: "Platform node", comment: "Masternodes"),
+                        label: String(localized: "Platform node",
+                            comment: "Masternodes › node details: row in Key ownership: the evonode's Platform node key; the value says if this wallet has it."),
                         value: masternode.platformOwnershipChecked
                             ? PersistentMasternode.keyOwnershipLabel(
                                 inWallet: masternode.platformInWallet,
                                 accountType: masternode.platformAccountType,
                                 index: masternode.platformKeyIndex)
-                            : String(localized: "Not checked yet", comment: "Masternodes"))
+                            : String(localized: "Not checked yet",
+                                comment: "Masternodes › node details: value of the Platform node row: the app has not checked yet whether this wallet holds the key."))
                 }
             }
 
             if let collateral = masternode.collateralDisplay {
-                Section(String(localized: "Collateral", comment: "Masternodes")) {
-                    MasternodeCopyRow(label: String(localized: "Outpoint", comment: "Masternodes"), value: collateral)
+                Section(String(localized: "Collateral",
+                    comment: "Masternodes › node details: section title: the 1000 Dash locked to run the masternode. Collateral = a deposit, not a loan.")) {
+                    MasternodeCopyRow(label: String(localized: "Outpoint",
+                        comment: "Masternodes › node details: row title; the value is the output holding the 1000 Dash collateral (transaction ID:index)."), value: collateral)
                 }
             }
 
             if masternode.revoked {
-                Section(String(localized: "Revocation", comment: "Masternodes")) {
+                Section(String(localized: "Revocation", comment: "Masternodes › node details: section title: the masternode's registration was revoked (ended) by its operator.")) {
                     MasternodeDetailRow(
-                        label: String(localized: "Reason", comment: "Masternodes"),
+                        label: String(localized: "Reason",
+                            comment: "Masternodes › node details: row title in the Revocation section; the value is the code of why the registration was revoked."),
                         value: "\(masternode.revocationReason)")
                 }
             }
@@ -720,18 +757,21 @@ struct MasternodeDetailScreen: View {
             // owner key or the payout (transfer) key — see
             // `EvonodeWithdrawalScreen` for the key rules.
             if masternode.isEvonode {
-                Section(String(localized: "Claimable balance", comment: "Masternodes")) {
+                Section(String(localized: "Claimable balance",
+                    comment: "Masternodes › node details: section title: the evonode's balance on Dash Platform that can be withdrawn. Claimable = available to withdraw.")) {
                     if viewModel.balanceLoading {
                         HStack(spacing: 8) {
                             // Explicitly SwiftUI's — the app declares its own
                             // `ProgressView` UIKit class that shadows it here.
                             SwiftUI.ProgressView().scaleEffect(0.8)
-                            Text(String(localized: "Fetching…", comment: "Masternodes"))
+                            Text(String(localized: "Fetching…",
+                                comment: "Masternodes › node details: status in the Claimable balance section while the balance loads, next to a spinner."))
                                 .foregroundColor(Color.dash.secondaryText)
                         }
                     } else if let credits = viewModel.claimableCredits {
                         MasternodeDetailRow(
-                            label: String(localized: "Balance", comment: "Masternodes"),
+                            label: String(localized: "Balance",
+                                comment: "Masternodes › node details: row title in the Claimable balance section, a noun: the evonode's Dash Platform balance."),
                             value: Self.creditsAsDash(credits))
                     } else if let error = viewModel.balanceError {
                         Text(error)
@@ -742,7 +782,8 @@ struct MasternodeDetailScreen: View {
                     Button {
                         Task { await viewModel.fetchClaimableBalance() }
                     } label: {
-                        Label(String(localized: "Refresh", comment: ""), systemImage: "arrow.clockwise")
+                        Label(String(localized: "Refresh",
+                            comment: "Masternodes › node details: button, a verb: load the claimable balance again."), systemImage: "arrow.clockwise")
                     }
                     .disabled(viewModel.balanceLoading)
 
@@ -761,7 +802,7 @@ struct MasternodeDetailScreen: View {
         if unbanSubmitted {
             Text(String(
                 localized: "Unban submitted — the masternode list updates within a few blocks.",
-                comment: "Masternode unban"))
+                comment: "Masternodes › node details: note after an unban was sent. Unban = make a banned masternode valid again."))
                 .font(.caption)
                 .foregroundColor(Color.dash.secondaryText)
         } else if masternode.masternodeStatus == .inactive || pending {
@@ -771,15 +812,17 @@ struct MasternodeDetailScreen: View {
                 } label: {
                     Label(
                         pending
-                            ? String(localized: "Complete unban", comment: "Masternode unban")
-                            : String(localized: "Unban masternode", comment: "Masternode unban"),
+                            ? String(localized: "Complete unban",
+                                comment: "Masternodes › node details: button that finishes an unban waiting for funds. Unban = make a banned masternode valid again.")
+                            : String(localized: "Unban masternode",
+                                comment: "Masternodes › node details: button, a verb phrase: open the unban sheet. Unban = make a banned masternode valid again."),
                         systemImage: "arrow.up.heart")
                         .foregroundColor(Color.dash.blue)
                 }
             } else if masternode.masternodeStatus == .inactive {
                 Text(String(
                     localized: "This wallet doesn't hold this masternode's operator key, so it can't be unbanned from here.",
-                    comment: "Masternode unban"))
+                    comment: "Masternodes › node details: note when the node is banned and this wallet lacks the operator key needed to unban it."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
             }
@@ -799,14 +842,17 @@ struct MasternodeDetailScreen: View {
                     animated: true)
             } label: {
                 ListDisclosureRow {
-                    Label(String(localized: "Request status", comment: "Evonode status"), systemImage: "antenna.radiowaves.left.and.right")
+                    Label(String(localized: "Request status",
+                        comment: "Masternodes › node details: button, a verb phrase: ask the evonode for its status."), systemImage: "antenna.radiowaves.left.and.right")
                         .foregroundColor(Color.dash.blue)
                 }
             }
         } else {
-            Label(String(localized: "Request status", comment: "Evonode status"), systemImage: "antenna.radiowaves.left.and.right")
+            Label(String(localized: "Request status",
+                comment: "Masternodes › node details: button, a verb phrase: ask the evonode for its status."), systemImage: "antenna.radiowaves.left.and.right")
                 .foregroundColor(Color.dash.tertiaryText)
-            Text(String(localized: "This evonode's DAPI address isn't known, so it can't be asked for its status.", comment: "Evonode status"))
+            Text(String(localized: "This evonode's DAPI address isn't known, so it can't be asked for its status.",
+                comment: "Masternodes › node details: note under Request status when the evonode's Platform API (DAPI) address is unknown. DAPI is a name, keep it."))
                 .font(.caption)
                 .foregroundColor(Color.dash.secondaryText)
         }
@@ -835,7 +881,8 @@ struct MasternodeDetailScreen: View {
                         animated: true)
                 } label: {
                     ListDisclosureRow {
-                        Label(String(localized: "Withdraw", comment: "Evonode withdrawal"), systemImage: "arrow.down.circle")
+                        Label(String(localized: "Withdraw",
+                            comment: "Masternodes › node details: button, a verb: withdraw the evonode's Dash Platform balance."), systemImage: "arrow.down.circle")
                             .foregroundColor(Color.dash.blue)
                     }
                 }
@@ -843,16 +890,16 @@ struct MasternodeDetailScreen: View {
                 Text(keys.canChooseDestination
                     ? String(
                         localized: "This wallet holds the payout address key, so you can withdraw to any address.",
-                        comment: "Evonode withdrawal")
+                        comment: "Masternodes › node details: note under Withdraw. Payout address key = the key of the address that receives the evonode's rewards.")
                     : String(
                         localized: "This wallet holds the owner key, so withdrawals go to the registered payout address.",
-                        comment: "Evonode withdrawal"))
+                        comment: "Masternodes › node details: note under Withdraw. Owner key = the node owner's key; payout address = where rewards are paid."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
             } else if viewModel.withdrawalKeys != nil {
                 Text(String(
                     localized: "This wallet holds neither the owner key nor the payout address key of this evonode, so its balance can't be withdrawn from here.",
-                    comment: "Evonode withdrawal"))
+                    comment: "Masternodes › node details: note when this wallet holds none of the keys needed to withdraw the evonode's balance."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
             } else if let error = viewModel.withdrawalKeysError {

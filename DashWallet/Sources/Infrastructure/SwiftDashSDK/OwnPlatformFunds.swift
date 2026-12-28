@@ -40,6 +40,14 @@ enum OwnPlatformFunds {
         richestAccount(classical + postQuantum, requiringCredits: true)
     }
 
+    /// The credits on every address, of both types, of the account a transfer
+    /// spends from (`transferAccount`). An overflowing sum saturates. `nil`
+    /// when no address holds credits.
+    static func transferAccountCredits(classical: [Row], postQuantum: [Row]) -> UInt64? {
+        guard let account = transferAccount(classical: classical, postQuantum: postQuantum) else { return nil }
+        return totals(classical + postQuantum)[account]
+    }
+
     /// The account a withdrawal to Core and its preflight use: as
     /// `transferAccount`, or, when every cached balance is zero, the lowest
     /// account that has an address. The cached balances only choose the
@@ -49,13 +57,15 @@ enum OwnPlatformFunds {
         richestAccount(classical + postQuantum, requiringCredits: false)
     }
 
-    private static func richestAccount(_ rows: [Row], requiringCredits: Bool) -> UInt32? {
-        var totals: [UInt32: UInt64] = [:]
-        for row in rows {
+    private static func totals(_ rows: [Row]) -> [UInt32: UInt64] {
+        rows.reduce(into: [:]) { totals, row in
             let sum = (totals[row.accountIndex] ?? 0).addingReportingOverflow(row.balance)
             totals[row.accountIndex] = sum.overflow ? .max : sum.partialValue
         }
-        let best = totals.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }
+    }
+
+    private static func richestAccount(_ rows: [Row], requiringCredits: Bool) -> UInt32? {
+        let best = totals(rows).max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }
         guard let best, !requiringCredits || best.value > 0 else { return nil }
         return best.key
     }

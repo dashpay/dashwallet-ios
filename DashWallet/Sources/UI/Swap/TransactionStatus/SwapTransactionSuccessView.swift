@@ -36,12 +36,14 @@ struct SwapTransactionSuccessView: View {
                 .padding(.bottom, 30)
 
             VStack(spacing: 6) {
-                Text(String(localized: "You successfully converted DASH to \(coinCode)", comment: "Dash DEX"))
+                Text(String(localized: "You successfully converted DASH to \(coinCode)",
+                    comment: "Dash DEX › Swap complete screen: title. %@ = the ticker of the received coin (e.g. BTC)."))
                     .dashFont(.title1)
                     .foregroundColor(Color.dash.primaryText)
                     .multilineTextAlignment(.center)
 
-                Text(String(localized: "It can take up to a few minutes for your \(coinName) to arrive at the destination address using \(executionNetwork)", comment: "Dash DEX"))
+                Text(String(localized: "It can take up to a few minutes for your \(coinName) to arrive at the destination address using \(executionNetwork)",
+                    comment: "Dash DEX › Swap complete screen: message under the title. First %@ = the name of the received coin (e.g. Bitcoin), second %@ = the swap network (e.g. Maya, NEAR)."))
                     .dashFont(.subhead)
                     .foregroundColor(Color.dash.secondaryText)
                     .multilineTextAlignment(.center)
@@ -53,7 +55,7 @@ struct SwapTransactionSuccessView: View {
 
             VStack(spacing: 20) {
                 DashUIKit.DashButton(
-                    text: String(localized: "Done", comment: ""),
+                    text: String(localized: "Done", comment: "Dash DEX › swap success screen: button that closes the screen."),
                     fillsWidth: true,
                     size: .large,
                     style: .filledBlue

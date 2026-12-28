@@ -73,7 +73,7 @@ struct SendScreen: View {
             .scrollDismissesKeyboard(.interactively)
 
             DashButton(
-                text: String(localized: "Continue", comment: ""),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 style: .filled,
                 stretch: true,
                 isEnabled: viewModel.canAdvanceToAmount,
@@ -114,7 +114,7 @@ struct SendScreen: View {
                 }
             },
             central: {
-                Text(String(localized: "Send", comment: ""))
+                Text(String(localized: "Send", comment: "Send screen: title in the navigation bar, a verb: send Dash to someone."))
                     .dashFont(.subheadMedium)
                     .foregroundColor(Color.dash.primaryText)
             })
@@ -125,7 +125,7 @@ struct SendScreen: View {
     private var addressField: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(String(localized: "Address", comment: ""))
+                Text(String(localized: "Address", comment: "Send screen: caption above the recipient's Dash address field. A noun."))
                     .font(.caption)
                     .foregroundColor(Color.dash.secondaryText)
                 Spacer()
@@ -137,7 +137,7 @@ struct SendScreen: View {
                 lockedAddressCard
             } else {
                 TextField(
-                    String(localized: "Dash address", comment: "Send screen address placeholder"),
+                    String(localized: "Dash address", comment: "Send screen: placeholder of the text field where the user types or pastes the recipient's Dash address."),
                     text: $viewModel.addressText,
                     axis: .vertical)
                     .font(.system(.footnote, design: .monospaced))
@@ -178,7 +178,8 @@ struct SendScreen: View {
             }
 
             if viewModel.showsInvalidAddress {
-                Text(String(localized: "This is not a valid Dash address for this network", comment: "Send screen"))
+                Text(String(localized: "This is not a valid Dash address for this network",
+                    comment: "Send screen: error under the address field when the typed text is not a Dash address of the network the wallet is on (mainnet or testnet)."))
                     .font(.caption)
                     .foregroundColor(.red)
             } else if let refusal = viewModel.recipientRefusal {
@@ -186,7 +187,8 @@ struct SendScreen: View {
                     .font(.caption)
                     .foregroundColor(.red)
             } else if viewModel.pinnedSourceMismatch {
-                Text(String(localized: "This address can't be paid from your \(viewModel.pinnedSourceTitle) balance", comment: "Send sheet source/destination mismatch"))
+                Text(String(localized: "This address can't be paid from your \(viewModel.pinnedSourceTitle) balance",
+                    comment: "Send screen: error under the address when it cannot be paid from this send's balance. %@ = balance name (Core, Platform or Shielded)."))
                     .font(.caption)
                     .foregroundColor(.red)
             }
@@ -241,9 +243,10 @@ struct SendScreen: View {
 
     private func destinationTitle(_ destination: SendViewModel.DestinationKind) -> String {
         switch destination {
-        case .core: return String(localized: "Core address", comment: "Send screen destination type")
-        case .platform: return String(localized: "Platform address", comment: "Send screen destination type")
-        case .shielded: return String(localized: "Shielded address", comment: "Send screen destination type")
+        case .core: return String(localized: "Core address",
+            comment: "Send screen: label under the typed address naming its kind, an address of the Core chain (the main Dash blockchain).")
+        case .platform: return String(localized: "Platform address", comment: "Send screen: label under the typed address naming its kind, an address on Dash Platform.")
+        case .shielded: return String(localized: "Shielded address", comment: "Send screen: label under the typed address naming its kind, a private (shielded) address.")
         }
     }
 
@@ -253,7 +256,7 @@ struct SendScreen: View {
                 Image(systemName: "doc.on.doc.fill")
                     .foregroundColor(.blue)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Send to copied address", comment: ""))
+                    Text(String(localized: "Send to copied address", comment: "Send screen: caption of the chip that offers the address copied to the clipboard as the recipient."))
                         .font(.caption)
                         .foregroundColor(Color.dash.secondaryText)
                     Text(truncateMiddle(suggestion.address))
@@ -282,7 +285,7 @@ struct SendScreen: View {
         Button(action: onScanQR) {
             HStack(spacing: 6) {
                 Image(systemName: "qrcode.viewfinder")
-                Text(String(localized: "Scan QR", comment: ""))
+                Text(String(localized: "Scan QR", comment: "Send screen: button that opens the camera to scan a QR code with a Dash address. Keep it short."))
             }
             .font(.system(size: 14, weight: .medium))
             .foregroundColor(.blue)
@@ -340,7 +343,7 @@ struct SendSourceScreen: View {
             .scrollBounceBehavior(.basedOnSize)
 
             DashButton(
-                text: String(localized: "Continue", comment: ""),
+                text: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
                 style: .filled,
                 stretch: true,
                 isEnabled: viewModel.canAdvanceToAmount && viewModel.route != nil && !viewModel.isBlockedBySync,
@@ -380,7 +383,7 @@ struct SendSourceScreen: View {
         }
         return TransferSourceRow(
             iconSystemName: sourceIconName(network),
-            caption: String(localized: "From", comment: ""),
+            caption: String(localized: "From", comment: "Send › Choose balance: caption above each balance card the user can send from, a preposition: from this balance."),
             title: sourceTitle(network),
             balanceTrailing: TransferSourceRow.dashBalanceTrailing(balance),
             selected: viewModel.source == network,
@@ -529,7 +532,7 @@ struct ExternalSendAmountScreen: View {
             guard waiting, submittedAmounts != nil else { return }
             UIAccessibility.post(
                 notification: .announcement,
-                argument: String(localized: "Sending", comment: "VoiceOver: a confirmed payment is waiting for the network"))
+                argument: String(localized: "Sending", comment: "Send: VoiceOver announcement when a confirmed payment is being sent and waits for the network."))
         }
         // `onDismiss`, not the sheet's own completion closure: leaving the flow
         // pops the steps under this sheet, and doing that while it is still
@@ -656,8 +659,9 @@ struct ExternalSendAmountScreen: View {
             // step before the broadcast; every other route continues to a
             // flow of its own (the L1 payment processor or `SendConfirmSheet`).
             actionButtonText: isContactSend
-                ? String(localized: "Send", comment: "")
-                : String(localized: "Continue", comment: ""),
+                ? String(localized: "Send", comment: "Send › Enter amount: button under the keypad that sends the payment to a DashPay contact, a verb.")
+                : String(localized: "Continue",
+                    comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
             inProgress: isSendBusy || viewModel.isCoreDrainLoading || viewModel.isPricingShieldedSpend,
             actionHandler: continueAction
@@ -744,7 +748,7 @@ struct ExternalSendAmountScreen: View {
                     .foregroundColor(.dashBlue)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "From", comment: ""))
+                    Text(String(localized: "From", comment: "Send › Enter amount: caption above the name of the balance the payment is paid from, a preposition."))
                         .font(.caption)
                         .foregroundColor(.secondary)
                     Text(sourceTitle(viewModel.source))
@@ -864,7 +868,7 @@ private struct SendStepHeader: View {
         DashUIKit.NavigationBar(
             leading: { DashUIKit.NavigationBarElement.back.button(action: onBack) },
             central: {
-                Text(String(localized: "Send", comment: ""))
+                Text(String(localized: "Send", comment: "Send: title in the navigation bar of the send steps, a verb: send Dash."))
                     .dashFont(.subheadMedium)
                     .foregroundColor(Color.dash.primaryText)
             })
@@ -903,10 +907,12 @@ private struct SendContactIntro: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                DashUIKit.TopIntroView(title: String(localized: "Send", comment: ""))
+                DashUIKit.TopIntroView(title: String(localized: "Send",
+                    comment: "Send to a DashPay contact: large title of the screen, a verb, followed by 'to' and the contact's name."))
 
                 HStack(spacing: 6) {
-                    Text(String(localized: "to", comment: "Send screen: precedes the recipient"))
+                    Text(String(localized: "to",
+                        comment: "Send to a DashPay contact: word between the title 'Send' and the contact's avatar and name, a preposition: send to this person."))
                         .dashFont(.subhead)
                         .foregroundColor(Color.dash.primaryText)
                     ContactAvatarView(
@@ -978,7 +984,8 @@ private struct SendContactIntro: View {
             .convertDash(amount: balanceDuffs.dashAmount, to: App.fiatCurrency)
             .formattedFiatAmount
 
-        Text(text ?? String(localized: "Not available", comment: ""))
+        Text(text ?? String(localized: "Not available",
+            comment: "Shown instead of an amount, usually its value in local currency, when it cannot be calculated (e.g. no exchange rate). Adjective phrase."))
             .font(.subheadline)
             .foregroundColor(Color.dash.secondaryText)
     }
@@ -1009,8 +1016,9 @@ private struct SendAddressSummary: View {
     private var caption: some View {
         HStack {
             Text(isContactRecipient
-                ? String(localized: "To", comment: "")
-                : String(localized: "Address", comment: ""))
+                ? String(localized: "To", comment: "Send: caption above the recipient, a DashPay contact, a preposition: the payment goes to this person.")
+                : String(localized: "Address",
+                    comment: "Send screen: caption above the recipient's Dash address field. A noun."))
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
@@ -1135,9 +1143,10 @@ private func destinationIconName(_ destination: SendViewModel.DestinationKind) -
 
 private func destinationTitle(_ destination: SendViewModel.DestinationKind) -> String {
     switch destination {
-    case .core: return String(localized: "Core address", comment: "Send screen destination type")
-    case .platform: return String(localized: "Platform address", comment: "Send screen destination type")
-    case .shielded: return String(localized: "Shielded address", comment: "Send screen destination type")
+    case .core: return String(localized: "Core address",
+        comment: "Send: label naming the kind of the recipient's address, an address of the Core chain (the main Dash blockchain).")
+    case .platform: return String(localized: "Platform address", comment: "Send: label naming the kind of the recipient's address, an address on Dash Platform.")
+    case .shielded: return String(localized: "Shielded address", comment: "Send: label naming the kind of the recipient's address, a private (shielded) address.")
     }
 }
 
@@ -1167,7 +1176,7 @@ private struct ConfirmContactSendSheet: View {
         // with the contact's avatar. `selfSizing` measures the content, so nothing below may
         // grow greedily — no `Spacer`, no `maxHeight: .infinity`.
         DashUIKit.BottomSheet.selfSizing(
-            title: String(localized: "Confirm", comment: "Payment confirmation"),
+            title: String(localized: "Confirm", comment: "Send to a DashPay contact › Confirm sheet: sheet title, a verb: confirm the payment before it is sent."),
             showBackButton: .constant(false),
             onClose: onCancel
         ) {
@@ -1186,7 +1195,7 @@ private struct ConfirmContactSendSheet: View {
 
                 VStack(spacing: 0) {
                     DashUIKit.List8View(
-                        label: String(localized: "To", comment: "Payment confirmation"),
+                        label: String(localized: "To", comment: "Send to a DashPay contact › Confirm sheet: row label before the contact who gets the payment, a preposition."),
                         value: contact.displayTitle,
                         truncationMode: contact.displayTitleIsName ? .tail : .middle
                     ) {
@@ -1199,12 +1208,12 @@ private struct ConfirmContactSendSheet: View {
                     // Every place a duff can occupy, as on the L1 confirmation:
                     // the component's default rounds a Core fee to "0".
                     DashUIKit.MenuItem(
-                        title: String(localized: "Network fee", comment: "Payment confirmation"),
+                        title: String(localized: "Network fee", comment: "Send › Confirm sheet: row label of the fee paid to the Dash network for this transaction."),
                         accessory: .balance(
                             dash: Int64(clamping: feeDuffs), sign: .none,
                             maximumFractionDigits: Self.dashFractionDigits))
                     DashUIKit.MenuItem(
-                        title: String(localized: "Total", comment: ""),
+                        title: String(localized: "Total", comment: "Send › Confirm sheet: row label of the total, the amount plus the network fee."),
                         accessory: .balance(
                             dash: Int64(clamping: totalDuffs), sign: .none,
                             maximumFractionDigits: Self.dashFractionDigits))
@@ -1220,13 +1229,13 @@ private struct ConfirmContactSendSheet: View {
 
                 HStack(spacing: 20) {
                     DashUIKit.DashButton(
-                        text: String(localized: "Cancel", comment: ""),
+                        text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,
                         action: onCancel)
                     DashUIKit.DashButton(
-                        text: String(localized: "Send", comment: ""),
+                        text: String(localized: "Send", comment: "Send to a DashPay contact › Confirm sheet: button that sends the payment, a verb."),
                         isEnabled: unavailableMessage == nil,
                         fillsWidth: true,
                         size: .large,
@@ -1313,7 +1322,7 @@ struct SendConfirmSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Confirm", comment: ""),
+            title: String(localized: "Confirm", comment: "Send › Confirm sheet: sheet title, a verb: confirm the payment before it is sent."),
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(isSwipeDismissible),
             // Supplying `onClose` makes the close button live regardless of
@@ -1457,9 +1466,9 @@ struct SendConfirmSheet: View {
                     orientation: .horizontal,
                     size: .large,
                     positiveActionEnabled: canConfirm,
-                    positiveButtonText: String(localized: "Confirm", comment: ""),
+                    positiveButtonText: String(localized: "Confirm", comment: "Send › Confirm sheet: button that confirms and starts the payment, a verb."),
                     positiveButtonAction: confirm,
-                    negativeButtonText: String(localized: "Cancel", comment: ""),
+                    negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onCancel)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -1472,7 +1481,7 @@ struct SendConfirmSheet: View {
                         size: .large,
                         positiveButtonText: CoreCoinConsolidationViewModel.combineButtonTitle,
                         positiveButtonAction: { coinConsolidationCheck = check },
-                        negativeButtonText: String(localized: "Close", comment: ""),
+                        negativeButtonText: String(localized: "Close", comment: "Send › Confirm sheet: button that closes the sheet after the payment failed, a verb."),
                         negativeButtonAction: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
@@ -1480,15 +1489,15 @@ struct SendConfirmSheet: View {
                     ButtonsGroup(
                         orientation: .horizontal,
                         size: .large,
-                        positiveButtonText: String(localized: "Try again", comment: ""),
+                        positiveButtonText: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                         positiveButtonAction: tryAgain,
-                        negativeButtonText: String(localized: "Close", comment: ""),
+                        negativeButtonText: String(localized: "Close", comment: "Send › Confirm sheet: button that closes the sheet after the payment failed, a verb."),
                         negativeButtonAction: closeAction)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
                 } else {
                     DashButton(
-                        text: String(localized: "Close", comment: ""),
+                        text: String(localized: "Close", comment: "Send › Confirm sheet: button that closes the sheet after the payment failed, a verb."),
                         style: .filled,
                         stretch: true,
                         action: closeAction)
@@ -1512,14 +1521,14 @@ struct SendConfirmSheet: View {
     private var successBody: some View {
         VStack(spacing: 16) {
             PaymentSuccessHeader(
-                title: String(localized: "Sent", comment: "Send confirm sheet"),
+                title: String(localized: "Sent", comment: "Send › success: title after the payment was sent. Past participle."),
                 amountDuffs: dashDuffs,
                 fiatText: displayedFiatText)
 
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Done", comment: ""),
+                text: String(localized: "Done", comment: "Send › Confirm sheet: button on the success screen that closes the sheet after the payment was sent."),
                 style: .filled,
                 stretch: true,
                 action: onCompleted)
@@ -1533,11 +1542,11 @@ struct SendConfirmSheet: View {
     private var summaryCard: some View {
         VStack(spacing: 0) {
             summaryRow(
-                label: String(localized: "From", comment: ""),
+                label: String(localized: "From", comment: "Send › Confirm sheet: row label before the balance the payment is paid from, a preposition."),
                 value: fromLabel)
             divider
             HStack {
-                Text(String(localized: "To", comment: ""))
+                Text(String(localized: "To", comment: "Send › Confirm sheet: row label before the recipient's address, a preposition."))
                     .font(.system(size: 14))
                     .foregroundColor(.dash.secondaryText)
                 Spacer()
@@ -1550,7 +1559,7 @@ struct SendConfirmSheet: View {
             .padding(.vertical, 14)
             divider
             summaryRow(
-                label: String(localized: "Network fee", comment: ""),
+                label: String(localized: "Network fee", comment: "Send › Confirm sheet: row label of the fee paid to the Dash network for this transaction."),
                 value: cost.feeText ?? TransferConfirmSummary.unavailable)
             if let breakdown = coreShieldedDrain?.feeBreakdownText {
                 Text(breakdown)
@@ -1562,7 +1571,7 @@ struct SendConfirmSheet: View {
             }
             divider
             summaryRow(
-                label: String(localized: "Total", comment: ""),
+                label: String(localized: "Total", comment: "Send › Confirm sheet: row label of the total, the amount plus the network fee."),
                 value: cost.totalText ?? TransferConfirmSummary.unavailable)
         }
         .background(Color.dash.secondaryBackground)
@@ -1572,9 +1581,10 @@ struct SendConfirmSheet: View {
     private var fromLabel: String {
         switch route {
         case .platformToPlatform, .platformToCore, .platformToShielded:
-            return String(localized: "Platform balance", comment: "The Dash Platform credits balance")
+            return String(localized: "Platform balance",
+                comment: "Send › Confirm sheet: name of the balance the payment is paid from, the Dash Platform balance (Platform credits).")
         case .shieldedToCore, .shieldedToPlatform, .shieldedToShielded:
-            return String(localized: "Shielded balance", comment: "")
+            return String(localized: "Shielded balance", comment: "Send › Confirm sheet: name of the balance the payment is paid from, the private (shielded) balance.")
         case .coreToCore, .coreToShielded:
             return String(localized: "Core balance", comment: "The transparent (Core) balance of the Dash Wallet")
         }
@@ -1688,36 +1698,22 @@ struct SendConfirmSheet: View {
     }
 
     private var infoTitle: String {
-        if isCoreDrain {
-            return String(localized: "Sends all eligible Core funds", comment: "Send confirm sheet: Core drain")
-        }
+        if isCoreDrain { return SendWarningText.coreDrainTitle }
         switch route {
-        case .platformToCore, .shieldedToCore:
-            return String(localized: "Processing time", comment: "")
-        default:
-            return String(localized: "Double-check the address", comment: "Send confirm sheet")
+        case .platformToCore, .shieldedToCore: return SendWarningText.processingTimeTitle
+        default: return SendWarningText.doubleCheckTitle
         }
     }
 
     private var infoBody: String {
-        if isCoreDrain {
-            return String(
-                localized: "All eligible funds in your Core balance will be sent to this address when you confirm. Nothing is kept as change. The amount and fees are estimates. CoinJoin funds are excluded. Dash sent to a wrong address can't be recovered.",
-                comment: "Send confirm sheet: Core drain")
-        }
+        if isCoreDrain { return SendWarningText.coreDrainBody }
         switch route {
         case .shieldedToCore:
-            return String(
-                localized: "The Dash arrives at the recipient's address after the network processes the withdrawal — this can take up to 10 minutes.",
-                comment: "Send confirm sheet")
+            return SendWarningText.shieldedWithdrawalBody
         case .platformToCore:
-            return String(
-                localized: "The Dash arrives at the recipient's address once the network processes the withdrawal.",
-                comment: "Send confirm sheet")
+            return SendWarningText.platformWithdrawalBody
         default:
-            return String(
-                localized: "Dash sent to a wrong address can't be recovered. Make sure the address is exactly the one you intend to pay.",
-                comment: "Send confirm sheet")
+            return SendWarningText.doubleCheckBody
         }
     }
 
@@ -1725,27 +1721,32 @@ struct SendConfirmSheet: View {
 
     private var progressSteps: [ShieldedTransferStepList.Step] {
         var steps: [ShieldedTransferStepList.Step] = [
-            .init(label: String(localized: "Authorizing", comment: ""), phase: .signing)
+            .init(label: String(localized: "Authorizing",
+                comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."), phase: .signing)
         ]
         // The wallet drain is one opaque SDK call that locks, proves and
         // broadcasts; the coordinator reports it as a single stage.
         if isCoreDrain {
-            steps.append(.init(label: String(localized: "Sending", comment: "Send confirm sheet: drain in progress"), phase: .locking))
+            steps.append(.init(label: String(localized: "Sending",
+                comment: "Send › Confirm sheet: progress step while all Core funds are being sent, a status: sending in progress."), phase: .locking))
             return steps
         }
         // Only the asset-lock route has the on-chain locking stage.
         if route == .coreToShielded {
-            steps.append(.init(label: String(localized: "Locking funds", comment: ""), phase: .locking))
+            steps.append(.init(label: String(localized: "Locking funds",
+                comment: "Shielded transfer progress checklist: step label, the coins are locked on the Core blockchain first."), phase: .locking))
         }
         // Only shielded legs build an Orchard proof.
         switch route {
         case .coreToShielded, .platformToShielded, .shieldedToCore, .shieldedToPlatform,
              .shieldedToShielded:
-            steps.append(.init(label: String(localized: "Generating proof", comment: ""), phase: .proving))
+            steps.append(.init(label: String(localized: "Generating proof",
+                comment: "Send › Confirm sheet: progress step while the wallet builds the cryptographic proof a private (shielded) transfer needs."), phase: .proving))
         case .platformToPlatform, .platformToCore, .coreToCore:
             break
         }
-        steps.append(.init(label: String(localized: "Broadcasting", comment: ""), phase: .broadcasting))
+        steps.append(.init(label: String(localized: "Broadcasting",
+            comment: "Send › Confirm sheet: progress step while the transaction is being sent to the Dash network, a status."), phase: .broadcasting))
         return steps
     }
 

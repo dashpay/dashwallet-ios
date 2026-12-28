@@ -77,7 +77,7 @@ struct EvonodeWithdrawalScreen: View {
                     }
                 },
                 central: {
-                    Text(String(localized: "Withdraw", comment: "Evonode withdrawal"))
+                    Text(String(localized: "Withdraw", comment: "Masternodes › Withdraw: screen title, a verb: take the evonode's Dash Platform balance out to a Dash address."))
                         .dashFont(.subheadMedium)
                         .foregroundColor(.dash.primaryText)
                 })
@@ -168,7 +168,8 @@ struct EvonodeWithdrawalScreen: View {
             Image(systemName: "server.rack")
                 .font(.system(size: 13))
                 .foregroundColor(Color.dash.secondaryText)
-            Text(String(localized: "\(viewModel.masternode.displayTitle) · Claimable \(viewModel.claimableDashFormatted) DASH", comment: "Evonode withdrawal: node title, balance"))
+            Text(String(localized: "\(viewModel.masternode.displayTitle) · Claimable \(viewModel.claimableDashFormatted) DASH",
+                comment: "Masternodes › Withdraw: line under the title. First %@ = the evonode's name (e.g. Evonode 2), second %@ = the Dash amount it can withdraw."))
                 .font(.system(size: 13))
                 .foregroundColor(Color.dash.secondaryText)
             Spacer()
@@ -216,15 +217,16 @@ struct EvonodeWithdrawalScreen: View {
     @ViewBuilder
     private var destinationCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "Withdraw to", comment: "Evonode withdrawal"))
+            Text(String(localized: "Withdraw to", comment: "Masternodes › Withdraw: heading above the address that receives the withdrawal."))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(Color.dash.primaryText)
 
             if viewModel.canChooseDestination {
                 AddressFieldView(
                     text: $viewModel.destinationText,
-                    label: String(localized: "Dash address", comment: "Evonode withdrawal"),
-                    placeholder: String(localized: "Enter a Dash address", comment: "Evonode withdrawal"),
+                    label: String(localized: "Dash address", comment: "Tools › Evonode withdrawal: label of the field for the Dash address the withdrawn funds go to."),
+                    placeholder: String(localized: "Enter a Dash address",
+                        comment: "Masternodes › Withdraw: placeholder of the field for the Dash address that receives the withdrawal."),
                     hasError: viewModel.destinationErrorMessage != nil,
                     errorText: viewModel.destinationErrorMessage,
                     onScanQR: { showScanner = true },
@@ -235,7 +237,8 @@ struct EvonodeWithdrawalScreen: View {
                         viewModel.resetDestinationToPayoutAddress()
                     } label: {
                         Label(
-                            String(localized: "Use the payout address", comment: "Evonode withdrawal"),
+                            String(localized: "Use the payout address",
+                                comment: "Masternodes › Withdraw: button that puts the payout address (where the evonode's rewards go) back into the field."),
                             systemImage: "arrow.uturn.backward")
                             .font(.system(size: 13, weight: .medium))
                     }
@@ -243,7 +246,8 @@ struct EvonodeWithdrawalScreen: View {
                     .foregroundColor(Color.dash.blue)
                 } else if viewModel.payoutAddress != nil {
                     Label(
-                        String(localized: "This is the evonode's registered payout address.", comment: "Evonode withdrawal"),
+                        String(localized: "This is the evonode's registered payout address.",
+                            comment: "Masternodes › Withdraw: note under the address field when it holds the payout address registered for the evonode."),
                         systemImage: "checkmark.circle")
                         .font(.system(size: 13))
                         .foregroundColor(Color.dash.secondaryText)
@@ -251,7 +255,7 @@ struct EvonodeWithdrawalScreen: View {
 
                 Text(String(
                     localized: "This wallet holds the evonode's payout address key, so the balance can be withdrawn to any Dash address.",
-                    comment: "Evonode withdrawal"))
+                    comment: "Masternodes › Withdraw: note under the address field. Payout address key = the key that controls where the evonode's rewards are paid."))
                     .font(.system(size: 13))
                     .foregroundColor(Color.dash.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -262,10 +266,12 @@ struct EvonodeWithdrawalScreen: View {
                         .foregroundColor(Color.dash.secondaryText)
                         .padding(.top, 2)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(String(localized: "Registered payout address", comment: "Evonode withdrawal"))
+                        Text(String(localized: "Registered payout address",
+                            comment: "Masternodes › Withdraw: label above the fixed address the withdrawal goes to: the payout address registered for the evonode."))
                             .font(.system(size: 12))
                             .foregroundColor(Color.dash.secondaryText)
-                        Text(viewModel.payoutAddress ?? String(localized: "Not available", comment: ""))
+                        Text(viewModel.payoutAddress ?? String(localized: "Not available",
+                            comment: "Tools › masternode screens: shown instead of a value (an address or a key) that could not be read. Adjective phrase."))
                             .font(.system(.footnote, design: .monospaced))
                             .foregroundColor(Color.dash.primaryText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -278,7 +284,7 @@ struct EvonodeWithdrawalScreen: View {
 
                 Text(String(
                     localized: "This withdrawal is signed with the evonode's owner key. Dash Platform only lets the owner key withdraw to the registered payout address, so the destination can't be changed here. To withdraw to another address, use the wallet that holds the payout address key.",
-                    comment: "Evonode withdrawal"))
+                    comment: "Masternodes › Withdraw: note under the fixed payout address when the wallet holds only the owner key (the key of the node's owner)."))
                     .font(.system(size: 13))
                     .foregroundColor(Color.dash.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -303,10 +309,11 @@ struct EvonodeWithdrawalScreen: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "How it works", comment: "Evonode withdrawal"))
+                Text(String(localized: "How it works", comment: "Masternodes › Withdraw: heading of the explanation of how the withdrawal is paid out."))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color.dash.primaryText)
-                Text(String(localized: "Dash Platform pays the withdrawal out on the Dash chain — usually within a few minutes. A Platform fee of about \(viewModel.estimatedFeeDashFormatted) DASH is taken from the evonode's balance on top of the amount, so Max leaves a little behind to cover it.", comment: "Evonode withdrawal"))
+                Text(String(localized: "Dash Platform pays the withdrawal out on the Dash chain — usually within a few minutes. A Platform fee of about \(viewModel.estimatedFeeDashFormatted) DASH is taken from the evonode's balance on top of the amount, so Max leaves a little behind to cover it.",
+                    comment: "Masternodes › Withdraw: text under How it works. %@ = the estimated fee, a Dash number without the currency. Max = the button's title."))
                     .font(.system(size: 13))
                     .foregroundColor(Color.dash.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -325,7 +332,7 @@ struct EvonodeWithdrawalScreen: View {
         HardwareNumericKeyboardView(
             value: keypadBinding,
             showDecimalSeparator: true,
-            actionButtonText: String(localized: "Continue", comment: ""),
+            actionButtonText: String(localized: "Continue", comment: "Button, a verb: go on to the next step."),
             actionEnabled: viewModel.canContinue,
             inProgress: false,
             actionHandler: { showConfirmation = true }
@@ -374,7 +381,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Confirm withdrawal", comment: "Evonode withdrawal"),
+            title: String(localized: "Confirm withdrawal", comment: "Masternode detail › Withdraw: title of the confirmation sheet, a verb phrase."),
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(!(isInFlight || isUnconfirmed)),
             // Supplying `onClose` makes the close button live regardless of
@@ -448,7 +455,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
             } else if !viewModel.canChooseDestination {
                 Text(String(
                     localized: "Owner-key withdrawals are always paid to the registered payout address.",
-                    comment: "Evonode withdrawal"))
+                    comment: "Masternodes › Withdraw: note shown when the destination cannot be chosen, because the wallet only holds the evonode's owner key."))
                     .font(.system(size: 13))
                     .foregroundColor(.dash.secondaryText)
                     .multilineTextAlignment(.center)
@@ -463,9 +470,10 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 ButtonsGroup(
                     orientation: .horizontal,
                     size: .large,
-                    positiveButtonText: String(localized: "Confirm", comment: ""),
+                    positiveButtonText: String(localized: "Confirm",
+                        comment: "Tools › Evonode withdrawal › Confirm withdrawal: button, a verb: confirms and sends the withdrawal."),
                     positiveButtonAction: { Task { await viewModel.submit() } },
-                    negativeButtonText: String(localized: "Cancel", comment: ""),
+                    negativeButtonText: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                     negativeButtonAction: onCancel)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -474,9 +482,9 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 ButtonsGroup(
                     orientation: .horizontal,
                     size: .large,
-                    positiveButtonText: String(localized: "Try again", comment: ""),
+                    positiveButtonText: String(localized: "Try again", comment: "Button, a verb: repeat the action that just failed. Shown under an error on many screens."),
                     positiveButtonAction: { viewModel.resetAfterFailure() },
-                    negativeButtonText: String(localized: "Close", comment: ""),
+                    negativeButtonText: String(localized: "Close", comment: "Tools › Evonode withdrawal › failed: button, a verb: closes the sheet without retrying."),
                     negativeButtonAction: onCancel)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -485,8 +493,10 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 HStack(spacing: 10) {
                     SwiftUI.ProgressView()
                     Text(viewModel.phase == .authorizing
-                        ? String(localized: "Waiting for authorization…", comment: "Evonode withdrawal")
-                        : String(localized: "Submitting to Dash Platform…", comment: "Evonode withdrawal"))
+                        ? String(localized: "Waiting for authorization…",
+                            comment: "Masternodes › Withdraw: status next to a spinner while the app waits for the user's PIN or Face ID to approve the withdrawal.")
+                        : String(localized: "Submitting to Dash Platform…",
+                            comment: "Masternodes › Withdraw: status next to a spinner while the withdrawal is being sent to Dash Platform."))
                         .font(.system(size: 14))
                         .foregroundColor(.dash.secondaryText)
                 }
@@ -511,14 +521,15 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 .foregroundColor(.orange)
                 .padding(.top, 24)
 
-            Text(String(localized: "Result not confirmed", comment: "Evonode withdrawal"))
+            Text(String(localized: "Result not confirmed",
+                comment: "Masternodes › Withdraw: title of the result screen when the withdrawal was sent but its outcome could not be confirmed."))
                 .font(.title3)
                 .fontWeight(.semibold)
                 .foregroundColor(.dash.primaryText)
 
             Text(String(
                 localized: "The withdrawal was sent to Dash Platform, but its result couldn't be confirmed. It may have gone through. Don't submit it again — check the claimable balance and the payout address first.",
-                comment: "Evonode withdrawal"))
+                comment: "Masternodes › Withdraw: text of the result screen when the withdrawal was sent but its outcome could not be confirmed."))
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
@@ -534,7 +545,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Close", comment: ""),
+                text: String(localized: "Close", comment: "Tools › Evonode withdrawal › sent but not yet confirmed: button, a verb: closes the sheet."),
                 style: .filled,
                 stretch: true,
                 action: onUnconfirmedAcknowledged)
@@ -552,7 +563,7 @@ struct EvonodeWithdrawalConfirmSheet: View {
                 .foregroundColor(.green)
                 .padding(.top, 24)
 
-            Text(String(localized: "Withdrawal submitted", comment: "Evonode withdrawal"))
+            Text(String(localized: "Withdrawal submitted", comment: "Masternodes › Withdraw: title of the result screen after the withdrawal was sent to Dash Platform."))
                 .font(.title3)
                 .fontWeight(.semibold)
                 .foregroundColor(.dash.primaryText)
@@ -565,20 +576,21 @@ struct EvonodeWithdrawalConfirmSheet: View {
 
             Text(String(
                 localized: "Dash Platform will pay it out on the Dash chain shortly — it usually arrives within a few minutes.",
-                comment: "Evonode withdrawal"))
+                comment: "Masternodes › Withdraw: text of the result screen after the withdrawal was sent; tells when the Dash arrives."))
                 .font(.system(size: 13))
                 .foregroundColor(.dash.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
 
-            Text(String(localized: "Remaining claimable balance: \((remainingCredits / EvonodeWithdrawalViewModel.creditsPerDuff).formattedDashAmountWithoutCurrencySymbol) DASH", comment: "Evonode withdrawal"))
+            Text(String(localized: "Remaining claimable balance: \((remainingCredits / EvonodeWithdrawalViewModel.creditsPerDuff).formattedDashAmountWithoutCurrencySymbol) DASH",
+                comment: "Masternodes › Withdraw: line on the result screen. %@ = the evonode's balance left to withdraw in Dash, a number without the currency (e.g. 0.75)."))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(.dash.primaryText)
 
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Done", comment: ""),
+                text: String(localized: "Done", comment: "Tools › Evonode withdrawal › success: button, a noun/adjective: closes the sheet after the withdrawal."),
                 style: .filled,
                 stretch: true,
                 action: { onCompleted(remainingCredits) })
@@ -592,20 +604,22 @@ struct EvonodeWithdrawalConfirmSheet: View {
     private var summaryCard: some View {
         VStack(spacing: 0) {
             summaryRow(
-                label: String(localized: "From", comment: ""),
-                value: String(localized: "\(viewModel.masternode.displayTitle) · Platform balance", comment: "Evonode withdrawal"))
+                label: String(localized: "From", comment: "Tools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: where the funds come from."),
+                value: String(localized: "\(viewModel.masternode.displayTitle) · Platform balance",
+                    comment: "Masternodes › Withdraw › confirmation: value of the From row. %@ = the evonode's name (e.g. Evonode 2); paid from its Platform balance."))
             divider
             summaryRow(
-                label: String(localized: "To", comment: ""),
+                label: String(localized: "To", comment: "Tools › Evonode withdrawal › Confirm withdrawal: row label, a preposition: the address the funds go to."),
                 value: destinationValue,
                 monospaced: true)
             divider
             summaryRow(
-                label: String(localized: "Signed with", comment: "Evonode withdrawal"),
+                label: String(localized: "Signed with",
+                    comment: "Masternodes › Withdraw › confirmation: row title; the value is the key that signs the withdrawal (owner key or payout address key)."),
                 value: viewModel.signingKeyLabel)
             divider
             summaryRow(
-                label: String(localized: "Network fee", comment: "Evonode withdrawal"),
+                label: String(localized: "Network fee", comment: "Tools › Evonode withdrawal › Confirm withdrawal: row label: the estimated fee paid to the network."),
                 value: "≈ " + viewModel.estimatedFeeDashFormatted + " DASH")
         }
         .background(Color.dash.secondaryBackground)
@@ -616,11 +630,13 @@ struct EvonodeWithdrawalConfirmSheet: View {
         if viewModel.canChooseDestination {
             let address = viewModel.destinationText.trimmingCharacters(in: .whitespacesAndNewlines)
             return viewModel.destinationIsPayoutAddress
-                ? String(localized: "\(address) (payout address)", comment: "Evonode withdrawal")
+                ? String(localized: "\(address) (payout address)",
+                    comment: "Masternodes › Withdraw › confirmation: value of the To row. %@ = the receiving Dash address, which is the evonode's payout address.")
                 : address
         }
         return viewModel.payoutAddress
-            ?? String(localized: "Registered payout address", comment: "Evonode withdrawal")
+            ?? String(localized: "Registered payout address",
+                comment: "Masternodes › Withdraw › confirmation: value of the To row when the address is unknown: the payout address registered for the node.")
     }
 
     private func summaryRow(label: String, value: String, monospaced: Bool = false) -> some View {

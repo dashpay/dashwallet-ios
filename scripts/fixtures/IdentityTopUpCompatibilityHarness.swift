@@ -5,6 +5,8 @@ enum SDKError: Error { case stateTransitionResultUnconfirmed(String); case netwo
 enum PlatformRefusal {
     static func text(for error: Error) -> String { error.localizedDescription }
     static func userMessage(for error: Error) -> String? { nil }
+    static func codeBehindUnconfirmedSpend(_ error: Error) -> UInt32? { nil }
+    static func heldSpendMessage(code: UInt32) -> String { "held" }
 }
 
 enum PlatformWalletError: Error {
@@ -29,6 +31,12 @@ enum PlatformWalletError: Error {
 enum PlatformPaymentDelivery: Equatable { case notSent, maybeSent, lockHeld }
 struct PlatformPaymentClass { let delivery: PlatformPaymentDelivery }
 
+/// The block reading `SpendFailureProof` consults (PlatformPaymentBlocking.swift, not copied: it names every SDK
+/// case); these fixtures carry no refusal another payment causes.
+extension PlatformWalletError {
+    var mayBeBlockedByAnotherPayment: Bool { false }
+    var isRetryable: Bool { false }
+}
 enum TestBoundaryError: Error { case unusedRoute }
 final class ModelContainer {}
 @MainActor final class TestAuthorizer {
@@ -173,6 +181,7 @@ typealias PlatformWalletManager = NativeManager
 enum Network: Hashable { case testnet, mainnet }
 
 @MainActor final class PlatformAddressSyncCoordinator {
+    enum SendError: Error { var isRaisedBeforeItsSDKCall: Bool { switch self {} } }
     static let shared = PlatformAddressSyncCoordinator()
     var fundingAccountIndex: UInt32?
     var platformSyncs = 0
@@ -187,6 +196,7 @@ enum Network: Hashable { case testnet, mainnet }
     var submittedUnconfirmed = false
     var failedAfterPossibleSend = false
     var errorMessage: String?
+    var possibleSendNote: String?
     var inputLimitCheck: AssetLockInputLimit.Check?
     var failureSentNothing = false
     var spendCalled = false
@@ -197,10 +207,16 @@ enum Network: Hashable { case testnet, mainnet }
 // SDK and logging edges for the production input-limit policy.
 enum ShieldedTransferCoordinator {
     enum CoordinatorError: Error {
-        case transferFailed(Error), shieldedFeeChanged(ShieldedSpendQuote), shieldedPlanChanged
+        case transferFailed(Error), drainPreviewUnreadable(Error), platformShieldPreflightFailed(Error)
+        case shieldedFeeChanged(ShieldedSpendQuote), shieldedPlanChanged
         case shieldedPoolFeeUnavailable, shieldedAmountExceedsBundle(UInt64), noManager
+        case shieldedPoolTooSmall(current: UInt64)
     }
     static func spendCeilingCredits(feeKind: PlatformWalletManager.ShieldedFeeKind) -> UInt64? { nil }
+    /// The rule is tested in the app; a known count here is one too small.
+    static func poolSizeRefusal(poolNoteCount: UInt64?) -> CoordinatorError? {
+        poolNoteCount.map { .shieldedPoolTooSmall(current: $0) }
+    }
 }
 enum DWIdentityRegistrationCoordinator {
     enum CoordinatorError: Error { case identityRegistration(Error), identityTopUp(Error), purchase(Error) }
@@ -220,7 +236,30 @@ enum SwiftDashSDKTransactionSender {
     @MainActor static func pooledSpendableUtxos() -> [Coin]? { coins }
 }
 
+@MainActor final class ShieldedIdentityFundingReadiness {
+    static let shared = ShieldedIdentityFundingReadiness()
+    var latchedPoolNoteCount: UInt64?
+}
+
 enum CoinJoinShieldPlanner { static let maxAssetLockInputs = 100 }
+
+// History's record of the top-up from Platform addresses runs the SDK call it wraps; recording it is not under test
+// here.
+enum CreditSendDestinationOwner: Equatable { case spendingWallet(Data), someoneElse, unknownToSite }
+enum CreditSendLedger { struct Context { static var live: Context { Context() } } }
+@MainActor enum IdentityTopUpFromAddresses {
+    /// The owner reading each top-up handed to History's record.
+    static var owners: [CreditSendDestinationOwner] = []
+
+    static func recordedTopUp(
+        spendingWalletId: Data, identityId: Data, amountCredits: UInt64,
+        destinationOwner: CreditSendDestinationOwner, ledger: CreditSendLedger.Context,
+        _ spend: () async throws -> UInt64
+    ) async throws -> UInt64 {
+        owners.append(destinationOwner)
+        return try await spend()
+    }
+}
 
 // The runner's post-authorization identity dispatch and outcome handling are
 // production methods; request metadata irrelevant to that dispatch is omitted.

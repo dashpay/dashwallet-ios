@@ -138,6 +138,16 @@ class HomeViewModel: ObservableObject {
     private var syncStateDebounceWorkItem: DispatchWorkItem?
     private let syncStateDebounceInterval: TimeInterval = 0.5
 
+    /// Emits whenever an input of a lock's reading (`AssetLockRecoveryService.reading`) changes: the lookup published a
+    /// changed snapshot or a consumed mark, or `probes` recorded or cleared an already-spent report.
+    static func lockReadingChanges(lookup: ShieldedTxLookup = .shared,
+                                   probes: AssetLockProbeStore = .shared) -> AnyPublisher<Void, Never> {
+        let center = NotificationCenter.default
+        return center.publisher(for: .shieldedTxLookupDidChange, object: lookup).map { _ in }
+            .merge(with: center.publisher(for: AssetLockProbeStore.didChangeNotification, object: probes).map { _ in })
+            .eraseToAnyPublisher()
+    }
+
     /// Funnel for every "wallet content changed, reload the tx list" trigger.
     /// Throttled in `observeWallet()` so the save/balance notification storm
     /// during sync coalesces into at most one full reload per interval.
@@ -489,7 +499,8 @@ class HomeViewModel: ObservableObject {
 
         // A transfer's title, amount, fiat value and "Pending" are read from
         // the lock lookup, not from the transaction's row: the lookup is
-        // refreshed when a lock is saved, and the list when the lookup changes.
+        // refreshed when a lock is saved, and the list when the lookup changes
+        // (`lockReadingChanges` below).
         NotificationCenter.default.publisher(for: .NSManagedObjectContextDidSave)
             .filter { Self.saveTouchesAssetLocks($0) }
             .map { _ in }
@@ -502,9 +513,11 @@ class HomeViewModel: ObservableObject {
             }
             .store(in: &cancellableBag)
 
-        Self.changes(of: .shared)
+        // A lock read anew (a payment to someone else, a consumed lock, a report that it is already spent) changes how
+        // its row reads without a save of the row itself. Throttled with every other reload request above.
+        Self.lockReadingChanges()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in
+            .sink { [weak self] _ in
                 self?.txReloadRequests.send()
             }
             .store(in: &cancellableBag)
@@ -513,6 +526,14 @@ class HomeViewModel: ObservableObject {
         // invisible to the SwiftData save trigger above — so it posts its
         // own signal when a received row lands.
         NotificationCenter.default.publisher(for: .platformAddressActivityRecorded)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.txReloadRequests.send()
+            }
+            .store(in: &cancellableBag)
+
+        // Same for the record of a Platform or identity send.
+        NotificationCenter.default.publisher(for: .creditSendActivityRecorded)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.txReloadRequests.send()
@@ -603,13 +624,6 @@ class HomeViewModel: ObservableObject {
             (notification.userInfo?[key] as? Set<NSManagedObject>)?
                 .contains { $0.entity.name == "PersistentAssetLock" } ?? false
         }
-    }
-
-    /// Fires whenever what `lookup` reports about the wallet's locks changes.
-    static func changes(of lookup: ShieldedTxLookup) -> AnyPublisher<Void, Never> {
-        NotificationCenter.default.publisher(for: .shieldedTxLookupDidChange, object: lookup)
-            .map { _ in }
-            .eraseToAnyPublisher()
     }
 
     /// Whether a SwiftData save DELETED feed rows (e.g.
@@ -899,6 +913,7 @@ class HomeViewModel: ObservableObject {
         // row that resolves once that day is paged in.
         let shieldedItems = SwiftDashSDKWalletSource.fetchShieldedActivity(
             coreTransactions: transactions)
+        let creditSendItems = SwiftDashSDKWalletSource.fetchCreditSendActivity()
         self.coinJoinTxSets = [:]
         self.coinJoinWithdrawalSet = CoinJoinWithdrawalTxSet()
 
@@ -950,6 +965,7 @@ class HomeViewModel: ObservableObject {
         appendInterleavedActivity(
             to: &items,
             shieldedItems: shieldedItems,
+            creditSendItems: creditSendItems,
             selectedFilters: selectedFilters,
             hasRewards: hasRewards,
             hasMasternodes: hasMasternodes)
@@ -1038,6 +1054,7 @@ class HomeViewModel: ObservableObject {
     private func appendInterleavedActivity(
         to items: inout [TransactionListDataItem],
         shieldedItems: [ShieldedActivityItem],
+        creditSendItems: [CreditSendActivityItem],
         selectedFilters: Set<TransactionFilterCategory>,
         hasRewards: Bool,
         hasMasternodes: Bool
@@ -1063,6 +1080,18 @@ class HomeViewModel: ObservableObject {
                 hasMasternodes: hasMasternodes)
             else { continue }
             items.append(.platformActivity(platform))
+        }
+
+        // Platform and identity sends: a send is Sent; an own transfer, like a Core `.moved` one, has no category.
+        for creditSend in creditSendItems {
+            guard windowCovers(date: creditSend.date) else { continue }
+            guard self.passesCategoryFilter(
+                categories: creditSend.isOwnDestination ? [] : [.sent],
+                selected: selectedFilters,
+                hasRewards: hasRewards,
+                hasMasternodes: hasMasternodes)
+            else { continue }
+            items.append(.creditSend(creditSend))
         }
 
         // Buy swap orders made in this wallet whose deposit is on record but whose Dash is
@@ -1571,7 +1600,7 @@ extension HomeViewModel {
         if selected.isSuperset(of: offered) {
             return true
         }
-        return !selected.isDisjoint(with: categories(of: transaction, giftCardTxIds: giftCardTxIds))
+        return !selected.isDisjoint(with: Self.categories(of: transaction, giftCardTxIds: giftCardTxIds))
     }
 
     /// Filter check for a pure-shielded history item — the counterpart of
@@ -1627,7 +1656,7 @@ extension HomeViewModel {
     /// purchase is also a sent tx); rewards and shielded receipts are carved
     /// out of received, mirroring how the old single-select filter separated
     /// rewards from receives.
-    private func categories(of transaction: Transaction, giftCardTxIds: Set<Data>? = nil) -> Set<TransactionFilterCategory> {
+    static func categories(of transaction: Transaction, giftCardTxIds: Set<Data>? = nil) -> Set<TransactionFilterCategory> {
         if transaction.isCoinbaseTransaction {
             return [.rewards]
         }
@@ -2078,6 +2107,13 @@ final class DWAppleWatchSnapshotProvider: NSObject {
         SwiftDashSDKWalletSource.hasActiveWallet
     }
 
+    /// The notifications after which a transaction's direction can read anew without a save of its row: a lock's
+    /// reading changed (`HomeViewModel.lockReadingChanges`). The phone sends the watch a new context after them.
+    @objc
+    static var lockReadingChangeNotificationNames: [String] {
+        [Notification.Name.shieldedTxLookupDidChange.rawValue, AssetLockProbeStore.didChangeNotification.rawValue]
+    }
+
     /// The legacy bridge sent at most the account's 100 newest Core
     /// transactions. Keep that limit and ordering so existing watches receive
     /// the same archive shape and list semantics.
@@ -2093,7 +2129,9 @@ final class DWAppleWatchSnapshotProvider: NSObject {
             return []
         }
 
+        // A row still awaiting the wallet's accounting has no direction or amount yet (`isAwaitingAccounting`).
         return snapshot.transactions
+            .filter { !$0.isAwaitingAccounting }
             .sorted { $0.date > $1.date }
             .map(makeSnapshot)
     }
@@ -2327,7 +2365,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
         coreTransactions: [Transaction] = [],
         ownShieldedRaw43: Data? = nil,
         shieldingFeeCredits: UInt64? = nil,
-        withdrawalStore: ShieldedWithdrawalStore = .shared
+        withdrawalStore: ShieldedWithdrawalStore = .shared,
+        identityPayments: ExternalAssetLockRecords = .shared
     ) -> [ShieldedActivityItem] {
         let context = ModelContext(container)
         let descriptor = FetchDescriptor<PersistentShieldedActivity>(
@@ -2369,6 +2408,32 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 nonFailedWithdrawalDestinations.insert(address)
             }
         }
+        // An ownership answer the store could not give counts as not owned,
+        // as before; the rebuild logs how many there were, once.
+        var unknownOwners = 0
+        defer {
+            if unknownOwners > 0 {
+                DWLogger.log("History: \(unknownOwners) address owner(s) unknown, read as someone else's")
+            }
+        }
+        func owned(_ answer: Bool?) -> Bool {
+            switch answer {
+            case true?: return true
+            case false?: return false
+            case nil:
+                unknownOwners += 1
+                return false
+            }
+        }
+        let walletIdHex = walletId.map { String(format: "%02x", $0) }.joined()
+        // A withdrawal's row stores the submitted amount, which carries the Core fee; the app's record of what its
+        // recipient receives (`ShieldedWithdrawalStore.recordRecipient`) is shown in its place. A row without a
+        // record (made elsewhere, or restored) keeps its stored amount.
+        let recordedRecipients = withdrawalStore.recipientCredits(walletIdHex: walletIdHex)
+        func withdrawalRecipientCredits(_ row: PersistentShieldedActivity, address: String?) -> UInt64? {
+            guard let address, row.amount > 0 else { return nil }
+            return recordedRecipients[ShieldedWithdrawalStore.recipientEntry(address: address, submittedCredits: row.amount)]
+        }
         var items: [ShieldedActivityItem] = []
         for row in byEntry.values {
             let reconstructedAmountCredits = projectedShieldedAmountCredits(
@@ -2377,9 +2442,10 @@ class SwiftDashSDKWalletSource: TransactionSource {
             switch row.kindTag {
             case ShieldedActivityItem.Kind.withdrawal.rawValue:
                 let address = withdrawalDestinationAddress(counterparty: row.counterparty)
-                if let address, isActiveWalletCoreAddress(address, walletId: walletId, in: context) {
+                if let address, owned(isCoreAddress(address, ofWallet: walletId, in: context)) {
                     if let item = ownWithdrawalHistoryItem(
-                        row: row, amountCredits: reconstructedAmountCredits, address: address,
+                        row: row, amountCredits: reconstructedAmountCredits,
+                        recipientCredits: withdrawalRecipientCredits(row, address: address), address: address,
                         coreTransactions: coreTransactions, observeDestination: observeDestination) {
                         items.append(item)
                     }
@@ -2390,7 +2456,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // funds silently vanish from the timeline.
                 items.append(ShieldedActivityItem(
                     row: row,
-                    amountCreditsOverride: reconstructedAmountCredits,
+                    amountCreditsOverride: withdrawalRecipientCredits(row, address: address) ?? reconstructedAmountCredits,
                     destinationAddress: address,
                     isExternalDestination: true))
             case ShieldedActivityItem.Kind.unshield.rawValue:
@@ -2403,8 +2469,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 // unknown" for an own-initiated operation.
                 let address = unshieldDestinationAddress(counterparty: row.counterparty)
                 let isExternal = address.map {
-                    !isActiveWalletPlatformAddress(
-                        $0, storageBytes: row.counterparty, walletId: walletId, in: context)
+                    !owned(isPlatformAddress($0, ofWallet: walletId, storageBytes: row.counterparty, in: context))
                 } ?? false
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -2420,8 +2485,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits))
             case ShieldedActivityItem.Kind.shieldedSpend.rawValue:
                 if let address = unshieldDestinationAddress(counterparty: row.counterparty) {
-                    let isExternal = !isActiveWalletPlatformAddress(
-                        address, storageBytes: row.counterparty, walletId: walletId, in: context)
+                    let isExternal = !owned(isPlatformAddress(
+                        address, ofWallet: walletId, storageBytes: row.counterparty, in: context))
                     items.append(ShieldedActivityItem(
                         row: row,
                         kindOverride: .unshield,
@@ -2432,13 +2497,11 @@ class SwiftDashSDKWalletSource: TransactionSource {
                 }
 
                 if let address = withdrawalDestinationAddress(counterparty: row.counterparty) {
-                    let isOwnAddress = isActiveWalletCoreAddress(
-                        address,
-                        walletId: walletId,
-                        in: context)
+                    let isOwnAddress = owned(isCoreAddress(address, ofWallet: walletId, in: context))
                     if isOwnAddress {
                         if let item = ownWithdrawalHistoryItem(
-                            row: row, amountCredits: reconstructedAmountCredits, address: address,
+                            row: row, amountCredits: reconstructedAmountCredits,
+                            recipientCredits: withdrawalRecipientCredits(row, address: address), address: address,
                             coreTransactions: coreTransactions, observeDestination: observeDestination) {
                             items.append(item)
                         }
@@ -2450,7 +2513,8 @@ class SwiftDashSDKWalletSource: TransactionSource {
                         around: Date(timeIntervalSince1970: Double(row.createdAtMs) / 1000.0),
                         in: coreTransactions)
                     let receiptAmountCredits = receipt.map { $0.dashAmount * 1000 }
-                    let effectiveAmount = receiptAmountCredits ?? reconstructedAmountCredits
+                    let effectiveAmount = receiptAmountCredits
+                        ?? withdrawalRecipientCredits(row, address: address) ?? reconstructedAmountCredits
 
                     items.append(ShieldedActivityItem(
                         row: row,
@@ -2489,6 +2553,35 @@ class SwiftDashSDKWalletSource: TransactionSource {
                     amountCreditsOverride: reconstructedAmountCredits,
                     destinationAddress: address,
                     isExternalDestination: address != nil && !isOwnDestination))
+            case ShieldedActivityItem.Kind.identityTopUp.rawValue:
+                // Shielded → an identity: the row names the credited identity. The wallet's store decides when it
+                // holds the identity (one of the wallet's own, or another wallet's); without a row, the app's record
+                // that the send paid someone else's identity (`ExternalAssetLockRecords.recordIdentityPayment`)
+                // decides. Neither (undecided) reads as the wallet's own: an Internal Transfer.
+                let identity = row.identityId.count == 32 ? ScriptAddressCodec.base58Encode(row.identityId) : nil
+                let isExternal = identity.map {
+                    switch isIdentity($0, ofWallet: walletId, in: context) {
+                    case true?: return false
+                    case false?: return true
+                    case nil: return identityPayments.paidIdentityAsSomeoneElse(walletId: walletId, identityId: row.identityId)
+                    }
+                } ?? false
+                items.append(ShieldedActivityItem(
+                    row: row,
+                    amountCreditsOverride: reconstructedAmountCredits,
+                    destinationAddress: identity,
+                    isExternalDestination: isExternal))
+            case ShieldedActivityItem.Kind.shieldFromIdentity.rawValue:
+                // An identity's credits shielded: to the wallet's own Shielded balance an Internal Transfer, to
+                // someone else's Shielded address (the counterparty) a send, as a Shielded → Shielded one reads.
+                let address = shieldedDestinationAddress(counterparty: row.counterparty)
+                let isOwnDestination = receivedEntryIds.contains(row.entryId)
+                    || (ownShieldedRaw43 != nil && row.counterparty == ownShieldedRaw43)
+                items.append(ShieldedActivityItem(
+                    row: row,
+                    amountCreditsOverride: reconstructedAmountCredits,
+                    destinationAddress: address,
+                    isExternalDestination: address != nil && !isOwnDestination))
             default:
                 items.append(ShieldedActivityItem(
                     row: row,
@@ -2496,7 +2589,7 @@ class SwiftDashSDKWalletSource: TransactionSource {
             }
         }
         withdrawalStore.reconcile(
-            walletIdHex: walletId.map { String(format: "%02x", $0) }.joined(),
+            walletIdHex: walletIdHex,
             failed: failedWithdrawalDestinations, nonFailed: nonFailedWithdrawalDestinations)
         return items
     }
@@ -2504,9 +2597,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
     /// While the stored status is Failed, a receipt to a reused destination must
     /// not consume that attempt. A later SDK scan can correct its status from
     /// chain evidence; the next refresh then resumes normal receipt matching.
+    /// The item shows `recipientCredits` when recorded, else `amountCredits`;
+    /// the receipt is matched against `amountCredits`, what left the pool.
     private static func ownWithdrawalHistoryItem(
         row: PersistentShieldedActivity,
         amountCredits: UInt64?,
+        recipientCredits: UInt64?,
         address: String,
         coreTransactions: [Transaction],
         observeDestination: (String, Bool) -> Void
@@ -2514,10 +2610,12 @@ class SwiftDashSDKWalletSource: TransactionSource {
         let failed = row.status == ShieldedActivityItem.Status.failed.rawValue
         observeDestination(address, failed)
         let item = ShieldedActivityItem(
-            row: row, kindOverride: .withdrawal, amountCreditsOverride: amountCredits,
+            row: row, kindOverride: .withdrawal, amountCreditsOverride: recipientCredits ?? amountCredits,
             destinationAddress: address, isAwaitingTransparentReceipt: !failed)
         guard !failed else { return item }
-        return hasMatchingCoreReceipt(for: item, address: address, in: coreTransactions) ? nil : item
+        let receipt = matchingCoreReceipt(
+            amountDuffs: amountCredits.map { $0 / 1000 }, address: address, around: item.date, in: coreTransactions)
+        return receipt == nil ? item : nil
     }
 
     private static func shouldPreferShieldedProjection(
@@ -2586,6 +2684,11 @@ class SwiftDashSDKWalletSource: TransactionSource {
             expectedFeeCredits: shieldingFeeCredits)
     }
 
+    /// Match the eventual Core receipt without relying on a txid the opaque
+    /// shielded-withdraw call does not return. The fresh destination address is
+    /// the primary key; principal/time only disambiguate unexpected address
+    /// reuse. This tolerates restore-time timestamp skew and amount
+    /// reconstruction differences without leaving a mined receipt unmatched.
     /// `amountDuffs` is `nil` for an unknown amount, which the policy takes as zero.
     private static func matchingCoreReceipt(
         amountDuffs: UInt64?,
@@ -2611,23 +2714,6 @@ class SwiftDashSDKWalletSource: TransactionSource {
             candidates: summaries)
         else { return nil }
         return candidates[index]
-    }
-
-    /// Match the eventual Core receipt without relying on a txid the opaque
-    /// shielded-withdraw call does not return. The fresh destination address is
-    /// the primary key; principal/time only disambiguate unexpected address
-    /// reuse. This tolerates restore-time timestamp skew and amount
-    /// reconstruction differences without leaving a mined receipt unmatched.
-    private static func hasMatchingCoreReceipt(
-        for pending: ShieldedActivityItem,
-        address: String,
-        in transactions: [Transaction]
-    ) -> Bool {
-        matchingCoreReceipt(
-            amountDuffs: pending.amountDuffs,
-            address: address,
-            around: pending.date,
-            in: transactions) != nil
     }
 
     private static func shieldedNoteValueByCmx(
@@ -2674,41 +2760,55 @@ class SwiftDashSDKWalletSource: TransactionSource {
     }
 
     /// Decode a shielded send's counterparty (43-byte raw Orchard address) to
-    /// its DIP-0018 display form: HRP `dash`/`tdash`, payload = 0x10 type
-    /// byte + the raw address bytes (same encoding as
-    /// `PaymentsLandingViewModel.reloadShieldedAddress`). Nil for empty /
-    /// non-43-byte counterparties.
+    /// its DIP-0018 display form (`Bech32m.shieldedDisplayAddress`). Nil for
+    /// empty / non-43-byte counterparties.
     private static func shieldedDestinationAddress(counterparty: Data) -> String? {
-        guard counterparty.count == 43 else { return nil }
-        return Bech32m.encode(
-            // Mainnet HRP only on mainnet — devnet uses the testnet HRP,
-            // matching its testnet-style address encoding.
-            hrp: Bech32m.platformHrp(mainnet: WalletEnvironment.isMainnet),
-            data: Data([0x10]) + counterparty)
+        Bech32m.shieldedDisplayAddress(raw43: counterparty, mainnet: WalletEnvironment.isMainnet)
     }
 
-    /// True when `address` is one of the ACTIVE wallet's own DIP-17
-    /// Platform Payment addresses (same active-wallet scoping rationale
-    /// as `isActiveWalletCoreAddress`).
-    private static func isActiveWalletPlatformAddress(
+    /// True when `address` is one of wallet `walletId`'s own DIP-17
+    /// Platform Payment addresses (same per-wallet scoping rationale
+    /// as `isCoreAddress`). `storageBytes`, when the caller has them, let a
+    /// post-quantum address be found: its row keeps no text. History passes the active wallet;
+    /// the credit-send ledger passes the wallet that spent. Nil when the
+    /// store cannot be read.
+    static func isPlatformAddress(
         _ address: String,
-        storageBytes: Data,
-        walletId: Data,
+        ofWallet walletId: Data,
+        storageBytes: Data? = nil,
         in context: ModelContext
-    ) -> Bool {
+    ) -> Bool? {
         // A post-quantum address (type byte 0x02, then the 32-byte hash) has
         // its own store, which keeps the hash and no text.
-        if storageBytes.count == 33, storageBytes.first == 0x02 {
+        if let storageBytes, storageBytes.count == 33, storageBytes.first == 0x02 {
             let hash = Data(storageBytes.dropFirst())
             var descriptor = FetchDescriptor<PersistentPlatformP2pqkhAddress>(
                 predicate: #Predicate { $0.addressHash == hash && $0.walletId == walletId })
             descriptor.fetchLimit = 1
-            return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
+            guard let rows = try? context.fetch(descriptor) else { return nil }
+            return !rows.isEmpty
         }
+        // Bech32m in either case names the same address; the wallet's rows hold the lowercase form.
+        let address = CreditSend.canonicalDestination(address, kind: .platform)
         var descriptor = FetchDescriptor<PersistentPlatformAddress>(
             predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1
-        return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
+        guard let rows = try? context.fetch(descriptor) else { return nil }
+        return !rows.isEmpty
+    }
+
+    /// True when the Base58 identity id `identity` is one of wallet
+    /// `walletId`'s identities, false when its row belongs to another wallet
+    /// or the text is not an identity id. Nil (undecided) when the store
+    /// cannot be read, has no row for it, or the row has no wallet: the
+    /// store has not read the identity, or it is someone else's, as
+    /// `ShieldedTxLookup` reads an identity it cannot decide.
+    static func isIdentity(_ identity: String, ofWallet walletId: Data, in context: ModelContext) -> Bool? {
+        guard let identityId = ScriptAddressCodec.base58Decode(identity) else { return false }
+        var descriptor = FetchDescriptor<PersistentIdentity>(predicate: #Predicate { $0.identityId == identityId })
+        descriptor.fetchLimit = 1
+        guard let owner = (try? context.fetch(descriptor))?.first?.wallet?.walletId else { return nil }
+        return owner == walletId
     }
 
     /// The active wallet's observed incoming Platform-address payments
@@ -2728,6 +2828,19 @@ class SwiftDashSDKWalletSource: TransactionSource {
             .map { PlatformAddressActivityItem(record: $0) }
     }
 
+    /// The active wallet's recorded Platform and identity sends (`CreditSendActivityStore`), each read as own or
+    /// someone else's by what the ledger decided when it wrote it.
+    static func fetchCreditSendActivity() -> [CreditSendActivityItem] {
+        let handles: (walletId: Data, scope: String)? = onMain {
+            guard let walletId = SwiftDashSDKHost.shared.wallet?.walletId,
+                  let network = SwiftDashSDKHost.shared.runningNetwork else { return nil }
+            return (walletId, network.persistenceScope)
+        }
+        guard let handles else { return [] }
+        return CreditSendActivityDAO.shared.records(walletId: handles.walletId, scope: handles.scope)
+            .map(CreditSendActivityItem.init(record:))
+    }
+
     /// Decode a withdrawal entry's counterparty (a Core scriptPubKey)
     /// to a Base58Check address. Nil for empty / non-P2PKH/P2SH scripts.
     private static func withdrawalDestinationAddress(counterparty: Data) -> String? {
@@ -2738,19 +2851,21 @@ class SwiftDashSDKWalletSource: TransactionSource {
         return ScriptAddressCodec.address(forScript: counterparty, network: network)
     }
 
-    /// True when `address` belongs to the ACTIVE wallet's Core address
-    /// pools. Scoped to the active wallet on purpose: a withdrawal to
+    /// True when `address` belongs to wallet `walletId`'s Core address
+    /// pools. Scoped to that one wallet on purpose: a withdrawal to
     /// another on-device wallet's address is still external from this
-    /// wallet's perspective (this wallet gets no Core receipt row).
-    private static func isActiveWalletCoreAddress(
+    /// wallet's perspective (this wallet gets no Core receipt row). Nil when
+    /// the store cannot be read.
+    static func isCoreAddress(
         _ address: String,
-        walletId: Data,
+        ofWallet walletId: Data,
         in context: ModelContext
-    ) -> Bool {
+    ) -> Bool? {
         var descriptor = FetchDescriptor<PersistentCoreAddress>(
             predicate: #Predicate { $0.address == address && $0.walletId == walletId })
         descriptor.fetchLimit = 1
-        return ((try? context.fetch(descriptor)) ?? []).isEmpty == false
+        guard let rows = try? context.fetch(descriptor) else { return nil }
+        return !rows.isEmpty
     }
 
     /// Whether an active wallet is configured — the same truth

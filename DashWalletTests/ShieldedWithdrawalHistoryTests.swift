@@ -150,6 +150,59 @@ final class ShieldedWithdrawalHistoryTests: XCTestCase {
         XCTAssertEqual(fixture.items.first?.title, "Sent")
     }
 
+    /// The submitted amount a recorded withdrawal's row stores: the recipient's amount plus the Core fee.
+    private static let submittedCredits: UInt64 = 5_000_000_000
+    private static let recipientCredits: UInt64 = submittedCredits - WithdrawalCoreFee.feeDuffs * 1000
+
+    func testExternalWithdrawalShowsRecordedRecipientAmountForLiveAndRestoredRows() throws {
+        let externalScript = Data([0x76, 0xa9, 0x14] + Array(repeating: UInt8(0x45), count: 20) + [0x88, 0xac])
+        let externalAddress = try XCTUnwrap(ScriptAddressCodec.address(
+            forScript: externalScript, network: WalletEnvironment.isMainnet ? .mainnet : .testnet))
+        for kind in [5, 7] {
+            let fixture = try fixture()
+            fixture.withdrawalStore.recordRecipient(
+                address: externalAddress, submittedCredits: Self.submittedCredits,
+                recipientCredits: Self.recipientCredits, walletIdHex: ShieldedWithdrawalHistoryFixture.walletIdHex)
+            try fixture.insertActivity(id: 1, kind: kind, status: 1, amount: Self.submittedCredits, counterparty: externalScript)
+            // A row without a record (another amount) keeps what it stored.
+            try fixture.insertActivity(id: 2, kind: kind, status: 1, amount: 7_000_000_000, counterparty: externalScript)
+            XCTAssertEqual(fixture.items.count, 2)
+            XCTAssertEqual(fixture.items[0].amountDuffs, Self.recipientCredits / 1000)
+            XCTAssertEqual(fixture.items[0].isExternalDestination, true)
+            XCTAssertEqual(fixture.items[1].amountDuffs, 7_000_000)
+        }
+    }
+
+    func testPendingOwnWithdrawalShowsRecordedRecipientAndStillMatchesItsReceipt() throws {
+        for kind in [5, 7] {
+            let fixture = try fixture()
+            fixture.withdrawalStore.recordRecipient(
+                address: ShieldedWithdrawalHistoryFixture.address, submittedCredits: Self.submittedCredits,
+                recipientCredits: Self.recipientCredits, walletIdHex: ShieldedWithdrawalHistoryFixture.walletIdHex)
+            try fixture.insertActivity(id: 1, kind: kind, status: 0, amount: Self.submittedCredits)
+            XCTAssertEqual(fixture.items.first?.amountDuffs, Self.recipientCredits / 1000)
+            XCTAssertEqual(fixture.items.first?.isAwaitingTransparentReceipt, true)
+            try fixture.insertReceipt(id: 0x70)
+            try fixture.insertReceipt(id: 0x71, amountDuffs: 1_234)
+            XCTAssertTrue(fixture.items.isEmpty, "The receipt is matched against the submitted amount less the Core fee")
+        }
+    }
+
+    func testRecordedRecipientAmountsAreScopedToTheWalletAndCleared() throws {
+        let store = ShieldedWithdrawalStore(defaults: try isolatedDefaults())
+        let wallet = ShieldedWithdrawalHistoryFixture.walletIdHex
+        let otherWallet = String(repeating: "72", count: 32)
+        let entry = ShieldedWithdrawalStore.recipientEntry(address: "destination", submittedCredits: 2)
+        store.recordRecipient(address: "destination", submittedCredits: 2, recipientCredits: 1, walletIdHex: wallet)
+        store.recordRecipient(address: "destination", submittedCredits: 2, recipientCredits: 1, walletIdHex: otherWallet)
+        XCTAssertEqual(store.recipientCredits(walletIdHex: wallet), [entry: 1])
+        store.clearForWallet(walletIdHex: wallet)
+        XCTAssertTrue(store.recipientCredits(walletIdHex: wallet).isEmpty)
+        XCTAssertEqual(store.recipientCredits(walletIdHex: otherWallet), [entry: 1])
+        store.resetForWipe()
+        XCTAssertTrue(store.recipientCredits(walletIdHex: otherWallet).isEmpty)
+    }
+
     func testUnknownAndUnrecognizedStatusNeverClaimConfirmationOrAwaitingReceipt() throws {
         for kind in [3, 5, 7] {
             for status in [3, 99] {

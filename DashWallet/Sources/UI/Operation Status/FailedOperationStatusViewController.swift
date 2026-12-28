@@ -72,7 +72,7 @@ final class FailedOperationStatusViewController: BaseViewController, NavigationB
         contactSupportButton.configuration?.buttonSize = .small
         contactSupportButton.setTitle(supportButtonText, for: .normal)
 
-        cancelButton.setTitle(String(localized: "Cancel", comment: "Coinbase"), for: .normal)
-        retryButton.setTitle(String(localized: "Retry", comment: "Coinbase"), for: .normal)
+        cancelButton.setTitle(String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."), for: .normal)
+        retryButton.setTitle(String(localized: "Retry", comment: "Button, a verb: try the failed action again."), for: .normal)
     }
 }

@@ -105,10 +105,12 @@ enum DevnetConfiguration {
         switch chainNameProblem(name) {
         case .whitespace:
             return String(
-                localized: "The devnet name cannot contain spaces.", comment: "Devnet")
+                localized: "The devnet name cannot contain spaces.",
+                    comment: "Settings › Network › Devnet: error under the devnet name field when the typed name contains a space.")
         case .slash:
             return String(
-                localized: "The devnet name cannot contain a slash.", comment: "Devnet")
+                localized: "The devnet name cannot contain a slash.",
+                    comment: "Settings › Network › Devnet: error under the devnet name field when the typed name contains a slash character.")
         case nil:
             return nil
         }
