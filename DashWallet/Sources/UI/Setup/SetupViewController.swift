@@ -106,9 +106,9 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     }
 
     /// Shows `step`, or completes setup when there is none left.
-    private func show(_ step: SetupFlowModel.Step?) {
+    private func show(_ step: SetupFlowModel.Step?, animated: Bool = true) {
         if let step {
-            navigationController?.setViewControllers([self, controller(for: step)], animated: true)
+            navigationController?.setViewControllers([self, controller(for: step)], animated: animated)
         } else {
             completeSetup()
         }
@@ -123,12 +123,16 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
     /// Runs a setup step that may restore the wallet, with touches blocked
     /// until it ends, and shows the step after it. A failed restore offers to
     /// try again; giving up leaves Set PIN, where the PIN is already saved.
-    private func restore(_ step: @escaping @MainActor () async throws -> SetupFlowModel.Step?) {
+    ///
+    /// `covering` is false for a step that restores nothing (the phrase was
+    /// entered and Set PIN comes next), which needs no cover.
+    private func restore(covering: Bool = true,
+                         _ step: @escaping @MainActor () async throws -> SetupFlowModel.Step?) {
         guard !isRestoring else { return }
         isRestoring = true
         let interactionView = navigationController?.view ?? view
         interactionView?.isUserInteractionEnabled = false
-        showRestoreOverlay(on: interactionView)
+        if covering { showRestoreOverlay(on: interactionView) }
 
         Task { @MainActor [weak self] in
             let result: Result<SetupFlowModel.Step?, Error>
@@ -143,10 +147,16 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
 
             switch result {
             case .success(let next):
-                // Covered until the next screen is in place, so the phrase
-                // screen is not uncovered for a frame.
-                self.show(next)
-                self.hideRestoreOverlayAfterTransition()
+                if covering {
+                    // The next screen replaces the phrase screen under the
+                    // cover, without a transition that could show it, and the
+                    // cover goes once the screen is in place. With no next
+                    // step the cover leaves with the setup it covers.
+                    self.show(next, animated: false)
+                    if next != nil { self.hideRestoreOverlay() }
+                } else {
+                    self.show(next)
+                }
             case .failure:
                 // The cover stays up behind the alert: the recovery phrase is
                 // on the screen under it, and Try Again needs it covered.
@@ -173,21 +183,14 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
         cover.view.frame = host.bounds
         cover.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         cover.view.accessibilityViewIsModal = true
-        addChild(cover)
+        // Child of the controller whose view holds it, so appearance and trait
+        // changes reach it from the right parent.
+        let parent = navigationController ?? self
+        parent.addChild(cover)
         host.addSubview(cover.view)
-        cover.didMove(toParent: self)
+        cover.didMove(toParent: parent)
         restoreCover = cover
         UIAccessibility.post(notification: .screenChanged, argument: cover.view)
-    }
-
-    /// The cover goes once the push that follows a restore has finished, not
-    /// as it starts, or the phrase screen slides out in plain view.
-    private func hideRestoreOverlayAfterTransition() {
-        if let coordinator = navigationController?.transitionCoordinator {
-            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.hideRestoreOverlay() }
-        } else {
-            hideRestoreOverlay()
-        }
     }
 
     private func hideRestoreOverlay() {
@@ -257,7 +260,7 @@ extension SetupViewController: BackupInfoViewControllerDelegate {
 extension SetupViewController: DWRecoverViewControllerDelegate {
     func recoverViewControllerDidRecoverWallet(_ controller: DWRecoverViewController,
                                                recover recoverCommand: DWRecoverWalletCommand) {
-        restore { [flow] in
+        restore(covering: flow.restoresWhenPhraseIsEntered) { [flow] in
             try await flow.didEnterRecoveryPhrase {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     recoverCommand.execute { error in
