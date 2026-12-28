@@ -246,7 +246,7 @@ struct DashSpendPayScreen: View {
                 style: .warning,
                 icon: .system("exclamationmark.triangle.fill"),
                 heading: String(localized: "Confirmation pending",
-                    comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb."),
+                    comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet."),
                 textBlock1: pendingPurchase.notice,
                 positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
                 positiveButtonAction: {
@@ -379,7 +379,7 @@ struct DashSpendPayScreen: View {
         UIPasteboard.general.string = CardsRelaySupportDraft.supportEmail
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?
             .rootViewController?.topController().view
-            .dw_showInfoHUD(withText: String(localized: "Copied", comment: ""))
+            .dw_showInfoHUD(withText: String(localized: "Copied", comment: "DashSpend › Buy gift card screen: toast after the support email address was copied. Copied is a past participle."))
     }
 
     private func showPurchaseError(_ error: Error) {
@@ -496,7 +496,7 @@ private struct CardsRelayPurchaseFailedDialog: View {
             icon: .system("exclamationmark.triangle.fill"),
             heading: String(localized: "Purchase Failed", comment: "DashSpend › Buy gift card screen: title of the error dialog when buying a gift card failed."),
             textBlock1: dialog.text,
-            positiveButtonText: String(localized: "Close", comment: ""),
+            positiveButtonText: String(localized: "Close", comment: "DashSpend › Buy gift card screen: button that closes the dialog, a verb."),
             positiveButtonAction: onClose,
             negativeButtonText: dialog.support.map { _ in
                 String(localized: "Contact Support", comment: "DashSpend › Buy gift card screen: button, a verb phrase: write a message to the support team.")
@@ -524,7 +524,7 @@ private struct CardsRelaySupportAddressDialog: View {
                 comment: "DashSpend › Buy gift card screen: dialog text when no email app can open. %@ = the support email address."),
             positiveButtonText: String(localized: "Copy address", comment: "DashSpend: copies the support email"),
             positiveButtonAction: onCopy,
-            negativeButtonText: String(localized: "Close", comment: ""),
+            negativeButtonText: String(localized: "Close", comment: "DashSpend › Buy gift card screen: button that closes the dialog, a verb."),
             negativeButtonAction: onClose
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -559,7 +559,7 @@ private struct DashSpendPurchaseSheet: View {
     private var title: String {
         switch sheet {
         case .confirm, .waitingForProvider:
-            return String(localized: "Confirm", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb.")
+            return String(localized: "Confirm", comment: "DashSpend › buy a gift card: title of the sheet where the user confirms the gift card purchase.")
         case .priceUpdated:
             return String(localized: "Price updated",
                 comment: "DashSpend › Price updated dialog: sheet title, the gift card provider now asks a higher price than the user confirmed.")
@@ -697,9 +697,9 @@ private struct DashSpendPurchaseSheet: View {
     LegacyModalDialog(
         style: .warning,
         icon: .system("exclamationmark.triangle.fill"),
-        heading: String(localized: "Confirmation pending", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb."),
+        heading: String(localized: "Confirmation pending", comment: "Title of the warning when a payment, purchase or registration was sent but its result is not confirmed yet."),
         textBlock1: WalletSendService.unknownBroadcastOutcomeNotice,
-        positiveButtonText: String(localized: "OK", comment: ""),
+        positiveButtonText: String(localized: "OK", comment: "Button that closes an alert or message after the user has read it."),
         positiveButtonAction: {}
     )
     .frame(maxWidth: .infinity, maxHeight: .infinity)

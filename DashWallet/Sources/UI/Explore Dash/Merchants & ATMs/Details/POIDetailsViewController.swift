@@ -228,7 +228,7 @@ class POIDetailsViewController: UIViewController {
                                                    heading: String(localized: "Your session expired",
                                                                    comment: "DashSpend: error message or dialog title when the sign-in to the gift card provider is no longer valid."),
                                                    textBlock1: text,
-                                                   positiveButtonText: String(localized: "Dismiss", comment: ""),
+                                                   positiveButtonText: String(localized: "Dismiss", comment: "Explore › Where to Spend › Merchant details: button of the gift card sign-in dialogs, a verb: close the dialog."),
                                                    onAnswer: onAnswer) != nil
         case .signOutProblem:
             return await presenter.presentModalDialog(onAnswer: onAnswer) {

@@ -383,7 +383,7 @@ private struct DashSpendConfirmationDialogPreview: View {
         }
         .sheet(isPresented: $isPresented) {
             DashUIKit.BottomSheet.selfSizing(
-                title: String(localized: "Confirm", comment: "DashSpend › Confirm gift card purchase sheet: button that buys the gift card. Verb."),
+                title: String(localized: "Confirm", comment: "DashSpend: title of the sheet where the user confirms a gift card purchase. Verb."),
                 showBackButton: .constant(false),
                 fallback: DashSpendConfirmationDialog.sheetFallbackHeight,
                 cornerRadius: 32
