@@ -39,7 +39,7 @@ struct SetupView: View {
 
             ZStack(alignment: .bottom) {
                 Image("logo_with_tag")
-                    .accessibilityLabel(String(localized: "Dash. Your money, your way.", comment: "Setup logo, VoiceOver"))
+                    .accessibilityLabel(String(localized: "Dash. Your money, your way.", comment: "Wallet setup screen, VoiceOver label of the Dash logo and tagline shown at the top."))
                     .position(x: proxy.size.width / 2,
                               y: (isLogoSettled ? buttonsTop / 2 : height / 2) - proxy.safeAreaInsets.top)
 
