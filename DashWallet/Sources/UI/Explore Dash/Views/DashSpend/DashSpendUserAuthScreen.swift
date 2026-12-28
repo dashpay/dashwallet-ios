@@ -225,7 +225,6 @@ struct DashSpendUserAuthScreen: View {
         }
         .onChange(of: viewModel.isUserSignedIn) { isSignedIn in
             if (isSignedIn && authType == .otp) {
-                presentationMode.wrappedValue.dismiss()
                 onAuthSuccess()
             }
         }
