@@ -108,6 +108,7 @@ where they disagree, ADR-0001 wins.
 | [0105](0105-keep-transaction-metadata-per-wallet.md) | Keep a transaction's metadata per wallet | storage | Proposed | |
 | [0109](0109-decide-merchant-and-provider-visibility-from-one-set-of-offered-providers.md) | Decide merchant and provider visibility from one set of offered providers | payments | Proposed | |
 | [0124](0124-read-key-exchange-contact-requests-before-every-classical-one.md) | Read the contact requests that came through key exchanges before every classical one | platform | Proposed | |
+| [0125](0125-hold-a-send-from-platform-addresses-to-the-fee-shown-on-confirm.md) | Hold a send from Platform addresses to the fee shown on Confirm | payments | Proposed | |
 
 Areas: `spv`, `platform`, `keys`, `storage`, `coinjoin`, `payments`, `swap`, `ui`, `l10n`, `build`, `process`, `logging`. Each ADR takes one; a new
 Area is added to this list in the PR that first needs it.

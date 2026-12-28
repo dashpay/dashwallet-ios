@@ -32,6 +32,7 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
         ]
         var withdrawalFeeCredits: UInt64? = 3_000_001
         var addressFundingCredits: UInt64? = 12_345_678
+        var shieldReserveCredits: UInt64? = 21_000_005
         private(set) var coreAmounts: [UInt64] = []
         private(set) var shieldedCalls: [(kind: PlatformWalletManager.ShieldedFeeKind, numActions: Int)] = []
         private(set) var withdrawalReads = 0
@@ -49,6 +50,12 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
             shieldedCalls.append((kind, numActions))
             guard let fee = shieldedFeeCredits[kind] else { throw EdgeError.noAnswer }
             return fee
+        }
+
+        func platformShieldReserveCredits() async throws -> UInt64 {
+            totalReads += 1
+            guard let shieldReserveCredits else { throw EdgeError.noAnswer }
+            return shieldReserveCredits
         }
 
         func addressFundingFeeCredits() async throws -> UInt64 {
@@ -72,6 +79,7 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
             shieldedFeeCredits = [:]
             withdrawalFeeCredits = nil
             addressFundingCredits = nil
+            shieldReserveCredits = nil
         }
     }
 
@@ -192,17 +200,35 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
         XCTAssertEqual(sources.withdrawalAmounts, [amount * 1000], "the preflight is asked about the amount")
     }
 
-    func testPlatformToShieldedIsTheShieldTransferFloorOfTwoActionsInDuffs() async {
+    /// The figure the shield is held to (`performShield`), not the pool fee alone, which is below it.
+    func testPlatformToShieldedIsTheReserveTheSDKKeepsForTheShield() async {
         let sources = FakeSources()
         let result = await estimate(.platformToShielded, sources)
-        XCTAssertEqual(result, .fee(7_001))
-        XCTAssertEqual(sources.shieldedCalls.map(\.kind), [.transfer])
-        XCTAssertEqual(sources.shieldedCalls.map(\.numActions), [2])
+        XCTAssertEqual(result, .fee(21_001)) // 21_000_005 credits, rounded up
+        XCTAssertTrue(sources.shieldedCalls.isEmpty)
+        sources.shieldReserveCredits = 0
+        let zero = await estimate(.platformToShielded, sources)
+        XCTAssertEqual(zero, .unavailable, "a zero reserve is no answer")
     }
 
-    func testPlatformToPlatformIsTheTransferFeeHeadroomInDuffs() async {
+    /// The SDK prices a transfer for its recipient, which an estimate does not know: never a fixed figure.
+    func testPlatformToPlatformHasNoEstimateOfItsOwn() async {
         let result = await estimate(.platformToPlatform, FakeSources())
-        XCTAssertEqual(result, .fee(100_000)) // 100_000_000 credits, the Platform transfer headroom
+        XCTAssertEqual(result, .unavailable)
+        XCTAssertTrue(SendRoute.platformToPlatform.isDecidedBySDKPreflight)
+    }
+
+    /// The routes the SDK's preflight decides, and how their lines word the spend.
+    func testTheSDKPreflightDecidesPlatformToCoreAndToAPlatformAddress() {
+        for route in allRoutes {
+            switch route {
+            case .platformToCore: XCTAssertEqual(route.checkedPlatformSpend, .withdrawal)
+            case .platformToPlatform: XCTAssertEqual(route.checkedPlatformSpend, .transfer)
+            default: XCTAssertNil(route.checkedPlatformSpend, "\(route)")
+            }
+            XCTAssertEqual(route.isDecidedBySDKPreflight, route.checkedPlatformSpend != nil, "\(route)")
+            if route.isDecidedBySDKPreflight { XCTAssertFalse(route.hasAmountIndependentFee, "\(route)") }
+        }
     }
 
     func testPlatformToIdentityIsTheObservedTopUpFeeInDuffs() async {
@@ -220,9 +246,12 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
                 + WithdrawalCoreFee.feeCredits))
     }
 
-    func testIdentityToPlatformIsTheCreditTransferMinimumInCredits() async {
+    /// The reserve the internal transfer keeps and shows, not the consensus minimum the network charges above.
+    func testIdentityToPlatformIsTheReserveKeptForTheTransferInCredits() async {
         let result = await estimate(.identityToPlatform, FakeSources())
-        XCTAssertEqual(result, .fee(IdentityWithdrawViewModel.minimumFeeCredits(target: .platform)))
+        XCTAssertEqual(result, .fee(200_000_000)) // 0.002 DASH
+        let reserve = await MainActor.run { IdentityWithdrawViewModel.feeReserveCredits(target: .platform) }
+        XCTAssertEqual(result, .fee(reserve))
     }
 
     func testIdentityToIdentityIsTheCreditTransferMinimumInCredits() async {
@@ -231,7 +260,8 @@ final class ExternalSendFeeEstimatorTests: XCTestCase {
     }
 
     func testEveryRouteGivesAFeeWhenTheEdgeAnswers() async {
-        for route in allRoutes {
+        // Platform to Platform is priced by the SDK's preflight alone.
+        for route in allRoutes where route != .platformToPlatform {
             let result = await estimate(route, FakeSources())
             guard case .fee(let fee, _) = result else { XCTFail("\(route): expected a fee, got \(result)"); continue }
             XCTAssertGreaterThan(fee, 0, "\(route): a zero fee is never assumed")

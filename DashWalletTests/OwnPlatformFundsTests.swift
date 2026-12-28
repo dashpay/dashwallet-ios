@@ -40,13 +40,13 @@ final class OwnPlatformFundsTests: XCTestCase {
         XCTAssertEqual(OwnPlatformFunds.transferAccount(classical: [], postQuantum: postQuantum), 2)
     }
 
-    func testATransferCanSpendEveryCreditOfItsAccountOfEitherType() {
+    func testATransferSpendsTheAccountWithTheMostCreditsOverBothTypes() {
         let classical = [Row(accountIndex: 0, balance: 600), Row(accountIndex: 1, balance: 100)]
         let postQuantum = [Row(accountIndex: 1, balance: 700), Row(accountIndex: 1, balance: 5)]
-        XCTAssertEqual(OwnPlatformFunds.transferAccountCredits(classical: classical, postQuantum: postQuantum), 805)
-        XCTAssertEqual(OwnPlatformFunds.transferAccountCredits(
-            classical: [Row(accountIndex: 0, balance: .max)], postQuantum: [Row(accountIndex: 0, balance: 1)]), .max)
-        XCTAssertNil(OwnPlatformFunds.transferAccountCredits(classical: [Row(accountIndex: 0, balance: 0)], postQuantum: []))
+        XCTAssertEqual(OwnPlatformFunds.transferAccount(classical: classical, postQuantum: postQuantum), 1)
+        XCTAssertEqual(OwnPlatformFunds.transferAccount(
+            classical: [Row(accountIndex: 0, balance: .max)], postQuantum: [Row(accountIndex: 0, balance: 1)]), 0,
+            "an overflowing sum saturates")
     }
 
     func testATransferHasNoAccountWithoutCredits() {

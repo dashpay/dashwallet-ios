@@ -46,7 +46,7 @@ struct SendSuccessDetails: Equatable {
     let fromText: String
     /// The whole recipient, after its name where it has one.
     let toText: String
-    /// The fee as Confirm showed it, "~ " before an estimate; nil when Confirm had none.
+    /// The fee as Confirm showed it, "~ " before an estimate, "Up to " before a limit; nil when Confirm had none.
     let feeText: String?
     /// What VoiceOver reads for the fee, as on Confirm ("about" for an estimate).
     let feeAccessibilityText: String

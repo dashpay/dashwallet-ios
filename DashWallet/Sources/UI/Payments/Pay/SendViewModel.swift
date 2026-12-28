@@ -1481,11 +1481,7 @@ final class SendViewModel: ObservableObject {
 
     /// Shown when the SDK could not be asked about the active Platform spend.
     private var platformSpendPreflightUnavailableMessage: String {
-        checkedPlatformSpend == .transfer
-            ? String(
-                localized: "Could not check this amount against your Platform balance. Sync and try again.",
-                comment: "Send from Platform: the transfer preflight failed")
-            : InternalTransferViewModel.platformWithdrawalPreflightUnavailableMessage
+        PlatformWithdrawalAmountPolicy.unavailableMessage(subject: checkedPlatformSpend ?? .withdrawal)
     }
 
     private func refreshWithdrawalPreflight() {
@@ -1842,12 +1838,6 @@ final class SendViewModel: ObservableObject {
     /// Fixed selection reserve mirrored from the internal transfer (Rust
     /// `FEE_RESERVE_CREDITS`) — see `InternalTransferViewModel`.
     private static let shieldSelectionReserveCredits: UInt64 = 1_000_000_000
-
-    /// Conservative Platform credit-transfer fee headroom, matching the
-    /// "Max fee: ~0.001 DASH" the transfer executor states (0.001 DASH =
-    /// 1e8 credits). The metered fee is deducted from the source balance on
-    /// top of the sent amount.
-    static let platformTransferFeeReserveCredits: UInt64 = 100_000_000
 
     /// Fee/selection headroom (credits) the route requires ON TOP of the
     /// amount. `nil` = requirement unavailable → callers fail closed.

@@ -40,14 +40,6 @@ enum OwnPlatformFunds {
         richestAccount(classical + postQuantum, requiringCredits: true)
     }
 
-    /// The credits on every address, of both types, of the account a transfer
-    /// spends from (`transferAccount`). An overflowing sum saturates. `nil`
-    /// when no address holds credits.
-    static func transferAccountCredits(classical: [Row], postQuantum: [Row]) -> UInt64? {
-        guard let account = transferAccount(classical: classical, postQuantum: postQuantum) else { return nil }
-        return totals(classical + postQuantum)[account]
-    }
-
     /// The account a withdrawal to Core and its preflight use: as
     /// `transferAccount`, or, when every cached balance is zero, the lowest
     /// account that has an address. The cached balances only choose the

@@ -207,14 +207,14 @@ final class SendAmountViewModelTests: XCTestCase {
             heldLimit = nil
         }
 
-        /// Platform to Core answers as the live planner does, from the SDK's Max lookup (`withdrawalProbe`).
+        /// A route the SDK decides answers as the live planner does, from its Max lookup (`withdrawalProbe`).
         func maxPlan(route: SendRoute, destination: Destination, limit: SendFundingLimit) async -> SendMaxPlanResult {
             requested.append(route)
             let result: SendMaxPlanResult
-            if route == .platformToCore {
-                result = LiveSendMaxPlanner.withdrawalPlan(withdrawalProbe ?? table[.platformToCore].map {
+            if let subject = route.checkedPlatformSpend {
+                result = LiveSendMaxPlanner.probePlan(withdrawalProbe ?? table[route].map {
                     .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000))
-                } ?? .failed)
+                } ?? .failed, subject: subject)
             } else {
                 result = table[route].map {
                     .planned(SendMaxPlan(duffs: $0, sweepCredits: sweepCredits[route], sweepFeeCredits: sweepFees[route],
@@ -242,10 +242,10 @@ final class SendAmountViewModelTests: XCTestCase {
         /// The amounts the funding step was asked about, in duffs.
         private(set) var fundingAmounts: [UInt64] = []
 
-        /// Platform to Core answers as the live planner does, with the SDK's whole answer (`.withdrawal`): fundable
-        /// is accepted with a 3 000 duff fee, not fundable is refused with no reason or range.
-        func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool, limit: SendFundingLimit) async
-            -> SendFundingCheck {
+        /// A route the SDK decides answers as the live planner does, with the SDK's whole answer (`.withdrawal`):
+        /// fundable is accepted with a 3 000 duff fee, not fundable is refused with no reason or range.
+        func canFund(route: SendRoute, destination: Destination, amount: UInt64, isMax: Bool, limit: SendFundingLimit)
+            async -> SendFundingCheck {
             fundingIsMax.append(isMax)
             fundingAmounts.append(amount)
             if holdFunding { await withCheckedContinuation { heldFunding = $0 } }
@@ -264,8 +264,8 @@ final class SendAmountViewModelTests: XCTestCase {
             }
         }
 
-        /// When set, the Platform to Core Max answer; otherwise the route's `table` entry is the SDK's maximum and a
-        /// missing entry is a probe that threw.
+        /// When set, the SDK's Max answer; otherwise the route's `table` entry is the SDK's maximum and a missing entry
+        /// is a probe that threw.
         var withdrawalProbe: PlatformWithdrawalMaxProbe?
 
         func releaseFunding() {
@@ -320,9 +320,10 @@ final class SendAmountViewModelTests: XCTestCase {
         /// nil: answered from the addresses, as `LivePlatformSendFunding` does.
         var identity: SendFundingCheck?
         private let candidates: FakeFundingCandidates
-        /// The credits of the account a Platform transfer pays from; nil reads as unreadable.
-        var transferCredits: UInt64?
-        private(set) var transferRequests: [[UInt64]] = []
+        /// The SDK's Platform to Platform maximum; nil reads as a lookup that threw.
+        var transferableMax: UInt64?
+        /// The destinations and duffs a transfer was preflighted for, in order.
+        private(set) var transferRequests: [String] = []
         private(set) var withdrawalAmounts: [UInt64] = []
 
         init(candidates: FakeFundingCandidates) {
@@ -343,9 +344,17 @@ final class SendAmountViewModelTests: XCTestCase {
         func withdrawalMaxProbe() async -> PlatformWithdrawalMaxProbe {
             withdrawableMax.map { .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000)) } ?? .failed
         }
-        func canTransferOnPlatform(amountDuffs: UInt64, feeDuffs: UInt64) async -> SendFundingCheck {
-            transferRequests.append([amountDuffs, feeDuffs])
-            return transfer
+        func transferCheck(destination: String, amountCredits: UInt64) async -> PlatformWithdrawalAmountCheck? {
+            transferRequests.append("\(destination) \(amountCredits / 1000)")
+            switch transfer {
+            case .withdrawal(let check): return check
+            case .notChecked, .fundable: return .answer(amountCredits, canWithdraw: true)
+            case .notFundable, .aboveShieldedCeiling: return .answer(amountCredits, canWithdraw: false)
+            case .unknown, .earlierPaymentPending: return nil
+            }
+        }
+        func transferMaxProbe(destination: String) async -> PlatformWithdrawalMaxProbe {
+            transferableMax.map { .answered(.answer($0 * 1000, canWithdraw: true, maxCredits: $0 * 1000)) } ?? .failed
         }
         func canFundIdentity(amountDuffs: UInt64) async -> SendFundingCheck {
             if let identity { return identity }
@@ -353,7 +362,6 @@ final class SendAmountViewModelTests: XCTestCase {
             return PlatformPaymentIdentityFundingPolicy.canFund(candidates: list, fundingDuffs: amountDuffs)
                 ? .fundable : .notFundable
         }
-        func transferAccountCredits() async -> UInt64? { transferCredits }
 
         /// The SDK's shield preflight; nil reads as a preflight that threw. By default it can shield 10 DASH.
         var capacity: PlatformShieldCapacity? = .init(
@@ -1200,7 +1208,6 @@ final class SendAmountViewModelTests: XCTestCase {
             (.core, destination(), .coreToCore), (.core, shieldedDestination, .coreToShielded),
             (.shielded, destination(), .shieldedToCore), (.shielded, shieldedDestination, .shieldedToShielded),
             (.platform, shieldedDestination, .platformToShielded),
-            (.platform, destination(.platformAddress), .platformToPlatform),
             (.platform, destination(.identityID, text: ownID), .platformToIdentity),
             (.core, destination(.identityID, text: ownID), .coreToIdentity),
             (.shielded, destination(.identityID, text: ownID), .shieldedToIdentity)]
@@ -2270,31 +2277,96 @@ final class SendAmountViewModelTests: XCTestCase {
         XCTAssertNil(vm.amountErrorMessage)
     }
 
-    /// O10: in a wallet whose Platform credits sit in two accounts, Send sizes Max and checks a typed amount against
-    /// the account the transfer pays from, as preparation does, so Confirm does not refuse it after the PIN.
-    func testAPlatformTransferIsSizedAndCheckedAgainstThePayingAccountNotTheTotal() async {
-        let accountCredits: UInt64 = 100_000_000_000
+    /// A Platform transfer is sized and checked by the SDK's preflight for its recipient, not by the wallet's total
+    /// (one transfer spends one account): an amount above the SDK's maximum says that maximum, and Max fills it.
+    func testAPlatformTransferIsSizedAndCheckedByTheSDKsPreflightNotTheTotal() async {
+        let maximum = oneDash - 260_123
         balances.table[.platform] = 3 * oneDash
-        estimator.results[.platformToPlatform] = .fee(10_000)
+        var asked: Set<String> = []
         let funding = LivePlatformSendFunding(
             fundingCandidates: fundingCandidates, withdrawalPreflight: { _ in nil },
-            transferAccountCredits: { accountCredits })
+            transferPreflight: { destination, credits in
+                asked.insert(destination)
+                return .answer(credits, canWithdraw: credits > 1 && credits <= maximum * 1000, feeCredits: 260_122_500,
+                               maxCredits: maximum * 1000 + 877)
+            })
         let live = LiveSendMaxPlanner(fees: estimator, coreRead: coreRead, fundingCandidates: fundingCandidates,
                                       platformFunding: funding)
         let vm = SendAmountViewModel(destination: destination(.platformAddress), pinnedSource: .platform,
                                      balances: balances, feeEstimator: estimator, maxPlanner: live,
                                      converter: converter, currentIdentity: identity)
+        vm.typingDebounce = .zero
         await vm.load()
         XCTAssertEqual(vm.route, .platformToPlatform)
 
         await vm.setAmountText("2")
-        XCTAssertEqual(vm.state, .notEnough, "within the total, above the paying account")
+        XCTAssertEqual(vm.state, .withdrawalRefused, "within the total, above what one transfer can send")
+        XCTAssertEqual(vm.amountErrorMessage,
+                       "The most you can send is \(maximum.formattedDashAmountWithoutCurrencySymbol) DASH.")
+        XCTAssertFalse(vm.isContinueEnabled)
 
         await vm.tapMax()
-        let expected = TransferSpendAmountPolicy.spendableCredits(
-            balanceCredits: accountCredits, feeReserveCredits: SendViewModel.platformTransferFeeReserveCredits) / 1000
-        XCTAssertEqual(vm.amountDuffs, expected)
+        XCTAssertEqual(vm.amountDuffs, maximum)
         XCTAssertEqual(vm.state, .ready)
+        XCTAssertEqual(vm.facts.fee, .known(260_123), "the fee the SDK reserves, rounded up to duffs")
+        XCTAssertEqual(asked, [destination(.platformAddress).text])
+        XCTAssertFalse(estimator.calls.contains { $0.route == .platformToPlatform }, "never estimated")
+    }
+
+    /// A wallet with no credits on a Platform address, or a transfer the SDK refuses without a range, says why in the
+    /// transfer's words; a preflight that threw is the fee failure.
+    func testARefusedPlatformTransferSaysWhyInItsOwnWords() async {
+        let vm = await makeVM(destination(.platformAddress), pinned: .platform)
+        planner.fundingCheck = .withdrawal(.answer(oneDash * 1000, canWithdraw: false))
+        await vm.setAmountText("1")
+        XCTAssertEqual(vm.state, .withdrawalRefused)
+        XCTAssertEqual(vm.amountErrorMessage, "This amount cannot be sent right now.")
+        planner.fundingCheck = .withdrawal(.answer(oneDash * 1000, canWithdraw: false, reason: "No funds"))
+        await vm.setAmountText("1.0")
+        XCTAssertEqual(vm.amountErrorMessage, "No funds")
+        planner.fundingCheck = .unknown
+        await vm.setAmountText("1.00")
+        XCTAssertEqual(vm.state, .feeFailed)
+    }
+
+    /// Above the balance on screen a transfer refused without a range is not enough balance, not the SDK's own text;
+    /// with a range, the range says more. Platform to Core keeps the SDK's reason, as on the old Send.
+    func testATransferAboveTheBalanceRefusedWithoutARangeIsNotEnough() async {
+        balances.table[.platform] = 170_000
+        let refused = SendFundingCheck.withdrawal(.answer(10_000_000_000, canWithdraw: false, reason: "SDK text"))
+        planner.fundingCheck = refused
+        let transfer = await makeVM(destination(.platformAddress), pinned: .platform)
+        await transfer.setAmountText(typed(10_000_000))
+        XCTAssertEqual(transfer.state, .withdrawalRefused)
+        XCTAssertEqual(transfer.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
+        XCTAssertTrue(transfer.isFeeRetryOffered, "Try again stays")
+
+        let withdrawal = await makeVM(pinned: .platform)
+        await withdrawal.setAmountText(typed(10_000_000))
+        XCTAssertEqual(withdrawal.amountErrorMessage, "SDK text")
+
+        planner.fundingCheck = .withdrawal(.answer(
+            10_000_000_000, canWithdraw: false, reason: "SDK text", maxCredits: 120_000_000))
+        await transfer.setAmountText(typed(9_000_000))
+        XCTAssertNotEqual(transfer.amountErrorMessage, SendAmountViewModel.balanceNotEnoughText)
+    }
+
+    /// Within the SDK's shield capacity a Platform to Shielded amount goes, even where the balance in duffs less the
+    /// reserve rounded up is one duff short of it: the capacity already took the reserve off, in credits.
+    func testAPlatformToShieldedMaxGoesWithinTheCapacityWhateverTheDuffsRoundTo() async {
+        balances.table[.platform] = 1_000_000
+        estimator.results[.platformToShielded] = .fee(100_301)
+        planner.table[.platformToShielded] = 899_700
+        planner.fundingCheck = .fundable
+        let vm = await makeVM(destination(.shieldedAddress, text: "shielded-" + coreText), pinned: .platform)
+        await vm.tapMax()
+        XCTAssertEqual(vm.amountDuffs, 899_700)
+        XCTAssertEqual(vm.state, .ready)
+        await vm.setAmountText(typed(899_700))
+        XCTAssertEqual(vm.state, .ready, "typed too")
+        planner.fundingCheck = .notFundable
+        await vm.setAmountText(typed(899_701))
+        XCTAssertEqual(vm.state, .notEnough, "above the capacity")
     }
 
     /// A typed Platform to Shielded amount is checked against the SDK's shield capacity, the check `performShield`
@@ -4352,7 +4424,8 @@ private extension LiveSendMaxPlanner {
             limit: await fundingLimit(route: route))
     }
 
-    func canFund(route: SendRoute, amount: UInt64, fee: UInt64?, isMax: Bool) async -> SendFundingCheck {
-        await canFund(route: route, amount: amount, fee: fee, isMax: isMax, limit: await fundingLimit(route: route))
+    func canFund(route: SendRoute, amount: UInt64, isMax: Bool) async -> SendFundingCheck {
+        await canFund(route: route, destination: Destination(type: .coreAddress, text: "yP8A3cbdxRtLRduy5mXDsBnJtMzHWs6ZXr"),
+                      amount: amount, isMax: isMax, limit: await fundingLimit(route: route))
     }
 }
