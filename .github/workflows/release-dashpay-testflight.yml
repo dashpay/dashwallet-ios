@@ -61,7 +61,7 @@ concurrency:
 jobs:
   release:
     name: Build and upload dashpay
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: macos-26
     timeout-minutes: 300
     environment: testflight
     defaults:
