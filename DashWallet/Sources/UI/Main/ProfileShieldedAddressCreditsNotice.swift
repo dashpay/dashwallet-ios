@@ -110,6 +110,7 @@ struct ProfileShieldedAddressCreditsBannerContent: View {
                 Text(Self.heading)
                     .font(.footnoteMedium)
                     .foregroundStyle(Color.dash.primaryText)
+                    .accessibilityAddTraits(.isHeader)
                 Text(Self.paragraph)
                     .font(.footnote)
                     .foregroundStyle(Color.dash.secondaryText)
@@ -120,7 +121,7 @@ struct ProfileShieldedAddressCreditsBannerContent: View {
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .medium))
+                    .scaledSystemFont(size: 10, weight: .medium, relativeTo: .footnote)
                     .foregroundColor(Color.dash.secondaryText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
