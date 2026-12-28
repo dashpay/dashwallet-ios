@@ -42,8 +42,9 @@
 //    history rows (shielded-unshield row / core top-up row). An
 //    unshield is matched by destination address and amount; a Core →
 //    Platform top-up by the credits the app recorded before it started
-//    the payment (`OwnPlatformCredit`). Anything not attributable to an
-//    own operation records as received.
+//    the payment (`OwnPlatformCredit`), each of which explains one
+//    increase. Anything not attributable to an own operation records as
+//    received.
 //
 
 import Foundation
@@ -149,6 +150,28 @@ struct OwnPlatformCredit: Equatable {
         return credits
     }
 
+    /// A credit that no increase has been explained by yet.
+    struct Recorded: Equatable {
+        let id: Int64
+        let maxDuffs: Int64
+    }
+
+    /// The credits that explain an increase of `deltaDuffs`: the smallest one
+    /// that covers it. Several payments can be found in one pass; it is then
+    /// the largest ones and the smallest that covers the rest. `nil` when all
+    /// of them together do not cover it.
+    static func covering(_ deltaDuffs: Int64, among credits: [Recorded]) -> [Recorded]? {
+        var left = credits.sorted { ($0.maxDuffs, $0.id) < ($1.maxDuffs, $1.id) }
+        var used: [Recorded] = []
+        var rest = deltaDuffs
+        while let largest = left.last {
+            if let fitting = left.first(where: { $0.maxDuffs >= rest }) { return used + [fitting] }
+            used.append(largest)
+            left.removeLast()
+            rest -= largest.maxDuffs
+        }
+        return nil
+    }
 }
 
 // MARK: - Record
@@ -174,7 +197,8 @@ enum PlatformAddressActivitySchema {
     /// Observed incoming payments (append-only).
     static let activity = Table("platform_address_activity")
     /// Credits the wallet's own payments are about to bring
-    /// (`OwnPlatformCredit`), kept for `PlatformAddressActivityRecorder.ownOperationWindow`.
+    /// (`OwnPlatformCredit`), kept until they explain an increase, and at most for
+    /// `PlatformAddressActivityRecorder.ownOperationWindow`.
     static let ownCredit = Table("platform_own_credit")
 
     static let colId = SQLite.Expression<Int64>("id")
@@ -355,15 +379,23 @@ final class PlatformAddressActivityDAO {
         return result
     }
 
-    func upsertBaseline(walletId: Data, networkRaw: Int64, address: String, balanceDuffs: Int64) {
+    /// Whether the balance was stored.
+    @discardableResult
+    func upsertBaseline(walletId: Data, networkRaw: Int64, address: String, balanceDuffs: Int64) -> Bool {
         typealias S = PlatformAddressActivitySchema
-        _ = try? db.run(S.baseline.insert(
-            or: .replace,
-            S.colWalletId <- walletId,
-            S.colNetwork <- networkRaw,
-            S.colAddress <- address,
-            S.colBalance <- balanceDuffs,
-            S.colUpdatedAt <- Date().timeIntervalSince1970))
+        do {
+            try db.run(S.baseline.insert(
+                or: .replace,
+                S.colWalletId <- walletId,
+                S.colNetwork <- networkRaw,
+                S.colAddress <- address,
+                S.colBalance <- balanceDuffs,
+                S.colUpdatedAt <- Date().timeIntervalSince1970))
+            return true
+        } catch {
+            Self.logger.error("storing a Platform balance failed: \(AppLogMessage.errorSummary(error))")
+            return false
+        }
     }
 
     func insertActivity(
@@ -429,7 +461,8 @@ final class PlatformAddressActivityDAO {
         }
     }
 
-    private func dropOwnCredits(_ ids: [Int64]) {
+    /// Deletes credits that will not come, or that explained the increase they brought.
+    func dropOwnCredits(_ ids: [Int64]) {
         typealias S = PlatformAddressActivitySchema
         do {
             try db.run(S.ownCredit.filter(ids.contains(S.colId)).delete())
@@ -438,9 +471,11 @@ final class PlatformAddressActivityDAO {
         }
     }
 
-    /// The most the wallet's own payments started since `date` add to
-    /// `address`, in duffs; 0 when there are none.
-    func ownCreditDuffs(walletId: Data, networkRaw: Int64, address: String, since date: Date) -> Int64 {
+    /// The credits of the wallet's own payments started since `date` that
+    /// `address` still waits for.
+    func ownCredits(
+        walletId: Data, networkRaw: Int64, address: String, since date: Date
+    ) -> [OwnPlatformCredit.Recorded] {
         typealias S = PlatformAddressActivitySchema
         let query = S.ownCredit
             .filter(
@@ -449,13 +484,10 @@ final class PlatformAddressActivityDAO {
                     S.colAddress == address &&
                     S.colCreatedAt >= date.timeIntervalSince1970)
         do {
-            return try db.prepare(query).reduce(0) { total, row in
-                let sum = total.addingReportingOverflow(row[S.colMaxAmount])
-                return sum.overflow ? .max : sum.partialValue
-            }
+            return try db.prepare(query).map { .init(id: $0[S.colId], maxDuffs: $0[S.colMaxAmount]) }
         } catch {
             Self.logger.error("reading own Platform credits failed: \(AppLogMessage.errorSummary(error))")
-            return 0
+            return []
         }
     }
 
@@ -599,6 +631,8 @@ enum PlatformAddressActivityRecorder {
     /// is the wallet's own when `isOwnOperation` says so or the credits its
     /// own payments recorded for the address (`OwnPlatformCredit`) cover it:
     /// all of it, so that a larger payment from someone else is not hidden.
+    /// Credits that explained an increase are used up, so the next payment
+    /// from someone else to the same address is not hidden either.
     /// `afterCompletedSyncPass` false leaves the ledger untouched: nothing
     /// is seeded, lowered or recorded from balances no pass has confirmed.
     static func observe(
@@ -655,21 +689,29 @@ enum PlatformAddressActivityRecorder {
 
         var recorded = false
         for increase in increases {
-            let internallyExplained = shuffleOnly
-                || increase.delta <= dao.ownCreditDuffs(
+            var received = false
+            // Asked last: what something else explains leaves the credits for
+            // the payment that is still to bring them.
+            var usedCredits: [OwnPlatformCredit.Recorded]?
+            if !shuffleOnly, !isOwnOperation(increase.address, increase.delta) {
+                usedCredits = OwnPlatformCredit.covering(increase.delta, among: dao.ownCredits(
                     walletId: walletId, networkRaw: networkRaw, address: increase.address,
-                    since: now.addingTimeInterval(-ownOperationWindow))
-                || isOwnOperation(increase.address, increase.delta)
-            if !internallyExplained {
+                    since: now.addingTimeInterval(-ownOperationWindow)))
+                received = usedCredits == nil
+            }
+            if received {
                 dao.insertActivity(
                     walletId: walletId, networkRaw: networkRaw,
                     address: increase.address, amountDuffs: increase.delta,
                     balanceAfterDuffs: increase.after)
                 recorded = true
             }
-            dao.upsertBaseline(
+            let isStored = dao.upsertBaseline(
                 walletId: walletId, networkRaw: networkRaw,
                 address: increase.address, balanceDuffs: increase.after)
+            // Only then: without the new baseline the next pass finds the same
+            // increase again.
+            if isStored, let usedCredits { dao.dropOwnCredits(usedCredits.map(\.id)) }
         }
         if recorded {
             NotificationCenter.default.post(name: .platformAddressActivityRecorded, object: nil)

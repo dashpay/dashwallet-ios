@@ -40,7 +40,10 @@ final class OwnPlatformCreditTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func observe(_ balancesDuffs: [String: Int64], at date: Date? = nil, wallet: Data? = nil, network: Int64? = nil) {
+    private func observe(
+        _ balancesDuffs: [String: Int64], at date: Date? = nil, wallet: Data? = nil, network: Int64? = nil,
+        isUnshield: Bool = false
+    ) {
         PlatformAddressActivityRecorder.observe(
             addresses: balancesDuffs.map {
                 DerivedPlatformAddress(
@@ -49,7 +52,7 @@ final class OwnPlatformCreditTests: XCTestCase {
             },
             walletId: wallet ?? self.wallet, networkRaw: network ?? self.network,
             afterCompletedSyncPass: true, dao: dao, now: date ?? now,
-            isOwnOperation: { _, _ in false })
+            isOwnOperation: { _, _ in isUnshield })
     }
 
     private func received(wallet: Data? = nil, network: Int64? = nil) -> [Int64] {
@@ -113,6 +116,69 @@ final class OwnPlatformCreditTests: XCTestCase {
         XCTAssertEqual(received(), [])
     }
 
+    /// The window is six hours long; the credit itself arrives once.
+    func testAPaymentAfterTheTopUpArrivedIsReceived() {
+        recordTopUp()
+        observe([recipient: 10_000_000, remainder: 113_400])
+        observe([recipient: 10_005_000, remainder: 113_400], at: now.addingTimeInterval(60))
+        XCTAssertEqual(received(), [5_000], "The amount of the top-up is used up")
+        observe([recipient: 10_005_000, remainder: 113_500], at: now.addingTimeInterval(120))
+        XCTAssertEqual(received().sorted(), [100, 5_000], "So is the rest of its lock")
+    }
+
+    func testEachOfTwoTopUpsExplainsOneArrival() {
+        recordTopUp()
+        recordTopUp(at: now.addingTimeInterval(60))
+        observe([recipient: 10_000_000], at: now.addingTimeInterval(120))
+        observe([recipient: 20_000_000], at: now.addingTimeInterval(180))
+        XCTAssertEqual(received(), [])
+        observe([recipient: 20_000_001], at: now.addingTimeInterval(240))
+        XCTAssertEqual(received(), [1])
+    }
+
+    func testTwoTopUpsSeenInOnePassAreBothUsedUp() {
+        recordTopUp()
+        recordTopUp(at: now.addingTimeInterval(60))
+        observe([recipient: 20_000_000, remainder: 226_800], at: now.addingTimeInterval(120))
+        observe([recipient: 20_000_007, remainder: 226_800], at: now.addingTimeInterval(180))
+        XCTAssertEqual(received(), [7])
+    }
+
+    /// A smaller top-up that lands first must not take the larger one's credit.
+    func testTheSmallestCreditThatCoversAnArrivalIsUsed() {
+        for maxDuffs: Int64 in [10_000_000, 3_000_000] {
+            dao.recordOwnCredits(
+                [.init(address: recipient, maxDuffs: maxDuffs)], walletId: wallet, networkRaw: network, at: now)
+        }
+        observe([recipient: 3_000_000])
+        observe([recipient: 13_000_000])
+        XCTAssertEqual(received(), [])
+    }
+
+    func testCreditsStillToComeAreKept() {
+        recordTopUp()
+        observe([recipient: 12_000_000])
+        XCTAssertEqual(received(), [12_000_000], "Someone else's payment came first")
+        observe([recipient: 15_000_000], isUnshield: true)
+        observe([recipient: 25_000_000])
+        XCTAssertEqual(received(), [12_000_000], "The top-up is still known as own when it lands")
+    }
+
+    func testWhichCreditsCoverAnIncrease() {
+        func covering(_ delta: Int64, _ maxima: [Int64]) -> [Int64]? {
+            OwnPlatformCredit.covering(
+                delta, among: maxima.enumerated().map { .init(id: Int64($0.offset), maxDuffs: $0.element) })?
+                .map(\.maxDuffs)
+        }
+        XCTAssertNil(covering(1, []))
+        XCTAssertEqual(covering(3, [5, 3, 9]), [3])
+        XCTAssertEqual(covering(4, [5, 3, 9]), [5])
+        XCTAssertEqual(covering(11, [5, 3, 9]), [9, 3])
+        XCTAssertEqual(covering(17, [5, 3, 9]), [9, 5, 3])
+        XCTAssertNil(covering(18, [5, 3, 9]))
+        XCTAssertEqual(covering(.max, [.max, .max]), [.max])
+    }
+
     func testAPaymentAboveTheTopUpIsReceived() {
         recordTopUp()
         observe([recipient: 10_000_001, remainder: 113_400])
@@ -146,7 +212,12 @@ final class OwnPlatformCreditTests: XCTestCase {
     // MARK: - Around the payment
 
     private func expected(_ address: String) -> Int64 {
-        dao.ownCreditDuffs(walletId: wallet, networkRaw: network, address: address, since: .distantPast)
+        expected(address, wallet: wallet)
+    }
+
+    private func expected(_ address: String, wallet: Data) -> Int64 {
+        dao.ownCredits(walletId: wallet, networkRaw: network, address: address, since: .distantPast)
+            .map(\.maxDuffs).reduce(0, +)
     }
 
     /// A pass can find the credits before the SDK call returns.
@@ -160,7 +231,8 @@ final class OwnPlatformCreditTests: XCTestCase {
         }
         XCTAssertEqual(result, "landed")
         XCTAssertEqual(received(), [])
-        XCTAssertEqual(expected(remainder), 120_000, "kept after it landed: a later pass may be the first to see it")
+        XCTAssertEqual(expected(recipient), 0, "used up by the pass that found them")
+        XCTAssertEqual(expected(remainder), 0)
     }
 
     func testOnlyAPaymentThatProvablySentNothingDropsItsCredits() async {
@@ -214,11 +286,9 @@ final class OwnPlatformCreditTests: XCTestCase {
         dao.recordOwnCredits([.init(address: recipient, maxDuffs: 7)], walletId: otherWallet, networkRaw: network, at: now)
         XCTAssertTrue(dao.deleteAll(walletId: wallet))
         XCTAssertEqual(expected(recipient), 0)
-        XCTAssertEqual(
-            dao.ownCreditDuffs(walletId: otherWallet, networkRaw: network, address: recipient, since: .distantPast), 7)
+        XCTAssertEqual(expected(recipient, wallet: otherWallet), 7)
         XCTAssertTrue(dao.deleteAll())
-        XCTAssertEqual(
-            dao.ownCreditDuffs(walletId: otherWallet, networkRaw: network, address: recipient, since: .distantPast), 0)
+        XCTAssertEqual(expected(recipient, wallet: otherWallet), 0)
     }
 
     /// The migration on a store that already holds a history.
@@ -234,8 +304,8 @@ final class OwnPlatformCreditTests: XCTestCase {
 
         XCTAssertEqual(dao.baselineBalances(walletId: wallet, networkRaw: network), [recipient: 900])
         XCTAssertEqual(dao.activities(walletId: wallet, networkRaw: network).map(\.amountDuffs), [900])
-        XCTAssertEqual(dao.ownCreditDuffs(
-            walletId: wallet, networkRaw: network, address: recipient, since: .distantPast), 0)
+        XCTAssertEqual(dao.ownCredits(
+            walletId: wallet, networkRaw: network, address: recipient, since: .distantPast), [])
         XCTAssertTrue(DatabaseConnection.migrations().contains { $0 is AddOwnPlatformCreditTable })
     }
 }
