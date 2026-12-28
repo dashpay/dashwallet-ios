@@ -2,8 +2,9 @@
 //  DWIdentityKeyUpgrader.swift
 //  DashWallet
 //
-//  Adds the classical DashPay ENCRYPTION / DECRYPTION keys the current
-//  identity lacks via an IdentityUpdate transition.
+//  Adds the keys for contact requests the current identity lacks via an
+//  IdentityUpdate transition: the classical DashPay ENCRYPTION /
+//  DECRYPTION pair, or the pair a private request needs.
 //
 //  New registrations include both keys in IdentityCreate where the SDK
 //  takes them (before protocol version 16). This upgrader is the lazy
@@ -41,7 +42,7 @@ enum DWIdentityKeyUpgrader {
         ownerId: Data,
         signer: KeychainSigner
     ) async throws -> Bool {
-        try await ensureDashPayKeys(
+        try await ensureKeys(
             lacksKeys: { try await wallet.identityNeedsClassicalDashPayKeys(identityId: ownerId) },
             prepareKeys: { try await wallet.prePersistClassicalDashPayKeys(identityId: ownerId) },
             addKeys: { keys in
@@ -49,22 +50,51 @@ enum DWIdentityKeyUpgrader {
             })
     }
 
-    /// The steps of `ensureDashPayKeys(wallet:ownerId:signer:)`, injected so
-    /// tests run without an SDK. The keys go to `addKeys` as `prepareKeys`
-    /// gave them. An empty answer sends nothing: the pair was completed
-    /// between the two questions.
-    static func ensureDashPayKeys(
-        lacksKeys: () async throws -> Bool,
-        prepareKeys: () async throws -> [ManagedPlatformWallet.IdentityPubkey],
-        addKeys: ([ManagedPlatformWallet.IdentityPubkey]) async throws -> Void
+    /// The same for the keys a private contact request needs, one a key
+    /// exchange can be written to and one that signs it. An identity
+    /// registered before protocol version 16 has neither.
+    @discardableResult
+    static func ensureKeyExchangeKeys(
+        wallet: ManagedPlatformWallet,
+        ownerId: Data,
+        signer: KeychainSigner
     ) async throws -> Bool {
-        guard try await lacksKeys() else { return false }
-        let keys = try await prepareKeys()
-        guard !keys.isEmpty else { return false }
-        Self.logger.info("🪪 KEY-UPGRADE :: identity lacks \(keys.count, privacy: .public) DashPay key(s) — broadcasting IdentityUpdate")
-        try await addKeys(keys)
-        Self.logger.info("🪪 KEY-UPGRADE :: IdentityUpdate broadcast — added key(s) at ids \(keys.map(\.keyId).map(String.init).joined(separator: ","), privacy: .public)")
-        return true
+        try await ensureKeys(
+            lacksKeys: { try await wallet.identityNeedsKeyExchangeKeys(identityId: ownerId) },
+            prepareKeys: { try await wallet.prePersistKeyExchangeKeys(identityId: ownerId) },
+            addKeys: { keys in
+                try await wallet.updateIdentity(identityId: ownerId, addPublicKeys: keys, signer: signer)
+            })
+    }
+
+    /// The upgrade last started, also when it has ended.
+    private static var lastUpgrade: Task<Void, Never>?
+
+    /// The steps of the functions above, injected so tests run without an SDK.
+    /// The keys go to `addKeys` as `prepareKeys` gave them. An empty answer
+    /// sends nothing: the keys were completed between the two questions.
+    ///
+    /// One upgrade runs at a time. The SDK numbers new keys after the ones the
+    /// identity has, so two that ran together would give their keys the same
+    /// ids. A later one asks once the earlier one has ended.
+    static func ensureKeys(
+        lacksKeys: @escaping @MainActor () async throws -> Bool,
+        prepareKeys: @escaping @MainActor () async throws -> [ManagedPlatformWallet.IdentityPubkey],
+        addKeys: @escaping @MainActor ([ManagedPlatformWallet.IdentityPubkey]) async throws -> Void
+    ) async throws -> Bool {
+        let earlier = lastUpgrade
+        let upgrade = Task { @MainActor () async throws -> Bool in
+            await earlier?.value
+            guard try await lacksKeys() else { return false }
+            let keys = try await prepareKeys()
+            guard !keys.isEmpty else { return false }
+            Self.logger.info("🪪 KEY-UPGRADE :: identity lacks \(keys.count, privacy: .public) DashPay key(s) — broadcasting IdentityUpdate")
+            try await addKeys(keys)
+            Self.logger.info("🪪 KEY-UPGRADE :: IdentityUpdate broadcast — added key(s) at ids \(keys.map(\.keyId).map(String.init).joined(separator: ","), privacy: .public)")
+            return true
+        }
+        lastUpgrade = Task { _ = await upgrade.result }
+        return try await upgrade.value
     }
 }
 

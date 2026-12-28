@@ -32,8 +32,18 @@ protocol DWInvitationServicing: AnyObject {
     func preview(for uri: String) -> ManagedPlatformWallet.InvitationPreview?
     /// Resolve the inviter's DPNS username and send them a contact
     /// request from the (just-claimed) local identity. PIN-gated by the
-    /// contacts service; throws on resolution or send failure.
-    func sendContactRequestToInviter(username: String) async throws
+    /// contacts service; throws when the inviter cannot be resolved or the
+    /// user backs out of the PIN prompt.
+    func sendContactRequestToInviter(username: String) async throws -> InviterContactRequest
+}
+
+/// What became of the contact request to the person who sent an invitation.
+enum InviterContactRequest: Equatable {
+    /// It was handed over and ended so.
+    case ended(ContactActionOutcome, inviterId: Data)
+    /// It would be paid from the Shielded balance, which the user was not asked
+    /// about: nothing was sent. The link opens the screen that asks.
+    case needsAgreement(DashPayUserLink)
 }
 
 @MainActor
@@ -66,7 +76,7 @@ final class DWInvitationService: DWInvitationServicing {
         return try? wallet.parseInvitation(uri: uri)
     }
 
-    func sendContactRequestToInviter(username: String) async throws {
+    func sendContactRequestToInviter(username: String) async throws -> InviterContactRequest {
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
             throw ServiceError.noWallet
         }
@@ -95,8 +105,14 @@ final class DWInvitationService: DWInvitationServicing {
         // The contacts service owns the send: PIN gate, lazy DashPay
         // enc/dec key upgrade for the new identity, and the local
         // pending-row bookkeeping the contacts UI reads.
-        try await SwiftDashSDKContactsService.shared.sendContactRequest(
-            to: inviterId,
-            usernameHint: username)
+        do {
+            let outcome = try await SwiftDashSDKContactsService.shared.sendContactRequest(
+                to: inviterId,
+                usernameHint: username,
+                agreed: nil)
+            return .ended(outcome, inviterId: inviterId)
+        } catch SwiftDashSDKContactsService.ServiceError.needsAgreement {
+            return .needsAgreement(DashPayUserLink(identityId: inviterId, username: username.withoutDashSuffix))
+        }
     }
 }

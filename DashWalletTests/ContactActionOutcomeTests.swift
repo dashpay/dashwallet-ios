@@ -136,8 +136,8 @@ final class ContactActionOutcomeTests: XCTestCase {
             ContactActionOutcome.of(ServiceError.sdk(PlatformWalletError.walletOperation(raw)), sentOn: .keyExchange),
             .mayHaveBeenSent)
         XCTAssertEqual(
-            ContactActionOutcome.of(ServiceError.requestsNotRead, sentOn: .keyExchange),
-            .refused(ServiceError.requestsNotRead.localizedDescription),
+            ContactActionOutcome.of(ServiceError.contactAskedFirst, sentOn: .keyExchange),
+            .refused(ServiceError.contactAskedFirst.localizedDescription),
             "The service raises its own errors before it calls the SDK")
     }
 }

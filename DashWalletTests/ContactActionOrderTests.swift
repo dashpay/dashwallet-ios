@@ -22,76 +22,107 @@ import XCTest
 /// "Enable DashPay" intro.
 @MainActor
 final class ContactActionOrderTests: XCTestCase {
+    private typealias ServiceError = SwiftDashSDKContactsService.ServiceError
     private struct Refused: Error {}
 
     /// What a contact action did, in order.
     private var steps: [String] = []
 
-    /// A contact action as the contacts service runs it. `keysAdded` stands
-    /// for an identity update that added the pair; `refusedAt` names the step
-    /// that throws.
-    private func runAction(keysAdded: Bool = false, refusedAt: String? = nil) async throws -> String {
-        func step(_ name: String) throws {
+    /// A contact action as the contacts service runs it. `now` is the step the
+    /// SDK names after the PIN, `agreed` the one the user was shown, and
+    /// `refusedAt` the part that throws.
+    private func runAction(
+        agreed: ContactRequestStep?, now: ContactRequestStep, refusedAt: String? = nil
+    ) async throws -> String {
+        func part(_ name: String) throws {
             steps.append(name)
             if name == refusedAt { throw Refused() }
         }
         return try await SwiftDashSDKContactsService.runContactAction(
-            authorize: { try step("authorize") },
-            ensureOwnKeys: {
-                try step("keys")
-                return keysAdded
+            agreed: agreed,
+            authorize: { try part("authorize") },
+            currentStep: {
+                try part("step")
+                return now
             },
-            checkRequest: { try step("check") },
-            send: { added in
-                try step("send")
-                return added ? "sent after adding keys" : "sent"
+            ensureOwnKeys: { try part("keys") },
+            sendClassical: {
+                try part("send")
+                return "classical"
+            },
+            sendThroughKeyExchange: {
+                try part("pay")
+                return "private"
             })
     }
 
-    func testAnActionAsksThePinThenAddsTheKeysThenSends() async throws {
-        let plain = try await runAction()
-        XCTAssertEqual(plain, "sent")
-        XCTAssertEqual(steps, ["authorize", "keys", "check", "send"])
-
-        let upgraded = try await runAction(keysAdded: true)
-        XCTAssertEqual(upgraded, "sent after adding keys", "The request learns whether keys were added")
-    }
-
-    func testARefusedPinAddsNoKeyAndSendsNothing() async {
+    private func refusal(
+        agreed: ContactRequestStep?, now: ContactRequestStep, refusedAt: String? = nil
+    ) async -> Error? {
+        steps = []
         do {
-            _ = try await runAction(refusedAt: "authorize")
-            XCTFail("The action ran past a refused PIN")
+            _ = try await runAction(agreed: agreed, now: now, refusedAt: refusedAt)
+            return nil
         } catch {
-            XCTAssertTrue(error is Refused)
+            return error
         }
-        XCTAssertEqual(steps, ["authorize"])
     }
 
-    func testKeysThatCouldNotBeAddedSendNothing() async {
-        do {
-            _ = try await runAction(refusedAt: "keys")
-            XCTFail("The action sent without the identity's own keys")
-        } catch {
-            XCTAssertTrue(error is Refused)
+    func testAClassicalRequestAsksThePinThenTheWayThenAddsTheKeysThenSends() async throws {
+        for agreed: ContactRequestStep? in [.classical, nil] {
+            steps = []
+            let sent = try await runAction(agreed: agreed, now: .classical)
+            XCTAssertEqual(sent, "classical")
+            XCTAssertEqual(steps, ["authorize", "step", "keys", "send"])
         }
-        XCTAssertEqual(steps, ["authorize", "keys"])
     }
 
-    func testARequestThatMayNotGoOutIsNotSent() async {
-        do {
-            _ = try await runAction(refusedAt: "check")
-            XCTFail("The action sent past a refused check")
-        } catch {
-            XCTAssertTrue(error is Refused)
+    func testAPrivateRequestIsPaidOnlyAsAgreedAndAddsNoKeys() async throws {
+        let sent = try await runAction(agreed: .keyExchange, now: .keyExchange)
+        XCTAssertEqual(sent, "private")
+        XCTAssertEqual(steps, ["authorize", "step", "pay"])
+    }
+
+    func testWithoutAnAgreementNothingIsPaid() async {
+        for now: ContactRequestStep in [.keyExchange, .addKeyExchangeKeys] {
+            guard case ServiceError.needsAgreement? = await refusal(agreed: nil, now: now) else {
+                return XCTFail("\(now) went out without the user's agreement")
+            }
+            XCTAssertEqual(steps, ["authorize", "step"])
         }
-        XCTAssertEqual(steps, ["authorize", "keys", "check"])
     }
 
-    /// The check as the contacts service runs it before a request goes out.
-    private func check(read: Error? = nil, route: Result<ContactRequestRoute, Error>) async throws {
-        try SwiftDashSDKContactsService.requireClassical(try await step(read: read, route: route))
+    func testAWayThatChangedSendsNothing() async {
+        let changes: [(ContactRequestStep, ContactRequestStep)] = [
+            (.classical, .keyExchange), (.keyExchange, .classical), (.classical, .enableDashPay),
+            (.keyExchange, .addKeyExchangeKeys),
+        ]
+        for (agreed, now) in changes {
+            guard case ServiceError.requestWayChanged? = await refusal(agreed: agreed, now: now) else {
+                return XCTFail("Agreed to \(agreed), and \(now) went out")
+            }
+            XCTAssertEqual(steps, ["authorize", "step"])
+        }
     }
 
+    func testAnIdentityWithoutThePairGetsItWithAnActionThatShowedNoStep() async throws {
+        let sent = try await runAction(agreed: nil, now: .enableDashPay)
+        XCTAssertEqual(sent, "classical")
+        XCTAssertEqual(steps, ["authorize", "step", "keys", "send"])
+    }
+
+    func testAPartThatThrowsStopsTheOnesAfterIt() async {
+        let expected: [(String, [String])] = [
+            ("authorize", ["authorize"]), ("step", ["authorize", "step"]), ("keys", ["authorize", "step", "keys"]),
+        ]
+        for (part, ran) in expected {
+            let error = await refusal(agreed: .classical, now: .classical, refusedAt: part)
+            XCTAssertTrue(error is Refused, part)
+            XCTAssertEqual(steps, ran)
+        }
+    }
+
+    /// The step as the contacts service asks for it before a request goes out.
     private func step(read: Error? = nil, route: Result<ContactRequestRoute, Error>) async throws -> ContactRequestStep {
         try await SwiftDashSDKContactsService.contactRequestStep(
             readKeyExchangeRequests: {
@@ -106,27 +137,34 @@ final class ContactActionOrderTests: XCTestCase {
 
     private func refusal(read: Error? = nil, route: Result<ContactRequestRoute, Error>) async -> String? {
         do {
-            try await check(read: read, route: route)
+            _ = try await step(read: read, route: route)
             return nil
         } catch {
             return error.localizedDescription
         }
     }
 
-    func testBelowProtocol16NothingIsReadAndTheRequestGoesOut() async throws {
-        try await check(read: PlatformWalletError.protocolVersionNotActive("15"), route: .failure(Refused()))
-        XCTAssertEqual(steps, ["read"], "The route is not asked for")
-    }
-
-    func testAClassicalRequestGoesOutOnceTheOthersAreRead() async throws {
-        for route: ContactRequestRoute in [.classical, .classicalKeysMissing] {
+    func testBelowProtocol16NothingIsReadAndTheContactsKeysDecide() async throws {
+        for (eligible, expected): (Bool?, ContactRequestStep) in [
+            (true, .classical), (nil, .classical), (false, .notAvailable(.contactHasNoKeys)),
+        ] {
             steps = []
-            try await check(route: .success(route))
-            XCTAssertEqual(steps, ["read", "route"])
+            let step = try await SwiftDashSDKContactsService.contactRequestStep(
+                readKeyExchangeRequests: {
+                    self.steps.append("read")
+                    throw PlatformWalletError.protocolVersionNotActive("15")
+                },
+                route: {
+                    self.steps.append("route")
+                    return .keyExchange
+                },
+                eligibleClassically: { eligible })
+            XCTAssertEqual(step, expected)
+            XCTAssertEqual(steps, ["read"], "The route is not asked for")
         }
     }
 
-    func testTheCheckNamesTheStepTheRouteAsksFor() async throws {
+    func testTheStepIsTheOneTheRouteAsksFor() async throws {
         let expected: [(ContactRequestRoute, ContactRequestStep)] = [
             (.classical, .classical), (.classicalKeysMissing, .enableDashPay),
             (.keyExchange, .keyExchange), (.keyExchangeKeysMissing, .addKeyExchangeKeys),
@@ -149,14 +187,6 @@ final class ContactActionOrderTests: XCTestCase {
         // The SDK says with the route that a read left some of this contact's requests open.
         let open = await refusal(route: .failure(PlatformWalletError.privateContactStoreNotRead("raw SDK text")))
         XCTAssertEqual(open, unread)
-    }
-
-    func testAContactReachedThroughAKeyExchangeNeedsANewerApp() async {
-        let expected = SwiftDashSDKContactsService.ServiceError.needsNewerApp.localizedDescription
-        for route: ContactRequestRoute in [.keyExchange, .keyExchangeKeysMissing] {
-            let text = await refusal(route: .success(route))
-            XCTAssertEqual(text, expected)
-        }
     }
 
     func testTheContactRefusalsOfTheSDKHaveSentences() {
