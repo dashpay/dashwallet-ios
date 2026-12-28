@@ -27,8 +27,12 @@
 NS_ASSUME_NONNULL_BEGIN
 
 NSNotificationName const DWAppDidUnlockNotification = @"DWAppDidUnlockNotification";
+NSNotificationName const DWAppDidCheckLockOnActivationNotification = @"DWAppDidCheckLockOnActivationNotification";
 
 static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
+// After a send's outcome is up (every outcome is shown within a main-queue hop or two of the
+// slot's release) and past its presentation's animation, so a dialog goes on top of it.
+static NSTimeInterval const SEND_OUTCOME_SETTLE_DELAY = 1.0;
 
 @interface DWAppRootViewController () <DWSetupViewControllerDelegate,
                                        DWWipeDelegate,
@@ -43,7 +47,10 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 @property (nullable, nonatomic, weak) DWLockScreenViewController *lockController;
 @property (nullable, nonatomic, weak) UIViewController *displayedLockNavigationController;
 
-@property (nullable, nonatomic, strong) NSURL *deferredURLToProcess;
+/// The one payment entry held for the unlock: a link (`NSURL`) opened while locked, or a code scanned on the lock
+/// screen (`DWPaymentInput`). One slot: a later link never replaces what is held; a scan on the lock screen, a
+/// deliberate act in the wallet itself, replaces either kind.
+@property (nullable, nonatomic, strong) id heldPaymentEntry;
 /// An invitation arrived while locked: it is already stored; after unlock
 /// only Home is brought forward. The link itself (a voucher key) is never
 /// kept for replay.
@@ -95,6 +102,14 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     // screen be followed by the erased invitation being written back.
     // Deferring navigation also avoids an issue with too fast unlocking via
     // Face ID.
+    // While a send waits for the network its screen stays: the invitation is stored, and Home
+    // is not brought forward.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"Invitation: stored without switching to Home, a send is waiting for the network");
+        [DWInvitationEntry receive:url presenter:nil];
+        return;
+    }
+
     BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
     if (isLocked) {
         if ([DWInvitationEntry receive:url presenter:nil]) {
@@ -112,22 +127,38 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 - (void)handleURL:(NSURL *)url {
     NSAssert([NSThread isMainThread], @"Main thread is assumed here");
 
-    // Defer URL until unlocked.
-    // This also prevents an issue with too fast unlocking via Face ID.
-    BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
-    if (isLocked && self.deferredURLToProcess == nil) {
-        self.deferredURLToProcess = url;
+    // While a send waits for the network, a link would replace the screen its outcome shows on,
+    // or start a second payment. It is refused; the wait is usually under a second.
+    if (DWSendInFlight.isActive) {
+        DWLog(@"URL: dropped, a send is waiting for the network (scheme %@)", url.scheme);
         return;
     }
 
+    // Defer URL until unlocked: a link opens Send, which shows the source balances and may contact a merchant, so
+    // nothing of it runs while locked. Only the first entry is kept: a later link is dropped, never handled behind
+    // the lock and never replacing what is already held. A code scanned on the lock screen does replace it
+    // (`didHoldScannedInputForUnlock:`).
+    // This also prevents an issue with too fast unlocking via Face ID.
+    BOOL isLocked = [self.model shouldShowLockScreen] || self.lockController;
+    if (isLocked) {
+        [self holdForUnlock:url];
+        return;
+    }
+
+    [self processURL:url];
+}
+
+/// Acts on `url` without the lock check: callers have checked the wallet is
+/// unlocked.
+- (void)processURL:(NSURL *)url {
     DWURLAction *action = [DWURLParser actionForURL:url];
     if (!action) {
         UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:NSLocalizedString(@"Unsupported URL", nil)
+            alertControllerWithTitle:NSLocalizedString(@"Unsupported URL", @"Alert title when the app is opened with a link it does not support. URL = a web link.")
                              message:url.absoluteString
                       preferredStyle:UIAlertControllerStyleAlert];
         UIAlertAction *okAction = [UIAlertAction
-            actionWithTitle:NSLocalizedString(@"OK", nil)
+            actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                       style:UIAlertActionStyleCancel
                     handler:nil];
 
@@ -141,7 +172,11 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     }
 
     if ([action isKindOfClass:DWURLScanQRAction.class]) {
-        [self.mainController performScanQRCodeAction];
+        [DWExternalSendLauncher routeScannerOn:self.mainController
+                                      isLocked:[self lockCheck]
+                                 holdForUnlock:^{
+                                     [self holdForUnlock:url];
+                                 }];
     }
     else if ([action isKindOfClass:DWURLIntegrationAction.class]) {
         NSURL *url = [(DWURLIntegrationAction *)action url];
@@ -152,7 +187,12 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     }
     else if ([action isKindOfClass:DWURLPayAction.class]) {
         NSURL *paymentURL = [(DWURLPayAction *)action paymentURL];
-        [self.mainController performPayTo:paymentURL];
+        [DWExternalSendLauncher routeLink:paymentURL
+                                       on:self.mainController
+                                 isLocked:[self lockCheck]
+                            holdForUnlock:^{
+                                [self holdForUnlock:url];
+                            }];
     }
     else if ([action isKindOfClass:DWURLDashConnectAction.class]) {
         [self.mainController openDashConnect:[(DWURLDashConnectAction *)action uri]];
@@ -160,6 +200,39 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
     else {
         NSAssert(NO, @"Unhandled action", action);
     }
+}
+
+/// A wipe or a network switch: nothing received before it (an entry held for the unlock, an invitation to bring
+/// forward or explain, an entry waiting for the modals to clear) is acted on after it. The one reset every such
+/// boundary calls.
+- (void)resetUnlockHolders {
+    self.showsInvitationAfterUnlock = NO;
+    self.heldPaymentEntry = nil;
+#if DASHPAY
+    [DWInvitationEntry discardHeldNotice];
+#endif
+    [DWExternalSendLauncher cancelPendingRoute];
+}
+
+/// Whether the app is locked now: an entry routed while it locked is held for the unlock instead.
+- (BOOL (^)(void))lockCheck {
+    __weak typeof(self) weakSelf = self;
+    return ^BOOL {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        return strongSelf == nil || [strongSelf.model shouldShowLockScreen] || strongSelf.lockController != nil;
+    };
+}
+
+/// Holds `entry` for the unlock when nothing is held: a link opened while locked, or an entry the router hands back
+/// because the app locked while it cleared the modals. Only a code scanned on the lock screen replaces what is held
+/// (`didHoldScannedInputForUnlock:`).
+- (void)holdForUnlock:(id)entry {
+    if (self.heldPaymentEntry != nil) {
+        DWLog(@"Entry dropped, another one is already waiting for unlock");
+        return;
+    }
+    DWLog(@"Entry deferred until unlock");
+    self.heldPaymentEntry = entry;
 }
 
 - (void)openPaymentsScreen {
@@ -267,6 +340,10 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                            selector:@selector(windowDidBecomeKeyNotification:)
                                name:UIWindowDidBecomeKeyNotification
                              object:nil];
+    [notificationCenter addObserver:self
+                           selector:@selector(sendInFlightDidEndNotification)
+                               name:DWSendInFlight.didEndNotification
+                             object:nil];
 
     __weak typeof(self) weakSelf = self;
     self.model.currentNetworkDidChangeBlock = ^{
@@ -275,6 +352,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             return;
         }
 
+        [strongSelf resetUnlockHolders];
         // reset main controller stack
         strongSelf->_mainController = nil;
 
@@ -345,11 +423,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 #pragma mark - DWWipeDelegate
 
 - (void)didWipeWallet {
-    // Nothing received before the wipe may be acted on after it.
-    self.showsInvitationAfterUnlock = NO;
-#if DASHPAY
-    [DWInvitationEntry discardHeldNotice];
-#endif
+    [self resetUnlockHolders];
 
     UIViewController *setupController = [self setupController];
     [self transitionToController:setupController
@@ -388,9 +462,10 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
         // a redundant alert — say why nothing happened.
         UIAlertController *alert =
             [UIAlertController alertControllerWithTitle:nil
-                                                message:NSLocalizedString(@"Another wallet operation is already in progress.", nil)
+                                                message:NSLocalizedString(@"Another wallet operation is already in progress.",
+                                                                          @"Wallet switch, delete or wipe: error when another wallet operation is still running.")
                                          preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+        [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.")
                                                   style:UIAlertActionStyleCancel
                                                 handler:nil]];
         [self.currentController presentViewController:alert animated:YES completion:nil];
@@ -403,6 +478,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
                   transitionType:DWContainerTransitionType_WithoutAnimation];
 
     [self.model.homeModel walletDidWipe];
+    [self resetUnlockHolders];
     _mainController = nil;
 
     __weak typeof(self) weakSelf = self;
@@ -440,12 +516,13 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 - (void)presentWalletWipeFailureForAuthorization:(DWSwiftDashSDKWalletWipeAuthorization)authorization {
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Couldn’t Delete All Wallets", nil)
-                                            message:NSLocalizedString(@"Not all wallets could be deleted. Please try again.", nil)
+        [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Couldn’t Delete All Wallets", @"Wipe all wallets: alert title, some wallets could not be deleted.")
+                                            message:NSLocalizedString(@"Not all wallets could be deleted. Please try again.",
+                                                                      @"Wipe all wallets: alert message under 'Couldn’t Delete All Wallets'.")
                                      preferredStyle:UIAlertControllerStyleAlert];
 
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Retry", nil)
+    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Retry", @"Button, a verb: try the failed action again.")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *_Nonnull action) {
                                                 [weakSelf beginWipeWalletWithAuthorization:authorization];
@@ -473,8 +550,19 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             self.lockWindow.rootViewController = nil;
             self.lockWindow.hidden = YES;
             self.lockWindow.alpha = 1.0;
+            // The lock is gone: a link replayed below is routed as one in the unlocked app, and one the router
+            // defers again (the session ended meanwhile) is kept for the next unlock.
+            self.lockController = nil;
+            self.displayedLockNavigationController = nil;
             [DWWalletLifecycleOverlayBridge setLockScreenVisible:NO];
 
+            // A Face ID unlock needs no touch, so it can end while a send still waits for the
+            // network: the held link is then dropped like one that arrives during the wait.
+            if (DWSendInFlight.isActive && (self.heldPaymentEntry || self.showsInvitationAfterUnlock)) {
+                DWLog(@"URL: held entry dropped at unlock, a send is waiting for the network");
+                self.heldPaymentEntry = nil;
+                self.showsInvitationAfterUnlock = NO;
+            }
             BOOL showsInvitation = NO;
 #if DASHPAY
             showsInvitation = self.showsInvitationAfterUnlock;
@@ -482,18 +570,82 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
             if (showsInvitation) {
                 [self.mainController showHomeForInvitation];
             }
-            // Explain a link refused while locked (already has a username,
-            // another invitation pending, could not be saved).
-            [DWInvitationEntry presentHeldNoticeFrom:self];
 #endif
-            if (!showsInvitation && self.deferredURLToProcess) {
-                [self handleURL:self.deferredURLToProcess];
+            // A scan or link held for the unlock opens only while the session that unlocked is still current: if
+            // the app went to the background past the auto-lock meanwhile, both stay held for the next unlock.
+            // A scan opens even when an invitation brought Home forward (its card stays there); a link does not
+            // then, as before. Both are routed: every modal is cleared first, then Send opens; the router holds the
+            // entry again if the app locked meanwhile.
+            void (^openHeldEntry)(void) = ^{
+                if ([self.model shouldShowLockScreen]) {
+                    return;
+                }
+                id heldEntry = self.heldPaymentEntry;
+                self.heldPaymentEntry = nil;
+                if ([heldEntry isKindOfClass:[DWPaymentInput class]]) {
+                    [DWExternalSendLauncher routeScanned:heldEntry
+                                                      on:self.mainController
+                                                isLocked:[self lockCheck]
+                                           holdForUnlock:^{
+                                               [self holdForUnlock:heldEntry];
+                                           }];
+                }
+                else if ([heldEntry isKindOfClass:[NSURL class]]) {
+                    if (showsInvitation) {
+                        DWLog(@"Held link not opened: an invitation shows after this unlock");
+                    }
+                    else {
+                        [self processURL:heldEntry];
+                    }
+                }
+            };
+#if DASHPAY
+            // Explain a link refused while locked (already has a username, another invitation pending, could not be
+            // saved) only at an unlock with no entry held or being routed, while the app stays unlocked: what an
+            // entry opens (Send, Connections, a refusal Toast) or the dismissals it causes would take the notice
+            // away unread or cover it. Otherwise the notice stays held for a later unlock, until the app quits, a
+            // wipe or a network switch, or a newer receipt taken while locked or onboarding replaces it.
+            BOOL showsHeldNotice = self.heldPaymentEntry == nil && ![self.model shouldShowLockScreen] &&
+                                   ![DWExternalSendLauncher isRoutePending] && !DWSendInFlight.isActive;
+            if (showsHeldNotice) {
+                [DWInvitationEntry presentHeldNoticeFrom:self];
             }
-            self.deferredURLToProcess = nil;
+            openHeldEntry();
+#else
+            openHeldEntry();
+#endif
 
             [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidUnlockNotification
                                                                 object:nil];
         }];
+}
+
+- (void)lockScreenViewController:(DWLockScreenViewController *)controller
+    didHoldScannedInputForUnlock:(DWPaymentInput *)paymentInput {
+    if (self.heldPaymentEntry != nil) {
+        DWLog(@"Scan on the lock screen replaces the entry waiting for unlock");
+    }
+    self.heldPaymentEntry = paymentInput;
+}
+
+#pragma mark - Send in flight
+
+- (void)sendInFlightDidEndNotification {
+#if DASHPAY
+    // An invitation refused during the wait, once unlocked, is explained after the outcome:
+    // late enough for the outcome's own presentation to have settled. While locked, or while an
+    // entry is held or being routed, it stays held, as at an unlock.
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(SEND_OUTCOME_SETTLE_DELAY * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                       __strong typeof(weakSelf) strongSelf = weakSelf;
+                       if (strongSelf == nil || DWSendInFlight.isActive || strongSelf.displayedLockNavigationController ||
+                           strongSelf.heldPaymentEntry != nil || [DWExternalSendLauncher isRoutePending]) {
+                           return;
+                       }
+                       [DWInvitationEntry presentHeldNoticeFrom:strongSelf];
+                   });
+#endif
 }
 
 - (void)lockScreenViewControllerDidWipe:(DWLockScreenViewController *)controller {
@@ -515,6 +667,7 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 - (void)applicationDidBecomeActiveNotification {
     [self showLockControllerIfNeeded];
+    [[NSNotificationCenter defaultCenter] postNotificationName:DWAppDidCheckLockOnActivationNotification object:nil];
 }
 
 - (void)applicationDidEnterBackgroundNotification {
@@ -524,6 +677,8 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 }
 
 - (void)applicationWillResignActiveNotification {
+    // Until the next activation's lock decision, the lock state of this one no longer holds.
+    [DWWalletLifecycleOverlayBridge markLockDecisionPending];
     [self.model applicationWillResignActiveNotification];
 }
 
@@ -603,11 +758,12 @@ static NSTimeInterval const UNLOCK_ANIMATION_DURATION = 0.25;
 
 - (void)showDevicePasscodeAlert {
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:NSLocalizedString(@"Turn device passcode on", @"Alert title")
-                         message:NSLocalizedString(@"A device passcode is needed to safeguard your wallet. Go to settings and turn passcode on to continue.", nil)
+        alertControllerWithTitle:NSLocalizedString(@"Turn device passcode on", @"App launch: alert title when the device has no passcode set.")
+                         message:NSLocalizedString(@"A device passcode is needed to safeguard your wallet. Go to settings and turn passcode on to continue.",
+                                                   @"App launch: alert message shown when the device has no passcode set; the wallet does not open without one.")
                   preferredStyle:UIAlertControllerStyleAlert];
     UIAlertAction *closeButton = [UIAlertAction
-        actionWithTitle:NSLocalizedString(@"Close App", nil)
+        actionWithTitle:NSLocalizedString(@"Close App", @"Security alert (jailbroken device or no device passcode): button, a verb phrase: quit the app.")
                   style:UIAlertActionStyleDefault
                 handler:^(UIAlertAction *action) {
                     [[NSNotificationCenter defaultCenter] postNotificationName:DWApp.applicationTerminationRequestNotification

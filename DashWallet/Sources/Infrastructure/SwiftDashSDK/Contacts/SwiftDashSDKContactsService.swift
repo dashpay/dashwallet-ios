@@ -40,7 +40,6 @@
 import Combine
 import CoreData
 import Foundation
-import OSLog
 import SwiftData
 import SwiftDashSDK
 
@@ -49,9 +48,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
     static let shared = SwiftDashSDKContactsService()
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.contacts-service")
+    private static let logger = AppLogger(category: "swift-sdk-migration.contacts-service")
 
     /// Posted after every published-snapshot rebuild. New typed name —
     /// consumers migrate here from the legacy
@@ -85,17 +82,20 @@ final class SwiftDashSDKContactsService: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready", comment: "DashPay › Contacts: error when the wallet is not loaded yet and the contact action cannot run.")
             case .noModelContainer:
-                return String(localized: "Storage is not configured", comment: "DashPay")
+                return String(localized: "Storage is not configured",
+                    comment: "DashPay › Contacts: error when the wallet's local storage is not set up and the contact action cannot run.")
             case .noIdentity:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
+                return String(localized: "No DashPay identity is registered",
+                    comment: "DashPay › Contacts: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay")
+                return String(localized: "Authentication cancelled",
+                    comment: "DashPay › Contacts: error when the user cancelled the PIN or Face ID check, so the contact action did not run.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "DashPay")
+                return String(localized: "Authentication failed", comment: "DashPay › Contacts: error when the PIN or Face ID check failed, so the contact action did not run.")
             case .requestNotFound:
-                return String(localized: "Contact request not found", comment: "DashPay")
+                return String(localized: "Contact request not found", comment: "DashPay › Contacts: error when the contact request the user acted on no longer exists.")
             case .sdk(let underlying):
                 return underlying.localizedDescription
             }
@@ -175,7 +175,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             profileRows = try context.fetch(FetchDescriptor<PersistentDashpayContactProfile>(
                 predicate: PersistentDashpayContactProfile.predicate(ownerIdentityId: ownerId)))
         } catch {
-            Self.logger.error("👥 CONTACTS :: SwiftData fetch failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: SwiftData fetch failed: \(error)")
             return
         }
 
@@ -286,7 +286,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 identityId: ownerId)
             Self.logger.info("👥 CONTACTS :: payments projection — \(payments.count, privacy: .public) row(s)")
         } catch {
-            Self.logger.error("👥 CONTACTS :: payments projection failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: payments projection failed: \(error)")
         }
         // The projection may have upserted payment rows; keep the tx-list
         // classification overlay in step.
@@ -364,7 +364,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             let summary = try await manager.dashPaySyncNow()
             Self.logger.info("👥 CONTACTS :: syncNow — \(summary.success, privacy: .public) ok, \(summary.errors, privacy: .public) failed")
         } catch {
-            Self.logger.error("👥 CONTACTS :: syncNow failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: syncNow failed: \(error)")
         }
         // A pass may have recorded new payment entries Rust-side;
         // pull them into SwiftData so the profile sheet sees them.
@@ -383,7 +383,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
         try await authorize()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         do {
             _ = try await wallet.sendContactRequest(
                 senderIdentityId: ownerId,
@@ -392,7 +394,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 autoAcceptProof: nil,
                 signer: signer)
         } catch {
-            Self.logger.error("👥 CONTACTS :: sendContactRequest failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: sendContactRequest failed: \(error)")
             throw ServiceError.sdk(error)
         }
 
@@ -447,18 +449,20 @@ final class SwiftDashSDKContactsService: ObservableObject {
         } catch let error as ServiceError {
             throw error
         } catch {
-            Self.logger.error("👥 CONTACTS :: incoming-request lookup failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: incoming-request lookup failed: \(error)")
             throw ServiceError.sdk(error)
         }
 
         try await authorize()
         try await ensureOwnDashPayKeys(wallet: wallet, ownerId: ownerId, modelContainer: modelContainer)
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         do {
             _ = try await wallet.acceptContactRequest(request, signer: signer)
         } catch {
-            Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: acceptContactRequest failed: \(error)")
             throw ServiceError.sdk(error)
         }
         Self.logger.info("👥 CONTACTS :: accepted request from \(senderId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…")
@@ -502,7 +506,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 ourIdentityId: ownerId,
                 contactIdentityId: senderId)
         } catch {
-            Self.logger.error("👥 CONTACTS :: ignoreContactSender failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: ignoreContactSender failed: \(error)")
             throw ServiceError.sdk(error)
         }
         Self.logger.info("👥 CONTACTS :: ignored sender \(senderId.prefix(4).map { String(format: "%02x", $0) }.joined(), privacy: .public)…")
@@ -673,7 +677,9 @@ final class SwiftDashSDKContactsService: ObservableObject {
 
         try await authorize()
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw ServiceError.noWallet
+        }
         let outcome: ManagedPlatformWallet.ContactInfoPublishOutcome
         do {
             outcome = try await wallet.setDashPayContactInfo(
@@ -684,7 +690,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                 hidden: hidden,
                 signer: signer)
         } catch {
-            Self.logger.error("👥 CONTACTS :: contact-meta write failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: contact-meta write failed: \(error)")
             throw ServiceError.sdk(error)
         }
         Self.logger.info("👥 CONTACTS :: contact meta saved — outcome \(String(describing: outcome), privacy: .public)")
@@ -725,7 +731,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
                     result[id] = eligible
                 }
             } catch {
-                Self.logger.error("👥 CONTACTS :: key eligibility query failed for \(base58, privacy: .public): \(String(describing: error), privacy: .public)")
+                Self.logger.error("👥 CONTACTS :: key eligibility query failed for \(base58.prefix(8), privacy: .public)…: \(error)")
             }
         }
         return result
@@ -789,7 +795,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             refresh()
             return label
         } catch {
-            Self.logger.error("👥 CONTACTS :: dpnsGetUsername failed for \(base58, privacy: .public): \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: dpnsGetUsername failed for \(base58.prefix(8), privacy: .public)…: \(error)")
             return nil
         }
     }
@@ -856,7 +862,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             }
             return missing
         } catch {
-            Self.logger.error("👥 CONTACTS :: platform DashPay-key re-check failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: platform DashPay-key re-check failed: \(error)")
             return nil
         }
     }
@@ -916,8 +922,11 @@ final class SwiftDashSDKContactsService: ObservableObject {
         ownerId: Data,
         modelContainer: ModelContainer
     ) async throws -> Bool {
+        // The container was read before the PIN prompt. The network is read
+        // now, so both must still belong to the running wallet.
         guard let sdk = SwiftDashSDKHost.shared.sdk,
-              let network = SwiftDashSDKHost.shared.runningNetwork else {
+              let network = SwiftDashSDKHost.shared.runningNetwork,
+              SwiftDashSDKHost.shared.modelContainer === modelContainer else {
             throw ServiceError.noWallet
         }
         do {
@@ -932,7 +941,7 @@ final class SwiftDashSDKContactsService: ObservableObject {
             }
             return upgraded
         } catch {
-            Self.logger.error("👥 CONTACTS :: DashPay key upgrade failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("👥 CONTACTS :: DashPay key upgrade failed: \(error)")
             throw ServiceError.sdk(error)
         }
     }

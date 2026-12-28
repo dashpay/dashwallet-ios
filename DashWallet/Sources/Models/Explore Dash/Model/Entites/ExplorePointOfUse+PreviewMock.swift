@@ -48,7 +48,8 @@ extension ExplorePointOfUse {
                             providerId: "ctx",
                             savingsPercentage: savingsBasisPoints,
                             denominationsType: "Fixed",
-                            sourceId: nil
+                            sourceId: nil,
+                            isEnabled: true
                         )
                     ]
                 )

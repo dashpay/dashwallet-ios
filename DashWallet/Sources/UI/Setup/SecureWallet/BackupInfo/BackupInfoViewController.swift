@@ -33,6 +33,23 @@ enum SecureWalletInfoType: Int {
 @objc(DWBackupInfoViewControllerDelegate)
 protocol BackupInfoViewControllerDelegate: DWSecureWalletDelegate { }
 
+// MARK: - RevealSession
+
+/// A request to show the recovery phrase belongs to the foreground session
+/// it was made in. Leaving the app ends the session, and a request made
+/// before that must not show the words afterwards: the user asks again.
+final class RevealSession {
+    private(set) var token = 0
+
+    func end() {
+        token += 1
+    }
+
+    func isCurrent(_ requestToken: Int) -> Bool {
+        requestToken == token
+    }
+}
+
 // MARK: - BackupInfoViewController
 
 /// Hosts `BackupInfoView`: why the recovery phrase matters, then Show
@@ -65,6 +82,9 @@ final class BackupInfoViewController: BaseViewController {
     }
 
     private let viewModel = BackupInfoViewModel()
+    private let navigationBar = NavigationBarModel()
+    let revealSession = RevealSession()
+    private weak var failureAlert: UIAlertController?
     /// Generates the phrase and creates the wallet, when `createsNewWallet`.
     private var seedPhraseModel: DWPreviewSeedPhraseModel?
 
@@ -103,7 +123,22 @@ final class BackupInfoViewController: BaseViewController {
 
         view.backgroundColor = UIColor(named: "SecondaryBackgroundColor")
         embedSwiftUI(BackupInfoView(viewModel: viewModel))
+        installNavigationBar(navigationBar)
         reloadCloseButton()
+
+        NotificationCenter.default.addObserver(self,
+                                               selector: #selector(applicationWillResignActive),
+                                               name: UIApplication.willResignActiveNotification,
+                                               object: nil)
+    }
+
+    /// Wallet storage goes on, but a pending request to show the phrase ends,
+    /// and an alert offering a retry goes with it. A new request starts from
+    /// Show Recovery Phrase again, and with the PIN where that asks for it.
+    @objc
+    private func applicationWillResignActive() {
+        revealSession.end()
+        failureAlert?.dismiss(animated: false)
     }
 
     // MARK: Actions
@@ -128,15 +163,18 @@ final class BackupInfoViewController: BaseViewController {
 
     private func backupButtonAction() {
         let authManager = AuthenticationService.shared
+        // Taken before the PIN prompt, so an answer that arrives after the
+        // app left the foreground does not show the words.
+        let token = revealSession.token
 
         if type == .setup && authManager.didAuthenticate {
-            showSeedPhrase()
+            showSeedPhrase(token: token)
         } else {
             authManager.authenticate(withPrompt: nil,
                                      usingBiometricAuthentication: false,
                                      alertIfLockout: true) { [weak self] authenticated, _, _ in
                 guard authenticated, let self else { return }
-                self.showSeedPhrase()
+                self.showSeedPhrase(token: token)
             }
         }
     }
@@ -144,9 +182,14 @@ final class BackupInfoViewController: BaseViewController {
     /// A new wallet's phrase once the wallet is stored; an existing wallet's
     /// phrase only when it can be read and is a valid phrase, so the backup
     /// never runs on anything else.
-    private func showSeedPhrase() {
+    func showSeedPhrase(token: Int) {
+        guard revealSession.isCurrent(token) else { return }
+
         if createsNewWallet, let seedPhraseModel {
-            createNewWallet { [weak self] in self?.showSeedPhraseViewController(model: seedPhraseModel) }
+            createNewWallet(then: { [weak self] in
+                guard let self, self.revealSession.isCurrent(token) else { return }
+                self.showSeedPhraseViewController(model: seedPhraseModel)
+            }, retry: { [weak self] in self?.backupButtonAction() })
             return
         }
 
@@ -154,7 +197,7 @@ final class BackupInfoViewController: BaseViewController {
         do {
             mnemonic = try DWPreviewSeedPhraseModel.activeWalletMnemonic()
         } catch {
-            showFailure { [weak self] in self?.showSeedPhrase() }
+            showFailure { [weak self] in self?.backupButtonAction() }
             return
         }
         showSeedPhraseViewController(model: DWPreviewSeedPhraseModel(existingSeedPhrase: mnemonic))
@@ -164,21 +207,22 @@ final class BackupInfoViewController: BaseViewController {
     /// wallet from it, then runs `next`. `DWPreviewSeedPhraseModel` keeps the
     /// phrase, so the next screen shows exactly the words stored, and a retry
     /// after a failure stores the same words.
-    private func createNewWallet(then next: @escaping () -> Void) {
+    /// A failure offers `retry`, which by default creates the wallet again.
+    private func createNewWallet(then next: @escaping () -> Void, retry: (() -> Void)? = nil) {
         guard let seedPhraseModel, !viewModel.isCreatingWallet else { return }
         viewModel.isCreatingWallet = true
-        navigationItem.rightBarButtonItem?.isEnabled = false
+        reloadCloseButton()
         seedPhraseModel.newWalletWordCount = UInt(phraseLengthModel.selection.rawValue)
         phraseLengthModel.isLocked = true
 
         seedPhraseModel.createNewWallet { [weak self] error in
             guard let self else { return }
             self.viewModel.isCreatingWallet = false
-            self.navigationItem.rightBarButtonItem?.isEnabled = true
+            self.reloadCloseButton()
             if error == nil {
                 next()
             } else {
-                self.showFailure { [weak self] in self?.createNewWallet(then: next) }
+                self.showFailure(retry: retry ?? { [weak self] in self?.createNewWallet(then: next) })
             }
         }
     }
@@ -197,25 +241,27 @@ final class BackupInfoViewController: BaseViewController {
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: String(localized: "Try Again"), style: .default) { _ in retry() })
+        failureAlert = alert
         present(alert, animated: true)
     }
 
-    // MARK: Close button
+    // MARK: Navigation bar
 
+    /// Back when the screen only explains; Close when it can be closed, and
+    /// not while the wallet is being created.
     private func reloadCloseButton() {
         guard isViewLoaded else { return }
-        if isCloseButtonHidden || isAllActionHidden {
-            navigationItem.rightBarButtonItem = nil
-        } else {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close,
-                                                                target: self,
-                                                                action: #selector(closeAction))
-        }
+        navigationBar.leading = isAllActionHidden
+            ? .init(element: .back) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+            : nil
+        navigationBar.trailing = isCloseButtonHidden || isAllActionHidden || viewModel.isCreatingWallet
+            ? nil
+            : .init(element: .close) { [weak self] in self?.closeAction() }
     }
 }
 
 // MARK: NavigationBarDisplayable
 
 extension BackupInfoViewController: NavigationBarDisplayable {
-    var isBackButtonHidden: Bool { isAllActionHidden == false }
+    var isNavigationBarHidden: Bool { true }
 }

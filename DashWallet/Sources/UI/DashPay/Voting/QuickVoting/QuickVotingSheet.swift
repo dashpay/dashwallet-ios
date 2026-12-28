@@ -39,7 +39,8 @@ struct QuickVotingSheet: View {
         DashUIKit.BottomSheet.selfSizing(showBackButton: .constant(false), showsCloseButton: false) {
             VStack(alignment: .leading, spacing: 20) {
                 DashUIKit.TopIntroView(
-                    title: String(localized: "Quick voting", comment: "Voting"),
+                    title: String(localized: "Quick voting",
+                        comment: "Username voting: name of the feature that votes on all the filtered usernames at once (menu item and sheet title)."),
                     mainDescription: Self.description(
                         votedCount: votedCount, skippedCount: skippedCount,
                         approvesLinkedRequests: approvesLinkedRequests),
@@ -48,13 +49,14 @@ struct QuickVotingSheet: View {
                 if votedCount > 0 {
                     HStack(spacing: 10) {
                         DashUIKit.DashButton(
-                            text: String(localized: "Cancel", comment: ""),
+                            text: String(localized: "Cancel", comment: "Button, a verb: cancel the action and close the alert, sheet or screen."),
                             fillsWidth: true,
                             size: .large,
                             style: .tintedGray,
                             action: onCancel)
                         DashUIKit.DashButton(
-                            text: String(localized: "Vote for all", comment: "Voting"),
+                            text: String(localized: "Vote for all",
+                                comment: "Username voting › Quick voting: button that casts approve votes on all the listed usernames at once."),
                             fillsWidth: true,
                             size: .large,
                             style: .filledBlue,
@@ -62,7 +64,7 @@ struct QuickVotingSheet: View {
                     }
                 } else {
                     DashUIKit.DashButton(
-                        text: String(localized: "Close", comment: ""),
+                        text: String(localized: "Close", comment: "DashPay › Voting › Quick voting sheet: button that closes the sheet when there is nothing to vote for."),
                         fillsWidth: true,
                         size: .large,
                         style: .tintedGray,
@@ -78,14 +80,18 @@ struct QuickVotingSheet: View {
     /// request submitted first…».
     static func description(votedCount: Int, skippedCount: Int, approvesLinkedRequests: Bool = false) -> String {
         guard votedCount > 0 else {
-            return String(localized: "None of the filtered usernames can get a vote.", comment: "Voting")
+            return String(localized: "None of the filtered usernames can get a vote.",
+                comment: "Username voting › Quick voting sheet: text when no listed username can get a vote.")
         }
         let format = approvesLinkedRequests
-            ? String(localized: "Vote for all approves the linked request for %d usernames", comment: "Voting: Quick voting sheet")
-            : String(localized: "Vote for all approves %d usernames", comment: "Voting: Quick voting sheet")
+            ? String(localized: "Vote for all approves the linked request for %d usernames",
+                comment: "Username voting › Quick voting sheet: text. Linked request = a request with a proof link. Vote for all = the button name. %d = the number of usernames.")
+            : String(localized: "Vote for all approves %d usernames",
+                comment: "Username voting › Quick voting sheet: text. Vote for all = the button name. %d = the number of usernames.")
         let voted = String.localizedStringWithFormat(format, votedCount)
         guard skippedCount > 0 else { return voted }
-        let skipped = String(localized: "\(skippedCount) usernames are skipped", comment: "Voting: Quick voting sheet")
+        let skipped = String(localized: "\(skippedCount) usernames are skipped",
+            comment: "Username voting › Quick voting sheet: sentence after the count of usernames to vote on. %lld = the number of usernames left out.")
         return voted + " " + skipped
     }
 }

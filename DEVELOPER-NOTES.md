@@ -15,9 +15,9 @@ The main app's texts live in `DashWallet/Localizable.xcstrings` (a String Catalo
 - Swift code uses `String(localized:)`; Objective-C keeps `NSLocalizedString`. CI fails if Swift uses `NSLocalizedString`.
 - The regular Debug build (Xcode or `xcodebuild`) keeps the Catalog in step with the code through the dashpay "Sync String Catalog" phase; other configurations compile the Catalog as committed. Commit the Catalog with the code; CI fails if a build changes the checkout.
 
-### Translation sync pause
+### Translation sync of the main app
 
-The main-app texts are **not** pushed to or pulled from the translation service until the owner decides how the Catalog travels. `.tx/config` lists only the Watch and App Store resources.
+The main-app texts travel to and from the translation service only by hand before a release, with `scripts/localization/translation_sync.py`; how and when: [`scripts/localization/TRANSLATION_SYNC.md`](scripts/localization/TRANSLATION_SYNC.md). `.tx/config` lists only the Watch and App Store resources.
 
 ### Requirements (Watch and App Store texts)
 

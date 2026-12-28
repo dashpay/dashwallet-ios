@@ -28,14 +28,26 @@ final class PaymentProtocolTransport: PaymentProtocolTransporting {
     private static let timeout: TimeInterval = 30
 
     private let session: URLSession
+    /// When true, every request this transport makes must be https: the request URL, a BIP73
+    /// uri-list target, the Payment POST, and every HTTP redirect from any of them.
+    private let requiresHTTPS: Bool
 
-    init(session: URLSession = PaymentProtocolTransport.makeDefaultSession()) {
+    /// `requiresHTTPS` has no default on purpose: each caller states its choice.
+    init(session: URLSession = PaymentProtocolTransport.makeDefaultSession(), requiresHTTPS: Bool) {
         self.session = session
+        self.requiresHTTPS = requiresHTTPS
     }
+
+    /// The most one request may take in all, however the server paces its answer.
+    static let resourceTimeout: TimeInterval = 60
 
     static func makeDefaultSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
+        // An overall limit too: the request timeout is per idle interval, so a server that
+        // trickles its answer would otherwise hold a request — and the send waiting on it —
+        // open for days.
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: configuration)
     }
@@ -49,11 +61,12 @@ final class PaymentProtocolTransport: PaymentProtocolTransporting {
     /// `followURIList` guards BIP73 to a single hop (the uri-list may point at the real
     /// request; we never recurse beyond that).
     private func fetchRequest(from url: URL, scheme: String, followURIList: Bool) async throws -> PaymentRequest {
+        if requiresHTTPS, !Self.isHTTPS(url) { throw BIP70Error.insecureTransport }
+
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.timeout)
         request.setValue("application/\(scheme)-paymentrequest", forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await session.data(for: request)
-        let http = try validate(response, data: data, host: url.host)
+        let (data, http) = try await receive(request, host: url.host)
 
         switch http.mimeType?.lowercased() {
         case "application/\(scheme)-paymentrequest":
@@ -61,7 +74,9 @@ final class PaymentProtocolTransport: PaymentProtocolTransporting {
             return paymentRequest
         case "text/uri-list" where followURIList:
             // BIP73: the body is a list of URLs; fetch the first non-comment one once.
-            guard let next = Self.firstURL(inURIList: data) else { throw BIP70Error.unexpectedResponse(host: url.host) }
+            guard let next = Self.firstURL(inURIList: data) else {
+                throw BIP70Error.unexpectedResponse(host: url.host)
+            }
             return try await fetchRequest(from: next, scheme: scheme, followURIList: false)
         default:
             throw BIP70Error.unexpectedResponse(host: url.host)
@@ -71,14 +86,15 @@ final class PaymentProtocolTransport: PaymentProtocolTransporting {
     // MARK: - Post
 
     func postPayment(_ payment: Payment, to url: URL, scheme: String) async throws -> PaymentACK {
+        if requiresHTTPS, !Self.isHTTPS(url) { throw BIP70Error.insecureTransport }
+
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.timeout)
         request.httpMethod = "POST"
         request.setValue("application/\(scheme)-payment", forHTTPHeaderField: "Content-Type")
         request.setValue("application/\(scheme)-paymentack", forHTTPHeaderField: "Accept")
         request.httpBody = payment.encoded()
 
-        let (data, response) = try await session.data(for: request)
-        let http = try validate(response, data: data, host: url.host)
+        let (data, http) = try await receive(request, host: url.host)
         guard http.mimeType?.lowercased() == "application/\(scheme)-paymentack" else {
             throw BIP70Error.unexpectedResponse(host: url.host)
         }
@@ -87,11 +103,39 @@ final class PaymentProtocolTransport: PaymentProtocolTransporting {
 
     // MARK: - Helpers
 
-    private func validate(_ response: URLResponse, data: Data, host: String?) throws -> HTTPURLResponse {
-        guard let http = response as? HTTPURLResponse else { throw BIP70Error.unexpectedResponse(host: host) }
-        guard (200..<300).contains(http.statusCode) else { throw BIP70Error.unexpectedResponse(host: host) }
-        guard data.count <= Self.maxPayloadBytes else { throw BIP70Error.payloadTooLarge }
-        return http
+    /// The body is read against the 50 KB cap as it arrives, so a merchant
+    /// that sends more is cut off instead of buffered whole.
+    private func receive(_ request: URLRequest, host: String?) async throws -> (Data, HTTPURLResponse) {
+        let redirects = HTTPSRedirectGuard(isEnforced: requiresHTTPS)
+        let (bytes, response) = try await session.bytes(for: request, delegate: redirects)
+        do {
+            if redirects.refusedRedirect { throw BIP70Error.insecureTransport }
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode) else {
+                throw BIP70Error.unexpectedResponse(host: host)
+            }
+            // Redirects off https are refused before they are made; this backs that up.
+            if requiresHTTPS, !Self.isHTTPS(http.url) {
+                throw BIP70Error.insecureTransport
+            }
+            guard http.expectedContentLength <= Int64(Self.maxPayloadBytes) else {
+                throw BIP70Error.payloadTooLarge
+            }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < Self.maxPayloadBytes else { throw BIP70Error.payloadTooLarge }
+                data.append(byte)
+            }
+            return (data, http)
+        } catch {
+            bytes.task.cancel()
+            throw error
+        }
+    }
+
+    /// Unsigned requests are allowed, so the channel is the only thing authenticating the merchant.
+    static func isHTTPS(_ url: URL?) -> Bool {
+        url?.scheme?.lowercased() == "https" && url?.host?.isEmpty == false
     }
 
     private static func firstURL(inURIList data: Data) -> URL? {
@@ -102,5 +146,34 @@ final class PaymentProtocolTransport: PaymentProtocolTransporting {
             return URL(string: trimmed)
         }
         return nil
+    }
+}
+
+/// Per-task delegate for the transport's requests: when enforced, a redirect to a URL that is
+/// not https is not followed, and `refusedRedirect` records that it happened.
+final class HTTPSRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let isEnforced: Bool
+    private let lock = NSLock()
+    private var refused = false
+
+    init(isEnforced: Bool) {
+        self.isEnforced = isEnforced
+    }
+
+    var refusedRedirect: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return refused
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        guard isEnforced, !PaymentProtocolTransport.isHTTPS(request.url) else {
+            completionHandler(request)
+            return
+        }
+        lock.lock(); refused = true; lock.unlock()
+        completionHandler(nil)
     }
 }

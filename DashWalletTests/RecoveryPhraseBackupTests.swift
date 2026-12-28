@@ -170,7 +170,7 @@ final class RecoveryPhraseViewControllerTests: XCTestCase {
         XCTAssertEqual(navigation.viewControllers, [phrase])
     }
 
-    func testVerifiedBackupKeepsTheSuccessScreen() {
+    func testVerifiedBackupKeepsOnlyTheSuccessScreen() {
         let root = UIViewController()
         let phrase = makePhraseController()
         let success = VerifiedSuccessfullyViewController()
@@ -179,6 +179,76 @@ final class RecoveryPhraseViewControllerTests: XCTestCase {
 
         phrase.closePhrase()
 
-        XCTAssertEqual(navigation.viewControllers.last, success)
+        XCTAssertEqual(navigation.viewControllers, [root, success])
+    }
+
+    func testVerifiedBackupWithThePhraseAsRootKeepsOnlyTheSuccessScreen() {
+        let phrase = makePhraseController()
+        let success = VerifiedSuccessfullyViewController.controller()
+        let navigation = UINavigationController(rootViewController: phrase)
+        navigation.setViewControllers([phrase, UIViewController(), success], animated: false)
+
+        phrase.closePhrase()
+
+        XCTAssertEqual(navigation.viewControllers, [success])
+    }
+}
+
+// MARK: - RevealSessionTests
+
+final class RevealSessionTests: XCTestCase {
+    func testARequestMadeInTheSessionIsCurrent() {
+        let session = RevealSession()
+        let token = session.token
+
+        XCTAssertTrue(session.isCurrent(token))
+    }
+
+    func testLeavingTheAppEndsEveryPendingRequest() {
+        let session = RevealSession()
+        let first = session.token
+        let second = session.token
+
+        session.end()
+
+        XCTAssertFalse(session.isCurrent(first))
+        XCTAssertFalse(session.isCurrent(second))
+    }
+
+    func testARequestAfterReturningIsCurrent() {
+        let session = RevealSession()
+        session.end()
+
+        XCTAssertTrue(session.isCurrent(session.token))
+    }
+}
+
+// MARK: - BackupInfoViewControllerTests
+
+@MainActor
+final class BackupInfoViewControllerTests: XCTestCase {
+    func testResigningActiveEndsThePendingRevealRequest() {
+        let controller = BackupInfoViewController.controller(with: .reminder)
+        controller.loadViewIfNeeded()
+        let token = controller.revealSession.token
+
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+
+        XCTAssertFalse(controller.revealSession.isCurrent(token))
+    }
+
+    func testARequestFromBeforeResigningActiveShowsNothing() {
+        let root = UIViewController()
+        let controller = BackupInfoViewController.controller(with: .reminder)
+        let navigation = UINavigationController(rootViewController: root)
+        navigation.pushViewController(controller, animated: false)
+        controller.loadViewIfNeeded()
+        let token = controller.revealSession.token
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+
+        controller.showSeedPhrase(token: token)
+
+        XCTAssertEqual(navigation.viewControllers, [root, controller])
+        XCTAssertNil(controller.presentedViewController)
     }
 }

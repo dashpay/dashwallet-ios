@@ -25,6 +25,7 @@ class DWDateFormatter: NSObject {
     private let iso8601DateFormatter: DateFormatter
     private let timeOnlyFormatter: DateFormatter
     private let dayOfWeekFormatter: DateFormatter
+    private let longDateTimeFormatter: DateFormatter
 
     private override init() {
         let locale = Locale.current
@@ -48,6 +49,9 @@ class DWDateFormatter: NSObject {
         
         dayOfWeekFormatter = DateFormatter()
         dayOfWeekFormatter.dateFormat = "EEEE"
+
+        longDateTimeFormatter = DateFormatter()
+        longDateTimeFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "dd MMMM yyyy jmm", options: 0, locale: locale)
     }
 
     func dateOnly(from date: Date, useRelative: Bool = true) -> String {
@@ -55,11 +59,11 @@ class DWDateFormatter: NSObject {
         
         if useRelative {
             if calendar.isDateInToday(date) {
-                return String(localized: "Today", comment: "")
+                return String(localized: "Today", comment: "Transaction list: date shown instead of today's date. Adverb/noun, as in 'Today, 10:30'.")
             }
             
             if calendar.isDateInYesterday(date) {
-                return String(localized: "Yesterday", comment: "")
+                return String(localized: "Yesterday", comment: "Transaction list: date shown instead of yesterday's date. Adverb/noun, as in 'Yesterday, 10:30'.")
             }
         }
         
@@ -74,11 +78,18 @@ class DWDateFormatter: NSObject {
         return longDateFormatter.string(from: date)
     }
 
+    /// Full date with the time of day in the user's locale and 12/24-hour
+    /// setting, e.g. "8 December 2026 at 10:25".
+    func longDateAndTime(from date: Date) -> String {
+        return longDateTimeFormatter.string(from: date)
+    }
+
     /// Date and time together, for deadlines where the hour matters. A
     /// contested-name vote closes ~90 minutes after submission on testnet, so
     /// a bare date tells the user nothing about when to look again.
     func dateAndTime(from date: Date) -> String {
-        String(localized: "\(dateOnly(from: date)) at \(timeOnly(from: date))", comment: "A date followed by a time of day")
+        String(localized: "\(dateOnly(from: date)) at \(timeOnly(from: date))",
+            comment: "Date and time shown together, e.g. a voting deadline: 'Dec 26, 2026 at 3:40 PM'. First %@ = the date, second %@ = the time of day.")
     }
 
     func iso8601String(from date: Date) -> String {

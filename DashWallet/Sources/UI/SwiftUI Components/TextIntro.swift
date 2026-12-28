@@ -90,10 +90,9 @@ struct TextIntro: View {
 #Preview {
     TextIntro(
         icon: .custom("zenledger_large"),
-        buttonLabel: String(localized: "Export all transactions", comment: "ZenLedger"),
-        action: {
-            print("hello")
-        },
+        buttonLabel: String(localized: "Export all transactions",
+            comment: "Tools › ZenLedger info sheet: button, a verb phrase: send the whole transaction history to ZenLedger, a tax service."),
+        action: {},
         inProgress: .constant(false)
     ) {
         FeatureTopText(

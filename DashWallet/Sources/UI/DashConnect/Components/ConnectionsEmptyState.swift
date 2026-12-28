@@ -25,7 +25,7 @@ import SwiftUI
 /// and it offers to create one first.
 struct ConnectionsEmptyState: View {
     enum Kind {
-        case noApps(onScanQR: () -> Void, onMockScan: () -> Void)
+        case noApps(onScanQR: () -> Void)
         /// `onCreateUsername` is `nil` where username creation cannot be
         /// reached from here: the button is left out.
         case noUsername(onCreateUsername: (() -> Void)?)
@@ -72,9 +72,9 @@ struct ConnectionsEmptyState: View {
     private var title: String {
         switch kind {
         case .noApps:
-            return String(localized: "No apps connected yet", comment: "DashConnect")
+            return String(localized: "No apps connected yet", comment: "DashConnect › Connections screen: title shown when the user has never connected an app.")
         case .noUsername:
-            return String(localized: "Sign in to apps without passwords", comment: "DashConnect: no username")
+            return String(localized: "Sign in to apps without passwords", comment: "DashConnect › Connections screen: title shown when the user has no username yet.")
         }
     }
 
@@ -83,24 +83,25 @@ struct ConnectionsEmptyState: View {
         case .noApps:
             return String(
                 localized: "Connect your DashPay username to apps on the Dash network to sign in without passwords or accounts",
-                comment: "DashConnect")
+                comment: "DashConnect › Connections screen with no connections: text under 'No apps connected yet'. DashPay is the app's name.")
         case .noUsername:
             return String(
                 localized: "Apps on the Dash network use your Platform identity instead of accounts and passwords",
-                comment: "DashConnect: no username")
+                comment: "DashConnect › Connections screen, when the user has no username yet: text under the title. Platform identity: the user's identity on Dash Platform.")
         }
     }
 
     @ViewBuilder
     private var action: some View {
         switch kind {
-        case let .noApps(onScanQR, onMockScan):
-            ScanQRButton(onScanQR: onScanQR, onMockScan: onMockScan)
+        case let .noApps(onScanQR):
+            ScanQRButton(onScanQR: onScanQR)
                 .padding(.horizontal, 60)
         case let .noUsername(onCreateUsername):
             if let onCreateUsername {
                 DashUIKit.DashButton(
-                    text: String(localized: "Create username", comment: "Usernames"),
+                    text: String(localized: "Create username",
+                        comment: "DashPay › Create username: screen title and button that starts creating a DashPay username. Create is a verb."),
                     fillsWidth: true, size: .large, style: .filledBlue, action: onCreateUsername)
                     .frame(maxWidth: 200)
             }
@@ -109,7 +110,7 @@ struct ConnectionsEmptyState: View {
 }
 
 #Preview("No apps") {
-    ConnectionsEmptyState(kind: .noApps(onScanQR: {}, onMockScan: {}))
+    ConnectionsEmptyState(kind: .noApps(onScanQR: {}))
         .background(Color.primaryBackground)
 }
 

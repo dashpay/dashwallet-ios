@@ -57,11 +57,11 @@ struct BackupInfoView: View {
                         .accessibilityHidden(true)
 
                     VStack(spacing: 5) {
-                        Text(String(localized: "Backup your recovery phrase", comment: "Back up wallet"))
+                        Text(String(localized: "Backup your recovery phrase", comment: "Back up wallet › info screen: screen title, a verb phrase asking the user to back up the recovery phrase."))
                             .font(.system(.title2))
                             .accessibilityAddTraits(.isHeader)
                         Text(String(localized: "You will need this recovery phrase to access your funds if this device is lost, damaged or if Dash Wallet is uninstalled from this device.",
-                                    comment: "Back up wallet"))
+                                    comment: "Back up wallet › info screen: description under the title. Dash Wallet is the app's name."))
                             .font(.system(.subheadline))
                     }
                     .multilineTextAlignment(.center)
@@ -85,12 +85,12 @@ struct BackupInfoView: View {
                         RecoveryPhraseLengthPickerHost(model: phraseLength)
                             .padding(.bottom, 12)
                     }
-                    Button(String(localized: "Show Recovery Phrase", comment: "Back up wallet"),
+                    Button(String(localized: "Show Recovery Phrase", comment: "Back up wallet › info screen: button, a verb phrase: show the recovery phrase (the secret words) to write it down."),
                            action: viewModel.onShowPhrase)
                         .buttonStyle(SetupActionButtonStyle())
                         .accessibilityIdentifier("show_recovery_button")
                     if !viewModel.isSkipButtonHidden {
-                        Button(String(localized: "Skip", comment: "Back up wallet"), action: viewModel.onSkip)
+                        Button(String(localized: "Skip", comment: "Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check)."), action: viewModel.onSkip)
                             .buttonStyle(SetupTextButtonStyle())
                     }
                 }

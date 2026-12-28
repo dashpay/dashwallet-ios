@@ -4,7 +4,6 @@
 //
 
 import Combine
-import OSLog
 import SwiftUI
 import DashUIKit
 import SwiftDashSDK
@@ -24,10 +23,12 @@ import SwiftDashSDK
 /// The recovery decision turns on these numbers, and spelling them as literals
 /// where that decision is made hid what a `4` or a `1...3` meant. The Rust side
 /// is the authority (`rs-platform-wallet-ffi/src/asset_lock_persistence.rs`);
-/// this mirrors it for the one reader that has to branch on it.
+/// this mirrors it. Every reader of a lock's completion uses `isComplete`: the
+/// recovery sheet and pass, History's title, the details' status, the
+/// diagnostics section and `ShieldedTxLookup`.
 ///
-/// TODO(asset-lock-status): `TxDetailModel.lockStatusText` still maps the same
-/// raw values by hand — it should read this rather than repeat it.
+/// TODO(asset-lock-status): `TxDetailModel.lockStatusText` still maps the
+/// statuses that are not complete by raw value.
 enum AssetLockStatus: Int {
     case built = 0
     case broadcast = 1
@@ -44,7 +45,14 @@ enum AssetLockStatus: Int {
     case drainCompleted = 6
 
     /// The transfer is finished; there is nothing left to resume.
-    var isComplete: Bool { self == .consumed || self == .drainCompleted }
+    var isComplete: Bool {
+        switch self {
+        case .consumed, .drainCompleted:
+            return true
+        case .built, .broadcast, .instantSendLocked, .chainLocked, .recoveredFromChain:
+            return false
+        }
+    }
 }
 
 // MARK: - ShieldedRecoveryViewModel
@@ -113,7 +121,8 @@ final class ShieldedRecoveryViewModel: ObservableObject {
     /// funds went and nothing about a payee.
     nonisolated static func successCopy(paidOwnBalanceWithoutRecord: Bool) -> SuccessCopy {
         guard paidOwnBalanceWithoutRecord else {
-            return SuccessCopy(title: String(localized: "Transfer complete", comment: ""), detail: nil)
+            return SuccessCopy(title: String(localized: "Transfer complete",
+                comment: "Finish shielded transfer sheet: success title after an unfinished private transfer was completed."), detail: nil)
         }
         return SuccessCopy(
             title: String(
@@ -121,7 +130,7 @@ final class ShieldedRecoveryViewModel: ObservableObject {
                 comment: "A transfer whose recipient was not on record was finished to the wallet's own Shielded balance"),
             detail: String(
                 localized: "This wallet has no record of the address this transfer was going to, so it was finished to your own Shielded balance.",
-                comment: "InternalTransfer recovery"))
+                comment: "Finish shielded transfer sheet: success text; funds went to the user's own Shielded balance as the recipient was not on record."))
     }
 
     /// The copy for the success the sheet is showing. A lock found already
@@ -130,7 +139,7 @@ final class ShieldedRecoveryViewModel: ObservableObject {
         Self.successCopy(paidOwnBalanceWithoutRecord: coordinator.resumePaidOwnBalanceWithoutRecord)
     }
 
-    private static let logger = Logger(subsystem: "org.dashfoundation.dash", category: "ShieldedRecovery")
+    private static let logger = AppLogger(category: "ShieldedRecovery")
 
     private let outPoint: (txidWire: Data, vout: UInt32)?
     private let coordinator = ShieldedTransferCoordinator()
@@ -196,7 +205,7 @@ final class ShieldedRecoveryViewModel: ObservableObject {
                 Self.logger.info("🛡️ SHIELD-TX :: recovery retry after failure")
                 coordinator.reset()
             case .ignore:
-                Self.logger.info("🛡️ SHIELD-TX :: recovery tap ignored phase=\(String(describing: self.coordinator.phase), privacy: .public)")
+                Self.logger.info("🛡️ SHIELD-TX :: recovery tap ignored phase=\(AppLogMessage.caseName(of: self.coordinator.phase) ?? "-", privacy: .public)")
                 return
             }
 
@@ -249,7 +258,8 @@ struct ShieldedRecoverySheet: View {
 
     var body: some View {
         DashUIKit.BottomSheet(
-            title: String(localized: "Finish shielded transfer", comment: "InternalTransfer recovery"),
+            title: String(localized: "Finish shielded transfer",
+                comment: "Finish shielded transfer sheet: title of the sheet that completes a private (Shielded) transfer that stopped halfway."),
             showBackButton: .constant(false),
             isDismissalEnabled: .constant(!viewModel.isInFlight),
             // Supplying `onClose` makes the close button live regardless of
@@ -303,9 +313,9 @@ struct ShieldedRecoverySheet: View {
             ButtonsGroup(
                 orientation: .horizontal,
                 size: .large,
-                positiveButtonText: String(localized: "Finish now", comment: "InternalTransfer recovery"),
+                positiveButtonText: String(localized: "Finish now", comment: "Finish shielded transfer sheet: button, a verb: completes the unfinished transfer now."),
                 positiveButtonAction: finish,
-                negativeButtonText: String(localized: "Close", comment: ""),
+                negativeButtonText: String(localized: "Close", comment: "Finish shielded transfer sheet: button, a verb: closes the sheet without finishing the transfer."),
                 negativeButtonAction: onDismiss)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -321,18 +331,21 @@ struct ShieldedRecoverySheet: View {
             ShieldedTransferStepList(
                 currentPhase: viewModel.phase,
                 steps: [
-                    .init(label: String(localized: "Authorizing", comment: ""), phase: .signing),
-                    .init(label: String(localized: "Generating proof", comment: ""), phase: .proving),
-                    .init(label: String(localized: "Broadcasting", comment: ""), phase: .broadcasting),
+                    .init(label: String(localized: "Authorizing",
+                        comment: "Shielded transfer progress checklist: step label, the step where the user confirms with the PIN or biometrics."), phase: .signing),
+                    .init(label: String(localized: "Generating proof",
+                        comment: "Finish shielded transfer sheet, progress step list: the privacy proof is being created. Keep it short."), phase: .proving),
+                    .init(label: String(localized: "Broadcasting",
+                        comment: "Finish shielded transfer sheet, progress step list: the transaction is being sent to the network. Keep it short."), phase: .broadcasting),
                 ])
 
             Text(viewModel.isLongProofWait
                 ? String(
                     localized: "Still waiting for the network to confirm the transfer. This can take several minutes. Keep the app open.",
-                    comment: "InternalTransfer recovery")
+                    comment: "Finish shielded transfer sheet: progress note when the network takes a long time to confirm the transfer.")
                 : String(
                     localized: "Building the privacy proof can take up to a minute. Keep the app open.",
-                    comment: "InternalTransfer recovery"))
+                    comment: "Transfer to the Shielded balance › progress sheet: note under the steps. Privacy proof = the zero-knowledge proof of a private transfer."))
                 .font(.caption)
                 .foregroundColor(.dash.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -379,7 +392,7 @@ struct ShieldedRecoverySheet: View {
             Spacer(minLength: 12)
 
             DashButton(
-                text: String(localized: "Done", comment: ""),
+                text: String(localized: "Done", comment: "Finish shielded transfer sheet › success: button, a noun/adjective: closes the sheet."),
                 style: .filled,
                 stretch: true,
                 action: onDismiss)
@@ -403,12 +416,12 @@ struct ShieldedRecoverySheet: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "Your Dash is safe", comment: "InternalTransfer recovery"))
+                Text(String(localized: "Your Dash is safe", comment: "Finish shielded transfer sheet: title of the note that reassures the user that the funds are not lost."))
                     .scaledSystemFont(size: 14, weight: .semibold, relativeTo: .subheadline)
                     .foregroundColor(.dash.primaryText)
                 Text(String(
                     localized: "This transfer's funds were locked on-chain but the private transfer didn't finish. Tap Finish now to complete it.",
-                    comment: "InternalTransfer recovery"))
+                    comment: "Finish shielded transfer sheet: note; funds are locked on the blockchain but the private transfer did not finish. Finish now = button."))
                     .scaledSystemFont(size: 13, relativeTo: .footnote)
                     .foregroundColor(.dash.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)

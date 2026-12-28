@@ -59,7 +59,7 @@ final class WalletProtocolCompatibilityController: ObservableObject {
             let started = Date()
             var outcome = "success"
             do { try await client.queryEpoch() }
-            catch { outcome = "query failed: \(error)" }
+            catch { outcome = "query failed: \(AppLogMessage.errorSummary(error))" }
             // The SDK may retain a verified observation even if this query
             // failed. An error must not erase an earlier warning.
             let observation = Result { try client.protocolVersionInfo() }
@@ -67,7 +67,7 @@ final class WalletProtocolCompatibilityController: ObservableObject {
             self.pending = nil
             switch observation {
             case .success(let info): self.snapshot = info
-            case .failure(let error): outcome += "; snapshot failed: \(error)"
+            case .failure(let error): outcome += "; snapshot failed: \(AppLogMessage.errorSummary(error))"
             }
             self.log("Protocol version network=\(network) runtime=\(runtimeID) elapsed=\(Date().timeIntervalSince(started)) outcome=\(outcome) info=\(String(describing: self.snapshot))")
         }

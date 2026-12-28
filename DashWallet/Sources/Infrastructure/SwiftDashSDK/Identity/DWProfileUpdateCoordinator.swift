@@ -47,7 +47,6 @@
 //
 
 import Foundation
-import OSLog
 import SwiftData
 import SwiftDashSDK
 
@@ -56,9 +55,7 @@ final class DWProfileUpdateCoordinator {
 
     static let shared = DWProfileUpdateCoordinator()
 
-    private static let logger = Logger(
-        subsystem: "org.dashfoundation.dash",
-        category: "swift-sdk-migration.profile-coordinator")
+    private static let logger = AppLogger(category: "swift-sdk-migration.profile-coordinator")
 
     /// Pinned identity index. Aligned with
     /// `DWIdentityRegistrationCoordinator.pinnedIdentityIndex` and
@@ -111,15 +108,18 @@ final class DWProfileUpdateCoordinator {
         var errorDescription: String? {
             switch self {
             case .noWallet:
-                return String(localized: "Wallet is not ready", comment: "DashPay")
+                return String(localized: "Wallet is not ready", comment: "DashPay › Edit profile: error when the wallet is not loaded yet and the profile cannot be saved.")
             case .noModelContainer:
-                return String(localized: "Storage is not configured", comment: "DashPay")
+                return String(localized: "Storage is not configured",
+                    comment: "DashPay › Edit profile: error when the wallet's local storage is not set up and the profile cannot be saved.")
             case .noIdentity:
-                return String(localized: "No DashPay identity is registered", comment: "DashPay")
+                return String(localized: "No DashPay identity is registered",
+                    comment: "DashPay › Edit profile: error when this wallet has no registered DashPay identity (username account). Identity = the user's DashPay account.")
             case .authCancelled:
-                return String(localized: "Authentication cancelled", comment: "DashPay")
+                return String(localized: "Authentication cancelled",
+                    comment: "DashPay › Edit profile: error when the user cancelled the PIN or Face ID check, so the profile was not saved.")
             case .authFailed:
-                return String(localized: "Authentication failed", comment: "DashPay")
+                return String(localized: "Authentication failed", comment: "DashPay › Edit profile: error when the PIN or Face ID check failed, so the profile was not saved.")
             case .profileWrite(let underlying):
                 return underlying.localizedDescription
             }
@@ -149,7 +149,7 @@ final class DWProfileUpdateCoordinator {
         avatarUrl: String?,
         avatarBytes: Data?
     ) async throws -> DashPayProfile {
-        Self.logger.info("🪪 PROFILE-COORD :: updateProfile displayName=\(displayName ?? "(nil)", privacy: .public) avatar=\(avatarUrl ?? "(nil)", privacy: .public) bytes=\(avatarBytes?.count ?? 0, privacy: .public)")
+        Self.logger.info("🪪 PROFILE-COORD :: updateProfile displayName=\(displayName != nil, privacy: .public) avatar=\(avatarUrl != nil, privacy: .public) bytes=\(avatarBytes?.count ?? 0, privacy: .public)")
 
         guard let wallet = SwiftDashSDKHost.shared.wallet else {
             Self.logger.error("🪪 PROFILE-COORD :: noWallet — SwiftDashSDKHost.shared.wallet is nil")
@@ -203,7 +203,9 @@ final class DWProfileUpdateCoordinator {
         }
         Self.logger.info("🪪 PROFILE-COORD :: auth granted, proceeding to SDK profile write")
 
-        let signer = KeychainSigner(modelContainer: modelContainer)
+        guard let signer = SwiftDashSDKHost.shared.keychainSigner(over: modelContainer) else {
+            throw CoordinatorError.noWallet
+        }
         // DIP-15 enforces a minimum length of 1 character on each
         // profile-document string field. Sending an empty string
         // (e.g. the user typed only a display name and left About Me
@@ -263,11 +265,11 @@ final class DWProfileUpdateCoordinator {
                             signer: signer)
                     }
                 } catch let secondError {
-                    Self.logger.error("🪪 PROFILE-COORD :: retry failed: \(String(describing: secondError), privacy: .public)")
+                    Self.logger.error("🪪 PROFILE-COORD :: retry failed: \(secondError)")
                     throw CoordinatorError.profileWrite(secondError)
                 }
             } else {
-                Self.logger.error("🪪 PROFILE-COORD :: \(preferCreate ? "create" : "update", privacy: .public) failed: \(String(describing: firstError), privacy: .public)")
+                Self.logger.error("🪪 PROFILE-COORD :: \(preferCreate ? "create" : "update", privacy: .public) failed: \(firstError)")
                 throw CoordinatorError.profileWrite(firstError)
             }
         }
