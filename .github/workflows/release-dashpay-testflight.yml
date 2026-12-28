@@ -50,6 +50,14 @@ on:
         required: false
         default: false
         type: boolean
+      runner:
+        description: "Where the build runs — the GitHub-hosted Xcode 27 runner, or Dash's own self-hosted Mac (needs the Xcode in .xcode-version installed)"
+        required: false
+        default: github-hosted
+        type: choice
+        options:
+          - github-hosted
+          - dash-mac
 
 permissions:
   contents: read
@@ -61,7 +69,10 @@ concurrency:
 jobs:
   release:
     name: Build and upload dashpay
-    runs-on: xcode-27
+    # dash-mac runs on Dash's own self-hosted Mac, for when the hosted runners are unavailable. Only this
+    # dispatch-only workflow offers it: pull_request workflows stay on hosted runners, since a public
+    # repository's pull requests must not run code on a self-hosted machine.
+    runs-on: ${{ inputs.runner == 'dash-mac' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'xcode-27' }}
     timeout-minutes: 300
     environment: testflight
     defaults:
