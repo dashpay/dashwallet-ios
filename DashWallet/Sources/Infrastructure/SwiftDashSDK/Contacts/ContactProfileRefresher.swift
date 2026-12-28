@@ -20,125 +20,49 @@
 import Foundation
 import SwiftDashSDK
 
-/// A fresh read of a contact's profile, made when a screen that shows the contact before paying opens (MO-1237 AC-3).
+/// A refresh of a contact's profile, asked for when a screen that shows the contact before paying opens (MO-1237
+/// AC-3): the pay choice and the contact's profile.
 @MainActor
 protocol ContactProfileRefreshing {
-    /// Reads the contact's profile from Platform once. The contact list shows what it read once it lands; until
-    /// then, and when the read fails, the list keeps the cached profile.
+    /// Asks the SDK to refresh the contact's profile now. The SDK's cache is the one holder of the profile: the contact
+    /// list, and every screen following it, shows what the SDK stores once it lands. A failed request changes nothing.
     func refresh(contactIdentityId: Data) async
 }
 
-/// The SDK's read of an identity's DashPay profile on Platform.
+/// The SDK's DashPay pass, run now.
 @MainActor
-protocol ContactProfileFetching {
-    /// nil when the identity publishes no profile.
-    func fetchProfile(identityId: Data) async throws -> DashPayProfile?
+protocol DashPaySyncRequesting {
+    func syncNow() async throws
 }
 
-/// The one place a contact's profile is read fresh on opening, and the one place the contact list takes it from
-/// (MO-1237 AC-3). A read is kept only for the wallet, network and identity it was made under, and only until the
-/// cached profile is at least as recent: a cached profile the SDK checked at or after the read started replaces it.
-/// A read that lands after a switch or a wipe is dropped; a failed read changes nothing.
+/// The one place the screens ask for a contact's profile to be refreshed on opening (MO-1237 AC-3). It holds nothing:
+/// the SDK's DashPay pass reads the contacts whose profile is due, with its own guard against a node that is behind,
+/// and stores what changed, so the contact list updates in place.
 ///
-/// `shared` because the reads it keeps are one fact read by every consumer of the contact list
-/// (`SwiftDashSDKContactsService`, itself shared); the screens reach it through `ContactProfileRefreshing`.
+/// TODO(platform#8019): the pass reads a contact only when its profile is due (a stream reported a change,
+/// or its refresh window passed), so a change the stream did not report can show up to a window later. The SDK's
+/// single-contact refresh, once it exists, reads `contactIdentityId` now; it replaces the pass here.
 @MainActor
 final class ContactProfileRefresher: ContactProfileRefreshing {
-    static let shared = ContactProfileRefresher()
+    private let syncing: DashPaySyncRequesting
 
-    /// The public profile fields a fresh read shows in place of the cached ones.
-    struct Profile: Equatable {
-        let displayName: String?
-        let avatarURL: String?
-        let publicMessage: String?
-    }
-
-    private struct Read {
-        let startedAtMs: UInt64
-        let profile: Profile
-    }
-
-    private let fetching: ContactProfileFetching
-    private let scope: @MainActor () -> IdentityShieldedScope?
-    private let now: () -> Date
-    private let changed: @MainActor () -> Void
-    /// The reads kept, all of `readsScope`.
-    private var reads: [Data: Read] = [:]
-    private var readsScope: IdentityShieldedScope?
-
-    nonisolated init(
-        fetching: ContactProfileFetching = LiveContactProfileFetching(),
-        scope: @escaping @MainActor () -> IdentityShieldedScope? = {
-            PlatformAddressSyncCoordinator.shared.identityShielded.scope
-        },
-        now: @escaping () -> Date = Date.init,
-        changed: @escaping @MainActor () -> Void = { SwiftDashSDKContactsService.shared.refresh() }
-    ) {
-        self.fetching = fetching
-        self.scope = scope
-        self.now = now
-        self.changed = changed
+    nonisolated init(syncing: DashPaySyncRequesting = LiveDashPaySync()) {
+        self.syncing = syncing
     }
 
     func refresh(contactIdentityId: Data) async {
-        guard let started = scope() else {
-            DWLogger.log("Contact profile refresh: skipped, no active identity")
-            return
-        }
-        let startedAtMs = Self.milliseconds(now())
-        let profile: DashPayProfile?
         do {
-            profile = try await fetching.fetchProfile(identityId: contactIdentityId)
+            try await syncing.syncNow()
+            DWLogger.log("Contact profile refresh: DashPay pass asked")
         } catch {
             DWLogger.log("Contact profile refresh: not answered, \(AppLogMessage.errorSummary(error))")
-            return
         }
-        guard scope() == started else {
-            DWLogger.log("Contact profile refresh: dropped, the wallet, network or identity changed")
-            return
-        }
-        if readsScope != started {
-            reads = [:]
-            readsScope = started
-        }
-        if let kept = reads[contactIdentityId], kept.startedAtMs > startedAtMs {
-            DWLogger.log("Contact profile refresh: dropped, a later read is kept")
-            return
-        }
-        reads[contactIdentityId] = Read(
-            startedAtMs: startedAtMs,
-            profile: Profile(displayName: profile?.displayName, avatarURL: profile?.avatarUrl,
-                             publicMessage: profile?.publicMessage))
-        DWLogger.log("Contact profile refresh: read, \(profile == nil ? "no profile" : "a profile")")
-        changed()
-    }
-
-    /// `contact` as the contact list shows it: with the kept read's profile when one is kept for `ownerIdentityId`'s
-    /// scope and the cached profile (checked at `cachedCheckedAtMs`, nil without one) is older than the read. The
-    /// reads of a scope that is no longer the current one are dropped.
-    func shown(_ contact: ContactItem, ownerIdentityId: Data, cachedCheckedAtMs: UInt64?) -> ContactItem {
-        guard let read = reads[contact.contactIdentityId] else { return contact }
-        guard let current = scope(), current == readsScope else {
-            reads = [:]
-            readsScope = nil
-            return contact
-        }
-        guard current.identityId == ownerIdentityId else { return contact }
-        if let cachedCheckedAtMs, cachedCheckedAtMs >= read.startedAtMs {
-            reads[contact.contactIdentityId] = nil
-            return contact
-        }
-        return contact.withProfile(read.profile)
-    }
-
-    private static func milliseconds(_ date: Date) -> UInt64 {
-        UInt64(max(0, date.timeIntervalSince1970 * 1000))
     }
 }
 
-/// The host's manager: the SDK's proved read of the profile, which writes nothing to the wallets' caches.
+/// The host's manager. A pass already running answers at once, and the running pass stores what it reads.
 @MainActor
-struct LiveContactProfileFetching: ContactProfileFetching {
+struct LiveDashPaySync: DashPaySyncRequesting {
     enum Unavailable: Error {
         case noManager
     }
@@ -147,24 +71,9 @@ struct LiveContactProfileFetching: ContactProfileFetching {
     // swiftlint:disable:next unneeded_synthesized_initializer
     nonisolated init() {}
 
-    func fetchProfile(identityId: Data) async throws -> DashPayProfile? {
+    func syncNow() async throws {
         guard let manager = SwiftDashSDKHost.shared.manager else { throw Unavailable.noManager }
-        return try await manager.fetchDashPayProfile(identityId: identityId)
-    }
-}
-
-extension ContactItem {
-    /// The contact with `profile`'s fields in place of the cached profile's; everything else, the shielded address
-    /// History names payments by included, stays as cached.
-    func withProfile(_ profile: ContactProfileRefresher.Profile) -> ContactItem {
-        var item = ContactItem(
-            contactIdentityId: contactIdentityId, relationship: relationship, username: username,
-            profileDisplayName: profile.displayName, alias: alias, note: note, isHidden: isHidden,
-            paymentChannelBroken: paymentChannelBroken, avatarURL: profile.avatarURL,
-            publicMessage: profile.publicMessage, shieldedAddress: nil, createdAt: createdAt,
-            incomingCreatedAt: incomingCreatedAt, outgoingCreatedAt: outgoingCreatedAt)
-        item.shieldedAddress = shieldedAddress
-        return item
+        try await manager.dashPaySyncNow()
     }
 }
 

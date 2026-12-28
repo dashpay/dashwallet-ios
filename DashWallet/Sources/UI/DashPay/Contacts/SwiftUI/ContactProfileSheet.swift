@@ -73,7 +73,7 @@ struct ContactProfileSheet: View {
     private let profiles: ContactProfileRefreshing
 
     init(contact: ContactItem) {
-        self.init(contact: contact, profiles: ContactProfileRefresher.shared, contactPayments: .shared,
+        self.init(contact: contact, profiles: ContactProfileRefresher(), contactPayments: .shared,
                   fixedPayments: nil)
     }
 

@@ -56,7 +56,7 @@ final class ContactPayChoiceViewModel: ObservableObject {
         }
     }
 
-    /// The contact as the contact list shows it now: its fresh profile replaces the cached one when it lands.
+    /// The contact as the contact list shows it now: a profile the SDK refreshed replaces the earlier one in place.
     @Published private(set) var contact: ContactItem
     @Published private(set) var shielded: ShieldedState
 
@@ -70,6 +70,8 @@ final class ContactPayChoiceViewModel: ObservableObject {
     private let contacts: EstablishedContactChecking
     private var contactsCancellable: AnyCancellable?
     private var didOpen = false
+    /// Counts the reads started; only the latest one's answer is shown.
+    private var readsStarted = 0
 
     /// The sheet's title: the contact list's display name, or the username when it holds none (OD-28).
     var title: String { Self.title(of: contact) }
@@ -91,7 +93,7 @@ final class ContactPayChoiceViewModel: ObservableObject {
         self.profiles = profiles
         self.contacts = contacts
         shielded = Self.hasUsername(contact) ? .checking : .usernameNotKnown
-        // The title follows the contact list, so a fresh profile read on opening shows in place (MO-1237 AC-3).
+        // The sheet follows the contact list, so a profile refreshed on opening shows in place (MO-1237 AC-3).
         contactsCancellable = notificationCenter
             .publisher(for: SwiftDashSDKContactsService.contactsDidChangeNotification)
             .receive(on: DispatchQueue.main)
@@ -100,8 +102,8 @@ final class ContactPayChoiceViewModel: ObservableObject {
             }
     }
 
-    /// The opening's reads: the contact's profile, and whether it can be paid privately. A second appearance of the
-    /// same sheet reads nothing.
+    /// The opening's reads: a refresh of the contact's profile, and whether it can be paid privately. A second
+    /// appearance of the same sheet reads nothing.
     func open() async {
         guard !didOpen else { return }
         didOpen = true
@@ -110,10 +112,19 @@ final class ContactPayChoiceViewModel: ObservableObject {
         await read()
     }
 
-    /// A contact no longer listed keeps the values the sheet shows; its choices refuse it further on.
+    /// A contact no longer listed keeps the values the sheet shows; its choices refuse it further on. Everything the
+    /// sheet shows follows the listed contact: a changed username is read again (or shown as not known), so the
+    /// Shielded row never answers for another username than the title's.
     private func followContactList() {
         guard let listed = contacts.contact(contactIdentityId: contact.contactIdentityId) else { return }
+        let usernameChanged = listed.username != contact.username
         contact = listed
+        guard usernameChanged, !hasChosen else { return }
+        guard didOpen else {
+            shielded = Self.hasUsername(listed) ? .checking : .usernameNotKnown
+            return
+        }
+        Task { await read() }
     }
 
     /// One more read, offered only after a read that could not be checked.
@@ -145,6 +156,8 @@ final class ContactPayChoiceViewModel: ObservableObject {
     }
 
     private func read() async {
+        readsStarted += 1
+        let thisRead = readsStarted
         guard let username = contact.username, !username.isEmpty else {
             shielded = .usernameNotKnown
             return
@@ -154,6 +167,8 @@ final class ContactPayChoiceViewModel: ObservableObject {
         // can be paid privately; an earlier payment from the source the send picks is refused at Continue (OD-27).
         let answer = await reader.read(
             username: username, contactIdentityId: contact.contactIdentityId, source: Self.readSource)
+        // A later read (a changed username) answers for the sheet; this one's answer is dropped.
+        guard thisRead == readsStarted else { return }
         shielded = Self.state(for: answer)
     }
 

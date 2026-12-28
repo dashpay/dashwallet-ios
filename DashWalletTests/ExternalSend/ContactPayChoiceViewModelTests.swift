@@ -46,8 +46,9 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
             calls += 1
             usernames.append(username)
             sources.append(source)
+            let mine = answer
             if hold { await withCheckedContinuation { held = $0 } }
-            return answer
+            return mine
         }
     }
 
@@ -246,8 +247,8 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
 
     // MARK: - The contact's profile (MO-1237 AC-3)
 
-    /// Every opening reads the contact's profile fresh once, through the one refresher, next to the recipient read; a
-    /// second appearance and Check again read no profile.
+    /// Every opening asks once for the contact's profile to be refreshed, through the one refresher, next to the
+    /// recipient read; a second appearance and Check again ask for none.
     func testEachOpeningReadsTheContactsProfileOnce() async {
         let read = expectation(description: "the profile is read")
         profiles.onRead = { read.fulfill() }
@@ -263,7 +264,7 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         XCTAssertEqual(reader.calls, 2)
     }
 
-    /// The sheet shows the cached name at once, and the fresh one in place once the contact list holds it.
+    /// The sheet shows the stored name at once, and the refreshed one in place once the contact list holds it.
     func testTheTitleFollowsTheContactListInPlace() async {
         let cached = ContactItem.fixture(idByte: 0xC1, relationship: .established, username: "alice",
                                          profileDisplayName: "Alice", createdAt: Date(timeIntervalSince1970: 1))
@@ -276,6 +277,75 @@ final class ContactPayChoiceViewModelTests: XCTestCase {
         await contactListDelivered()
         XCTAssertEqual(vm.contact, fresh)
         XCTAssertEqual(vm.title, "Pay Alicia")
+    }
+
+    /// A username that arrives while the sheet is open is checked: the Shielded row answers for the title's username.
+    func testAUsernameArrivingWhileOpenIsChecked() async {
+        reader.answer = .payable(review)
+        let vm = makeViewModel(contact(username: nil))
+        await vm.open()
+        XCTAssertEqual(vm.shielded, .usernameNotKnown)
+        XCTAssertEqual(reader.calls, 0)
+
+        listed.held = [contact(username: "alice")]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 200 where vm.shielded != .payable { await Task.yield() }
+
+        XCTAssertEqual(reader.usernames, ["alice"])
+        XCTAssertEqual(vm.shielded, .payable)
+    }
+
+    /// A username that arrives before the sheet opens is the one the opening reads.
+    func testAUsernameArrivingBeforeTheOpeningIsTheOneRead() async {
+        reader.answer = .payable(review)
+        let vm = makeViewModel(contact(username: nil))
+        XCTAssertEqual(vm.shielded, .usernameNotKnown)
+        listed.held = [contact(username: "alice")]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        XCTAssertEqual(vm.shielded, .checking)
+        XCTAssertEqual(reader.calls, 0)
+
+        await vm.open()
+        XCTAssertEqual(reader.usernames, ["alice"])
+        XCTAssertEqual(vm.shielded, .payable)
+    }
+
+    /// The answer for an earlier username, landing after the read for the changed one, is dropped.
+    func testAnAnswerForAnEarlierUsernameIsDropped() async {
+        reader.answer = .payable(review)
+        reader.hold = true
+        let vm = makeViewModel(contact(username: "alice"))
+        let opening = Task { await vm.open() }
+        for _ in 0 ..< 200 where !reader.isHeld { await Task.yield() }
+        XCTAssertTrue(reader.isHeld)
+
+        reader.hold = false
+        reader.answer = .notPublished
+        listed.held = [contact(username: "alicia")]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 200 where vm.shielded != .notPublished { await Task.yield() }
+        XCTAssertEqual(vm.shielded, .notPublished)
+
+        reader.release()
+        await opening.value
+        XCTAssertEqual(reader.usernames, ["alice", "alicia"])
+        XCTAssertEqual(vm.shielded, .notPublished, "alice's answer came last and is dropped")
+    }
+
+    /// After a choice the sheet is closing: a changed username reads nothing more.
+    func testAChangedUsernameAfterAChoiceReadsNothing() async {
+        reader.answer = .payable(review)
+        let vm = makeViewModel(contact(username: "alice"))
+        await vm.open()
+        vm.chooseCore()
+        listed.held = [contact(username: "alicia")]
+        notifications.post(name: SwiftDashSDKContactsService.contactsDidChangeNotification, object: nil)
+        await contactListDelivered()
+        for _ in 0 ..< 50 { await Task.yield() }
+        XCTAssertEqual(reader.calls, 1)
     }
 
     /// A contact gone from the list keeps what the sheet shows; its choices refuse it further on.

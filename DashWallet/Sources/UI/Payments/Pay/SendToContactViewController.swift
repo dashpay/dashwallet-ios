@@ -79,7 +79,7 @@ final class SendToContactPickerViewController: DWBasePayViewController, Navigati
     /// SCR-02 as a sheet over the picker: Core continues to today's payment, Shielded opens Send for the contact.
     private func presentPayChoice(for contact: ContactItem) {
         let payChoice = ContactPayChoiceViewModel(
-            contact: contact, reader: ContactRecipientReader(), profiles: ContactProfileRefresher.shared)
+            contact: contact, reader: ContactRecipientReader(), profiles: ContactProfileRefresher())
         // Each way pays the contact as the sheet shows it, with the profile read fresh on opening (MO-1237 AC-3).
         payChoice.onCore = { [weak self, unowned payChoice] in
             let shown = payChoice.contact

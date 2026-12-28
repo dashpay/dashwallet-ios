@@ -111,8 +111,8 @@ final class ContactProfilePayViewModel: ObservableObject {
         }
     }
 
-    /// The profile's opening reads the contact's profile fresh once; the profile shows the cached one until it lands
-    /// and follows the contact list in place (MO-1237 AC-3). Every contact, whatever its relationship.
+    /// The profile's opening asks once for the contact's profile to be refreshed; the profile shows the stored one
+    /// until the SDK stores a change, and follows the contact list in place (MO-1237 AC-3).
     func profileOpened() {
         guard !didOpenProfile else { return }
         didOpenProfile = true
