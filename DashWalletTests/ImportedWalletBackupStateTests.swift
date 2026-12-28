@@ -58,28 +58,30 @@ final class ImportedWalletBackupStateTests: XCTestCase {
         XCTAssertEqual(Set(before), Set(after))
     }
 
-    @MainActor
-    func testRecordingAnImportClearsTheFlagOfEveryProvisionedWallet() throws {
-        let hexes = try SwiftDashSDKWalletCreator.provisionedWalletIdHexes(mnemonic: phrase, network: .mainnet)
-        let keys = hexes.map { "DW_WALLET_NEEDS_BACKUP_" + $0 }
-        let defaults = UserDefaults.standard
-        defer { keys.forEach { defaults.removeObject(forKey: $0) } }
-        keys.forEach { defaults.set(true, forKey: $0) }
+    func testAnImportBacksUpEveryProvisionedWallet() throws {
+        let hexes = SwiftDashSDKWalletCreator.backedUpWalletIdHexes(isImported: true, mnemonic: phrase, network: .mainnet)
+        let provisioned = try SwiftDashSDKWalletCreator.provisionedWalletIdHexes(mnemonic: phrase, network: .mainnet)
 
-        SwiftDashSDKWalletCreator.recordBackupNotNeeded(mnemonic: phrase, network: .mainnet)
+        XCTAssertFalse(hexes.isEmpty)
+        XCTAssertEqual(hexes, provisioned)
+    }
 
-        XCTAssertEqual(keys.map { defaults.object(forKey: $0) as? Bool }, [false, false])
+    func testANewWalletBacksUpNothing() {
+        XCTAssertEqual(SwiftDashSDKWalletCreator.backedUpWalletIdHexes(isImported: false, mnemonic: phrase, network: .mainnet), [])
     }
 
     @MainActor
-    func testRecordingLeavesAnUnrelatedWalletAlone() throws {
+    func testClearingTheFlagsLeavesAnUnrelatedWalletAlone() throws {
+        let hexes = SwiftDashSDKWalletCreator.backedUpWalletIdHexes(isImported: true, mnemonic: phrase, network: .mainnet)
+        let keys = hexes.map { "DW_WALLET_NEEDS_BACKUP_" + $0 }
         let other = "DW_WALLET_NEEDS_BACKUP_" + String(repeating: "cd", count: 32)
         let defaults = UserDefaults.standard
-        defer { defaults.removeObject(forKey: other) }
-        defaults.set(true, forKey: other)
+        defer { (keys + [other]).forEach { defaults.removeObject(forKey: $0) } }
+        (keys + [other]).forEach { defaults.set(true, forKey: $0) }
 
-        SwiftDashSDKWalletCreator.recordBackupNotNeeded(mnemonic: phrase, network: .mainnet)
+        SwiftDashSDKWalletCreator.clearBackupFlags(ofWalletsWithIdHex: hexes)
 
+        XCTAssertEqual(keys.map { defaults.object(forKey: $0) as? Bool }, keys.map { _ in false })
         XCTAssertEqual(defaults.object(forKey: other) as? Bool, true)
     }
 }

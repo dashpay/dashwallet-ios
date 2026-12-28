@@ -320,3 +320,16 @@ struct RestoreCoverView: View {
         .accessibilityAddTraits(.isModal)
     }
 }
+
+#Preview("Restoring") {
+    RestoreCoverView(isBusy: true)
+}
+
+#Preview("Failed") {
+    RestoreCoverView(isBusy: false)
+}
+
+#Preview("Restoring, large text") {
+    RestoreCoverView(isBusy: true)
+        .environment(\.dynamicTypeSize, .accessibility3)
+}

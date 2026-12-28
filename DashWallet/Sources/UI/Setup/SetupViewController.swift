@@ -146,7 +146,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
                 // Covered until the next screen is in place, so the phrase
                 // screen is not uncovered for a frame.
                 self.show(next)
-                self.hideRestoreOverlay()
+                self.hideRestoreOverlayAfterTransition()
             case .failure:
                 // The cover stays up behind the alert: the recovery phrase is
                 // on the screen under it, and Try Again needs it covered.
@@ -164,6 +164,7 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
         host?.endEditing(true)
         if let cover = restoreCover {
             cover.rootView = RestoreCoverView(isBusy: true)
+            UIAccessibility.post(notification: .screenChanged, argument: cover.view)
             return
         }
         guard let host else { return }
@@ -171,11 +172,22 @@ final class SetupViewController: UIViewController, NavigationFullscreenable {
         cover.view.backgroundColor = .black
         cover.view.frame = host.bounds
         cover.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.view.accessibilityViewIsModal = true
         addChild(cover)
         host.addSubview(cover.view)
         cover.didMove(toParent: self)
         restoreCover = cover
         UIAccessibility.post(notification: .screenChanged, argument: cover.view)
+    }
+
+    /// The cover goes once the push that follows a restore has finished, not
+    /// as it starts, or the phrase screen slides out in plain view.
+    private func hideRestoreOverlayAfterTransition() {
+        if let coordinator = navigationController?.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.hideRestoreOverlay() }
+        } else {
+            hideRestoreOverlay()
+        }
     }
 
     private func hideRestoreOverlay() {
