@@ -18,7 +18,8 @@ Shielded scope is ADR-0104's.
 ## Decision drivers
 
 - No unasked spending: at most one automatic signed write per identity and network for a run of
-  the app (AC-07, AC-11), and never a second write after one whose outcome is not known.
+  the app (AC-07, AC-11), one more after each completed top-up that follows a refusal for credits,
+  and never a second write after one whose outcome is not known.
 - One write path: the automatic write goes through the same store, write slot and outcome
   classification as every other profile write (fix-review-findings «prefer one choke point»).
 - What the device remembers is true after a wipe and re-import of the same seed: no state of the
@@ -50,8 +51,9 @@ through the profile store; its facts live in a scoped `UserDefaults` record that
 and that every write after an `await` checks against a wipe ticket.
 
 - **Owner.** `PlatformAddressSyncCoordinator` owns one publisher for the run of the app and ticks
-  it on the scope, Identity Shielded's and the store's state, My Profile closing, the foreground,
-  the registration status and the end of a pending Edit Profile save. It runs on testnet and
+  it on the scope, Identity Shielded's and the store's state, the foreground, the registration
+  status and the end of a pending Edit Profile save. An open My Profile does not hold the write:
+  the section has no control that writes, and shows «Updating the profile…» while the write runs. It runs on testnet and
   mainnet only, named one by one in `runsOn`, so a new network stays off until someone decides it.
 - **The record.** `ProfileShieldedAddressPublishRecord` keeps three keys per scope,
   `<base>.v1.<network>.<walletIdHex>.<identityIdHex>`, with the bases
@@ -61,13 +63,21 @@ and that every write after an `await` checks against a wipe ticket.
   `SwiftDashSDKWalletWiper` clears a wallet's keys on every network when the wallet is deleted
   (not while the wallet is kept on another scope) and every key on the full wipe.
 - **One write per run, and the retries.** An identity and network get one attempt per run of the
-  app; it is given back only when nothing was signed. A fresh read failed, a write not delivered,
+  app; it is given back only when nothing was signed, or by a top-up after a credits refusal
+  (below). A fresh read failed, a write not delivered,
   or one stopped for the host's wallet, network or identity is tried again after 60 s. The last
   wait lasts only while the store keeps the scope it started in (a scope epoch); the others are
   facts of the identity on the network and stand across a switch away and back; a network whose profiles cannot hold the field after an hour; a write
   whose outcome is not known is never written again, only read back, every 60 s five times and
   hourly after that, until it shows the address. One timer per identity and network. A
   duplicate-create refusal counts as the run's write; the address waits for the next launch.
+- **A top-up after a credits refusal.** A completed top-up of the identity in the wallet whose
+  write Platform refused for credits gives that attempt back once, so the run writes once more
+  (MO-1236 AC-2, Roman 2026-12-28). The one signal is `IdentityTopUpDidComplete`, which every
+  completed top-up posts (the Top Up sheet's included); it is matched by identity, network and
+  wallet, and ignored once the record or the wallet was cleared since the refusal (its ticket).
+  At most one write per completed top-up; never after a write whose outcome is not known or a
+  refusal for another reason.
   A mark (the profile was proved to name the own address, another one, or a value that is not an
   address) ends the automatic publish for that scope for good.
 - **The reading fence.** A read or write takes a ticket from the record before its first `await`.
@@ -81,10 +91,12 @@ and that every write after an `await` checks against a wipe ticket.
   the automatic write until it ends. A save never carries the shielded address: the first save
   writes only the holder's fields, and the automatic write adds the address after it.
 - **The credits message.** A refusal for credits sets the scope's credits message in the record.
-  It is an inline banner in the content of Home and My Profile, not a modal: it presents nothing,
-  stays until the holder closes it or it no longer applies (the address read as published or
-  another address read, another identity, wallet or network becomes the session's, a wipe) and
-  survives a restart. It is not announced to VoiceOver when it appears by itself.
+  It is an inline banner in the content of Home and My Profile, not a modal: it presents nothing
+  by itself, stays until the holder closes it or it no longer applies (the address read as
+  published or another address read, another identity, wallet or network becomes the session's,
+  a wipe) and survives a restart. It is not announced to VoiceOver when it appears by itself. Its
+  Top Up opens the identity's existing Top Up: in place on My Profile, and from Home by opening
+  My Profile with it.
 
 ## Consequences
 
