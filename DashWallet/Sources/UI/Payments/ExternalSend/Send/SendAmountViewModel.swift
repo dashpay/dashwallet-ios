@@ -360,8 +360,8 @@ final class SendAmountViewModel: ObservableObject {
     /// contact's Core payment channel works, read when the refusal is set and again on every contact list change
     /// (pay-contact-from-profile AC-06).
     @Published private(set) var isPayViaCoreVisible = false
-    /// Called with the DASH amount Send shows (nil after Max or with an empty field) when the payer taps «Pay via Core»; only while
-    /// `isPayViaCoreVisible`.
+    /// Called with the DASH amount Send shows (nil after Max or with an empty field) when the payer taps «Pay via
+    /// Core»; only while `isPayViaCoreVisible`.
     var onPayViaCore: ((UInt64?) -> Void)?
     private let contacts: EstablishedContactChecking
     private var contactsChangedCancellable: AnyCancellable?

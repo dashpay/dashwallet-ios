@@ -20,7 +20,7 @@ import XCTest
 
 #if DASHPAY
 /// The contact's Core payment opened by «Pay via Core» (pay-contact-from-profile AC-05, AC-07): in DASH with the
-/// carried amount, or empty after Max, checked by the same rules as an amount the payer types.
+/// carried amount, or empty after Max or an empty field on Send, checked by the same rules as an amount the payer types.
 @MainActor
 final class SendViewModelPresetAmountTests: XCTestCase {
     private let contact = ContactItem.fixture(relationship: .established, createdAt: Date(timeIntervalSince1970: 0))

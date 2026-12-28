@@ -21,7 +21,8 @@ import XCTest
 
 #if DASHPAY
 /// «Pay via Core» on Send (pay-contact-from-profile AC-05, AC-06): offered only on Continue's «has not published»
-/// refusal while the contact's Core payment channel works, and carrying the DASH amount Send showed (none after Max).
+/// refusal while the contact's Core payment channel works, and carrying the DASH amount Send showed (none after Max or
+/// with an empty field).
 @MainActor
 final class SendAmountViewModelPayViaCoreTests: XCTestCase {
     @MainActor
