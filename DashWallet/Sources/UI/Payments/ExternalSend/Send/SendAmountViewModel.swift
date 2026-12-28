@@ -475,10 +475,11 @@ final class SendAmountViewModel: ObservableObject {
         return !contact.paymentChannelBroken
     }
 
-    /// The payer's «Pay via Core»: hands on the DASH amount Send shows, none after Max, so Core works out its own.
+    /// The payer's «Pay via Core»: hands on the DASH amount Send shows, none after Max, so Core works out its own, and
+    /// none while the field is empty (a contact's Max that found no plan clears it).
     func payViaCore() {
         guard isPayViaCoreVisible else { return }
-        let duffs: UInt64? = isMaxAmount ? nil : amountDuffs
+        let duffs: UInt64? = isMaxAmount || amountDuffs == 0 ? nil : amountDuffs
         log("Contact payment Send: Pay via Core tapped, \(duffs == nil ? "Max" : "amount") carried")
         onPayViaCore?(duffs)
     }
