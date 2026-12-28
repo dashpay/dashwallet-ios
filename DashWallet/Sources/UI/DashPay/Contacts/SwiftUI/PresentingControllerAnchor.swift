@@ -30,7 +30,8 @@ final class PresentingController {
 }
 
 /// An empty, untouchable child controller of the hosting controller it is drawn in; a screen presented from it is
-/// presented over that hosting controller, and a dismissal down to it leaves the screen open (ADR-0002).
+/// presented over that hosting controller, and a dismissal down to it leaves the screen open
+/// (pay-contact-from-profile ADR-0002).
 struct PresentingControllerAnchor: UIViewControllerRepresentable {
     let anchor: PresentingController
 

@@ -69,8 +69,6 @@ struct ShieldedActivityItem: Identifiable {
         case unknown = 3
     }
 
-    /// The wallet whose account recorded the row.
-    let walletId: Data
     let entryId: Data
     let accountIndex: UInt32
     let kind: Kind
@@ -189,7 +187,6 @@ struct ShieldedActivityItem: Identifiable {
         // A row named for a contact keeps its address: the name may come from an address a contact only publishes,
         // so its details show where the payment went (SCR-10).
         self.destinationAddress = destinationAddress
-        walletId = row.walletId
         entryId = row.entryId
         accountIndex = row.accountIndex
         kind = effectiveKind
@@ -1026,7 +1023,6 @@ private extension ShieldedActivityItem {
     init(
         previewOwnTransfer kind: ShieldedPairedRowKind, status: Status = .confirmed
     ) {
-        walletId = Data(repeating: 0x71, count: 32)
         entryId = Data([0xAB, 0xCD])
         accountIndex = 0
         self.kind = .sent
@@ -1050,7 +1046,6 @@ private extension ShieldedActivityItem {
 
     /// Fixed mock Sent row for previews: a payment to `contactName` (nil: an unnamed address) from `account`.
     init(previewSentTo contactName: String?, account: UInt32 = 0, status: Status = .confirmed) {
-        walletId = Data(repeating: 0x71, count: 32)
         entryId = Data([0xAB, 0xCE])
         accountIndex = account
         kind = .sent
