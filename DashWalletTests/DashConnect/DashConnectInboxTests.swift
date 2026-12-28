@@ -56,6 +56,18 @@ final class DashConnectInboxTests: XCTestCase {
         XCTAssertEqual(opened.count, 2, "pasted again")
     }
 
+    func testACodeBeingTypedStaysInTheField() {
+        let inbox = inbox()
+        let code = "dashpay://sign?v=2&n=t"
+        for length in 1...code.count {
+            XCTAssertFalse(inbox.takesPasted(String(code.prefix(length))), "\(length)")
+        }
+        XCTAssertFalse(inbox.takesPasted(String(code.dropLast())), "a character deleted")
+        XCTAssertEqual(opened, [])
+        XCTAssertTrue(inbox.takesPasted(AppSignVector.uri), "pasted over what was typed")
+        XCTAssertEqual(opened, ["scan \(AppSignVector.uri)"])
+    }
+
     func testAWipeForgetsWhatWaited() {
         let inbox = inbox()
         inbox.hold(link: URL(string: AppSignVector.uri)!)

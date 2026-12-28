@@ -29,6 +29,8 @@ final class DashConnectInbox: NSObject {
 
     private var held: [(uri: String, scanned: Bool)] = []
     private var lastPasted: (uri: String, at: ContinuousClock.Instant)?
+    /// What `takesPasted` was last asked about: the address field's text before the next edit.
+    private var lastText = ""
     /// A request did not open, and the user is not told yet.
     @objc private(set) var hasMissedOne = false
     private let isLocked: @MainActor () -> Bool
@@ -115,12 +117,26 @@ final class DashConnectInbox: NSObject {
     /// A field may write what was pasted once more before it shows its cleared
     /// text: the same code right after opens nothing again.
     func takesPasted(_ text: String, now: ContinuousClock.Instant = .now) -> Bool {
-        // The query tells a whole code from one being typed.
+        let isTyped = Self.insertedCount(from: lastText, to: text) <= 1
+        lastText = text
         guard let uri = DashConnectDeepLink.uri(from: text), uri.contains("?") else { return false }
-        if let lastPasted, lastPasted.uri == uri, now - lastPasted.at < .seconds(1) { return true }
+        if let lastPasted, lastPasted.uri == uri, now - lastPasted.at < .seconds(1) {
+            lastText = ""
+            return true
+        }
+        // A code being typed stays in the field.
+        guard !isTyped else { return false }
         lastPasted = (uri, now)
+        lastText = ""
         openScanned(uri, from: nil)
         return true
+    }
+
+    /// How many characters the edit from `old` to `new` put in.
+    private static func insertedCount(from old: String, to new: String) -> Int {
+        let start = zip(old, new).prefix { $0 == $1 }.count
+        let (oldRest, newRest) = (old.dropFirst(start), new.dropFirst(start))
+        return newRest.count - zip(oldRest.reversed(), newRest.reversed()).prefix { $0 == $1 }.count
     }
 
     private static var keyWindow: UIWindow? {
