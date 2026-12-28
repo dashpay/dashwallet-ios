@@ -26,14 +26,25 @@ import UIKit
 // MARK: - KeysOverviewContentView
 
 struct KeysOverviewContentView: View {
-    @StateObject private var viewModel = KeysOverviewViewModel()
+    @StateObject private var viewModel: KeysOverviewViewModel
     let onBack: () -> Void
     let onOpenKey: (MNKey) -> Void
+
+    @MainActor
+    init(viewModel: @escaping @MainActor () -> KeysOverviewViewModel = { KeysOverviewViewModel() },
+         onBack: @escaping () -> Void,
+         onOpenKey: @escaping (MNKey) -> Void) {
+        _viewModel = StateObject(wrappedValue: viewModel())
+        self.onBack = onBack
+        self.onOpenKey = onOpenKey
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             DashUIKit.NavigationBar(leading: {
                 DashUIKit.NavigationBarElement.back.button(action: onBack)
+                    .accessibilityLabel(Text(String(localized: "Back",
+                        comment: "Navigation bar: VoiceOver label of the back arrow, a verb: go to the previous screen.")))
             })
 
             ScrollView {
@@ -129,25 +140,52 @@ class KeysOverviewViewModel: ObservableObject {
 
     @Published var items: [Item] = []
 
+    private let authenticate: @MainActor () async -> Bool
+    private var isAuthorizing = false
+
     /// The keys are private material, so a key list opens only after the PIN.
     /// The shared gate dismisses an unanswered prompt after its timeout.
-    @MainActor
+    /// A tap while a prompt is pending is refused, so prompts never stack.
     func authorizeKeyAccess() async -> Bool {
-        await AuthenticationGate.authenticate(biometric: false) == .ok
+        guard !isAuthorizing else { return false }
+        isAuthorizing = true
+        defer { isAuthorizing = false }
+        return await authenticate()
     }
 
-    init() {
+    convenience init() {
         let usage = MasternodeKeyUsage.resolve()
-        items = MNKey.allCases.map { key in
+        self.init(items: MNKey.allCases.map { key in
             Item(key: key,
                  keyCount: max(usage.firstUnusedIndex(for: key), 1),
                  usedCount: usage.usedCount(for: key))
-        }
+        })
+    }
+
+    init(items: [Item],
+         authenticate: @escaping @MainActor () async -> Bool = { await AuthenticationGate.authenticate(biometric: false) == .ok }) {
+        self.items = items
+        self.authenticate = authenticate
     }
 }
 
 // MARK: - Preview
 
-#Preview {
-    KeysOverviewContentView(onBack: {}, onOpenKey: { _ in })
+@MainActor
+private func previewViewModel(keyCount: Int, usedCount: Int) -> KeysOverviewViewModel {
+    KeysOverviewViewModel(items: MNKey.allCases.map {
+        KeysOverviewViewModel.Item(key: $0, keyCount: keyCount, usedCount: usedCount)
+    }, authenticate: { false })
+}
+
+#Preview("No keys used") {
+    KeysOverviewContentView(viewModel: { previewViewModel(keyCount: 1, usedCount: 0) }, onBack: {}, onOpenKey: { _ in })
+}
+
+#Preview("Keys in use") {
+    KeysOverviewContentView(viewModel: { previewViewModel(keyCount: 4, usedCount: 3) }, onBack: {}, onOpenKey: { _ in })
+}
+
+#Preview("Large counts") {
+    KeysOverviewContentView(viewModel: { previewViewModel(keyCount: 100_000, usedCount: 99_999) }, onBack: {}, onOpenKey: { _ in })
 }
