@@ -443,10 +443,10 @@ struct TransactionStorageListView: View {
                         .font(.system(.caption, design: .monospaced))
                         .lineLimit(1).truncationMode(.middle)
                     HStack {
-                        Text(record.directionName).font(.caption)
+                        Text(record.contextName).font(.caption)
                         Spacer()
-                        Text(record.formattedAmount)
-                            .font(.caption).foregroundColor(record.netAmount >= 0 ? .green : .red)
+                        // A debug tool's label: not a text for the Catalog.
+                        Text(verbatim: "Wallets: \(record.walletAccounting.count)").font(.caption)
                     }
                 }
             }
@@ -713,7 +713,8 @@ struct UtxoStorageListView: View {
                         Text(record.formattedAmount).font(.caption)
                         Spacer()
                         if record.isSpent {
-                            Text("Spent").font(.caption2).foregroundColor(.red)
+                            Text("Spent",
+                                comment: "Menu › Tools › Storage Explorer › UTXOs: badge on a coin, an adjective: it has been spent.").font(.caption2).foregroundColor(.red)
                         } else {
                             Text(verbatim: "Unspent").font(.caption2).foregroundColor(.green)
                         }

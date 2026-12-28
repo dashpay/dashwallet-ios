@@ -36,7 +36,8 @@ final class ActivePaymentMethodView: UIView {
 
     public func update(with paymentMethod: CoinbasePaymentMethod?) {
         guard let paymentMethod else {
-            paymentMethodTitleLabel.text = String(localized: "No payment methods", comment: "Coinbase/Buy Dash")
+            paymentMethodTitleLabel.text = String(localized: "No payment methods",
+                comment: "Coinbase › Buy Dash: shown in place of the payment method when the Coinbase account has none.")
             paymentMethodValueLabel.text = nil
             return
         }
@@ -56,7 +57,7 @@ final class ActivePaymentMethodView: UIView {
         let titleLabel = UILabel()
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.textColor = .dw_label()
-        titleLabel.text = String(localized: "Pay with", comment: "Coinbase/Buy Dash")
+        titleLabel.text = String(localized: "Pay with", comment: "Coinbase › Buy Dash: label above the selected payment method.")
         addSubview(titleLabel)
 
         let trailingStackView = UIStackView()

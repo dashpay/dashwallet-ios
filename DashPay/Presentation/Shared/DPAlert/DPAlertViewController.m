@@ -67,7 +67,7 @@
 
     DWActionButton *okButton = [[DWActionButton alloc] init];
     okButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [okButton setTitle:NSLocalizedString(@"OK", nil) forState:UIControlStateNormal];
+    [okButton setTitle:NSLocalizedString(@"OK", @"Button that closes an alert or message after the user has read it.") forState:UIControlStateNormal];
     [okButton addTarget:self action:@selector(closeButtonAction:) forControlEvents:UIControlEventTouchUpInside];
     [contentView addSubview:okButton];
 

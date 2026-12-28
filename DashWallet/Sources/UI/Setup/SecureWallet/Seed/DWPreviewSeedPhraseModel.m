@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// calls (backup-info → preview screen) must hand back the SAME phrase rather
 /// than racing `hasWallet` and generating a second one.
 @property (nullable, nonatomic, copy) NSString *generatedSeedPhrase;
+/// `createNewWalletWithCompletion:` stored the wallet for `generatedSeedPhrase`.
+@property (nonatomic, assign) BOOL didCreateNewWallet;
 
 @end
 
@@ -112,6 +114,71 @@ NS_ASSUME_NONNULL_BEGIN
     return [[DWSeedPhraseModel alloc] initWithSeed:seedPhrase];
 }
 
+- (void)createNewWalletWithCompletion:(void (^)(NSError *_Nullable error))completion {
+    NSParameterAssert(completion);
+
+    if (self.didCreateNewWallet) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(nil);
+        });
+        return;
+    }
+
+    if (self.generatedSeedPhrase.length == 0) {
+        self.generatedSeedPhrase = [self generateAndStoreMnemonic];
+    }
+    NSString *mnemonic = self.generatedSeedPhrase;
+    NSString *pin = [DWAuthenticationService shared].currentPin;
+    DWSwiftDashSDKNetwork network;
+    if (mnemonic.length == 0 || pin.length == 0 || ![self getCurrentNetwork:&network]) {
+        [self failNewWallet:completion];
+        return;
+    }
+
+    // Held until the result: a wallet stored after the screen went away
+    // still needs its backup reminder.
+    [DWSwiftDashSDKWalletCreator createWalletWithMnemonic:mnemonic
+                                                      pin:pin
+                                                  network:network
+                                               completion:^(NSError *_Nullable error) {
+                                                   if (!error) {
+                                                       self.didCreateNewWallet = YES;
+                                                       [DWGlobalOptions sharedInstance].walletNeedsBackup = YES;
+                                                   }
+                                                   completion(error);
+                                               }];
+}
+
+/// Reports a wallet creation that could not start. Asynchronous like a real
+/// result, so callers always get it after `createNewWalletWithCompletion:`
+/// returns.
+- (void)failNewWallet:(void (^)(NSError *_Nullable error))completion {
+    NSError *error = [NSError errorWithDomain:@"org.dashfoundation.dash.create-wallet"
+                                         code:-1
+                                     userInfo:@{
+                                         NSLocalizedDescriptionKey : NSLocalizedString(@"An unknown error occurred. Please try again later.", nil),
+                                     }];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        completion(error);
+    });
+}
+
+- (BOOL)getCurrentNetwork:(DWSwiftDashSDKNetwork *)network {
+    if (DWWalletEnvironment.isMainnet) {
+        *network = DWSwiftDashSDKNetworkMainnet;
+    }
+    else if (DWWalletEnvironment.isTestnet) {
+        *network = DWSwiftDashSDKNetworkTestnet;
+    }
+    else if (DWWalletEnvironment.isDevnet) {
+        *network = DWSwiftDashSDKNetworkDevnet;
+    }
+    else {
+        return NO; // unreachable: networkKind is total over the three cases
+    }
+    return YES;
+}
+
 - (void)createSwiftDashSDKWalletWithMnemonic:(NSString *)mnemonic {
     if (mnemonic.length == 0) {
         return;
@@ -123,17 +190,8 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     DWSwiftDashSDKNetwork network;
-    if (DWWalletEnvironment.isMainnet) {
-        network = DWSwiftDashSDKNetworkMainnet;
-    }
-    else if (DWWalletEnvironment.isTestnet) {
-        network = DWSwiftDashSDKNetworkTestnet;
-    }
-    else if (DWWalletEnvironment.isDevnet) {
-        network = DWSwiftDashSDKNetworkDevnet;
-    }
-    else {
-        return; // unreachable: networkKind is total over the three cases
+    if (![self getCurrentNetwork:&network]) {
+        return;
     }
 
     [DWSwiftDashSDKWalletCreator createWalletWithMnemonic:mnemonic pin:pin network:network];
@@ -143,6 +201,7 @@ NS_ASSUME_NONNULL_BEGIN
     // The next `getOrCreateNewWallet` must generate a fresh phrase (same
     // word count), not replay the one that was just screenshotted.
     self.generatedSeedPhrase = nil;
+    self.didCreateNewWallet = NO;
     [DWSwiftDashSDKWalletWiper
         wipeWalletWithAuthorization:DWSwiftDashSDKWalletWipeAuthorizationScreenshotReplacement];
 }

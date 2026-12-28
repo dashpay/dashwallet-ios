@@ -33,19 +33,26 @@ struct OnboardingPage: Identifiable {
             OnboardingPage(
                 id: 0,
                 title: hasWallet
-                    ? String(localized: "We Upgraded", comment: "")
-                    : String(localized: "Welcome", comment: ""),
-                detail: String(localized: "An intuitive and familiar experience across all your devices", comment: "")
+                    ? String(localized: "We Upgraded",
+ comment: "Onboarding: title of the first page for users updating from an older app version.")
+                    : String(localized: "Welcome",
+ comment: "Onboarding: title of the first page for new users."),
+                detail: String(localized: "An intuitive and familiar experience across all your devices",
+ comment: "Onboarding: description under the first page's title (Welcome / We Upgraded).")
             ),
             OnboardingPage(
                 id: 1,
-                title: String(localized: "Pay with Ease", comment: ""),
-                detail: String(localized: "Pay and get paid instantly with easy to use payment flows", comment: "")
+                title: String(localized: "Pay with Ease",
+ comment: "Onboarding: title of the page about sending and receiving payments."),
+                detail: String(localized: "Pay and get paid instantly with easy to use payment flows",
+ comment: "Onboarding: description under the page title 'Pay with Ease'.")
             ),
             OnboardingPage(
                 id: 2,
-                title: String(localized: "More Control", comment: ""),
-                detail: String(localized: "Have complete control and customize your wallet based on your needs", comment: "")
+                title: String(localized: "More Control",
+ comment: "Onboarding: title of the page about customizing the wallet."),
+                detail: String(localized: "Have complete control and customize your wallet based on your needs",
+ comment: "Onboarding: description under the page title 'More Control'.")
             ),
         ]
     }
@@ -118,7 +125,8 @@ struct OnboardingView: View {
 
             ZStack {
                 Button(action: viewModel.finish) {
-                    Text(String(localized: "Skip", comment: ""))
+                    Text(String(localized: "Skip",
+ comment: "Button, a verb: skip this step and go on without doing it (backup, biometric login, onboarding, identity check)."))
                         .font(.system(.body))
                         .foregroundColor(Color.dash.blue)
                         .frame(minWidth: 88, minHeight: 46)
@@ -129,7 +137,8 @@ struct OnboardingView: View {
                 .accessibilityIdentifier("onboarding_skip_button")
 
                 DashButton(
-                    text: String(localized: "Get Started", comment: ""),
+                    text: String(localized: "Get Started",
+ comment: "Onboarding: button on the last page that closes the introduction and opens the app."),
                     style: .filledBlue,
                     size: .medium,
                     stretch: false,

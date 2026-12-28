@@ -20,7 +20,7 @@
 @testable import dashpay
 import Combine
 import Moya
-import SwiftDashSDK
+@testable import SwiftDashSDK
 import XCTest
 
 /// Anchors `Bundle(for:)` for the JSON fixtures shared by the test cases in this file.
@@ -1502,7 +1502,7 @@ final class BuySwapOrderTests: XCTestCase {
         let row = PersistentTransaction(
             txid: Data(repeating: 7, count: 32), transactionData: Data(), firstSeen: 1_700_000_000)
         row.blockTimestamp = 1_700_010_800
-        let transaction = Transaction(persistentTransaction: row)
+        let transaction = Transaction(persistentTransaction: row, walletId: Data(repeating: 1, count: 32))
         XCTAssertEqual(transaction.date, Date(timeIntervalSince1970: 1_700_010_800))
         XCTAssertEqual(transaction.firstStored, row.createdAt)
     }

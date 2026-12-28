@@ -38,7 +38,7 @@ struct SyncingHeaderView: View {
     
     var body: some View {
         HStack {
-            Text(String(localized: "History", comment: ""))
+            Text(String(localized: "History", comment: "Home: title of the transaction list section. Noun."))
                 .font(.subheadline)
                 .foregroundColor(.dash.secondaryText)
             
@@ -47,7 +47,8 @@ struct SyncingHeaderView: View {
             if showsSyncStatus && model.state == .syncing {
                 Button(action: onSyncTap) {
                     HStack(spacing: 4) {
-                        Text(String(localized: "Syncing", comment: ""))
+                        Text(String(localized: "Syncing",
+                            comment: "Status while the wallet or a service syncs with the network (Home sync status, balances, Buy & Sell services). Present participle."))
                             .font(.subheadline)
                         
                         if model.progress > 0 {
@@ -61,7 +62,7 @@ struct SyncingHeaderView: View {
             }
             
             DashButton(
-                text: String(localized: "Filter", comment: ""),
+                text: String(localized: "Filter", comment: "Home › transaction history header: button, a verb: filter the list of transactions. Keep it short: a small button."),
                 trailingIcon: .custom("icon_filter_button"),
                 style: .plain,
                 size: .small,

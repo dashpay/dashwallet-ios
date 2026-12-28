@@ -17,34 +17,38 @@ enum ChainNetwork: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .core: return String(localized: "Core", comment: "Dash Core chain")
-        case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
-        case .shielded: return String(localized: "Shielded", comment: "")
+        case .core: return String(localized: "Core",
+            comment: "Send and balance screens: option of the switch between the two Dash chains: Core = the main Dash payment chain (as opposed to Platform). Keep it short.")
+        case .platform: return String(localized: "Platform", comment: "Send and Receive: option of the network switch for Dash Platform. Proper name. Keep it short.")
+        case .shielded: return String(localized: "Shielded", comment: "Receive: option of the network switch for the private Shielded balance. Adjective. Keep it short.")
         }
     }
 
-    /// User-facing name of the BALANCE this chain holds. The home balance rows
-    /// and the transfer screens call the Core balance "Transparent"; `title`
-    /// stays the chain's own name for the Send/Receive segmented toggle. One
-    /// source of truth so a row label and its insufficient-funds message can't
-    /// name the same balance differently.
+    /// User-facing name of the BALANCE this chain holds. In Advanced mode it
+    /// is the chain's own name, the same word as `title` on the Send/Receive
+    /// toggle, so one balance is not called two things. One source of truth so
+    /// a row label and its insufficient-funds message can't name the same
+    /// balance differently.
     var balanceName: String {
         switch self {
         case .core:
-            // "Transparent" only makes sense opposite "Shielded", and only to
-            // someone who has been shown that there are several balances.
-            // Advanced mode is where that happens; without it the wallet
-            // presents one balance and calls it what the app is called.
+            // "Core" only makes sense next to "Platform" and "Shielded", and
+            // only to someone who has been shown that there are several
+            // balances. Advanced mode is where that happens; without it the
+            // wallet presents one balance and calls it what the app is called.
             //
             // Read here rather than passed in, deliberately: every caller wants
             // the same answer, and a parameter is a thing a future call site
             // can forget — which would put the word back on a screen that must
             // not carry it.
             return DWGlobalOptions.sharedInstance().advancedModeEnabled
-                ? String(localized: "Transparent", comment: "Balance breakdown")
-                : String(localized: "Dash Wallet", comment: "Balance breakdown, simple mode")
-        case .platform: return String(localized: "Platform", comment: "Dash Platform chain")
-        case .shielded: return String(localized: "Shielded", comment: "")
+                ? String(localized: "Core",
+                    comment: "Balance breakdown: name of the balance on the main Dash chain (Dash Core), shown next to the Platform and shielded balances. Keep it short.")
+                : String(localized: "Dash Wallet",
+                    comment: "Send › balance picker in simple mode: name of the main Dash balance (on the Core blockchain), as opposed to Platform.")
+        case .platform: return String(localized: "Platform",
+            comment: "Name of the Platform balance in balance lists and messages (e.g. Home balance breakdown). Platform = Dash Platform.")
+        case .shielded: return String(localized: "Shielded", comment: "Name of the private Shielded balance in balance lists and messages (e.g. Home balance breakdown).")
         }
     }
 }

@@ -40,6 +40,34 @@ final class BIP70ConfirmationBox: NSObject {
             "\($0.amount.formattedDashAmountWithoutCurrencySymbol) DASH: \($0.address)"
         }
     }
+    /// The request's name as every confirm screen shows it (`BIP70InteractivePolicy.recipientName`).
+    var recipientName: String? {
+        BIP70InteractivePolicy.recipientName(merchantName: confirmation.merchantName, isSecure: confirmation.isSecure)
+    }
+    /// The request's note as every confirm screen shows it (`BIP70InteractivePolicy.note`).
+    var note: String? { BIP70InteractivePolicy.note(memo: confirmation.memo, isSecure: confirmation.isSecure) }
+    /// The request's addresses as every confirm screen states them (`BIP70InteractivePolicy.recipientsNotice`).
+    var recipientsNotice: String? {
+        BIP70InteractivePolicy.recipientsNotice(of: confirmation, isSecure: confirmation.isSecure)
+    }
+
+    /// `BIP70InteractivePolicy.recipientName`, bridged to Objective-C.
+    @objc(recipientNameForMerchantName:isSecure:)
+    static func recipientName(merchantName: String?, isSecure: Bool) -> String? {
+        BIP70InteractivePolicy.recipientName(merchantName: merchantName, isSecure: isSecure)
+    }
+
+    /// `BIP70InteractivePolicy.note`, bridged to Objective-C.
+    @objc(noteForMemo:isSecure:)
+    static func note(memo: String?, isSecure: Bool) -> String? {
+        BIP70InteractivePolicy.note(memo: memo, isSecure: isSecure)
+    }
+
+    /// `BIP70InteractivePolicy.recipientsNotice`, bridged to Objective-C.
+    @objc(recipientsNoticeIsSecure:)
+    func recipientsNotice(isSecure: Bool) -> String? {
+        BIP70InteractivePolicy.recipientsNotice(of: confirmation, isSecure: isSecure)
+    }
 }
 
 /// What the interactive (scan / link / paste / NFC) flow refuses on top of the protocol rules
@@ -64,6 +92,63 @@ enum BIP70InteractivePolicy {
                                        spendingConfirmationDisabled: Bool,
                                        sessionAuthenticated: Bool) -> Bool {
         !(isSecure && spendingConfirmationDisabled && sessionAuthenticated)
+    }
+
+    /// The longest note of an unsigned request a confirm screen shows, the ellipsis included, in UTF-16 units.
+    static let unverifiedNoteMaxLength = 140
+
+    /// The recipient's name every confirm screen of a fetched request shows (the old confirm screen and the new
+    /// Send and Confirm). An unsigned request's name is whatever its issuer typed, so it is labelled unverified, and
+    /// the label shows when no name was sent; a signed request's verified name carries 🔒, and a signed request
+    /// without one has none. Every non-ASCII character is spelled out, so no name can pass for the lock.
+    static func recipientName(merchantName: String?, isSecure: Bool) -> String? {
+        let trimmed = merchantName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = trimmed.isEmpty ? nil : trimmed.spellingOutUnicodeNames
+        guard isSecure else {
+            guard let name else {
+                return String(localized: "Unverified recipient",
+                              comment: "Payment confirmation: unsigned payment request without a name")
+            }
+            return String(localized: "Unverified recipient: \(name)",
+                          comment: "Payment confirmation: label of the recipient when an unsigned payment request or a payment link names one. %@ = the name the sender supplied, not verified.")
+        }
+        return name.map { "🔒 " + $0 }
+    }
+
+    /// The request's note as every confirm screen shows it. An unsigned request's note is its issuer's own text: on
+    /// one line, capped at `unverifiedNoteMaxLength` and labelled, so it cannot pass for the app's wording.
+    static func note(memo: String?, isSecure: Bool) -> String? {
+        guard let memo, !memo.isEmpty else { return nil }
+        guard !isSecure else { return memo.spellingOutUnicodeNames }
+        let note = singleLine(memo, maxLength: unverifiedNoteMaxLength)
+        return String(localized: "Unverified note: \(note)",
+                      comment: "Payment confirmation: label of the note of an unsigned payment request. %@ = the note the sender wrote, not verified.")
+    }
+
+    /// What every confirm screen says when the request pays more than one address, which it shows only one of: how
+    /// many, and for an unsigned request, which no signer answers for, each address with the amount it receives. nil
+    /// for a request that pays one address.
+    static func recipientsNotice(of confirmation: Confirmation, isSecure: Bool) -> String? {
+        let count = addressCount(of: confirmation)
+        guard count > 1 else { return nil }
+        let format = String(localized: "This payment goes to %ld addresses.",
+                            comment: "Payment confirmation: notice that a payment request pays several addresses. %ld = how many addresses.")
+        var lines = [String.localizedStringWithFormat(format, count)]
+        if !isSecure {
+            lines += BIP70ConfirmationBox(confirmation).recipientLines
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// One line, capped: line breaks and runs of whitespace become a single space before the text is sanitized, then
+    /// the result is cut to `maxLength` UTF-16 units, the ellipsis included, without splitting a composed character.
+    static func singleLine(_ text: String, maxLength: Int) -> String {
+        let line = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+            .spellingOutUnicodeNames
+        let utf16 = line as NSString
+        guard utf16.length > maxLength else { return line }
+        let cut = utf16.rangeOfComposedCharacterSequence(at: maxLength - 1).location
+        return utf16.substring(to: cut) + "…"
     }
 
     /// Different addresses among the request's outputs.
@@ -122,6 +207,7 @@ final class BIP70InteractiveCoordinator: NSObject {
 
     private let service: BIP70PaymentService
     private let allowsInsecureTransport: Bool
+    private var fetchTask: Task<Void, Never>?
 
     @objc override convenience init() {
         let allowsInsecureTransport = BIP70InteractivePolicy.allowsInsecureTransport
@@ -133,6 +219,15 @@ final class BIP70InteractiveCoordinator: NSObject {
         self.service = service
         self.allowsInsecureTransport = allowsInsecureTransport
         super.init()
+    }
+
+    /// A fetch nobody waits for any more is not left downloading.
+    deinit {
+        fetchTask?.cancel()
+    }
+
+    @objc func cancelFetch() {
+        fetchTask?.cancel()
     }
 
     /// `BIP70InteractivePolicy.requiresAuthentication` for the ObjC payment processor, read
@@ -155,8 +250,19 @@ final class BIP70InteractiveCoordinator: NSObject {
     /// Fetch + verify, then apply the interactive rules. No build, no spend.
     func prepare(requestURL: URL, scheme: String, callbackScheme: String?,
                  network: PaymentNetwork) async throws -> Confirmation {
+        try await Self.prepare(service: service, allowsInsecureTransport: allowsInsecureTransport,
+                               requestURL: requestURL, scheme: scheme, callbackScheme: callbackScheme,
+                               network: network)
+    }
+
+    /// Takes what it needs instead of `self`, so a fetch in flight doesn't keep the coordinator
+    /// alive past `deinit`'s cancel.
+    private static func prepare(service: BIP70PaymentService, allowsInsecureTransport: Bool,
+                                requestURL: URL, scheme: String, callbackScheme: String?,
+                                network: PaymentNetwork) async throws -> Confirmation {
         let confirmation = try await service.prepareForConfirmation(
-            from: requestURL, scheme: Self.normalize(scheme), network: network, callbackScheme: callbackScheme)
+            from: requestURL, scheme: paymentProtocolScheme(scheme), network: network,
+            callbackScheme: callbackScheme)
         try BIP70InteractivePolicy.check(confirmation, allowsInsecureTransport: allowsInsecureTransport)
         return confirmation
     }
@@ -167,14 +273,18 @@ final class BIP70InteractiveCoordinator: NSObject {
                         scheme: String,
                         callbackScheme: String?,
                         completion: @escaping (BIP70ConfirmationBox?, NSError?) -> Void) {
-        Task {
+        let service = service
+        let allowsInsecureTransport = allowsInsecureTransport
+        fetchTask?.cancel()
+        fetchTask = Task {
             do {
                 let network = try PaymentNetworkResolver.current()
-                let confirmation = try await prepare(requestURL: requestURL, scheme: scheme,
-                                                     callbackScheme: callbackScheme, network: network)
+                let confirmation = try await BIP70InteractiveCoordinator.prepare(
+                    service: service, allowsInsecureTransport: allowsInsecureTransport,
+                    requestURL: requestURL, scheme: scheme, callbackScheme: callbackScheme, network: network)
                 await MainActor.run { completion(BIP70ConfirmationBox(confirmation), nil) }
             } catch {
-                await MainActor.run { completion(nil, Self.nsError(error)) }
+                await MainActor.run { completion(nil, BIP70InteractiveCoordinator.nsError(error)) }
             }
         }
     }
@@ -227,9 +337,12 @@ final class BIP70InteractiveCoordinator: NSObject {
 
     // MARK: - Helpers
 
-    private static func normalize(_ scheme: String) -> String {
+    /// The payment protocol a request is fetched for. A whole https URL (BIP73) names where the
+    /// request is, not its currency: the wallet asks it for a Dash request. A cleartext one is
+    /// not taken for Dash: anyone on the path could rewrite what it returns.
+    static func paymentProtocolScheme(_ scheme: String) -> String {
         switch scheme.lowercased() {
-        case "pay", "dashwallet": return "dash"
+        case "pay", "dashwallet", "https": return "dash"
         default: return scheme.lowercased()
         }
     }
@@ -239,7 +352,8 @@ final class BIP70InteractiveCoordinator: NSObject {
             return NSError(domain: errorDomain,
                            code: bip == .insecureTransport ? refusalErrorCode : 1,
                            userInfo: [NSLocalizedDescriptionKey: bip.errorDescription
-                               ?? String(localized: "Payment failed", comment: "BIP70 payment error")])
+                               ?? String(localized: "Payment failed",
+                                   comment: "Pay a payment request (BIP70 merchant invoice): error when the payment failed for an unknown reason.")])
         }
         return error as NSError
     }
