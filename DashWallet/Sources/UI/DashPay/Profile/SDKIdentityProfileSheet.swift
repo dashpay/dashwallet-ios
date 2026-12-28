@@ -71,7 +71,8 @@ struct SDKIdentityProfileSheet: View {
     }
     /// Asks for Top Up: Home's credits banner routes its Top Up here, sent once My Profile is on screen.
     var topUpRequests: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
-    /// A Top Up asked for while the identity was loading, opened once it is loaded.
+    /// A Top Up asked for while the identity was loading, opened once it is loaded. It lives only while that load
+    /// runs: a load that ends with no identity or times out, or a wallet or network switch, drops it.
     @State private var topUpRequested = false
 
     var body: some View {
@@ -171,6 +172,11 @@ struct SDKIdentityProfileSheet: View {
                     reloadIdentitySnapshot()
                 }
                 identityLoadTimedOut = identityIsLoading
+                if identityLoadTimedOut, topUpRequested {
+                    // A Top Up request waits only while this load runs: it does not open later unasked.
+                    DWLogger.log("PROFILE-SHIELDED topUp dropped reason=identityLoadTimedOut")
+                    topUpRequested = false
+                }
             }
             .task(id: BalanceRefreshRequest(context: balanceRefreshContext, attempt: balanceRefreshAttempt)) {
                 guard balanceRefreshContext != nil else { return }
@@ -271,8 +277,9 @@ struct SDKIdentityProfileSheet: View {
     private func openTopUp() {
         guard identityIdData != nil else {
             // Top Up needs the identity's id: while it loads the request waits; with none loaded there is nothing to top up.
-            DWLogger.log("PROFILE-SHIELDED topUp \(identityIsLoading ? "waits reason=identityLoading" : "skipped reason=noIdentity")")
-            topUpRequested = identityIsLoading
+            let waits = identityIsLoading && !identityLoadTimedOut
+            DWLogger.log("PROFILE-SHIELDED topUp \(waits ? "waits reason=identityLoading" : "skipped reason=noIdentity")")
+            topUpRequested = waits
             return
         }
         DWLogger.log("PROFILE-SHIELDED topUp opened")

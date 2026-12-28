@@ -137,7 +137,8 @@ struct HolderIdentityTopUpDidComplete: Equatable {
         self = event
     }
 
-    init(walletId: Data, network: String, identityId: Data) {
+    /// Only `IdentityTopUpDidComplete.announce` / `announceWithoutBalance` make one, for a holder's `Origin`.
+    fileprivate init(walletId: Data, network: String, identityId: Data) {
         self.walletId = walletId
         self.network = network
         self.identityId = identityId

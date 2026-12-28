@@ -417,14 +417,18 @@ final class ShieldedTransferCoordinatorAccountTests: XCTestCase {
             sdk.poolTopUpCompletes = completes
             let coordinator = try makeCoordinator(
                 sdk, liveSpendScope: .init(managerInstance: ObjectIdentifier(sdk), network: "1"))
-            var events: [HolderIdentityTopUpDidComplete] = []
+            var events: [String] = []
             let observer = NotificationCenter.default.addObserver(
                 forName: HolderIdentityTopUpDidComplete.name, object: nil, queue: nil
-            ) { note in HolderIdentityTopUpDidComplete(notification: note).map { events.append($0) } }
+            ) { note in
+                HolderIdentityTopUpDidComplete(notification: note).map {
+                    events.append("\($0.walletId.hexEncodedString())/\($0.network)/\($0.identityId.hexEncodedString())")
+                }
+            }
             await coordinator.performIdentityTopUpFromPool(amountCredits: 2_000_000, identityId: identity)
             NotificationCenter.default.removeObserver(observer)
             let expected = completes
-                ? [HolderIdentityTopUpDidComplete(walletId: sdk.walletId, network: "1", identityId: identity)] : []
+                ? ["\(sdk.walletId.hexEncodedString())/1/\(identity.hexEncodedString())"] : []
             XCTAssertEqual(events, expected, "completes=\(completes)")
         }
     }
